@@ -45,7 +45,8 @@ export function ExternalPostPage({
   const session = useSession();
   const isLoggedIn = Boolean(session.user);
   const queryClient = useQueryClient();
-  const externalPostData = query.data;
+  const externalPostData =
+    query.isError && uri.startsWith("https://") ? undefined : query.data;
 
   useEffect(() => {
     if (
@@ -95,8 +96,8 @@ export function ExternalPostPage({
       <PostDetailSkeleton />
     );
   }
-  if (query.data) {
-    const post = externalPostView(query.data);
+  if (externalPostData) {
+    const post = externalPostView(externalPostData);
     if (mediaIndex !== null && post.attachments.length) {
       return (
         <MediaViewer

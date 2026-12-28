@@ -22,3 +22,12 @@ test("a missing parent links to the discussion without a retry loop", () => {
   expect(html).toContain("removed or made private");
   expect(html).not.toContain("Retry");
 });
+
+test("a withdrawn Mastodon parent keeps the right discussion link and surface", () => {
+  const uri = "https://mastodon.social/users/example/statuses/42";
+  const html = renderToStaticMarkup(<BlueskyUnavailable uri={uri} />);
+  expect(html).toContain("Mastodon post unavailable");
+  expect(html).toContain("mastodon-3d-surface");
+  expect(html).toContain(`/network/mastodon?uri=${encodeURIComponent(uri)}`);
+  expect(html).not.toContain("Bluesky");
+});

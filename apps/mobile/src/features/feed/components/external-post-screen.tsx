@@ -28,6 +28,7 @@ import type { FeedPost } from "../lib/feed-types";
 import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalDiscussion } from "../state/use-external-discussion";
 import { useExternalFollowRevision } from "../state/use-external-follow";
+import { useExternalRevalidation } from "../state/use-external-revalidation";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { BlueskyUnavailable } from "./bluesky-unavailable";
 import { ExternalDiscussion } from "./external-discussion";
@@ -82,30 +83,35 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
   const profile = useBlueskyProfile(
     data?.post?.author.id ?? externalUriActor(uri),
-    !offline || uri.startsWith("at://")
+    uri.startsWith("at://") || (!offline && Boolean(data?.post))
   );
   const header = externalPostHeader(
     data?.post?.author ?? null,
-    profile.data,
+    uri.startsWith("https://") && !data?.post ? undefined : profile.data,
     uri.startsWith("https://") ? "Mastodon" : "Bluesky"
   );
 
   const viewer = user?.id ?? "guest";
+  const sequence = useRef(0);
   const load = useCallback(
     async (signal?: AbortSignal) => {
+      sequence.current += 1;
+      const own = sequence.current;
       try {
         const next = await readExternalDetail(uri, signal);
-        if (!signal?.aborted) {
+        if (!signal?.aborted && own === sequence.current) {
           if (!next.post) {
             forgetExternalPost(uri, viewer);
+            setSharePost(null);
           }
           setData(next);
 
           setError(false);
         }
       } catch {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && own === sequence.current) {
           if (uri.startsWith("https://")) {
+            setSharePost(null);
             setData(null);
           }
           setError(true);
@@ -129,6 +135,10 @@ function ExternalPostContent({ uri }: { uri: string }) {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Session changes refresh viewer-specific engagement state.
   }, [load, composerOpen, user?.id, offline, revision]);
 
+  useExternalRevalidation(
+    !offline && !composerOpen && Boolean(data?.post?.source === "mastodon"),
+    load
+  );
   // Web client-post records one history visit per open for signed-in
   // viewers. The ref keeps refetches (composer close, session refresh) from
   // recording the same open again.
@@ -266,7 +276,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
         {!offline && (data?.post || uri.startsWith("at://")) ? (
           <ExternalResponses uri={uri} hideWhenEmpty />
         ) : null}
-        {data && !offline ? (
+        {data && !offline && (data.post || uri.startsWith("at://")) ? (
           <ExternalRelatedFeed
             excludeUri={uri}
             retryRef={retryRelated}

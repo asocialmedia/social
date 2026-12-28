@@ -25,6 +25,7 @@ export function useExternalPost(
   const { user } = useSession();
   const viewer = user?.id ?? "guest";
   const client = useQueryClient();
+  const federated = externalProvider(uri) === "mastodon";
   return useQuery({
     enabled: Boolean(uri),
     initialData: () => {
@@ -84,7 +85,13 @@ export function useExternalPost(
       ...(quotedBy ? [quotedBy] : []),
     ],
     retry: false,
-    staleTime: quotedBy ? 0 : 30_000,
-    ...(quotedBy ? { gcTime: 0, refetchInterval: 60_000 } : {}),
+    staleTime: federated ? 0 : 30_000,
+    ...(federated
+      ? {
+          gcTime: 0,
+          refetchInterval: 45_000,
+          refetchIntervalInBackground: false,
+        }
+      : {}),
   });
 }

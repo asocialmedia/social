@@ -32,7 +32,7 @@ export function ExternalResponseParent({
       </div>
     );
   }
-  if (!query.data) {
+  if (!query.data || (query.isError && uri.startsWith("https://"))) {
     return (
       <div className="mb-3">
         <BlueskyUnavailable
