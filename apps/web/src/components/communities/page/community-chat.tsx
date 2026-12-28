@@ -86,7 +86,6 @@ import { CommunityChatDetails } from "./community-chat-details";
 import { CommunityChatTranscriptSkeleton } from "./community-chat-loading";
 import CommunityChatMessageActions from "./community-chat-message-actions";
 import CommunityConversationHeader from "./community-conversation-header";
-import CommunityJoinRequests from "./community-join-requests";
 import { CommunityPeople } from "./community-people";
 import { useCommunityWorkspace } from "./community-workspace-context";
 import {
@@ -1507,11 +1506,6 @@ function CommunityChatTimeline({
 
   const channelList = (
     <div className="flex min-h-0 flex-1 flex-col">
-      {canManage && canReviewRequests ? (
-        <div className="mx-2.5 shrink-0">
-          <CommunityJoinRequests slug={slug} openOnLink={false} />
-        </div>
-      ) : null}
       <CommunityChannelListHeader
         count={channels.length}
         onCreated={
@@ -1542,9 +1536,11 @@ function CommunityChatTimeline({
       <div className="hide-native-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
         {channels.map((channel) => (
           <button
-            aria-current={channel.id === channelId ? "page" : undefined}
+            aria-current={
+              !threadId && channel.id === channelId ? "page" : undefined
+            }
             className={communityNavigationRowClassName(
-              channel.id === channelId
+              !threadId && channel.id === channelId
             )}
             key={channel.id}
             onClick={() => {
@@ -1558,7 +1554,7 @@ function CommunityChatTimeline({
             <MessageCircle
               aria-hidden="true"
               className={communityNavigationChatIconClassName(
-                channel.id === channelId
+                !threadId && channel.id === channelId
               )}
             />
             <span className="min-w-0 flex-1 truncate text-sm">
@@ -2081,9 +2077,13 @@ function CommunityChatTimeline({
                       A fresh place to start
                     </p>
                     <p className="text-muted-foreground mt-1 text-sm">
-                      Welcome to {channelName}.{" "}
+                      {threadId
+                        ? "No replies yet."
+                        : `Welcome to ${channelName}.`}{" "}
                       {canSend
-                        ? "Say hello to the community."
+                        ? threadId
+                          ? "Be the first to reply."
+                          : "Say hello to the community."
                         : "Community conversations will appear here."}
                     </p>
                   </div>
@@ -2490,7 +2490,9 @@ function CommunityChatTimeline({
                           void send();
                         }
                       }}
-                      placeholder={`Message ${channelName}`}
+                      placeholder={
+                        threadId ? "Reply to thread…" : `Message ${channelName}`
+                      }
                       value={content}
                     />
                     <span className="sr-only">
@@ -2538,6 +2540,7 @@ function CommunityChatTimeline({
         >
           {toolsOpen ? (
             <CommunityChatDetails
+              canReviewRequests={canManage && canReviewRequests}
               key={room?.id}
               community={community}
               closeRef={closeDetailsRef}

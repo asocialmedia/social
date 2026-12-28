@@ -17,6 +17,7 @@ import {
 import { Users } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import type { ReactElement } from "react";
 import { useId, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
@@ -186,9 +187,11 @@ export function CommunityRequestNotificationActions({
 export default function CommunityJoinRequests({
   slug,
   openOnLink = true,
+  trigger,
 }: {
   slug: string;
   openOnLink?: boolean;
+  trigger?: ReactElement;
 }) {
   const { user } = useSession();
   const descriptionId = useId();
@@ -236,19 +239,21 @@ export default function CommunityJoinRequests({
       }}
     >
       <DialogTrigger asChild>
-        <Button
-          className="text-muted-foreground! hover:text-foreground! h-9 gap-1.5 rounded-full! px-3! py-0! text-xs! leading-4! font-medium!"
-          variant="premium-neutral"
-          size="sm"
-        >
-          <Users aria-hidden className="size-3.5!" />
-          Join requests
-          {total ? (
-            <span className="chip-3d min-w-5 px-1.5 text-xs tabular-nums">
-              {total}
-            </span>
-          ) : null}
-        </Button>
+        {trigger ?? (
+          <Button
+            className="text-muted-foreground! hover:text-foreground! h-9 gap-1.5 rounded-full! px-3! py-0! text-xs! leading-4! font-medium!"
+            variant="premium-neutral"
+            size="sm"
+          >
+            <Users aria-hidden className="size-3.5!" />
+            Join requests
+            {total ? (
+              <span className="chip-3d min-w-5 px-1.5 text-xs tabular-nums">
+                {total}
+              </span>
+            ) : null}
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent
         className="flex max-h-[85dvh] flex-col sm:max-w-xl"

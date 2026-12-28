@@ -1,13 +1,21 @@
 "use client";
 import type { CommunityData } from "@asm/db";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@asm/ui/shadui/tabs";
-import { ChevronRight, LockKeyhole, Pin, Users, X } from "lucide-react";
+import {
+  ChevronRight,
+  LockKeyhole,
+  Pin,
+  UserRoundCheck,
+  Users,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import type { ReactNode, Ref } from "react";
 
 import { DetailsBanner, RowIcon } from "@/components/messages/details-surface";
 
 import CommunityAvatar from "../card/community-avatar";
+import CommunityJoinRequests from "./community-join-requests";
 
 const row =
   "pill-3d-hover flex min-h-13 w-full items-center gap-3 px-2.5 py-2 text-left text-sm font-medium";
@@ -32,6 +40,7 @@ function RowLabel({
 
 export function CommunityChatDetails({
   community,
+  canReviewRequests,
   closeRef,
   channelName,
   topic,
@@ -43,6 +52,7 @@ export function CommunityChatDetails({
   children,
 }: {
   community: CommunityData;
+  canReviewRequests?: boolean;
   closeRef: Ref<HTMLButtonElement>;
   channelName: string;
   topic?: string | null;
@@ -69,6 +79,19 @@ export function CommunityChatDetails({
             </span>
           </RowLabel>
         </Link>
+        {canReviewRequests && (
+          <CommunityJoinRequests
+            slug={community.slug}
+            openOnLink={false}
+            trigger={
+              <button className={row} type="button">
+                <RowLabel icon={<UserRoundCheck className="size-4" />}>
+                  Join requests
+                </RowLabel>
+              </button>
+            }
+          />
+        )}
         <button className={row} onClick={onPins} type="button">
           <RowLabel icon={<Pin className="size-4" />}>Pinned messages</RowLabel>
         </button>

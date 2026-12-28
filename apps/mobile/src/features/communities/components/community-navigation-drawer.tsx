@@ -360,7 +360,7 @@ export function CommunityNavigationDrawer({
                 ) : null}
                 {communityChatUiEnabled ? (
                   <CommunityChannelShortcuts
-                    activeChannelId={channelId}
+                    activeChannelId={threadId ? undefined : channelId}
                     channels={availableChannels ?? channels}
                     error={status === "error"}
                     loading={status === "loading"}

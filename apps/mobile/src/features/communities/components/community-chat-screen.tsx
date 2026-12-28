@@ -242,6 +242,7 @@ const CommunityChatComposer = memo(
   ({
     accent,
     channelName,
+    thread,
     inputRef,
     onClearReply,
     onSubmit,
@@ -254,6 +255,7 @@ const CommunityChatComposer = memo(
   }: {
     accent: string;
     channelName: string;
+    thread: boolean;
     inputRef: RefObject<TextInputInstance | null>;
     onClearReply: () => void;
     onSubmit: (content: string) => void;
@@ -362,7 +364,7 @@ const CommunityChatComposer = memo(
           multiline
           onChangeText={setContent}
           onSubmitEditing={() => onSubmit(trimmed)}
-          placeholder={`Message ${channelName}`}
+          placeholder={thread ? "Reply to thread…" : `Message ${channelName}`}
           placeholderTextColor={theme.dividerText}
           returnKeyType="send"
           style={[styles.composerInput, { color: theme.inputText }]}
@@ -1733,6 +1735,7 @@ function CommunityChatTimelineScreen() {
                 <CommunityChatComposer
                   accent={communityAccent}
                   channelName={channelName}
+                  thread={Boolean(threadId)}
                   inputRef={composerRef}
                   onClearReply={handleClearReply}
                   key={roomId}
