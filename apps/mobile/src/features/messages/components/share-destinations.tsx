@@ -33,6 +33,7 @@ import {
   SettingsCard,
   SettingsInput,
 } from "@/features/settings/components/settings-ui";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -187,6 +188,7 @@ function Destinations({
         </Text>
         {thumbnail ? (
           <Image
+            cachePolicy={imageCachePolicy(thumbnail)}
             source={{ uri: thumbnail }}
             style={{ width: "100%", height: 160, borderRadius: 12 }}
             contentFit="cover"

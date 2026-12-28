@@ -16,6 +16,7 @@ import {
   externalPostView,
   getExternalPostView,
 } from "./external-post-view";
+import { feedPrefetchUrls } from "./feed-prefetch";
 import { normalizePostData } from "./feed-types";
 import { mediaDownloadDescriptor } from "./media-download";
 import {
@@ -329,6 +330,7 @@ test("a Mastodon card cannot become an offline profile, post or media preview", 
     author: {
       ...post.author,
       id: actor,
+      avatarUrl: "/api/protocols/mastodon/image?kind=avatar&actor=fixture",
       handle: "team@mastodon.social",
       source: "mastodon" as const,
     },
@@ -340,6 +342,22 @@ test("a Mastodon card cannot become an offline profile, post or media preview", 
       },
     ],
   };
+  const view = externalPostView(original);
+  expect(feedPrefetchUrls([view], "https://asm.test")).toEqual([]);
+  expect(
+    feedPrefetchUrls(
+      [
+        externalPostView({
+          ...original,
+          media: original.media.map((media) => ({
+            ...media,
+            type: "video" as const,
+          })),
+        }),
+      ],
+      "https://asm.test"
+    )
+  ).toEqual([]);
   rememberExternalPost(original, "fixture");
   expect(cachedExternalPost(original.id, "fixture")).toBeUndefined();
   expect(cachedExternalMedia(original.id, "fixture")).toBeUndefined();

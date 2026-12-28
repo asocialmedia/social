@@ -43,6 +43,7 @@ import {
   SettingsButton,
   SettingsInput,
 } from "@/features/settings/components/settings-ui";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { PROD_API_URL } from "@/lib/network/api-base";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -497,6 +498,7 @@ function ShareDialog({
               <Image
                 accessibilityLabel="Post thumbnail"
                 contentFit="cover"
+                cachePolicy={imageCachePolicy(headerThumbnail)}
                 source={{ uri: headerThumbnail }}
                 style={styles.thumbnail}
               />

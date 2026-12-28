@@ -58,6 +58,7 @@ import {
   replyTargetFromPost,
   useComposerStore,
 } from "@/features/composer/state/composer-store";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { haptic } from "@/lib/interaction/haptics";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -221,7 +222,7 @@ function PreviewVideo({ request }: { request: MediaPreviewRequest }) {
       />
       {ready ? null : (
         <Image
-          cachePolicy="memory-disk"
+          cachePolicy={imageCachePolicy(request.media.id)}
           contentFit="contain"
           source={{ uri: mediaPosterUrl(getApiBaseUrl(), request.media.id) }}
           style={{ height: "100%", position: "absolute", width: "100%" }}
@@ -665,7 +666,7 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
           ) : (
             <Image
               accessibilityLabel={media.altText ?? "Media preview"}
-              cachePolicy="memory-disk"
+              cachePolicy={imageCachePolicy(media.id)}
               contentFit="contain"
               source={{
                 uri: isVideoMedia(media)

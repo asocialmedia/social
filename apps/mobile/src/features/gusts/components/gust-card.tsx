@@ -82,6 +82,7 @@ import {
   resolveProfileImageUrl,
 } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { haptic } from "@/lib/interaction/haptics";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { useOfflinePreferences } from "@/lib/offline/preferences";
@@ -491,9 +492,10 @@ export function GustCard({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- keyed reset: the body intentionally ignores the id value
   }, [videoId]);
 
+  const transcript = video?.transcript;
   const directCues = useMemo(
-    () => cuesFromTranscript(video?.transcript),
-    [video?.transcript]
+    () => cuesFromTranscript(transcript),
+    [transcript]
   );
   const cues =
     fetchedCues !== null && fetchedCues.length > 0 ? fetchedCues : directCues;
@@ -739,6 +741,7 @@ export function GustCard({
               <Image
                 accessibilityLabel=""
                 contentFit="contain"
+                cachePolicy={imageCachePolicy(posterUri)}
                 source={{ uri: posterUri }}
                 style={[styles.fill, styles.poster]}
               />
@@ -854,6 +857,7 @@ export function GustCard({
                 <Image
                   accessibilityLabel={`${name}'s avatar`}
                   contentFit="cover"
+                  cachePolicy={imageCachePolicy(avatarUri)}
                   source={avatarUri ? { uri: avatarUri } : avatarPlaceholder}
                   style={styles.avatar}
                 />
