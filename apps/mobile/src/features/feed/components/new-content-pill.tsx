@@ -1,3 +1,10 @@
+// New-content pill: floats over the feed when the head probe finds posts
+// newer than the list (web NewContentPill). Overlapping avatar stack (first
+// three), "{count} new post(s)", ArrowUp. Tapping reveals them at the top.
+// The surface is web's `.rail-3d-btn` dark glass in both themes: a smoky
+// fill, white ink, the bright inner lip and the dark outer ring. Native has no
+// backdrop blur here, so the fill carries the glass alone; pressing shows
+// web's `:hover` recipe.
 import { Image } from "expo-image";
 import { ArrowUp } from "lucide-react-native";
 import { useState } from "react";
@@ -6,13 +13,6 @@ import type { StyleProp, ViewStyle } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { RAIL_BUTTON } from "@/components/surface/recipes";
-// New-content pill: floats over the feed when the head probe finds posts
-// newer than the list (web NewContentPill). Overlapping avatar stack (first
-// three), "{count} new post(s)", ArrowUp. Tapping reveals them at the top.
-// The surface is web's `.rail-3d-btn` dark glass in both themes: a smoky
-// fill, white ink, the bright inner lip and the dark outer ring. Native has no
-// backdrop blur here, so the fill carries the glass alone; pressing shows
-// web's `:hover` recipe.
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";

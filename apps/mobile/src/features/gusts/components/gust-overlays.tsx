@@ -1,3 +1,7 @@
+// The gust card's floating layers, each a 1:1 port of a gust-card.tsx
+// block: the centered play/pause pulse, the double-tap flame bursts, the
+// orange seek line (tap or drag to scrub), the live caption banner and the
+// full-bleed explicit gate.
 import { auraParticles, nextAuraBurstTiming } from "@asm/ui/lib/aura-burst";
 import type { AuraBurstTiming } from "@asm/ui/lib/aura-burst";
 import { Image } from "expo-image";
@@ -26,10 +30,6 @@ import nosearchImage from "@/assets/images/nosearch.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { APPLE_PANEL_TOKENS } from "@/components/surface/recipes";
 import { explicitBlurSupported } from "@/features/feed/components/post-media";
-// The gust card's floating layers, each a 1:1 port of a gust-card.tsx
-// block: the centered play/pause pulse, the double-tap flame bursts, the
-// orange seek line (tap or drag to scrub), the live caption banner and the
-// full-bleed explicit gate.
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { haptic } from "@/lib/interaction/haptics";
 import {

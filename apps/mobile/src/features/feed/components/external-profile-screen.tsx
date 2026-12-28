@@ -32,6 +32,7 @@ import { externalProfileLayout } from "@/features/profile/lib/external-profile-l
 import type { ProfileHeaderProfile } from "@/features/profile/lib/profile-view-model";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { openExternalUrl } from "@/lib/interaction/open-url";
+import { useConnectivity } from "@/lib/network/connectivity";
 import { useAppTheme } from "@/theme";
 
 import { readVisibleAuthorPage } from "../lib/author-page";
@@ -91,9 +92,25 @@ function authorProfile(
 export function ExternalProfileScreen() {
   const params = useLocalSearchParams<{ actor?: string }>();
   const actor = params.actor ?? "";
-  return <ExternalProfileContent key={actor} actor={actor} />;
+  const { user } = useSessionContext();
+  const offline = useConnectivity(
+    (state) => state.offline && externalProvider(actor) === "mastodon"
+  );
+  return (
+    <ExternalProfileContent
+      key={JSON.stringify([actor, user?.id, offline])}
+      actor={actor}
+      offline={offline}
+    />
+  );
 }
-function ExternalProfileContent({ actor }: { actor: string }) {
+function ExternalProfileContent({
+  actor,
+  offline,
+}: {
+  actor: string;
+  offline: boolean;
+}) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -120,7 +137,7 @@ function ExternalProfileContent({ actor }: { actor: string }) {
           { signal }
         )
       ),
-    Boolean(actor)
+    Boolean(actor) && !offline
   );
   const author =
     profile.error && externalProvider(actor) === "mastodon"
@@ -128,7 +145,7 @@ function ExternalProfileContent({ actor }: { actor: string }) {
       : profile.data;
   const follow = useExternalFollow(author?.id ?? actor, Boolean(author));
   const feed = useProtocolPages<ExternalPost, string>(
-    `bluesky-author-feed:${network.viewer}:${actor}:${tab}:${network.scope}`,
+    `${externalProvider(actor)}-author-feed:${network.viewer}:${actor}:${tab}:${network.scope}`,
     (start, signal, previous) =>
       readVisibleAuthorPage(
         async (cursor) => {
@@ -211,7 +228,14 @@ function ExternalProfileContent({ actor }: { actor: string }) {
               </View>
             )}
             {profile.loading && !author ? <Spinner3D size={24} /> : null}
-            {profile.error || !actor ? (
+            {offline ? (
+              <ProfileEmptyState
+                media={false}
+                title="Profile unavailable offline"
+                description="Reconnect to load this Mastodon profile."
+              />
+            ) : null}
+            {!offline && (profile.error || !actor) ? (
               <FeedErrorState
                 compact={Boolean(author)}
                 message="Couldn't load this profile."

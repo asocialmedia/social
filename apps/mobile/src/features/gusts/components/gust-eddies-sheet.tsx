@@ -47,7 +47,7 @@ function dismissKeyboard() {
   Keyboard.dismiss();
 }
 
-// A Bluesky gust's asocialmedia discussion, shown in the same sheet the way
+// An external Gust’s asocialmedia discussion, shown in the same sheet the way
 // web's GustsCommentsDrawer swaps Comments for ExternalDiscussion.
 function ExternalGustDiscussion({
   post,
@@ -76,7 +76,7 @@ function ExternalGustDiscussion({
 }
 
 interface SheetProps {
-  // Set for a Bluesky gust: the sheet shows its external discussion.
+  // Set for an external Gust. the sheet shows its external discussion.
   external?: Pick<ExternalPost, "asm" | "id"> | null;
   onClose: () => void;
   postId: string | null;
@@ -90,7 +90,7 @@ export function GustEddiesSheet(props: SheetProps) {
   return props.postId ? (
     <OpenGustEddiesSheet
       {...props}
-      key={props.postId}
+      key={JSON.stringify([props.viewerId, props.postId])}
       postId={props.postId}
       viewportHeight={props.viewportHeight ?? window.height}
     />

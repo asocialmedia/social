@@ -1,3 +1,13 @@
+// Feed post card: 1:1 native port of web's feed PostCard
+// (home/feedview/post-card.tsx). Same rows in the same order: community
+// attribution, avatar rail with thread connector, header (name + badge +
+// handle + relative date + more), clamped content with show more/less,
+// meta chips for non-inline tags/mentions, media gallery, and the mobile
+// action bar (vote | eddies | respond | views | share + bookmark).
+//
+// Card taps open the post detail screen (/posts/[postId]), mirroring web's
+// card-wide navigation. Profile identity controls explicitly stop the press
+// event before routing to /users/[username], so they never open the post.
 import { mediaReshareLabel } from "@asm/media";
 import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
@@ -15,16 +25,6 @@ import { usePostNavigation } from "@/features/feed/components/use-post-navigatio
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { postDetailCache, postDetailKey } from "@/features/post/lib/post-cache";
 import { usePrefetchProfile } from "@/features/profile";
-// Feed post card: 1:1 native port of web's feed PostCard
-// (home/feedview/post-card.tsx). Same rows in the same order: community
-// attribution, avatar rail with thread connector, header (name + badge +
-// handle + relative date + more), clamped content with show more/less,
-// meta chips for non-inline tags/mentions, media gallery, and the mobile
-// action bar (vote | eddies | respond | views | share + bookmark).
-//
-// Card taps open the post detail screen (/posts/[postId]), mirroring web's
-// card-wide navigation. Profile identity controls explicitly stop the press
-// event before routing to /users/[username], so they never open the post.
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {

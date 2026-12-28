@@ -38,8 +38,14 @@ export function ExternalPostScreen() {
   const { uri: param } = useLocalSearchParams<{ uri: string }>();
   const uri = typeof param === "string" ? param : "";
   const { user } = useSessionContext();
+  const unavailable = useConnectivity(
+    (state) => state.offline && uri.startsWith("https://")
+  );
   return (
-    <ExternalPostContent key={JSON.stringify([user?.id, uri])} uri={uri} />
+    <ExternalPostContent
+      key={JSON.stringify([user?.id, uri, unavailable])}
+      uri={uri}
+    />
   );
 }
 
@@ -70,7 +76,8 @@ function ExternalPostContent({ uri }: { uri: string }) {
 
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
   const profile = useBlueskyProfile(
-    data?.post?.author.id ?? externalUriActor(uri)
+    data?.post?.author.id ?? externalUriActor(uri),
+    !offline || uri.startsWith("at://")
   );
   const header = externalPostHeader(
     data?.post?.author ?? null,
