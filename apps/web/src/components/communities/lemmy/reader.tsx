@@ -11,6 +11,7 @@ import type { ReactNode, RefObject } from "react";
 
 import { CommunityHero } from "@/components/communities/page/community-hero";
 import { CommunityPostsShell } from "@/components/communities/page/community-posts-shell";
+import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import { AnimatedTabButton } from "@/components/home/feedview/animated-tab-trigger";
 import FeedEnd from "@/components/home/feedview/feed-end";
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
@@ -71,13 +72,24 @@ function NoContent({
 }) {
   const missing = !error || isWithdrawn(error);
   return (
-    <div className="mx-auto flex max-w-lg flex-1 items-center justify-center gap-3 px-4">
-      <BackLink />
-      <CommunityNotice retry={missing ? undefined : retry}>
-        {missing
-          ? "This content is unavailable or hidden by your settings."
-          : "Lemmy is temporarily unavailable. Try again in a moment."}
-      </CommunityNotice>
+    <div className="border-border/60 mx-auto flex min-h-0 min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
+      <MobileTopBar />
+      <div className="border-border/60 flex shrink-0 items-center gap-3 border-b px-3 py-2">
+        <BackLink />
+        <h1 className="text-lg font-bold">Communities</h1>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-24 lg:pb-12">
+        <FeedErrorState
+          title={missing ? "Content unavailable" : "Couldn’t reach Lemmy"}
+          message={
+            missing
+              ? "This content is unavailable or hidden by your settings."
+              : "Lemmy is temporarily unavailable. Try again in a moment."
+          }
+          onRetry={missing ? undefined : retry}
+          retryLabel="Retry"
+        />
+      </div>
     </div>
   );
 }
@@ -292,11 +304,12 @@ function CommunityFeed({ reference }: { reference: string }) {
                   <FeedViewSkeleton count={3} source="asm" />
                 ) : null}
                 {pageError ? (
-                  <div className="px-4">
-                    <CommunityNotice retry={() => query.refetch()}>
-                      Couldn’t load page {query.page}.
-                    </CommunityNotice>
-                  </div>
+                  <FeedErrorState
+                    message={`Couldn’t load page ${query.page}.`}
+                    onRetry={() => query.refetch()}
+                    isRetrying={query.isFetching}
+                    retryLabel="Retry"
+                  />
                 ) : null}
                 {query.isSuccess && query.posts.length === 0 ? (
                   <div className="px-4">

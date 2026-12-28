@@ -339,6 +339,20 @@ test("a transient outage can be retried and a removed item stays unavailable", a
     Response.json({}, { status: requests.length === 1 ? 503 : 404 })
   );
   expect(dom.document.body.textContent).toContain("temporarily unavailable");
+  expect(dom.document.querySelector("h2")?.textContent).toBe(
+    "Couldn’t reach Lemmy"
+  );
+  const alert = dom.document.querySelector('[role="alert"]');
+  expect(alert?.parentElement?.querySelector('img[height="144"]')).toBeTruthy();
+  expect(
+    alert?.parentElement?.querySelector("button")?.classList.contains("btn-3d")
+  ).toBe(true);
+  expect(alert?.parentElement?.querySelector("a")).toBeNull();
+  expect(
+    dom.document
+      .querySelector('a[aria-label="Back to communities"]')
+      ?.getAttribute("href")
+  ).toBe("/communities");
   await click("Retry");
   expect(dom.document.body.textContent).toContain(
     "unavailable or hidden by your settings"
@@ -409,6 +423,11 @@ test("a failed page keeps navigation and retries the same cursor", async () => {
   });
   await click("Next");
   expect(dom.document.body.textContent).toContain("Couldn’t load page 2");
+  expect(
+    dom.document
+      .querySelector('[role="alert"]')
+      ?.parentElement?.querySelector('img[height="144"]')
+  ).toBeTruthy();
   expect(dom.document.body.textContent).not.toContain(post.title);
   await click("Retry");
   expect(requests.at(-1)).toContain("cursor=page2");

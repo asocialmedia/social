@@ -128,9 +128,11 @@ function LemmyReader({
   const fallback = result.loading ? (
     skeleton
   ) : (
-    <View className="flex-1 items-center justify-center">
+    <View
+      className="flex-1 items-center justify-center"
+      style={{ paddingBottom }}
+    >
       <FeedErrorState
-        compact
         message={
           result.error
             ? "Lemmy is unavailable right now."
