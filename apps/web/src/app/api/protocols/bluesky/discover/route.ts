@@ -560,6 +560,7 @@ export function GET(request: Request) {
           ...page.items,
           ...mastodon.filter(
             (post) =>
+              (query.get("clips") === "1" || post.media[0]?.type !== "video") &&
               !recentlyServed.has(post.id) &&
               Date.parse(post.createdAt) >= oldest
           ),

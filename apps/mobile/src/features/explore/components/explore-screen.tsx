@@ -1398,7 +1398,9 @@ function ExploreGustTile({
         <>
           {!posterReady && <LoadingGustTile overlay />}
           <Image
-            cachePolicy="memory-disk"
+            cachePolicy={
+              post.external?.source === "mastodon" ? "none" : "memory-disk"
+            }
             contentFit="cover"
             source={{ uri: imageUrl }}
             style={styles.gustImage}

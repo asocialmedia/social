@@ -41,12 +41,12 @@ import ExplicitContentGate from "@/components/posts/content/explicit-content-gat
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import ViewTracker from "@/components/posts/effects/view-counter";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { ExternalAuthorTooltip } from "@/components/protocols/external-author-tooltip";
 import {
   ExternalBookmarkButton,
   ExternalPostMenu,
 } from "@/components/protocols/external-post-controls";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { PostMeta } from "@/components/tags/post-meta";
 import { useVideoDelivery } from "@/lib/media/use-video-delivery";
 import { getPostAttachments } from "@/lib/posts/post-normalize";
@@ -523,17 +523,18 @@ export const GustCard: React.FC<GustCardProps> = ({
       (!post.explicitContent || explicitRevealed || sharedExplicitRevealed),
     videoMedia?.hasHls,
     playbackIntent,
-    sourceVideo?.url
+    external?.source === "mastodon" ? undefined : sourceVideo?.url
   );
 
   if (!videoMedia) {
     return null;
   }
 
-  const thumbUrl = external
-    ? sourceVideo?.thumbnailUrl
-    : getMediaProxyUrl(videoMedia);
-  const videoUrl = external ? undefined : getMediaVideoUrl(videoMedia.id);
+  const clip = external?.source === "mastodon" ? sourceVideo?.url : undefined;
+  const label = external?.source === "mastodon" ? "Mastodon" : "Bluesky";
+  const poster = clip ? `${clip}&poster=1` : sourceVideo?.thumbnailUrl;
+  const thumbUrl = external ? poster : getMediaProxyUrl(videoMedia);
+  const videoUrl = external ? clip : getMediaVideoUrl(videoMedia.id);
   const canFollow = Boolean(
     !external &&
     user &&
@@ -819,7 +820,7 @@ export const GustCard: React.FC<GustCardProps> = ({
                   {authorName}
                 </Link>
                 {external ? (
-                  <BlueskyIcon />
+                  <ExternalSourceIcon source={external.source} />
                 ) : (
                   <UserBadge
                     badge={post.user?.badge}
@@ -975,7 +976,7 @@ export const GustCard: React.FC<GustCardProps> = ({
               avatarUrl: external
                 ? external.author.avatarUrl
                 : post.user?.avatarUrl,
-              network: external ? "Bluesky" : "ASM",
+              network: external ? label : "ASM",
             }}
             externalPost={Boolean(external)}
             className="rail-3d-btn flex h-11! w-11! items-center justify-center rounded-full p-0 transition-transform hover:scale-105 active:scale-95"

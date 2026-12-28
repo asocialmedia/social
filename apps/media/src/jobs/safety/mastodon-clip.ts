@@ -1,0 +1,231 @@
+import { createHash } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+import { redis, cacheRedis, mediaSafetyInput } from "@asm/db";
+import { isPrivateOrReservedHost } from "@asm/protocols/contracts";
+import {
+  abortable,
+  mastodonAttachmentSource,
+  mastodonInventoryFor,
+  mastodonPostId,
+  mastodonMediaHost,
+  mastodonInstance,
+  mastodonAttachmentPath,
+} from "@asm/protocols/discovery";
+import { z } from "zod";
+
+import { extractVideoSamples } from "../../analyze/sources/video-samples";
+import {
+  probeMedia,
+  runFfmpeg,
+  enforceDecoderLimits,
+} from "../../pipeline/transcode/ffmpeg";
+
+const maximum = 4 * 1024 * 1024;
+export function clipOrigin(resource: string) {
+  const url = new URL(resource, "https://local.invalid");
+  const uri = mastodonPostId.parse(url.searchParams.get("uri"));
+  const revision = z.iso
+    .datetime({ offset: true })
+    .parse(url.searchParams.get("revision"));
+  if (resource !== mastodonAttachmentPath(uri, revision, 0)) {
+    throw new Error("Invalid clip path");
+  }
+  return mastodonInstance.parse(new URL(uri).hostname);
+}
+
+async function download(source: string) {
+  const target = new URL(source);
+  const host = target.hostname;
+  const signal = AbortSignal.timeout(8000);
+  const addresses = await abortable(lookup(host, { all: true }), signal);
+  const selected = addresses.find((item) => item.family === 4);
+  if (
+    !selected ||
+    addresses.some((item) => isPrivateOrReservedHost(item.address))
+  ) {
+    throw new Error("Invalid clip destination");
+  }
+  target.hostname = selected.address;
+  const response = await fetch(target, {
+    headers: { host, accept: "video/mp4" },
+    tls: { serverName: host },
+    proxy: false,
+    redirect: "error",
+    signal,
+  });
+  if (
+    response.status !== 200 ||
+    !response.body ||
+    response.headers.get("content-type")?.split(";")[0] !== "video/mp4" ||
+    Number(response.headers.get("content-length")) > maximum
+  ) {
+    await response.body?.cancel();
+    throw new Error("Unusable clip response");
+  }
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  try {
+    while (true) {
+      // oxlint-disable-next-line no-await-in-loop -- Enforce the decoded size limit while reading the body.
+      const next = await reader.read();
+      if (next.done) {
+        break;
+      }
+      size += next.value.byteLength;
+      if (size > maximum) {
+        throw new Error("Oversized clip");
+      }
+      parts.push(next.value);
+    }
+  } finally {
+    await reader.cancel();
+  }
+  return Buffer.concat(parts);
+}
+
+export async function transcodeClip(bytes: Buffer, directory: string) {
+  if (bytes.length > maximum || bytes.toString("ascii", 4, 8) !== "ftyp") {
+    throw new Error("Invalid video container");
+  }
+  const original = path.join(directory, "source.mp4");
+  const output = path.join(directory, "clip.mp4");
+  await writeFile(original, bytes);
+  const probe = await probeMedia(original);
+  enforceDecoderLimits(probe, {
+    maxDimension: 1920,
+    maxFps: 60,
+    maxBitrateKbps: 12_000,
+    maxVideoDurationSec: 30,
+  });
+  if (
+    !probe.video ||
+    probe.video.codec !== "h264" ||
+    !(probe.durationSec > 0) ||
+    !probe.video.fps
+  ) {
+    throw new Error("Unsupported video stream");
+  }
+  await runFfmpeg(
+    [
+      "-f",
+      "mov",
+      "-i",
+      original,
+      "-map",
+      "0:v:0",
+      "-map",
+      "0:a:0?",
+      "-map_metadata",
+      "-1",
+      "-map_chapters",
+      "-1",
+      "-t",
+      "30",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-pix_fmt",
+      "yuv420p",
+      "-vf",
+      "scale=720:720:force_original_aspect_ratio=decrease:force_divisible_by=2",
+      "-maxrate",
+      "800k",
+      "-bufsize",
+      "900k",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "96k",
+      "-movflags",
+      "+faststart",
+      output,
+    ],
+    25_000
+  );
+  const clip = await readFile(output);
+  if (!clip.length || clip.length > maximum) {
+    throw new Error("Clip exceeds playback limit");
+  }
+  const paths: string[] = [];
+  await extractVideoSamples(output, paths);
+  if (!paths[0]) {
+    throw new Error("Missing video samples");
+  }
+  return { clip, paths, poster: await readFile(paths[0]) };
+}
+
+export async function prepareClip(
+  input: ReturnType<typeof mediaSafetyInput>,
+  directory: string
+) {
+  const [resource] = input.images;
+  if (!resource?.startsWith("/api/protocols/mastodon/attachment?")) {
+    return;
+  }
+  if (
+    process.env.ASM_MASTODON_READS === "0" ||
+    input.images.length !== 1 ||
+    mediaSafetyInput(input.images, input.text).key !== input.key
+  ) {
+    throw new Error("Invalid video safety job");
+  }
+  const origin = clipOrigin(resource);
+  const inventory = mastodonInventoryFor(origin);
+  const current = () =>
+    redis.eval(
+      "if redis.call('EXISTS',KEYS[1])==1 then return redis.call('HGET',KEYS[2],ARGV[1]) end return nil",
+      2,
+      inventory,
+      `${inventory}:clips`,
+      resource
+    );
+  const source = mastodonAttachmentSource.parse(await current());
+  if (
+    !source.startsWith(`https://${mastodonMediaHost(origin)}/`) ||
+    !source.endsWith(".mp4")
+  ) {
+    throw new Error("Unverified video origin");
+  }
+  const admitted = await redis.eval(
+    "local n=redis.call('INCR',KEYS[1]) if n==1 then redis.call('EXPIRE',KEYS[1],60) end return n",
+    1,
+    "asm:mastodon:video:downloads"
+  );
+  if (Number(admitted) > 8) {
+    throw new Error("Clip budget reached");
+  }
+  const { clip, paths, poster } = await transcodeClip(
+    await download(source),
+    directory
+  );
+  return {
+    paths,
+    async publish() {
+      if ((await current()) !== source) {
+        throw new Error("Video revision expired");
+      }
+      const digest = createHash("sha256").update(clip).digest("hex");
+      const key = `${input.key}:clip`;
+      await cacheRedis
+        .multi()
+        .set(key, clip, "EX", 120)
+        .set(`${key}:poster`, poster, "EX", 120)
+        .set(
+          `${key}:manifest`,
+          JSON.stringify({
+            source,
+            digest,
+            poster: createHash("sha256").update(poster).digest("hex"),
+          }),
+          "EX",
+          120
+        )
+        .exec();
+    },
+  };
+}

@@ -13,7 +13,10 @@ import { BlueskyAiBadge } from "@/components/media/ai-generated-badge";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { BlueskyPostCard } from "@/components/protocols/bluesky-post-card";
 import { ExternalLikeButton } from "@/components/protocols/external-like-button";
-import { MastodonIcon } from "@/components/protocols/mastodon-icon";
+import {
+  ExternalSourceIcon,
+  MastodonIcon,
+} from "@/components/protocols/mastodon-icon";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
 import { SuggestedFollowButton } from "@/components/recommendations/suggested-follow-button";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
@@ -75,10 +78,14 @@ export function ExploreNetworkPost({
     "loading"
   );
   const [media] = post.media;
+  const poster =
+    media?.type === "video" && post.source === "mastodon"
+      ? `${media.url}&poster=1`
+      : media?.thumbnailUrl;
   const thumbnail =
     media?.type === "image"
       ? (media.thumbnailUrl ?? media.url)
-      : (media?.thumbnailUrl ?? post.externalLink?.thumbnailUrl);
+      : (poster ?? post.externalLink?.thumbnailUrl);
   const explicit = blueskyMediaIsExplicit(post);
   const href = gust
     ? `/gusts?id=${encodeURIComponent(post.id)}`
@@ -98,7 +105,7 @@ export function ExploreNetworkPost({
   ) {
     return null;
   }
-  if (post.source === "mastodon") {
+  if (post.source === "mastodon" && !gust) {
     return <BlueskyPostCard post={post} exposureFeed={exposureFeed} />;
   }
   return (
@@ -113,7 +120,7 @@ export function ExploreNetworkPost({
           "surface-3d group break-inside-avoid overflow-hidden rounded-2xl!",
           !gust && "mb-4"
         )}
-        data-source="bluesky"
+        data-source={post.source}
         data-post-id={post.id}
       >
         <Link className="block" href={href}>
@@ -158,7 +165,7 @@ export function ExploreNetworkPost({
                 />
               ) : null}
               <span className="chip-3d absolute top-2 left-2 flex items-center gap-1 rounded-full! px-2 py-1 text-[10px] font-semibold">
-                <BlueskyIcon className="size-3" />
+                <ExternalSourceIcon source={post.source} />
                 {gust ? "Gust" : "Bluesky"}
               </span>
             </div>
@@ -180,7 +187,7 @@ export function ExploreNetworkPost({
                   <span className="truncate">
                     {post.author.displayName || post.author.handle}
                   </span>
-                  <BlueskyIcon className="size-3 shrink-0" />
+                  <ExternalSourceIcon source={post.source} />
                 </span>
                 <span className="text-muted-foreground block truncate text-[11px]">
                   @{post.author.handle}

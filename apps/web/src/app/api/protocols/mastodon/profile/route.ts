@@ -1,4 +1,5 @@
 import {
+  filterExternalMediaSafety,
   externalBlockIds,
   externalTargetHidden,
   externalPostStates,
@@ -45,14 +46,23 @@ export function GET(request: Request) {
       return Response.json(result.author);
     }
     const ids = result.items.map((item) => item.id);
-    const [hidden, states] = await Promise.all([
+    const [hidden, states, clips] = await Promise.all([
       hiddenExternalTargets(ids),
       externalPostStates(ids, viewer),
+      filterExternalMediaSafety(
+        result.items.filter((item) => item.media[0]?.type === "video"),
+        { enqueue: false, feed: true }
+      ),
     ]);
     return Response.json({
       cursor: result.cursor ?? null,
       items: result.items
-        .filter((item) => !hidden.has(item.id))
+        .filter(
+          (item) =>
+            !hidden.has(item.id) &&
+            (item.media[0]?.type !== "video" ||
+              clips.some((clip) => clip.id === item.id))
+        )
         .map((item) => ({ ...item, asm: states.get(item.id) })),
     });
   });

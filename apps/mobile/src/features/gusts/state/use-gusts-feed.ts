@@ -349,9 +349,11 @@ export function useGustsFeed(options: {
   const selectedSource = useFeedSourceStore((state) => state.source);
   const source = gustFeedSource(selectedSource, options.initialId);
   const exclusions = useExternalExclusions(network.viewer);
-  const externalId = options.initialId?.startsWith("at://")
-    ? options.initialId
-    : null;
+  const externalId =
+    options.initialId &&
+    (source === "mastodon" || options.initialId.startsWith("at://"))
+      ? options.initialId
+      : null;
   const asm = useAsmGustsFeed({
     ...options,
     enabled: options.enabled && !externalId && includesNativeSource(source),
@@ -483,7 +485,14 @@ export function useGustsFeed(options: {
       hasNextPage: remote.hasMore,
       isFetching: remote.status === "loading" || remote.loadingMore,
       isFetchingNextPage: remote.loadingMore,
-      label: "Bluesky",
+      label: (
+        {
+          asm: "ASM",
+          all: "External",
+          bluesky: "Bluesky",
+          mastodon: "Mastodon",
+        } as const
+      )[source],
       pageError: remotePageError,
     },
   ];

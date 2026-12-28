@@ -144,7 +144,7 @@ export const mastodonAttachmentSource = z
   .string()
   .max(512)
   .regex(
-    /^https:\/\/(?:files\.(?:mastodon\.social|mastodon\.online|fosstodon\.org)|media\.mastodon\.de)\/media_attachments\/files\/(?:\d{3}\/){3,8}original\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/u
+    /^https:\/\/(?:files\.(?:mastodon\.social|mastodon\.online|fosstodon\.org)|media\.mastodon\.de)\/media_attachments\/files\/(?:\d{3}\/){3,8}original\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|mp4)$/u
   );
 export function mastodonAttachmentPath(
   uri: string,
@@ -224,7 +224,7 @@ export const mastodonPostSchema = z
     media: z
       .array(
         z.strictObject({
-          type: z.literal("image"),
+          type: z.enum(["image", "video"]),
           url: z.string().max(512),
           alt: z.string().max(2000),
           width: z.number().int().positive().max(16_000),
@@ -259,6 +259,7 @@ export const mastodonPostSchema = z
       (post.text.length > 0 || post.media.length > 0) &&
       post.media.every(
         (image, index) =>
+          (image.type !== "video" || post.media.length === 1) &&
           image.url === mastodonAttachmentPath(post.id, post.revision, index)
       ) &&
       post.segments[0]?.text === post.text

@@ -369,3 +369,62 @@ test("batch hydration keeps only requested public originals and respects withdra
     await redis.del(denied, `${key}:revision:123`, `${key}:budget`);
   }
 });
+
+test("a verified clip is bound to its revision and removed with the next snapshot", async () => {
+  const key = `${mastodonInventoryKey}:clips`;
+  const url =
+    "https://files.mastodon.social/media_attachments/files/111/222/333/original/film.mp4";
+  const video = {
+    type: "video",
+    url,
+    id: "111222333",
+    remote_url: null,
+    description: "Birds",
+    meta: { original: { width: 320, height: 480 } },
+  };
+  const status = { ...mastodonFixture, media_attachments: [video] };
+  const post = normalizeMastodonStatus(status, Date.now());
+  const resource = post?.media[0]?.url;
+  expect(post?.media[0]?.type).toBe("video");
+  if (!post || !resource) {
+    throw new Error("No clip fixture");
+  }
+  expect(
+    normalizeMastodonStatus(
+      { ...status, media_attachments: [video, video] },
+      Date.now()
+    )
+  ).toBeNull();
+  expect(
+    normalizeMastodonStatus(
+      { ...status, media_attachments: [{ ...video, type: "image" }] },
+      Date.now()
+    )
+  ).toBeNull();
+  const { signal } = new AbortController();
+  await redis.del(lease, pause, ...fenceKeys(post));
+  try {
+    const refresh = createMastodonRefresh(
+      redis,
+      signal,
+      () => {},
+      () =>
+        mastodonCandidates(signal, () =>
+          Promise.resolve(Response.json([status]))
+        )
+    );
+    await refresh();
+    expect(await redis.hget(key, resource)).toBe(url);
+    expect(await redis.get(mastodonInventoryKey)).not.toContain(url);
+    await redis.del(lease);
+    await createMastodonRefresh(
+      redis,
+      signal,
+      () => {},
+      () => Promise.resolve({ items: [], failed: 0, backoff: 0 })
+    )();
+    expect(await redis.exists(key)).toBe(0);
+  } finally {
+    await redis.del(key, lease, pause, mastodonInventoryKey);
+  }
+});

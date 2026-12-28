@@ -1,5 +1,6 @@
 import {
   externalBlockIds,
+  filterExternalMediaSafety,
   externalTargetHidden,
   externalComments,
   externalPostStates,
@@ -67,6 +68,15 @@ export function GET(request: Request) {
     }
     const states = await externalPostStates([uri], viewer);
     const post = { ...detail.post, asm: states.get(uri) };
+    if (post.media[0]?.type === "video") {
+      const clips = await filterExternalMediaSafety([post], {
+        feed: true,
+        enqueue: false,
+      });
+      if (!clips.length) {
+        post.media = [];
+      }
+    }
     if (kind === "post") {
       return Response.json({ post });
     }

@@ -553,6 +553,7 @@ export async function readDiscoveryPage(options: {
         }
         if (options.federated || options.mastodonOnly) {
           query.set("federated", "1");
+          query.set("clips", "1");
         }
       }
       if (options.content) {

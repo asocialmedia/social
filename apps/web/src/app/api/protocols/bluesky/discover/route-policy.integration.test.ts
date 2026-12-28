@@ -24,6 +24,7 @@ import {
   discoveryTopicsSchema,
   feedAuthorityKeys,
   matchesAvoidedTopic,
+  mastodonAttachmentPath,
   mastodonInventoryKey,
   mastodonPostSchema,
 } from "@asm/protocols/discovery";
@@ -1438,4 +1439,44 @@ test("Scoped search and hashtags find live Mastodon identities and drop withdraw
   await redis.del(mastodonInventoryKey);
   const withdrawn = await search(searchRequest(`q=software&${flags}`));
   expect(await withdrawn.json()).toMatchObject({ posts: [], profiles: [] });
+});
+
+test("Gusts only returns a reviewed Mastodon clip for a capable client and an exact revision", async () => {
+  const entry = federated("filmer", "Software profiling workflow");
+  const item = mastodonPostSchema.parse({
+    ...entry,
+    media: [
+      {
+        url: mastodonAttachmentPath(entry.id, entry.revision, 0),
+        type: "video",
+        height: 480,
+        width: 320,
+        alt: "Demo",
+      },
+    ],
+  });
+  const query = "mode=latest&mixed=1&federated=1&source=mastodon&content=video";
+  keys.add(mastodonInventoryKey);
+  trackedSafety.add(externalMediaSafetyInput(item).key);
+  await redis.set(mastodonInventoryKey, JSON.stringify([item]), "EX", 60);
+  const unknown = await getMixedDiscovery(`${query}&clips=1`);
+  expect(unknown.items).toEqual([]);
+  await markSafe(item);
+  const legacy = await getMixedDiscovery(query);
+  expect(legacy.items).toEqual([]);
+  const reviewed = await getMixedDiscovery(`${query}&clips=1`);
+  expect(reviewed.items.map((row) => row.id)).toEqual([item.id]);
+  const edited = new Date(Date.parse(item.revision) + 1).toISOString();
+  const update = {
+    ...item,
+    revision: edited,
+    media: item.media.map((asset) => ({
+      ...asset,
+      url: mastodonAttachmentPath(item.id, edited, 0),
+    })),
+  };
+  trackedSafety.add(externalMediaSafetyInput(update).key);
+  await redis.set(mastodonInventoryKey, JSON.stringify([update]), "EX", 60);
+  const next = await getMixedDiscovery(`${query}&clips=1`);
+  expect(next.items).toEqual([]);
 });

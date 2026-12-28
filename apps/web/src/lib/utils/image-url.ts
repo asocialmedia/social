@@ -126,6 +126,12 @@ export function getMediaProxyUrl(media: {
     media.id.startsWith("https://") ||
     media.id.startsWith("/api/protocols/mastodon/attachment?")
   ) {
+    if (
+      media.type === "VIDEO" &&
+      media.id.startsWith("/api/protocols/mastodon/attachment?")
+    ) {
+      return `${media.id}&poster=1`;
+    }
     return media.thumbnailKey ?? media.id;
   }
   if (media.type === "VIDEO") {

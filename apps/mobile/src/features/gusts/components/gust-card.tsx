@@ -53,8 +53,8 @@ import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { subscribeEddieCreated } from "@/features/eddies/lib/eddie-events";
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ExternalLikeAction } from "@/features/feed/components/external-like-action";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
 import {
   isExplicitRevealed,
@@ -188,7 +188,9 @@ export function GustCard({
   const toggleMuted = useGustMuteStore((state) => state.toggleMuted);
   const caching = useOfflinePreferences((s) => s.videos);
   const videoSource =
-    source && caching ? { uri: source, useCaching: true } : source;
+    source && caching && post.external?.source !== "mastodon"
+      ? { uri: source, useCaching: true }
+      : source;
   const player = useVideoPlayer(videoSource, (created) => {
     // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
     created.loop = true;
@@ -868,7 +870,9 @@ export function GustCard({
                     <Text numberOfLines={1} style={styles.name}>
                       {name}
                     </Text>
-                    {post.external ? <BlueskyIcon /> : null}
+                    {post.external ? (
+                      <ExternalSourceIcon source={post.external.source} />
+                    ) : null}
                     <UserBadge
                       badge={user?.badge ?? null}
                       badges={user?.badges ?? null}

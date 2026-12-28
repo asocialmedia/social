@@ -12,6 +12,9 @@ export function mediaVariantUrl(
   mediaId: string,
   variant: string
 ): string {
+  if (mediaId.startsWith("/api/protocols/mastodon/attachment?")) {
+    return new URL(mediaId, apiBase).href;
+  }
   if (mediaId.startsWith("https://")) {
     return mediaId;
   }
@@ -34,7 +37,10 @@ export function mediaImageUrl(
   pixelWidth = 1200
 ): string {
   if (media.id.startsWith("/api/protocols/mastodon/attachment?")) {
-    return new URL(media.id, apiBase).href;
+    return new URL(
+      media.type === "VIDEO" ? `${media.id}&poster=1` : media.id,
+      apiBase
+    ).href;
   }
   if (media.id.startsWith("https://")) {
     return media.id;
@@ -55,7 +61,10 @@ export function mediaGridImageUrl(
   pixelWidth = 800
 ): string {
   if (media.id.startsWith("/api/protocols/mastodon/attachment?")) {
-    return new URL(media.id, apiBase).href;
+    return new URL(
+      media.type === "VIDEO" ? `${media.id}&poster=1` : media.id,
+      apiBase
+    ).href;
   }
   if (media.id.startsWith("https://")) {
     return media.thumbnailKey ?? media.id;
@@ -75,6 +84,9 @@ export function mediaPosterUrl(
   mediaId: string,
   thumbnail?: string | null
 ): string {
+  if (mediaId.startsWith("/api/protocols/mastodon/attachment?")) {
+    return new URL(`${mediaId}&poster=1`, apiBase).href;
+  }
   if (mediaId.startsWith("https://")) {
     return thumbnail ?? mediaId;
   }

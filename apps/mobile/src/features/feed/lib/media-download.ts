@@ -17,8 +17,8 @@ export function mediaDownloadDescriptor(
         throw new Error("Missing attachment");
       }
       return {
-        fileName: "mastodon.jpg",
-        mimeType: "image/jpeg",
+        fileName: media.type === "VIDEO" ? "mastodon.mp4" : "mastodon.jpg",
+        mimeType: media.type === "VIDEO" ? "video/mp4" : "image/jpeg",
         url: new URL(media.id, base).href,
       };
     }

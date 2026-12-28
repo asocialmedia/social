@@ -3,6 +3,7 @@ import type { GustsPage, PostData } from "@asm/db";
 import {
   includesNativeSource,
   externalSelection,
+  mastodonPostId,
   filterExternalRecommendations,
 } from "@asm/protocols/discovery";
 import {
@@ -188,7 +189,12 @@ const GustStream = ({
   const pathname = usePathname();
   const router = useRouter();
   const initialPostId = searchParams.get("id");
-  const externalId = initialPostId?.startsWith("at://") ? initialPostId : "";
+  const externalId =
+    initialPostId &&
+    (initialPostId.startsWith("at://") ||
+      mastodonPostId.safeParse(initialPostId).success)
+      ? initialPostId
+      : "";
   const deepLink = useExternalPost(externalId);
   const { user } = useSession();
   const oppositeSeen = useFeedExposures(user?.id ?? "guest", "gusts", gustTab);
@@ -1119,7 +1125,14 @@ const GustStream = ({
       },
       hasError: includeExternal && externalFeed.isError,
       isFetching: externalFeed.isFetching,
-      label: "Bluesky",
+      label: (
+        {
+          asm: "ASM",
+          all: "External",
+          bluesky: "Bluesky",
+          mastodon: "Mastodon",
+        } as const
+      )[source],
     },
   ];
   const renderContent = () => {

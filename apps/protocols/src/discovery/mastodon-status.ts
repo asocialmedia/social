@@ -40,7 +40,7 @@ const accountSchema = z.object({
   limited: z.literal(false).optional(),
 });
 const attachment = z.object({
-  type: z.literal("image"),
+  type: z.enum(["image", "video"]),
   id: mastodonLocalId,
   url: mastodonAttachmentSource,
   description: z.string().max(2000).nullable(),
@@ -261,9 +261,11 @@ export function normalizeMastodonStatus(
   const { text, links } = richText(row.content);
   if (
     (!text && row.content.trim()) ||
-    (surface === "discovery" && row.media_attachments.length) ||
+    (surface === "discovery" &&
+      row.media_attachments.some((asset) => asset.type === "image")) ||
     row.media_attachments.some(
       (image) =>
+        (image.type === "video") !== image.url.endsWith(".mp4") ||
         !image.url.startsWith(`https://${mastodonMediaHost(instance)}/`) ||
         new URL(image.url).pathname.split("/").slice(3, -2).join("") !==
           image.id
@@ -301,7 +303,7 @@ export function normalizeMastodonStatus(
     languages: row.language ? [row.language] : [],
     tags: row.tags.map((tag) => tag.name),
     media: row.media_attachments.map((image, index) => ({
-      type: "image",
+      type: image.type,
       url: mastodonAttachmentPath(row.uri, revision, index),
       alt: image.description ?? "",
       width: image.meta.original.width,

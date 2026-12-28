@@ -12,7 +12,10 @@ import { z } from "zod";
 import { mastodonUrl, fetchMastodon } from "../reader/mastodon-read";
 import type { MastodonRead } from "../reader/mastodon-read";
 import { acceptRevision, fenceKeys, revisionArgs } from "./mastodon-fences";
-import { normalizeMastodonStatus } from "./mastodon-status";
+import {
+  normalizeMastodonStatus,
+  mastodonAttachmentSources,
+} from "./mastodon-status";
 
 const tag = z.object({ name: z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u) });
 
@@ -128,6 +131,7 @@ export async function mastodonCandidates(
   const batches = [selectedPosts.slice(0, 20), selectedPosts.slice(20)].filter(
     (group) => group.length
   );
+  const clips = new Map<string, string>();
   const verified = new Map<string, ExternalPost>();
   const checks = await Promise.allSettled(
     (backoff || signal.aborted ? [] : batches).map(async (group) => {
@@ -148,6 +152,13 @@ export async function mastodonCandidates(
         const prior = verified.get(post.id) ?? posts.get(post.id);
         if (prior && Date.parse(post.revision) >= Date.parse(prior.revision)) {
           verified.set(post.id, post);
+          const [media] = post.media;
+          if (media?.type === "video") {
+            const [url] = mastodonAttachmentSources(row);
+            if (url) {
+              clips.set(media.url, url);
+            }
+          }
         }
       }
     })
@@ -156,6 +167,7 @@ export async function mastodonCandidates(
     checks.length === batches.length &&
     checks.every((check) => check.status === "fulfilled");
   return {
+    ...(clips.size ? { clips } : {}),
     ...(cursor && complete ? { cursor } : {}),
     backoff,
     items: selectedPosts.flatMap((post) => verified.get(post.id) ?? []),
@@ -200,11 +212,18 @@ export function createMastodonRefresh(
         instance === "fosstodon.org"
           ? mastodonLocalId.safeParse(await redis.get(cursorKey)).data
           : undefined;
-      const { items, failed, backoff, cursor } = await read(signal, since);
+      const { items, failed, backoff, cursor, clips } = await read(
+        signal,
+        since
+      );
       // Cancellation vetoes publication, but the current owner still owes the server its pause.
       const cancelled = signal.aborted;
       const eligible = cancelled ? [] : items;
       const keys = eligible.flatMap(fenceKeys);
+      const videos = eligible.map((post) => {
+        const [media] = post.media;
+        return media?.type === "video" ? (clips?.get(media.url) ?? "") : "";
+      });
       const args = eligible.flatMap((post) => [
         ...revisionArgs(post),
         JSON.stringify(post),
@@ -217,25 +236,37 @@ if tonumber(ARGV[2])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber
 if tonumber(ARGV[2])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[2])>0 then redis.call('SET',KEYS[5],'1','PX',ARGV[2]) end
 if ARGV[3]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[5] then return -1 end
 local rows={}
-for i=6,#KEYS,3 do
- if accept(i,ARGV[i],ARGV[i+1]) then table.insert(rows,ARGV[i+2]) end
+local videos=cjson.decode(ARGV[#ARGV])
+redis.call('DEL',KEYS[6])
+for i=7,#KEYS,3 do
+ if accept(i,ARGV[i-1],ARGV[i]) then
+  table.insert(rows,ARGV[i+1])
+  local url=videos[1+(i-7)/3]
+  if url and url~='' then
+   local post=cjson.decode(ARGV[i+1])
+   redis.call('HSET',KEYS[6],post.media[1].url,url)
+  end
+ end
 end
+redis.call('EXPIRE',KEYS[6],90)
 if ARGV[4]~='' then redis.call('SET',KEYS[3],ARGV[4],'EX',3600) end
 redis.call('SET',KEYS[2],'['..table.concat(rows,',')..']','EX',90)
 return #rows+1`,
-        5 + keys.length,
+        6 + keys.length,
         leaseKey,
         inventory,
         cursorKey,
         `${inventory}:generation`,
         `${inventory}:pause`,
+        `${inventory}:clips`,
         ...keys,
         owner,
         backoff,
         cancelled ? "cancelled" : "publish",
         cursor ?? "",
         generation,
-        ...args
+        ...args,
+        JSON.stringify(videos)
       );
       if (typeof count === "number" && count > 0) {
         report(count - 1, failed);

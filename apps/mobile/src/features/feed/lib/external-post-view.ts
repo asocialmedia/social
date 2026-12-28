@@ -142,7 +142,7 @@ export function externalPostView(post: ExternalPost): FeedPost {
         ? { aiGenerated: true, aiGeneratedSource: "bluesky-label" as const }
         : {}),
       altText: media.alt,
-      hasHls: media.type === "video",
+      hasHls: media.type === "video" && post.source === "bluesky",
       height: media.height,
       id: media.url,
       thumbnailKey: media.thumbnailUrl,

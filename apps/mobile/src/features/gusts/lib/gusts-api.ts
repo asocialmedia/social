@@ -1,3 +1,5 @@
+import { mastodonPostId } from "@asm/protocols/discovery";
+
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import { FeedApiError } from "@/features/feed/lib/feed-api";
 import type { FeedPost, PostsPage } from "@/features/feed/lib/feed-types";
@@ -21,6 +23,9 @@ export function gustFeedSource(
 ): "all" | "asm" | "bluesky" | "mastodon" {
   if (!initialId) {
     return selected;
+  }
+  if (mastodonPostId.safeParse(initialId).success) {
+    return "mastodon";
   }
   return initialId.startsWith("at://") ? "bluesky" : "asm";
 }
@@ -278,6 +283,9 @@ export function gustVideoUrl(
   mediaId: string,
   hasHls = false
 ): string {
+  if (mediaId.startsWith("/api/protocols/mastodon/attachment?")) {
+    return new URL(mediaId, apiBase).href;
+  }
   if (mediaId.startsWith("https://")) {
     return mediaId;
   }

@@ -61,6 +61,11 @@ export function GET(request: Request) {
     );
     const items = visible.filter(
       (post) =>
+        (query.get("content") !== "video" ||
+          post.media.some((asset) => asset.type === "video")) &&
+        (post.source !== "mastodon" ||
+          post.media[0]?.type !== "video" ||
+          query.get("clips") === "1") &&
         !hidden.has(post.id) &&
         !hidden.has(post.author.id) &&
         !policy.suppressed.has(post.id) &&
