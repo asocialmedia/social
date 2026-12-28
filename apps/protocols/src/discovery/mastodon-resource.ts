@@ -2,6 +2,7 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import type { MastodonInstance } from "@asm/protocols/discovery";
 import {
   mastodonResourceQuery,
+  mastodonPostId,
   mastodonInstance,
   mastodonInventoryFor,
   mastodonLocalId,
@@ -164,6 +165,42 @@ return 1`,
             accepted.set(id, post);
           }
         }
+        // A batch can omit deleted, limited or temporarily inaccessible objects.
+        // Quarantine known references immediately, then confirm one miss per read.
+        const recent = await redis.eval(
+          "return redis.call('ZRANGE',KEYS[1],0,239)",
+          1,
+          `${inventory}:recent`
+        );
+        const missing = Array.isArray(recent)
+          ? recent.flatMap((value) => {
+              const uri = mastodonPostId.safeParse(value).data;
+              const id = uri?.split("/").at(-1);
+              return uri &&
+                id &&
+                new URL(uri).hostname === instance &&
+                ids.includes(id) &&
+                !accepted.has(id)
+                ? [{ uri, id }]
+                : [];
+            })
+          : [];
+        await Promise.all(
+          missing.map(({ uri }) =>
+            restrictMastodonTarget(redis, inventory, uri, false, true)
+          )
+        );
+        const [first] = missing;
+        if (first && !signal.aborted) {
+          try {
+            const direct = await read({ kind: "status", id: first.id });
+            if (direct === null) {
+              await restrictMastodonTarget(redis, inventory, first.uri);
+            }
+          } catch {
+            // Keep a temporary denial on an ambiguous outage or rate limit.
+          }
+        }
         const items = await currentMastodonPosts(redis, [...accepted.values()]);
         return { items, partial: items.length !== ids.length };
       }
@@ -241,7 +278,13 @@ return 1`,
             .object({ uri: z.literal(query.uri), id: z.literal(id) })
             .safeParse(raw).success
         ) {
-          await restrictMastodonTarget(redis, inventory, query.uri);
+          await restrictMastodonTarget(
+            redis,
+            inventory,
+            query.uri,
+            false,
+            raw !== null
+          );
         }
         return { post: null, items: [] };
       }
@@ -408,4 +451,51 @@ async function verifyRemoteReplies(
       })
   );
   return { verified, partial: reads.some((r) => r.status === "rejected") };
+}
+
+// A bounded sweep shares the reader's budgets, eligibility checks and cooldowns.
+// Rotate only reference IDs. No post content survives discovery expiry.
+export function mastodonReconciliation(
+  store: Parameters<typeof createMastodonResource>[0],
+  request: Parameters<typeof createMastodonResource>[1],
+  instance: MastodonInstance
+) {
+  const resource = createMastodonResource(store, request);
+  const inventory = mastodonInventoryFor(instance);
+  return async (signal: AbortSignal, owner: string) => {
+    const due = await store.eval(
+      `
+ if redis.call('GET',KEYS[1])~=ARGV[1] then return {} end
+ local refs=redis.call('ZRANGEBYSCORE',KEYS[2],'-inf',ARGV[2],'LIMIT',0,12)
+ for _,uri in ipairs(refs) do redis.call('ZADD',KEYS[2],ARGV[3],uri) end
+ return refs`,
+      2,
+      `${inventory}:lease`,
+      `${inventory}:recent`,
+      owner,
+      Date.now() - 55_000,
+      Date.now()
+    );
+    if (!Array.isArray(due) || !due.length) {
+      return;
+    }
+    const ids = due.flatMap((value) => {
+      const uri = mastodonPostId.safeParse(value).data;
+      const id = uri?.split("/").at(-1);
+      return uri && id && new URL(uri).hostname === instance ? [id] : [];
+    });
+    if (!ids.length) {
+      return;
+    }
+    const params = new URLSearchParams({
+      kind: "batch",
+      instance,
+      ids: ids.join(","),
+    });
+    await resource(
+      new Request(`http://localhost/v1/mastodon?${params}`, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
+      })
+    );
+  };
 }

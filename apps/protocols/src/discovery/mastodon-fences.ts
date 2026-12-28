@@ -28,6 +28,12 @@ export function fenceKeys(post: ExternalPost) {
 // Each triple of keys is in the inventory hash slot. Only timestamps and
 // denial flags outlive the snapshot. Edited revisions cover the feed horizon.
 export const acceptRevision = `
+local function remember(key,uri,at)
+ local index=key..':recent'
+ redis.call('ZADD',index,at,uri)
+ redis.call('ZREMRANGEBYRANK',index,0,-241)
+ redis.call('EXPIRE',index,3600)
+end
 local function accept(offset,revision,ttl)
  if redis.call('EXISTS',KEYS[offset],KEYS[offset+2])>0 then return false end
  local previous = tonumber(redis.call('GET',KEYS[offset+1]) or '0')
@@ -66,6 +72,7 @@ for i=1,#KEYS,5 do
  local allowed=accept(i,ARGV[j],ARGV[j+1])
  if allowed then
   local key=KEYS[i+3]
+  remember(key,ARGV[j+2],ARGV[#ARGV])
   if snapshots[key]==nil then
    local data=redis.call('GET',key)
    snapshots[key]={}
@@ -76,7 +83,7 @@ for i=1,#KEYS,5 do
   local old=snapshots[key][ARGV[j+2]]
   if old and old~=ARGV[j+3] then
    redis.call('INCR',KEYS[i+4])
-   redis.call('DEL',key)
+   redis.call('DEL',key,key..':clips')
    snapshots[key]={}
   end
  end
@@ -85,7 +92,8 @@ end
 return result`,
     keys.length,
     ...keys,
-    ...posts.flatMap((post) => [...revisionArgs(post), post.id, post.revision])
+    ...posts.flatMap((post) => [...revisionArgs(post), post.id, post.revision]),
+    Date.now()
   );
   if (!Array.isArray(accepted) || accepted.length !== posts.length) {
     throw new Error("Invalid revision check");
@@ -97,7 +105,8 @@ export async function restrictMastodonTarget(
   store: Store,
   inventory: string,
   target: string,
-  actor = false
+  actor = false,
+  temporary = false
 ) {
   const id = target.split("/").at(-1);
   await store.eval(
@@ -109,7 +118,10 @@ if snapshot then
   if row.id==ARGV[1] or (row.author and row.author.id==ARGV[1]) then found=true break end
  end
 end
-if ARGV[2]=='post' and (found or redis.call('EXISTS',KEYS[4])==1) then
+local recent=KEYS[2]..':recent'
+local known=redis.call('ZSCORE',recent,ARGV[1])
+if ARGV[2]=='post' and (found or known or redis.call('EXISTS',KEYS[4])==1) then
+ redis.call('ZREM',recent,ARGV[1])
  redis.call('SET',KEYS[3],'1')
  redis.call('DEL',KEYS[4])
 else
@@ -117,7 +129,7 @@ else
 end
 if found then
  redis.call('INCR',KEYS[1])
- redis.call('DEL',KEYS[2])
+ redis.call('DEL',KEYS[2],KEYS[2]..':clips')
 end
 return 1`,
     4,
@@ -128,6 +140,6 @@ return 1`,
       : `${inventory}:withdrawn:${id}`,
     `${inventory}:revision:${id}`,
     target,
-    actor ? "actor" : "post"
+    actor || temporary ? "temporary" : "post"
   );
 }

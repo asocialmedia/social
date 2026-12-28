@@ -195,7 +195,8 @@ export function createMastodonRefresh(
     signal: AbortSignal,
     since?: string
   ) => ReturnType<typeof mastodonCandidates>,
-  instance: MastodonInstance = "mastodon.social"
+  instance: MastodonInstance = "mastodon.social",
+  reconcile?: (signal: AbortSignal, owner: string) => Promise<void>
 ) {
   const inventory = mastodonInventoryFor(instance);
   const leaseKey = `${inventory}:lease`;
@@ -214,6 +215,12 @@ export function createMastodonRefresh(
       const signal = AbortSignal.any([shutdown, AbortSignal.timeout(8000)]);
       if (await redis.get(`${inventory}:pause`)) {
         return;
+      }
+      if (reconcile) {
+        await reconcile(signal, owner);
+        if (signal.aborted || (await redis.get(`${inventory}:pause`))) {
+          return;
+        }
       }
       const generation = (await redis.get(`${inventory}:generation`)) ?? "0";
       const since =
@@ -244,14 +251,15 @@ if tonumber(ARGV[2])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber
 if tonumber(ARGV[2])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[2])>0 then redis.call('SET',KEYS[5],'1','PX',ARGV[2]) end
 if ARGV[3]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[5] then return -1 end
 local rows={}
-local videos=cjson.decode(ARGV[#ARGV])
+local videos=cjson.decode(ARGV[#ARGV-1])
 redis.call('DEL',KEYS[6])
 for i=7,#KEYS,3 do
  if accept(i,ARGV[i-1],ARGV[i]) then
   table.insert(rows,ARGV[i+1])
+  local post=cjson.decode(ARGV[i+1])
+  remember(KEYS[2],post.id,ARGV[#ARGV])
   local url=videos[1+(i-7)/3]
   if url and url~='' then
-   local post=cjson.decode(ARGV[i+1])
    redis.call('HSET',KEYS[6],post.media[1].url,url)
   end
  end
@@ -274,7 +282,8 @@ return #rows+1`,
         cursor ?? "",
         generation,
         ...args,
-        JSON.stringify(videos)
+        JSON.stringify(videos),
+        Date.now()
       );
       if (typeof count === "number" && count > 0) {
         report(count - 1, failed);

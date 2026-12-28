@@ -458,6 +458,8 @@ export async function startProtocols() {
       await import("@asm/protocols/discovery");
     const { createMastodonRefresh, mastodonCandidates } =
       await import("./discovery/mastodon-inventory");
+    const { mastodonReconciliation } =
+      await import("./discovery/mastodon-resource");
     let mastodonActiveUntil = 0;
     const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) =>
       createMastodonRefresh(
@@ -471,7 +473,8 @@ export async function startProtocols() {
         },
         (signal, since) =>
           mastodonCandidates(signal, pool?.fetch, instance, since),
-        instance
+        instance,
+        pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
       )
     );
     const refreshMastodon = () =>

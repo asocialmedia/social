@@ -17,7 +17,10 @@ import {
   createMastodonRefresh,
   mastodonCandidates,
 } from "./mastodon-inventory";
-import { createMastodonResource } from "./mastodon-resource";
+import {
+  mastodonReconciliation,
+  createMastodonResource,
+} from "./mastodon-resource";
 import { normalizeMastodonStatus } from "./mastodon-status";
 
 if (process.env.ASM_TEST_CONTAINERS !== "1" || !process.env.REDIS_URL) {
@@ -426,5 +429,61 @@ test("a verified clip is bound to its revision and removed with the next snapsho
     expect(await redis.exists(key)).toBe(0);
   } finally {
     await redis.del(key, lease, pause, mastodonInventoryKey);
+  }
+});
+
+test("missed withdrawals reconcile outside trends and evict clip pointers without tombstoning outages", async () => {
+  const key = mastodonInventoryKey;
+  const post = normalizeMastodonStatus(batchRow("820429"), Date.now());
+  if (!post) {
+    throw new Error("Invalid fixture");
+  }
+  const recent = `${key}:recent`;
+  const clips = `${key}:clips`;
+  const cleanup = [
+    key,
+    lease,
+    pause,
+    recent,
+    clips,
+    ...fenceKeys(post),
+    `${key}:budget`,
+    `${key}:generation`,
+  ];
+  const { signal } = new AbortController();
+  let code = 503;
+  let reads = 0;
+  const sweep = mastodonReconciliation(
+    redis,
+    (url) => {
+      reads += 1;
+      return Promise.resolve(
+        url.includes("statuses?")
+          ? Response.json([])
+          : new Response(null, { status: code })
+      );
+    },
+    "mastodon.social"
+  );
+  try {
+    await redis.del(...cleanup);
+    await redis.set(lease, "new");
+    await redis.set(key, JSON.stringify([post]));
+    await redis.hset(clips, "a", "b");
+    await redis.zadd(recent, 0, post.id);
+    await sweep(signal, "stale");
+    expect(reads).toBe(0);
+    await sweep(signal, "new");
+    expect(reads).toBe(2);
+    expect(await redis.exists(key, clips)).toBe(0);
+    expect(await redis.ttl(fenceKeys(post)[0])).toBeGreaterThan(0);
+    await redis.zadd(recent, 0, post.id);
+    code = 410;
+    await sweep(signal, "new");
+    expect(await redis.ttl(fenceKeys(post)[0])).toBe(-1);
+    expect(await redis.zcard(recent)).toBe(0);
+    expect(await currentMastodonPosts(redis, [post])).toEqual([]);
+  } finally {
+    await redis.del(...cleanup);
   }
 });
