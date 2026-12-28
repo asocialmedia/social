@@ -576,37 +576,42 @@ test("confirmed votes survive remounting an external discussion row", async () =
   }
 });
 
-test("a Mastodon profile drops offline content and ignores a superseded reader after reconnect", async () => {
-  const { useProtocolResource, invalidateProtocolResources } =
-    await import("./use-protocol-resource");
-  const key = "mastodon-profile:reader:https://mastodon.social/users/demo";
-  const stale = Promise.withResolvers<string>();
-  const read = mock(() => Promise.resolve("current"));
-  read.mockImplementationOnce(() => stale.promise);
-  function Probe({ online }: { online: boolean }) {
-    const result = useProtocolResource(key, read, online);
-    return <span>{result.data ?? "unavailable"}</span>;
+test.each([
+  "mastodon-profile:reader:https://mastodon.social/users/demo",
+  "lemmy:reader:scope:false:/api/protocols/lemmy",
+])(
+  "%s drops offline content and ignores a superseded reader after reconnect",
+  async (key) => {
+    const { useProtocolResource, invalidateProtocolResources } =
+      await import("./use-protocol-resource");
+    const stale = Promise.withResolvers<string>();
+    const read = mock(() => Promise.resolve("current"));
+    read.mockImplementationOnce(() => stale.promise);
+    function Probe({ online }: { online: boolean }) {
+      const result = useProtocolResource(key, read, online);
+      return <span>{result.data ?? "unavailable"}</span>;
+    }
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(() => root.render(<Probe online />));
+      await act(() => root.render(<Probe online={false} />));
+      await act(() => root.render(<Probe online />));
+      expect(host.textContent).toBe("current");
+      await act(async () => {
+        stale.resolve("withdrawn");
+        await stale.promise;
+      });
+      expect(host.textContent).toBe("current");
+      await act(() => root.render(<Probe online={false} />));
+      expect(host.textContent).toBe("unavailable");
+      await act(() => root.render(<Probe online />));
+      expect(read).toHaveBeenCalledTimes(3);
+      read.mockRejectedValueOnce(new Error("Gone"));
+      await act(() => invalidateProtocolResources(key));
+      expect(host.textContent).toBe("unavailable");
+    } finally {
+      await act(() => root.unmount());
+    }
   }
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  try {
-    await act(() => root.render(<Probe online />));
-    await act(() => root.render(<Probe online={false} />));
-    await act(() => root.render(<Probe online />));
-    expect(host.textContent).toBe("current");
-    await act(async () => {
-      stale.resolve("withdrawn");
-      await stale.promise;
-    });
-    expect(host.textContent).toBe("current");
-    await act(() => root.render(<Probe online={false} />));
-    expect(host.textContent).toBe("unavailable");
-    await act(() => root.render(<Probe online />));
-    expect(read).toHaveBeenCalledTimes(3);
-    read.mockRejectedValueOnce(new Error("Gone"));
-    await act(() => invalidateProtocolResources(key));
-    expect(host.textContent).toBe("unavailable");
-  } finally {
-    await act(() => root.unmount());
-  }
-});
+);

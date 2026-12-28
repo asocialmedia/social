@@ -155,6 +155,11 @@
             {
               "scheme": "https",
               "host": "asocialmedia.cc",
+              "path": "/open-app/communities/lemmy"
+            },
+            {
+              "scheme": "https",
+              "host": "asocialmedia.cc",
               "path": "/open-app/login"
             },
             {
@@ -271,6 +276,11 @@
               "scheme": "https",
               "host": "www.asocialmedia.cc",
               "path": "/open-app/communities"
+            },
+            {
+              "scheme": "https",
+              "host": "www.asocialmedia.cc",
+              "path": "/open-app/communities/lemmy"
             },
             {
               "scheme": "https",

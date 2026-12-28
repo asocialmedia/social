@@ -54,6 +54,7 @@ export function useProtocolResource<T>(
   staleMs = 30_000
 ) {
   const ephemeral =
+    key.startsWith("lemmy:") ||
     key.startsWith("mastodon-profile:") ||
     key.startsWith("mastodon-parent:") ||
     key.startsWith("mastodon-author-feed:");

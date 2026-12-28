@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { resolveProfileImageUrl } from "@/features/home/components/profile-utils";
+import { CountChip } from "@/features/network/components/network-panels/panel-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 
@@ -66,8 +67,8 @@ export function CommunityCard({
     <Pressable
       accessibilityLabel={
         hasUnread
-          ? `Open ${community.name}, unread chat messages`
-          : `Open ${community.name}`
+          ? `Open ASM community ${community.name}, unread chat messages`
+          : `Open ASM community ${community.name}`
       }
       accessibilityRole="button"
       onPress={onPress}
@@ -96,6 +97,9 @@ export function CommunityCard({
           colors={["transparent", theme.backgroundAlt]}
           style={styles.bannerFade}
         />
+        <View className="absolute top-3 left-3">
+          <CountChip label="ASM" />
+        </View>
         {community.mature ? (
           <View
             style={[

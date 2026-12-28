@@ -56,6 +56,7 @@ describe("Android browser-only About page", () => {
       "/messages",
       "/settings",
       "/a/community",
+      "/communities/lemmy?post=abc",
     ]) {
       test(`${host}${path} requires explicit app handoff`, () => {
         const url = `https://${host}${path}`;

@@ -83,3 +83,85 @@ test("only the joined rail carries unread chat marks", () => {
   expect(growing).toMatchObject({ kind: "rail" });
   expect("unreadSlugs" in (growing ?? {})).toBe(false);
 });
+
+test("mixed results keep the ASM rails and Aura map separate from canonical Lemmy cards", () => {
+  const external = {
+    id: "https://example.org/c/community",
+    ref: "opaque-ref",
+    title: "Community",
+    handle: "!community@example.org",
+    description: "Featured",
+    category: "art",
+    banner: null,
+    icon: null,
+    subscribers: 123,
+    posts: 5,
+    activeMonthly: 12,
+    nsfw: false,
+  };
+  const inputs = {
+    communities: [community],
+    federated: [external],
+    page,
+    showRails: true,
+  };
+  expect(
+    communityDiscoveryRows({ ...inputs, source: "all" }).map((row) => row.key)
+  ).toEqual([
+    "hero",
+    "search",
+    "joined",
+    "growing",
+    "browse",
+    "community:community",
+    `lemmy:${external.id}`,
+  ]);
+  expect(
+    communityDiscoveryRows({ ...inputs, source: "lemmy" }).map((row) => row.key)
+  ).toEqual(["hero", "search", "browse", `lemmy:${external.id}`]);
+  expect(
+    communityDiscoveryRows({ ...inputs, source: "asm" }).some(
+      (row) => row.kind === "lemmy"
+    )
+  ).toBe(false);
+  expect(
+    communityDiscoveryRows({ ...inputs, source: "all", federated: [] }).at(-1)
+      ?.kind
+  ).toBe("community");
+  expect(
+    communityDiscoveryRows({
+      ...inputs,
+      source: "all",
+      communities: [],
+      page: null,
+    }).at(-1)?.kind
+  ).toBe("lemmy");
+  const mixed = {
+    ...inputs,
+    federated: [
+      external,
+      { ...external, id: "https://example.org/c/art" },
+      { ...external, id: "https://example.org/c/music" },
+    ],
+  };
+  const firstPage = communityDiscoveryRows({
+    ...mixed,
+    page: { ...page, nextCursor: "next" },
+  });
+  const allPages = communityDiscoveryRows({
+    ...mixed,
+    communities: [community, { ...community, id: "more" }],
+  });
+  expect(firstPage.map((row) => row.kind).slice(-2)).toEqual([
+    "community",
+    "lemmy",
+  ]);
+  expect(allPages.slice(0, firstPage.length)).toEqual(firstPage);
+  expect(allPages.slice(firstPage.length).map((row) => row.kind)).toEqual([
+    "community",
+    "lemmy",
+    "lemmy",
+  ]);
+  expect(page.auras).toEqual({});
+  expect(page.joined).toEqual([community]);
+});

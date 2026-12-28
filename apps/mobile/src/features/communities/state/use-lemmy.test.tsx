@@ -1,0 +1,138 @@
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
+
+import { Window } from "happy-dom";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+const network = {
+  ready: true,
+  viewer: "first",
+  scope: "preferences",
+  settings: { preferences: { showExplicitContent: true } },
+};
+mock.module("@/features/network/state/use-network-settings", () => ({
+  useNetworkSettings: () => network,
+}));
+mock.module("@/features/auth/state/session", () => ({
+  useSessionContext: () => ({
+    user: network.viewer === "guest" ? null : { id: network.viewer },
+    isPending: false,
+  }),
+}));
+mock.module("@/features/auth/lib/auth-client", () => ({
+  authClient: { getCookie: () => Promise.resolve("test") },
+}));
+mock.module("@/lib/network/api-env", () => ({
+  getApiBaseUrl: () => "https://asm.test",
+}));
+const { useLemmy } = await import("./use-lemmy");
+
+const dom = new Window();
+const originals = new Map<string, PropertyDescriptor | undefined>();
+for (const [key, value] of Object.entries({
+  IS_REACT_ACT_ENVIRONMENT: true,
+  document: dom.document,
+  window: dom,
+})) {
+  originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+  Object.defineProperty(globalThis, key, {
+    configurable: true,
+    value,
+    writable: true,
+  });
+}
+afterAll(async () => {
+  await dom.happyDOM.close();
+  for (const [key, descriptor] of originals) {
+    if (descriptor) {
+      Object.defineProperty(globalThis, key, descriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+
+const replies = () =>
+  Response.json({
+    communities: [
+      { title: "Public", nsfw: false },
+      { title: "Restricted", nsfw: true },
+    ],
+    partial: false,
+  });
+
+function Probe({ post, enabled = true }: { post?: string; enabled?: boolean }) {
+  const { data, error } = useLemmy(
+    post ? { kind: "discussion", post } : { kind: "directory" },
+    enabled
+  );
+  if (data && "communities" in data) {
+    return (
+      <span>{data.communities.map((entry) => entry.title).join(",")}</span>
+    );
+  }
+  if (error) {
+    return <span>Retry</span>;
+  }
+  return <span>{data === null ? "Unavailable" : "Hidden"}</span>;
+}
+
+test("native reads hide stale private results across viewers and distinguish missing content from outages", async () => {
+  const late = Promise.withResolvers<Response>();
+  const requests: { url: string; cookie: string | null }[] = [];
+  const request = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        requests.push({
+          url: String(url),
+          cookie: new Headers(init?.headers).get("cookie"),
+        });
+        if (requests.length === 1) {
+          return late.promise;
+        }
+        if (String(url).includes("post=")) {
+          return Promise.resolve(
+            Response.json(
+              {},
+              { status: String(url).includes("gone") ? 404 : 503 }
+            )
+          );
+        }
+        return Promise.resolve(replies());
+      },
+      { preconnect: fetch.preconnect }
+    )
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() => root.render(<Probe enabled={false} />));
+    expect(requests).toHaveLength(0);
+    await act(() => root.render(<Probe />));
+    expect(requests).toEqual([
+      { url: "https://asm.test/api/protocols/lemmy", cookie: "test" },
+    ]);
+    network.viewer = "guest";
+    await act(() => root.render(<Probe />));
+    expect(requests.at(-1)?.cookie).toBeNull();
+    expect(host.textContent).toBe("Public");
+    await act(async () => {
+      late.resolve(replies());
+      await late.promise;
+    });
+    expect(host.textContent).toBe("Public");
+    network.viewer = "second";
+    await act(() => root.render(<Probe />));
+    expect(host.textContent).toBe("Public,Restricted");
+    network.settings.preferences.showExplicitContent = false;
+    await act(() => root.render(<Probe />));
+    expect(host.textContent).toBe("Public");
+    await act(() => root.render(<Probe post="gone" />));
+    expect(host.textContent).toBe("Unavailable");
+    await act(() => root.render(<Probe post="outage" />));
+    expect(host.textContent).toBe("Retry");
+  } finally {
+    request.mockRestore();
+    await act(() => root.unmount());
+  }
+});

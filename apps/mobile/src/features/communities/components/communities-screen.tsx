@@ -1,3 +1,4 @@
+import { filterLemmyDirectory } from "@asm/protocols/contracts";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -36,6 +37,7 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { FeedTabs } from "@/features/feed/components/feed-tabs";
 import {
   HEADER_BAR_HEIGHT,
   reportFeedScroll,
@@ -80,16 +82,22 @@ import type {
 } from "../lib/communities-api";
 import {
   communityDiscoveryRows,
+  COMMUNITY_SOURCES,
   withUnreadChatSlugs,
   COMMUNITY_SEARCH_ROW_INDEX,
   COMMUNITY_PAGE_GUTTER,
 } from "../lib/community-discovery";
-import type { CommunityDiscoveryRow } from "../lib/community-discovery";
+import type {
+  CommunityDiscoveryRow,
+  CommunitySource,
+} from "../lib/community-discovery";
 import { COMMUNITY_HIDE_AFTER } from "../lib/community-header-identity";
+import { useLemmy } from "../state/use-lemmy";
 import { CommunityCard } from "./community-card";
 import { CommunityCreateDialog } from "./community-create-dialog";
 import { CommunityCreationGate } from "./community-creation-gate";
 import { CommunityRail } from "./community-rail";
+import { LemmyCommunityCard } from "./lemmy-community-card";
 
 function number(value: number): string {
   if (value >= 1_000_000) {
@@ -138,7 +146,18 @@ export function CommunitiesScreen() {
     inputRange: [0, 1],
     outputRange: [0, -HEADER_BAR_HEIGHT],
   });
+  const [source, setSource] = useState<CommunitySource>("all");
+  const showNative = source !== "lemmy";
+  const showLemmy = source !== "asm";
+  const directory = useLemmy({ kind: "directory" }, showLemmy);
+  const federated =
+    directory.data && "communities" in directory.data ? directory.data : null;
   const [category, setCategory] = useState<CommunityCategory>("all");
+  const matches = filterLemmyDirectory(
+    federated?.communities ?? [],
+    category,
+    deferredSearch
+  );
   const [page, setPage] = useState<CommunityPage | null>(null);
   const [communities, setCommunities] = useState<CommunityData[]>([]);
   const [status, setStatus] = useState<"error" | "loading" | "success">(
@@ -233,7 +252,15 @@ export function CommunitiesScreen() {
         { category, cursor, query: deferredSearch },
         { apiBase: getApiBaseUrl(), cookie }
       );
-      setPage(result);
+      setPage((previous) =>
+        append && previous
+          ? {
+              ...result,
+              auras: { ...previous.auras, ...result.auras },
+              sections: previous.sections,
+            }
+          : result
+      );
       setCommunities((current) =>
         append
           ? [
@@ -250,6 +277,9 @@ export function CommunitiesScreen() {
   );
 
   useEffect(() => {
+    if (!showNative) {
+      return;
+    }
     let active = true;
     void (async () => {
       const cookie = viewerId ? await authClient.getCookie() : "";
@@ -277,13 +307,17 @@ export function CommunitiesScreen() {
     return () => {
       active = false;
     };
-  }, [category, deferredSearch, viewerId]);
+  }, [category, deferredSearch, viewerId, showNative]);
 
-  useReconnect(() => load(null, false));
+  useReconnect(() => {
+    void directory.refetch();
+    return showNative ? load(null, false) : Promise.resolve();
+  });
   const refresh = async () => {
     setRefreshing(true);
+    const refreshLemmy = directory.refetch();
     try {
-      await load(null, false);
+      await (showNative ? load(null, false) : refreshLemmy);
     } catch {
       setStatus("error");
       setRefreshing(false);
@@ -295,14 +329,19 @@ export function CommunitiesScreen() {
   // The same 3D pull loader the feed uses, not the stock RefreshControl, so a
   // refresh here reads identically to a refresh there.
   const pull = usePullToRefresh({
-    failed: status === "error",
+    failed: showNative ? status === "error" : Boolean(directory.error),
     onRefresh: refresh,
     refreshing,
     updatedMessage: "Communities updated",
   });
 
   const loadMore = async () => {
-    if (loadingMore || !page?.nextCursor) {
+    if (
+      !showNative ||
+      status === "loading" ||
+      loadingMore ||
+      !page?.nextCursor
+    ) {
       return;
     }
     setLoadingMore(true);
@@ -346,7 +385,13 @@ export function CommunitiesScreen() {
     browseHeading = `Results for “${deferredSearch}”`;
   }
   const rows = withUnreadChatSlugs(
-    communityDiscoveryRows({ communities, page, showRails }),
+    communityDiscoveryRows({
+      communities,
+      page: status === "error" ? null : page,
+      showRails,
+      source,
+      federated: matches,
+    }),
     unreadSlugs
   );
   const firstRail = rows.find((row) => row.kind === "rail");
@@ -360,6 +405,9 @@ export function CommunitiesScreen() {
     28;
   const stats = page?.stats ?? { communities: 0, members: 0, posts: 0 };
   const counts = page?.counts ?? {};
+  const loading =
+    (showNative && status === "loading") || (showLemmy && directory.loading);
+  const lemmyFailed = showLemmy && (directory.error || directory.data === null);
 
   const categoryBar = (
     <View
@@ -380,7 +428,12 @@ export function CommunitiesScreen() {
       >
         {COMMUNITY_DISCOVERY_CATEGORIES.map((item) => {
           const active = item.key === category;
-          const count = counts[item.key];
+          const remoteCount = federated
+            ? filterLemmyDirectory(federated.communities, item.key, "").length
+            : undefined;
+          const count = showNative
+            ? (counts[item.key] ?? 0) + (remoteCount ?? 0)
+            : remoteCount;
           return (
             <Pressable
               accessibilityRole="tab"
@@ -425,21 +478,33 @@ export function CommunitiesScreen() {
     </View>
   );
 
-  const empty: React.ReactNode =
-    status === "loading" ? (
-      <CommunityLoadingState />
-    ) : (
-      <CommunityEmptyState
-        activeLabel={activeLabel}
-        failed={status === "error"}
-        onRetry={() => {
-          void refresh();
-        }}
-        searching={Boolean(deferredSearch)}
-      />
+  function empty() {
+    if (loading) {
+      return <CommunityLoadingState />;
+    }
+    if (showNative) {
+      return (
+        <CommunityEmptyState
+          activeLabel={activeLabel}
+          failed={status === "error"}
+          onRetry={() => {
+            void refresh();
+          }}
+          searching={Boolean(deferredSearch)}
+        />
+      );
+    }
+    return lemmyFailed ? null : (
+      <Text
+        className="font-sofiaProSoft p-8 text-center"
+        style={{ color: theme.dividerText }}
+      >
+        No Lemmy communities match these filters.
+      </Text>
     );
+  }
 
-  const hero = (
+  const hero = showNative ? (
     <View
       style={styles.hero}
       onLayout={(event) => setHeroHeight(event.nativeEvent.layout.height)}
@@ -497,7 +562,9 @@ export function CommunitiesScreen() {
                 style={styles.createButtonSurface}
               >
                 <Plus color="#ffffff" size={16} strokeWidth={4} />
-                <Text style={styles.createButtonText}>Create community</Text>
+                <Text style={styles.createButtonText}>
+                  Create ASM community
+                </Text>
               </Gradient3D>
             </Pressable>
           )}
@@ -518,7 +585,7 @@ export function CommunitiesScreen() {
               <Text
                 style={[styles.statLabelText, { color: theme.dividerText }]}
               >
-                Communities
+                ASM spaces
               </Text>
             </View>
             <Text style={[styles.statValue, { color: theme.inputText }]}>
@@ -552,6 +619,20 @@ export function CommunitiesScreen() {
             </Text>
           </View>
         </View>
+      </View>
+    </View>
+  ) : (
+    <View
+      style={styles.hero}
+      onLayout={(event) => setHeroHeight(event.nativeEvent.layout.height)}
+    >
+      <View style={styles.heroContent}>
+        <Text style={[styles.heroTitle, { color: theme.inputText }]}>
+          Explore Lemmy
+        </Text>
+        <Text style={[styles.heroBody, { color: theme.dividerText }]}>
+          Public communities from the fediverse. Read-only on ASM.
+        </Text>
       </View>
     </View>
   );
@@ -597,6 +678,12 @@ export function CommunitiesScreen() {
           </Pressable>
         ) : null}
       </View>
+      <FeedTabs<CommunitySource>
+        active={source}
+        tabs={COMMUNITY_SOURCES}
+        fill
+        onChange={setSource}
+      />
     </View>
   );
   const browse = (
@@ -609,18 +696,56 @@ export function CommunitiesScreen() {
       </View>
       <View style={styles.browseCountRow}>
         <Text style={[styles.countStrong, { color: theme.inputText }]}>
-          {number(page?.total ?? 0)}
+          {showNative && status === "success"
+            ? `${number(page?.total ?? 0)} ASM`
+            : ""}
+          {showNative && status === "success" && federated ? " · " : ""}
+          {federated ? `${number(matches.length)} Lemmy` : ""}
         </Text>
-        <Text style={[styles.countLabel, { color: theme.dividerText }]}>
-          {" "}
-          Results Found
-        </Text>
-        {status === "loading" || search.trim() !== deferredSearch ? (
+        {loading || search.trim() !== deferredSearch ? (
           <Text style={[styles.refreshLabel, { color: theme.dividerText }]}>
             Refreshing…
           </Text>
         ) : null}
       </View>
+      {showNative && status === "error" && matches.length > 0 ? (
+        <View className="mb-4 flex-row items-center gap-3 px-8">
+          <Text
+            className="font-sofiaProSoft flex-1 text-sm"
+            style={{ color: theme.dividerText }}
+          >
+            ASM communities couldn’t load.
+          </Text>
+          <SettingsButton
+            label="Retry"
+            size="sm"
+            tone="gray"
+            onPress={() => {
+              void refresh();
+            }}
+          />
+        </View>
+      ) : null}
+      {lemmyFailed || federated?.partial ? (
+        <View className="mb-4 flex-row items-center gap-3 px-8">
+          <Text
+            className="font-sofiaProSoft flex-1 text-sm"
+            style={{ color: theme.dividerText }}
+          >
+            {lemmyFailed
+              ? "Lemmy is unavailable right now."
+              : "Some Lemmy communities are unavailable."}
+          </Text>
+          <SettingsButton
+            label="Retry"
+            size="sm"
+            tone="gray"
+            onPress={() => {
+              void directory.refetch();
+            }}
+          />
+        </View>
+      ) : null}
     </View>
   );
 
@@ -635,7 +760,14 @@ export function CommunitiesScreen() {
       return browse;
     }
     if (item.kind === "state") {
-      return empty;
+      return empty();
+    }
+    if (item.kind === "lemmy") {
+      return (
+        <View style={styles.cardWrap}>
+          <LemmyCommunityCard community={item.community} />
+        </View>
+      );
     }
     if (item.kind === "rail") {
       return (
@@ -736,7 +868,7 @@ export function CommunitiesScreen() {
                   showsHorizontalScrollIndicator={false}
                   {...LIST_VIRTUALIZATION_PROPS}
                   ListFooterComponent={
-                    loadingMore ? (
+                    showNative && loadingMore ? (
                       <ActivityIndicator
                         color="#f97316"
                         style={styles.footer}
@@ -937,7 +1069,6 @@ const styles = StyleSheet.create({
   categoryRow: { gap: 6, paddingHorizontal: COMMUNITY_PAGE_GUTTER },
   categoryText: { fontFamily: "SofiaProMed", fontSize: 14, lineHeight: 20 },
   content: { paddingTop: 0 },
-  countLabel: { fontFamily: "SofiaProReg", fontSize: 14 },
   countStrong: {
     fontFamily: "SofiaProBold",
     fontSize: 14,

@@ -39,6 +39,19 @@ export function nativeNetworkPath(value: string): string | null {
   if (url.pathname.replace(/\/+$/, "") === "/deletion-status") {
     return "/deletion-status";
   }
+  if (url.pathname === "/communities/lemmy") {
+    const key = url.searchParams.has("community") ? "community" : "post";
+    const refs = url.searchParams.getAll(key);
+    if (
+      refs.length !== 1 ||
+      (key === "community" && url.searchParams.has("post")) ||
+      refs[0].length > 4096 ||
+      !SAFE_SEGMENT.test(refs[0])
+    ) {
+      return null;
+    }
+    return `/communities/lemmy?${key}=${refs[0]}`;
+  }
   if (url.pathname === "/network/mastodon") {
     const uri = mastodonPostId.safeParse(url.searchParams.get("uri")).data;
     if (!uri) {

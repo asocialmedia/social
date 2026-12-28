@@ -1,8 +1,17 @@
+import type { LemmyCommunity } from "@asm/protocols/contracts";
+
 import type { CommunityData, CommunityPage } from "./communities-api";
 
 export const COMMUNITY_PAGE_GUTTER = 32;
 export const COMMUNITY_SEARCH_ROW_INDEX = 1;
+export const COMMUNITY_SOURCES = [
+  { label: "All", value: "all" },
+  { label: "ASM", value: "asm" },
+  { label: "Lemmy", value: "lemmy" },
+] as const;
+export type CommunitySource = (typeof COMMUNITY_SOURCES)[number]["value"];
 export type CommunityDiscoveryRow =
+  | { key: string; kind: "lemmy"; community: LemmyCommunity }
   | { key: "hero"; kind: "hero" }
   | { key: "search"; kind: "search" }
   | { key: "browse"; kind: "browse" }
@@ -22,7 +31,11 @@ export function communityDiscoveryRows({
   page,
   communities,
   showRails,
+  source = "all",
+  federated = [],
 }: {
+  source?: CommunitySource;
+  federated?: LemmyCommunity[];
   page: CommunityPage | null;
   communities: CommunityData[];
   showRails: boolean;
@@ -31,25 +44,25 @@ export function communityDiscoveryRows({
     { key: "hero", kind: "hero" },
     { key: "search", kind: "search" },
   ];
-  if (showRails && page) {
+  if (showRails && page && source !== "lemmy") {
     const rails = [
       {
         communities: page.joined,
         icon: "users",
         key: "joined",
-        title: "Joined communities",
+        title: "Joined on ASM",
       },
       {
         communities: page.sections.trending,
         icon: "flame",
         key: "trending",
-        title: "Trending communities",
+        title: "Trending on ASM",
       },
       {
         communities: page.sections.growing,
         icon: "zap",
         key: "growing",
-        title: "Growing fast",
+        title: "Growing on ASM",
       },
     ] as const;
     for (const rail of rails) {
@@ -59,15 +72,32 @@ export function communityDiscoveryRows({
     }
   }
   rows.push({ key: "browse", kind: "browse" });
-  if (communities.length) {
-    rows.push(
-      ...communities.map((community) => ({
-        community,
-        key: `community:${community.id}`,
-        kind: "community" as const,
-      }))
-    );
-  } else {
+  const native = source === "lemmy" ? [] : communities;
+  // Leave room for the next native page so it appends below the current rows.
+  const remoteLimit =
+    native.length && page?.nextCursor ? native.length : federated.length;
+  const external = source === "asm" ? [] : federated.slice(0, remoteLimit);
+  for (
+    let index = 0;
+    index < Math.max(native.length, external.length);
+    index += 1
+  ) {
+    if (native[index]) {
+      rows.push({
+        community: native[index],
+        key: `community:${native[index].id}`,
+        kind: "community",
+      });
+    }
+    if (external[index]) {
+      rows.push({
+        community: external[index],
+        key: `lemmy:${external[index].id}`,
+        kind: "lemmy",
+      });
+    }
+  }
+  if (!(native.length || external.length)) {
     rows.push({ key: "state", kind: "state" });
   }
   return rows;
