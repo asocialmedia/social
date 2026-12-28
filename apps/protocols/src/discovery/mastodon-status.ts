@@ -57,18 +57,58 @@ const attachment = z.object({
     }),
   }),
 });
+// Inspect only the receiving server's eligibility and identity. Never embed its
+// copy of an original. The origin must still independently authorize display.
+const reference = z.object({
+  uri: mastodonPostId,
+  account: accountSchema,
+  visibility: z.literal("public"),
+  local_only: z.literal(false).optional(),
+  reblog: z.null(),
+  sensitive: z.literal(false),
+  spoiler_text: z.literal(""),
+  url: z.string(),
+});
+function acceptedReference(input: unknown, reader: MastodonInstance) {
+  const row = reference.safeParse(input).data;
+  if (!row) {
+    return;
+  }
+  const origin = mastodonInstance.parse(new URL(row.uri).hostname);
+  const id = mastodonLocalId.parse(row.uri.split("/").at(-1));
+  const { account } = row;
+  if (
+    account.acct !==
+      (origin === reader
+        ? account.username
+        : `${account.username}@${origin}`) ||
+    row.uri !== `${account.uri}/statuses/${id}` ||
+    account.url !== `https://${origin}/@${account.username}` ||
+    row.url !== `${account.url}/${id}` ||
+    (!account.uri.includes("/ap/users/") &&
+      !account.uri.endsWith(`/users/${account.username}`))
+  ) {
+    return;
+  }
+  return { origin, id, uri: row.uri, actor: account.uri };
+}
 const status = z.object({
   id: mastodonLocalId,
   account: accountSchema,
   visibility: z.literal("public"),
   local_only: z.literal(false).optional(),
-  sensitive: z.literal(false),
-  spoiler_text: z.literal(""),
+  sensitive: z.boolean(),
+  spoiler_text: z.string().max(500),
   in_reply_to_id: z.null(),
   in_reply_to_account_id: z.null(),
   media_attachments: z.array(attachment).max(4),
   reblog: z.null(),
-  quote: z.null(),
+  quote: z
+    .object({
+      state: z.string().min(1).max(64),
+      quoted_status: z.unknown().optional(),
+    })
+    .nullish(),
   poll: z
     .object({
       expired: z.boolean(),
@@ -287,7 +327,20 @@ export function normalizeMastodonStatus(
   ) {
     return null;
   }
-  const { text: body, links } = richText(row.content);
+  const warned = row.sensitive || Boolean(row.spoiler_text.trim());
+  if (warned && surface === "discovery") {
+    return null;
+  }
+  const quoted =
+    row.quote?.state === "accepted"
+      ? acceptedReference(row.quote.quoted_status, instance)
+      : undefined;
+  const quotedUri = quoted?.uri === row.uri ? undefined : quoted?.uri;
+  const { text: body, links } = richText(
+    row.quote
+      ? row.content.replaceAll(/<p class="quote-inline">[\s\S]*?<\/p>/gu, "")
+      : row.content
+  );
   // The same plain-text representation reaches older cards and safety checks.
   // Never read own_votes or infer unpublished totals from the number of voters.
   const { poll } = row;
@@ -368,6 +421,8 @@ export function normalizeMastodonStatus(
       },
       labels: [],
     },
+    quotedUri,
+    unavailableQuote: row.quote && !quotedUri ? true : undefined,
     text,
     segments: [{ text, ...(links.length ? { links } : {}) }],
     createdAt: row.created_at,
@@ -390,14 +445,93 @@ export function normalizeMastodonStatus(
       quotes: row.quotes_count,
     },
   });
-  return post.success && !isFeedPromotion(post.data) ? post.data : null;
+  if (!post.success || isFeedPromotion(post.data)) {
+    return null;
+  }
+  if (!warned) {
+    return post.data;
+  }
+  if (!text) {
+    return null;
+  }
+  const label = row.spoiler_text.trim() || "Sensitive content";
+  const {
+    quotedUri: _quoted,
+    unavailableQuote: _unavailable,
+    ...safe
+  } = post.data;
+  return {
+    ...safe,
+    text: label,
+    segments: [{ text: label }],
+    tags: [],
+    media: [],
+    warning: { sensitive: row.sensitive, hasText: Boolean(text) },
+  };
+}
+export function mastodonWarningText(
+  input: unknown,
+  instance: MastodonInstance
+) {
+  if (!input || typeof input !== "object") {
+    return;
+  }
+  const visible = normalizeMastodonStatus(
+    { ...input, sensitive: false, spoiler_text: "" },
+    Date.now(),
+    instance,
+    "detail"
+  );
+  return visible?.text || undefined;
+}
+const boost = z.object({
+  account: accountSchema,
+  id: mastodonLocalId,
+  visibility: z.literal("public"),
+  local_only: z.literal(false).optional(),
+  uri: mastodonPostId,
+  created_at: timestamp,
+  sensitive: z.literal(false),
+  spoiler_text: z.literal(""),
+  reblog: reference,
+});
+export function mastodonBoostReference(
+  input: unknown,
+  reader: MastodonInstance,
+  actor: string,
+  accountId: string
+) {
+  const wrapper = boost.safeParse(input).data;
+  if (
+    !wrapper ||
+    wrapper.account.id !== accountId ||
+    wrapper.account.uri !== actor ||
+    wrapper.account.acct !== wrapper.account.username ||
+    wrapper.uri !== `${actor}/statuses/${wrapper.id}` ||
+    Date.parse(wrapper.created_at) > Date.now() + 5000
+  ) {
+    return;
+  }
+  const original = acceptedReference(wrapper.reblog, reader);
+  if (!original || original.uri === wrapper.uri) {
+    return;
+  }
+  return {
+    ...original,
+    boostedBy: {
+      id: actor,
+      handle: `${wrapper.account.username}@${reader}`,
+      statusId: wrapper.id,
+      createdAt: wrapper.created_at,
+    },
+  };
 }
 
 export function mastodonAttachmentSources(input: unknown) {
-  return (
-    status.safeParse(input).data?.media_attachments.map((image) => image.url) ??
-    []
-  );
+  const row = status.safeParse(input).data;
+  return row && !row.sensitive && !row.spoiler_text.trim()
+    ? row.media_attachments.map((image) => image.url)
+    : [];
 }
 const parentSchema = z.object({
   in_reply_to_id: mastodonLocalId,
@@ -428,6 +562,8 @@ export function normalizeMastodonReply(
 // A receiving server can attest to local moderation and parent IDs, never to
 // the current body, author metadata, counts or availability at the origin.
 const remoteReply = status.extend({
+  sensitive: z.literal(false),
+  spoiler_text: z.literal(""),
   media_attachments: z.array(z.never()).max(0),
   ...parentSchema.shape,
   uri: mastodonPostId,

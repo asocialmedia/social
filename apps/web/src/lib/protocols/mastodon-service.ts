@@ -67,7 +67,14 @@ export async function readMastodonResource(
   } else if ("actor" in input) {
     if (
       result.author?.id !== input.actor ||
-      result.items.some((post) => post.author.id !== input.actor)
+      result.items.some((post) =>
+        post.boostedBy
+          ? input.kind !== "feed" ||
+            !input.boosts ||
+            input.tab !== "posts" ||
+            post.boostedBy.id !== input.actor
+          : post.author.id !== input.actor
+      )
     ) {
       throw new ProtocolGatewayError(404, "unavailable");
     }

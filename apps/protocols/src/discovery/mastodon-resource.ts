@@ -19,6 +19,8 @@ import {
 } from "./mastodon-fences";
 import {
   normalizeMastodonAccount,
+  mastodonWarningText,
+  mastodonBoostReference,
   mastodonAttachmentSources,
   normalizeMastodonStatus,
   normalizeMastodonReply,
@@ -238,10 +240,71 @@ return 1`,
               kind: "posts",
               id: account.localId,
               before: query.cursor,
+              boosts: query.tab === "posts" && query.boosts ? true : undefined,
               onlyMedia: query.tab === "media" ? true : undefined,
             })
           );
+        const boosts = new Map<unknown, ExternalPost>();
+        if (query.tab === "posts" && query.boosts) {
+          const refs = new Map<
+            string,
+            {
+              row: unknown;
+              ref: NonNullable<ReturnType<typeof mastodonBoostReference>>;
+            }
+          >();
+          for (const row of rows) {
+            const ref = mastodonBoostReference(
+              row,
+              instance,
+              query.actor,
+              account.localId
+            );
+            if (ref && !refs.has(ref.uri)) {
+              refs.set(ref.uri, { row, ref });
+            }
+            if (refs.size === 4) {
+              break;
+            }
+          }
+          const deadline = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+          await Promise.allSettled(
+            [...refs.values()].map(async ({ row, ref }) => {
+              const raw = await read(
+                { kind: "status", id: ref.id },
+                ref.origin,
+                deadline
+              );
+              if (raw === null) {
+                await restrictMastodonTarget(
+                  redis,
+                  mastodonInventoryFor(ref.origin),
+                  ref.uri
+                );
+                return;
+              }
+              const original = normalizeMastodonStatus(
+                raw,
+                Date.now(),
+                ref.origin,
+                "detail"
+              );
+              if (
+                original?.id === ref.uri &&
+                original.author.id === ref.actor &&
+                !original.warning
+              ) {
+                boosts.set(row, { ...original, boostedBy: ref.boostedBy });
+              }
+            })
+          );
+        }
+        const seen = new Set<string>();
         const items = rows.flatMap((row) => {
+          const boosted = boosts.get(row);
+          if (boosted) {
+            return [boosted];
+          }
           const post =
             query.tab === "replies"
               ? normalizeMastodonReply(row, instance)?.post
@@ -256,7 +319,16 @@ return 1`,
           .data?.id;
         return {
           author: account.author,
-          items: await currentMastodonPosts(redis, items),
+          items: await currentMastodonPosts(
+            redis,
+            items.filter((post) => {
+              if (seen.has(post.id)) {
+                return false;
+              }
+              seen.add(post.id);
+              return true;
+            })
+          ),
           cursor:
             last && (!query.cursor || BigInt(last) < BigInt(query.cursor))
               ? last
@@ -291,6 +363,15 @@ return 1`,
       const eligible = await currentMastodonPosts(redis, [post]);
       if (!eligible.length) {
         return { post: null, items: [] };
+      }
+      if (query.kind === "reveal") {
+        return {
+          post,
+          items: [],
+          revealedText: post.warning?.hasText
+            ? mastodonWarningText(raw, instance)
+            : undefined,
+        };
       }
       if (query.kind === "status") {
         return { post, items: [], attachments: mastodonAttachmentSources(raw) };

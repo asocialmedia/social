@@ -212,6 +212,20 @@ export const mastodonPostSchema = z
   .object({
     source: z.literal("mastodon"),
     id: mastodonPostId,
+    quotedUri: mastodonPostId.optional(),
+    unavailableQuote: z.literal(true).optional(),
+    warning: z
+      .strictObject({ sensitive: z.boolean(), hasText: z.boolean() })
+      .optional(),
+    boostedBy: z
+      .strictObject({
+        id: mastodonAuthorId,
+        handle: z.string().max(128),
+        statusId: mastodonLocalId,
+        createdAt: z.iso.datetime({ offset: true }),
+      })
+      .refine(matchesMastodonIdentity)
+      .optional(),
     asm: externalStateSchema.optional(),
     visibility: z.literal("public").default("public"),
     reading: mastodonReading.optional(),
@@ -266,6 +280,13 @@ export const mastodonPostSchema = z
       Date.parse(post.revision) >= Date.parse(post.createdAt) &&
       Date.parse(post.revision) <= Date.parse(post.indexedAt) + 5000 &&
       post.id === `${post.author.id}/statuses/${id}` &&
+      (!post.quotedUri ||
+        (post.quotedUri !== post.id && !post.unavailableQuote)) &&
+      (!post.warning ||
+        (post.media.length === 0 &&
+          !post.quotedUri &&
+          !post.tags.length &&
+          !post.segments[0]?.links)) &&
       post.url === `${post.author.url}/${id}` &&
       (post.text.length > 0 || post.media.length > 0) &&
       post.media.every(
@@ -292,12 +313,14 @@ export const mastodonResourceQuery = z.discriminatedUnion("kind", [
       .refine((value) => mastodonBatchIds.safeParse(value.split(",")).success),
   }),
   z.strictObject({ kind: z.literal("status"), uri: mastodonPostId }),
+  z.strictObject({ kind: z.literal("reveal"), uri: mastodonPostId }),
   z.strictObject({ kind: z.literal("thread"), uri: mastodonPostId }),
   z.strictObject({ kind: z.literal("profile"), actor: mastodonAuthorId }),
   z.strictObject({
     kind: z.literal("feed"),
     actor: mastodonAuthorId,
     tab: z.enum(["posts", "replies", "media"]),
+    boosts: z.literal("1").optional(),
     cursor: mastodonLocalId.optional(),
   }),
 ]);
@@ -311,6 +334,7 @@ export const mastodonResourceSchema = z.object({
     })
     .optional(),
   post: mastodonPostSchema.nullable().optional(),
+  revealedText: z.string().min(1).max(3000).optional(),
   attachments: z.array(mastodonAttachmentSource).max(4).optional(),
   items: z
     .array(

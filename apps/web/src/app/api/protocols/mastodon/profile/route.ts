@@ -1,14 +1,20 @@
 import {
   filterExternalMediaSafety,
+  promotionPolicy,
   externalBlockIds,
   externalTargetHidden,
   externalPostStates,
   hiddenExternalTargets,
 } from "@asm/db";
-import { mastodonAuthorId, mastodonLocalId } from "@asm/protocols/discovery";
+import {
+  filterExternalRecommendations,
+  mastodonAuthorId,
+  mastodonLocalId,
+} from "@asm/protocols/discovery";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { readExternalFeedback } from "@/lib/protocols/feedback";
 import {
   protocolRoute,
   ProtocolGatewayError,
@@ -39,27 +45,42 @@ export function GET(request: Request) {
       throw new ProtocolGatewayError(404, "unavailable");
     }
     const result = await readMastodonResource(
-      tab ? { kind: "feed", actor, tab, cursor } : { kind: "profile", actor },
+      tab
+        ? {
+            kind: "feed",
+            actor,
+            tab,
+            cursor,
+            boosts: tab === "posts" ? "1" : undefined,
+          }
+        : { kind: "profile", actor },
       request.signal
     );
     if (!tab) {
       return Response.json(result.author);
     }
     const ids = result.items.map((item) => item.id);
-    const [hidden, states, clips] = await Promise.all([
-      hiddenExternalTargets(ids),
+    const [hidden, states, clips, excluded, policy] = await Promise.all([
+      hiddenExternalTargets(
+        result.items.flatMap((item) => [item.id, item.author.id])
+      ),
       externalPostStates(ids, viewer),
       filterExternalMediaSafety(
         result.items.filter((item) => item.media[0]?.type === "video"),
         { enqueue: false, feed: true }
       ),
+      viewer ? readExternalFeedback(viewer) : new Set<string>(),
+      promotionPolicy(result.items, viewer),
     ]);
     return Response.json({
       cursor: result.cursor ?? null,
-      items: result.items
+      items: filterExternalRecommendations(result.items, excluded)
         .filter(
           (item) =>
             !hidden.has(item.id) &&
+            !hidden.has(item.author.id) &&
+            !blocked.has(item.author.id) &&
+            !policy.suppressed.has(item.id) &&
             (item.media[0]?.type !== "video" ||
               clips.some((clip) => clip.id === item.id))
         )

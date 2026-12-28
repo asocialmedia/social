@@ -81,6 +81,14 @@ export interface RecommendationSource {
 }
 
 export interface ExternalPost {
+  quotedUri?: string;
+  warning?: { sensitive: boolean; hasText: boolean };
+  boostedBy?: {
+    id: string;
+    handle: string;
+    statusId: string;
+    createdAt: string;
+  };
   visibility?: "public";
   reading?: import("zod").infer<typeof import("./mastodon").mastodonReading>;
   capabilities?: {
