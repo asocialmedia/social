@@ -31,6 +31,8 @@ export const outlets = {
   petapixel: "PetaPixel",
   krebs: "Krebs on Security",
   bbcsport: "BBC Sport",
+  animecorner: "Anime Corner",
+  anitrendz: "Anime Trending",
 };
 export type Outlet = keyof typeof outlets;
 export const sources = Object.keys(outlets) as Outlet[];
@@ -437,6 +439,30 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
     lightTop: "#fef2f2",
     tint: "rgba(220, 38, 38, 0.14)",
   },
+  animecorner: {
+    accent: "#ea580c",
+    category: "Anime",
+    group: "Gaming",
+    darkBottom: "#371a0b",
+    darkTop: "#4a230f",
+    inkDark: "#fdba74",
+    inkLight: "#9a3412",
+    lightBottom: "#ffedd5",
+    lightTop: "#fff7ed",
+    tint: "rgba(234, 88, 12, 0.14)",
+  },
+  anitrendz: {
+    accent: "#0284c7",
+    category: "Anime",
+    group: "Gaming",
+    darkBottom: "#0e2638",
+    darkTop: "#14344c",
+    inkDark: "#7dd3fc",
+    inkLight: "#0369a1",
+    lightBottom: "#e0f2fe",
+    lightTop: "#f0f9ff",
+    tint: "rgba(2, 132, 199, 0.14)",
+  },
   bbcsport: {
     accent: "#eab308",
     category: "Sports",
@@ -656,6 +682,7 @@ export function worldHomeParams(
 ) {
   return {
     home: "1",
+    edition: "2",
     sort,
     profile,
     ...(prefs.muted.length ? { muted: prefs.muted.join(",") } : {}),
@@ -665,8 +692,10 @@ export function worldHomeParams(
 
 export const worldLeadSlot = "world:lead";
 const worldSpacing = 4;
-export function needsHomeStories(posts: number, articles: number) {
-  return posts >= (articles - 1) * worldSpacing;
+export function needsHomeStories(posts: number, articles: number, bluesky = 0) {
+  // Budget one additional slot for every four Bluesky threads. Both clients
+  // can request the next edition before the last story has been rendered.
+  return posts + bluesky >= (articles - 1) * worldSpacing;
 }
 
 export function homeSlots<T>(
@@ -675,7 +704,8 @@ export function homeSlots<T>(
   id: (row: T) => string,
   links: (row: T) => string[],
   end: (row: T) => boolean,
-  createdAt?: (row: T) => string
+  createdAt?: (row: T) => string,
+  source?: (row: T) => string
 ) {
   const slots = new Map<string, WorldEntry>();
   if (!articles.length || !rows.length) {
@@ -734,13 +764,18 @@ export function homeSlots<T>(
     };
   }
   let count = 0;
+  let consecutive = 0;
   for (const row of rows) {
     if (!end(row)) {
       continue;
     }
     count += 1;
-    if (count % worldSpacing === 3 && eligible[slots.size]) {
+    consecutive = source?.(row) === "bluesky" ? consecutive + 1 : 0;
+    const gap = slots.size ? worldSpacing : 3;
+    if ((consecutive >= 2 || count >= gap) && eligible[slots.size]) {
       slots.set(id(row), eligible[slots.size]);
+      count = 0;
+      consecutive = 0;
     }
   }
   if (!slots.size && eligible.length && rows.length) {

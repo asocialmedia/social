@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Web reserves topic leads per source, weighs local endorsements and spaces RSS updates. Latest stays chronological.",
+      "Ranked pages limit author repetition and tag lists. RSS can break up Bluesky runs. Latest stays chronological.",
     ],
     [
       "purple",
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Four seeds run two reads each and verify authors and clips in batches. Mixed pages continue across Mastodon and RSS.",
+      "Four seeds verify authors and clips in batches. World reuses ordered keys and rechecks visibility before serving.",
     ],
     [
       "orange",

@@ -1,18 +1,18 @@
 "use client";
 
+import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
 import {
   categoryOfOutlet,
   outletsInCategory,
-  readWorldPage,
   uniqueArticles,
   worldCategories,
 } from "@asm/ui/lib/world-stories";
 import type { WorldCategory } from "@asm/ui/lib/world-stories";
 import { Separator } from "@asm/ui/shadui/separator";
 import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { LayoutGrid, Search } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
@@ -28,6 +28,7 @@ import {
   writeOutletPrefs,
 } from "@/components/world/outlet-prefs";
 import { useWorldUpdates } from "@/components/world/use-world-updates";
+import { worldBrowseOptions } from "@/components/world/world-browse";
 import { OutletMark, WorldCard } from "@/components/world/world-card";
 import { WorldSearch, WorldSortMenu } from "@/components/world/world-controls";
 import {
@@ -37,12 +38,14 @@ import {
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { useHnBookmarkStates } from "@/hooks/posts/use-hn-bookmark-states";
-import kyInstance from "@/lib/ky";
+import { useIsHydrated } from "@/hooks/use-is-hydrated";
 import type { WorldSort } from "@/lib/world/filters";
 import { outlets, sources } from "@/lib/world/stories";
 import type { Outlet, WorldStory } from "@/lib/world/stories";
 
 const tabs = ["all", ...sources] as const;
+
+const StoryCard = memo(WorldCard);
 
 const Stories = memo(
   ({
@@ -98,14 +101,12 @@ const Stories = memo(
             No stories available right now.
           </p>
         )}
-        {stories.map((story) => (
-          <div
-            className="flex flex-col [contain-intrinsic-block-size:auto_500px] [content-visibility:auto]"
-            key={story.key}
-          >
-            <WorldCard
+        {stories.map((story, index) => (
+          <div className="flex flex-col" key={story.key}>
+            <StoryCard
               onOpen={onOpen}
               story={story}
+              priority={index < 2}
               saved={isSaved(story)}
               joined
             />
@@ -134,7 +135,7 @@ export default function ClientWorld() {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [mobileSearch, setMobileSearch] = useState(false);
-  const router = useRouter();
+  const hydrated = useIsHydrated();
   const params = useSearchParams();
   const selected = tabs.find((tab) => tab === params.get("source")) ?? "all";
   const activeCategory: WorldCategory =
@@ -160,14 +161,13 @@ export default function ClientWorld() {
     writeOutletPrefs({ muted, pinned });
   }
 
-  const select = useCallback(
-    (tab: string) => {
-      router.push(tab === "all" ? "/world" : `/world?source=${tab}`, {
-        scroll: false,
-      });
-    },
-    [router]
-  );
+  const select = useCallback((tab: string) => {
+    const next = tab === "all" ? "/world" : `/world?source=${tab}`;
+    if (next !== window.location.pathname + window.location.search) {
+      window.history.pushState(null, "", next);
+    }
+    scroll.current?.scrollTo({ top: 0 });
+  }, []);
   const selectCategory = useCallback(
     (next: string) => {
       const target = worldCategories.find((item) => item === next) ?? "All";
@@ -202,7 +202,7 @@ export default function ClientWorld() {
   );
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length !== 1) {
+    if (trimmed !== search) {
       const timer = setTimeout(
         () => {
           scroll.current?.scrollTo({ top: 0 });
@@ -212,7 +212,7 @@ export default function ClientWorld() {
       );
       return () => clearTimeout(timer);
     }
-  }, [query]);
+  }, [query, search]);
   useFeedSwipeNavigation(
     scroll,
     useCallback(
@@ -233,63 +233,26 @@ export default function ClientWorld() {
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeCategory]);
 
-  const pinnedParam = prefs.pinned.join(",");
-  const mutedParam = prefs.muted.join(",");
-  const queryKey = [
-    "world-feed",
-    user?.id,
-    network.scope,
-    selected,
-    activeCategory,
+  const browseParams = worldBrowseParams(prefs, {
+    category: activeCategory,
+    source: selected,
     sort,
-    search,
-    pinnedParam,
-    mutedParam,
-  ];
-  const updates = useWorldUpdates(
-    true,
-    user?.id ?? "",
-    queryKey,
-    new URLSearchParams({
-      category: activeCategory,
-      source: selected,
-      sort,
-      q: search,
-      ...(pinnedParam ? { pinned: pinnedParam } : {}),
-      ...(mutedParam ? { muted: mutedParam } : {}),
-    }).toString()
-  );
-  const feed = useInfiniteQuery({
-    queryKey,
-    initialPageParam: "",
-    queryFn: ({ pageParam, signal }) =>
-      readWorldPage(
-        (cursor) =>
-          kyInstance.get("/api/world/page", {
-            signal,
-            retry: 0,
-            throwHttpErrors: false,
-            searchParams: {
-              category: activeCategory,
-              source: selected,
-              sort,
-              q: search,
-              ...(pinnedParam ? { pinned: pinnedParam } : {}),
-              ...(mutedParam ? { muted: mutedParam } : {}),
-              ...(cursor ? { cursor } : {}),
-            },
-          }),
-        pageParam
-      ),
-    getNextPageParam: (page, _pages, _last, used) =>
-      page.nextCursor && !used.includes(page.nextCursor)
-        ? page.nextCursor
-        : undefined,
-    placeholderData: keepPreviousData,
-    staleTime: 300_000,
-    retry: false,
-    refetchOnWindowFocus: false,
+    query: search,
   });
+  const viewer = user?.id ?? "";
+  const options = worldBrowseOptions(viewer, network.scope, browseParams);
+  const enabled = hydrated && (network.ready || Boolean(network.error));
+  const feed = useInfiniteQuery({ ...options, enabled });
+  const updates = useWorldUpdates(
+    enabled,
+    viewer,
+    options.queryKey,
+    browseParams
+  );
+  const { fetchNextPage } = feed;
+  const handleLoadMore = useCallback(() => {
+    void fetchNextPage({ cancelRefetch: false });
+  }, [fetchNextPage]);
   const first = feed.data?.pages[0];
   const visible = useMemo(
     () =>
@@ -297,7 +260,7 @@ export default function ClientWorld() {
     [feed.data]
   );
   const total = first?.total ?? 0;
-  const isSearching = feed.isPlaceholderData && feed.isFetching;
+  const isSearching = Boolean(search && feed.isPending);
   const handleSelectSourceFromSearch = useCallback(
     (outlet: Outlet) => {
       setQuery("");
@@ -485,21 +448,11 @@ export default function ClientWorld() {
                   >
                     <Stories
                       onOpen={openStory}
-                      key={JSON.stringify([
-                        selected,
-                        activeCategory,
-                        sort,
-                        search,
-                        pinnedParam,
-                        mutedParam,
-                      ])}
                       stories={visible}
                       more={
                         feed.hasNextPage && !feed.isFetching && !feed.isError
                       }
-                      load={() => {
-                        void feed.fetchNextPage({ cancelRefetch: false });
-                      }}
+                      load={handleLoadMore}
                     />
                   </div>
                 )

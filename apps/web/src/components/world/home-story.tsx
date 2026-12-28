@@ -45,7 +45,8 @@ export function useHomeStories(
   scope: string,
   profile: string,
   count: number,
-  variant = "personalized"
+  variant = "personalized",
+  bluesky = 0
 ) {
   const sort = homeStorySort(variant);
   const prefs = useOutletPrefs();
@@ -99,13 +100,14 @@ export function useHomeStories(
       hasNextPage &&
       !isFetching &&
       !isError &&
-      needsHomeStories(count, stories.length)
+      needsHomeStories(count, stories.length, bluesky)
     ) {
       void fetchNextPage();
     }
   }, [
     enabled,
     count,
+    bluesky,
     stories.length,
     hasNextPage,
     isFetching,

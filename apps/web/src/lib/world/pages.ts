@@ -51,6 +51,7 @@ import { publicStory } from "./stories";
 import { worldImageStatuses } from "./thumbnails";
 
 interface Options {
+  edition?: string;
   source: Outlet | "all";
   category?: WorldCategory;
   sort: WorldSort;
@@ -159,7 +160,39 @@ interface Window {
   expires: number;
   clusters?: Record<string, string[]>;
 }
-const windows = new Map<string, Window>();
+interface LocalWindow extends Window {
+  scope: string;
+}
+interface DirectoryHead {
+  id: string;
+  expires: number;
+  stats: Record<string, number>;
+  highlights: string[];
+  ranked: boolean;
+}
+const windows = new Map<string, LocalWindow>();
+// References into the existing cursor store, never serialized viewer responses.
+// A publisher edit replaces the edition and invalidates all its first pages.
+const directoryHeads = new WeakMap<WorldStory[], Map<string, DirectoryHead>>();
+const directoryMix = new WeakMap<WorldStory[], WorldStory[]>();
+const reads = metrics
+  .getMeter("asm-web")
+  .createCounter("asm.world.directory.orders");
+function directoryStories(stories: WorldStory[]) {
+  let mixed = directoryMix.get(stories);
+  if (!mixed) {
+    mixed = searchWorld(stories, "all", "");
+    directoryMix.set(stories, mixed);
+  }
+  return mixed;
+}
+function cacheWindow(id: string, scope: string, entry: Window) {
+  if (windows.size >= 128) {
+    windows.delete(windows.keys().next().value ?? "");
+  }
+  windows.set(id, { ...entry, scope });
+}
+
 const ttl = 1800;
 function hash(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -207,10 +240,7 @@ async function remember(
     expires: Date.now() + ttl * 1000,
     ...(savedClusters ? { clusters: savedClusters } : {}),
   };
-  if (windows.size >= 128) {
-    windows.delete(windows.keys().next().value ?? "");
-  }
-  windows.set(id, entry);
+  cacheWindow(id, scope, entry);
   await abortable(
     cacheRedis.set(`asm:world:order:${id}`, JSON.stringify(entry), "EX", ttl),
     AbortSignal.timeout(300)
@@ -218,37 +248,46 @@ async function remember(
   return id;
 }
 async function resume(id: string, scope: string): Promise<Window | null> {
-  let entry = windows.get(id);
-  if (!entry) {
-    const value = await abortable(
-      cacheRedis.get(`asm:world:order:${id}`),
-      AbortSignal.timeout(300)
-    ).catch(() => null);
-    if (value) {
-      try {
-        const parsed: Window = JSON.parse(value);
-        if (
-          Array.isArray(parsed?.keys) &&
-          parsed.keys.length <= 24_000 &&
-          parsed.keys.every(
-            (key) => typeof key === "string" && /^[a-f0-9]{64}$/u.test(key)
-          )
-        ) {
-          const clusters = sanitizeClusters(parsed.clusters);
-          entry = {
-            keys: parsed.keys,
-            expires: parsed.expires,
-            ...(clusters ? { clusters } : {}),
-          };
-        }
-      } catch {
-        return null;
+  const local = windows.get(id);
+  if (local) {
+    return local.scope === scope && local.expires > Date.now() ? local : null;
+  }
+  let entry: Window | undefined;
+  const value = await abortable(
+    cacheRedis.get(`asm:world:order:${id}`),
+    AbortSignal.timeout(300)
+  ).catch(() => null);
+  if (value) {
+    try {
+      const parsed: Window = JSON.parse(value);
+      if (
+        Array.isArray(parsed?.keys) &&
+        parsed.keys.length <= sources.length * 1500 &&
+        Number.isFinite(parsed.expires) &&
+        parsed.keys.every(
+          (key) => typeof key === "string" && /^[a-f0-9]{64}$/u.test(key)
+        )
+      ) {
+        const clusters = sanitizeClusters(parsed.clusters);
+        entry = {
+          keys: parsed.keys,
+          expires: parsed.expires,
+          ...(clusters ? { clusters } : {}),
+        };
       }
+    } catch {
+      return null;
     }
   }
-  return entry && entry.expires > Date.now() && hash([scope, entry.keys]) === id
-    ? entry
-    : null;
+  if (
+    !entry ||
+    entry.expires <= Date.now() ||
+    hash([scope, entry.keys]) !== id
+  ) {
+    return null;
+  }
+  cacheWindow(id, scope, entry);
+  return entry;
 }
 
 export async function enrich(items: WorldEntry[], viewer: string) {
@@ -306,6 +345,7 @@ export async function worldPage(
       ? new Set(outletsInCategory(category))
       : null;
   const scope = hash([
+    opts.edition ?? "1",
     viewer,
     context?.revision,
     context?.selected.id,
@@ -321,24 +361,50 @@ export async function worldPage(
   const size = home ? 10 : 18;
   const [token, offsetText] = cursor?.split(".") ?? ["", "0"];
   const offset = Number(offsetText);
-  const saved = cursor ? await resume(token, scope) : null;
+  const now = Date.now();
+  const reusable =
+    !cursor &&
+    !home &&
+    !query &&
+    (sort === "Mixed" || sort === "Latest" || sort === "Oldest");
+  const headKey = reusable
+    ? hash([
+        scope,
+        opts.rotationScope,
+        context?.preferences.avoidedTopics,
+        context?.topicScope?.version,
+      ])
+    : "";
+  const known = reusable
+    ? directoryHeads.get(stories)?.get(headKey)
+    : undefined;
+  const cached =
+    known && known.expires > now && windows.has(known.id) ? known : undefined;
+  const orderToken = token || cached?.id;
+  const saved = orderToken ? await resume(orderToken, scope) : null;
+  const snapshot = saved && cached;
+  if (reusable) {
+    reads.add(1, { sort, outcome: snapshot ? "hit" : "miss" });
+  }
   const previous = saved?.keys ?? null;
   if (cursor && (!previous || offset >= previous.length)) {
     return null;
   }
   // Continuations use only previously ranked keys. New arrivals cannot displace a page.
-  const now = Date.now();
   const surface = `world:${sort}:${context?.selected.id}:${context?.revision}`;
   const trending = sort === "Trending";
   const search = !home && Boolean(query.trim());
   const checkLimit = 512;
   let filtered: WorldStory[];
   if (previous) {
-    filtered = articleWindow(stories, previous.slice(offset), checkLimit);
+    filtered = articleWindow(stories, previous, checkLimit, offset);
   } else if (home) {
     filtered = homeCandidates(stories, context, now, sort, mutedSet);
   } else {
-    const base = searchWorld(stories, source, query);
+    const base =
+      !search && source === "all"
+        ? directoryStories(stories)
+        : searchWorld(stories, source, query);
     filtered = base.filter((item) => {
       if (source === "all" && mutedSet.has(item.source)) {
         return false;
@@ -349,10 +415,15 @@ export async function worldPage(
       return true;
     });
   }
-  const [opens, signals, recent] = await Promise.all([
+  const highlights = snapshot
+    ? articleWindow(stories, snapshot.highlights)
+    : [];
+  const canMix =
+    !previous && !home && !search && sort === "Mixed" && source === "all";
+  const [opens, signals, recent, rotation] = await Promise.all([
     (cursor && !trending) || !filtered.length
       ? (Object.create(null) as Record<string, number>)
-      : readOpens(filtered),
+      : readOpens(snapshot ? highlights : filtered),
     viewer && filtered.length
       ? prisma.orm.public.WorldVote.where({ userId: viewer, value: -1 })
           .select("storyKey", "value")
@@ -361,6 +432,7 @@ export async function worldPage(
     home && sort !== "Latest" && !cursor
       ? readServedIds(viewer, surface, 100)
       : [],
+    canMix ? readRotationState(opts.rotationScope) : undefined,
   ]);
   const votes = new Map(signals.map((row) => [row.storyKey, row.value]));
   const coverage =
@@ -401,7 +473,8 @@ export async function worldPage(
     }
   }
   // Ensure every outlet (especially weekly magazines and pinned sources) enters
-  // the 1200-item mixer head slice instead of being starved by high-volume wires.
+  // the mixer head instead of being starved by high-volume wires.
+  let mixLimit = 384;
   let candidates = rawCandidates;
   if (search && sort === "Mixed") {
     const relevanceOrder = new Map(
@@ -412,7 +485,7 @@ export async function worldPage(
         (relevanceOrder.get(a.post.id) ?? Number.MAX_SAFE_INTEGER) -
         (relevanceOrder.get(b.post.id) ?? Number.MAX_SAFE_INTEGER)
     );
-  } else if (!home && !previous && sort === "Mixed" && source === "all") {
+  } else if (canMix) {
     const reserved = new Set<string>();
     const perOutlet = new Map<Outlet, number>();
     const reservedRows: typeof rawCandidates = [];
@@ -426,6 +499,7 @@ export async function worldPage(
         reservedRows.push(row);
       }
     }
+    mixLimit = Math.max(mixLimit, reservedRows.length);
     candidates = [
       ...reservedRows,
       ...rawCandidates.filter((row) => !reserved.has(row.post.id)),
@@ -435,14 +509,17 @@ export async function worldPage(
   // only, and verify them when requested instead of issuing 24k Redis reads.
   const head =
     !previous && !search && (sort === "Mixed" || trending)
-      ? Math.min(1200, candidates.length)
+      ? Math.min(canMix ? mixLimit : 1200, candidates.length)
       : 0;
   const items = candidates.map((row) => row.post.item);
-  const sorted =
-    previous || head || (search && sort === "Mixed")
-      ? items
-      : sortWorld(items, sort, opens, now);
-  let scanned = Math.min(head || checkLimit, sorted.length);
+  // Rechecking a pinned order must not choose a different prefix by score.
+  let sorted = items;
+  if (previous) {
+    sorted = articleWindow(items, previous, checkLimit, offset);
+  } else if (!head && sort !== "Mixed" && sort !== "Latest") {
+    sorted = sortWorld(items, sort, opens, now);
+  }
+  let scanned = Math.min(head || size * 2, sorted.length);
   const window = sorted.slice(0, scanned);
   const eligible = search ? window : await eligibleWorldStories(window, viewer);
   if (eligible.length < size && scanned < sorted.length) {
@@ -456,12 +533,7 @@ export async function worldPage(
     .slice(0, head ? scanned : 0)
     .filter((row) => checked.has(row.post.id));
   const diversity = articleDiversity(home);
-  const useWorldMixer =
-    !home && !search && sort === "Mixed" && source === "all" && pool.length > 0;
-  const rotation =
-    useWorldMixer && !cursor && !opts.live
-      ? await readRotationState(opts.rotationScope)
-      : undefined;
+  const useWorldMixer = canMix && pool.length > 0;
   let clusters = new Map<string, string[]>(
     saved?.clusters ? Object.entries(saved.clusters) : []
   );
@@ -527,8 +599,12 @@ export async function worldPage(
       page.push(item);
     }
   }
-  const id =
-    token || (end < keys.length ? await remember(scope, keys, clusters) : "");
+  const orderId =
+    token ||
+    snapshot?.id ||
+    (end < keys.length || (reusable && keys.length)
+      ? remember(scope, keys, clusters)
+      : "");
   if (home && !cursor && !opts.live) {
     homeCoverage.record(new Set(filtered.map((story) => story.source)).size, {
       sort,
@@ -544,7 +620,13 @@ export async function worldPage(
     });
   }
   const hydrated = home ? await enrich(page, viewer) : page;
-  const statuses = await worldImageStatuses(hydrated);
+  const [statuses, id] = await Promise.all([
+    worldImageStatuses(hydrated),
+    orderId,
+    useWorldMixer && !opts.live
+      ? recordRotationState(opts.rotationScope, rotation, hydrated)
+      : undefined,
+  ]);
   const result: WorldPage = {
     stories: hydrated.map((item, index) => {
       const others = (clusters.get(item.key) ?? [])
@@ -561,9 +643,6 @@ export async function worldPage(
     total: keys.length,
     nextCursor: end < keys.length ? `${id}.${end}` : null,
   };
-  if (useWorldMixer && !cursor && !opts.live) {
-    await recordRotationState(opts.rotationScope, rotation, hydrated);
-  }
   if (home && sort !== "Latest" && !opts.live && viewer) {
     await recordServedIds(
       viewer,
@@ -572,20 +651,55 @@ export async function worldPage(
     );
   }
   if (!home && !cursor) {
-    const {
-      stats,
-      popular,
-      ranked: top,
-    } = worldStats(ordered, source, opens, now);
-    const highlights = popular.slice(0, 5 * 4);
+    let popular: WorldStory[];
+    let stats: Record<string, number>;
+    let ranked: boolean;
+    if (snapshot) {
+      // Recheck the sidebar under the same viewer, vote and editorial policy
+      // as the page. Cached counts are short-lived and contain no story text.
+      const valid = new Set(
+        scoreArticles(
+          highlights,
+          context,
+          opens,
+          votes,
+          now,
+          false,
+          new Set(),
+          sort
+        ).map((row) => row.post.id)
+      );
+      popular = highlights.filter((item) => valid.has(item.key));
+      ({ stats, ranked } = snapshot);
+    } else {
+      const overview = worldStats(ordered, source, opens, now);
+      popular = overview.popular.slice(0, 20);
+      ({ stats } = overview);
+      ranked = overview.ranked.length > 0;
+      if (reusable && id) {
+        const heads =
+          directoryHeads.get(stories) ?? new Map<string, DirectoryHead>();
+        if (heads.size >= 128) {
+          heads.delete(heads.keys().next().value ?? "");
+        }
+        heads.set(headKey, {
+          id,
+          expires: now + 60_000,
+          stats,
+          highlights: popular.map((story) => story.key),
+          ranked,
+        });
+        directoryHeads.set(stories, heads);
+      }
+    }
     const visible =
-      search || highlights.every((item) => checked.has(item.key))
-        ? highlights
-        : await eligibleWorldStories(highlights, viewer);
+      search || popular.every((item) => checked.has(item.key))
+        ? popular
+        : await eligibleWorldStories(popular, viewer);
     result.overview = {
-      stats,
+      stats: { ...stats },
       popular: visible.slice(0, 10).map(publicStory),
-      ranked: top.length > 0,
+      ranked,
     };
     result.opens = Object.fromEntries(
       result.overview.popular.map((item) => [item.key, opens[item.key] ?? 0])

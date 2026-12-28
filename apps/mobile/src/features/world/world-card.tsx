@@ -1,3 +1,4 @@
+import { worldPhotoLayout } from "@asm/ui/lib/world-feed-client";
 import {
   outlets,
   outletThemes,
@@ -17,7 +18,7 @@ import {
   Rss,
   Share2,
 } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
@@ -31,12 +32,7 @@ import { useSessionContext } from "@/features/auth/state/session";
 import { useComposerStore } from "@/features/composer/state/composer-store";
 import { ViewCount } from "@/features/feed/components/post-actions";
 import { ArticleShareSheet } from "@/features/feed/components/share-sheet";
-import {
-  embedImageUrl,
-  youtubeEmbedThumbnail,
-} from "@/features/feed/lib/link-embeds";
-import type { LinkEmbed } from "@/features/feed/lib/link-embeds";
-import { resolverForApiBase } from "@/features/feed/lib/use-link-previews";
+import { embedImageUrl } from "@/features/feed/lib/link-embeds";
 import { timeAgo } from "@/features/hackernews/components/hn-story-card";
 import { chip3d } from "@/features/messages/lib/message-recipes";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
@@ -69,12 +65,14 @@ export function WorldCard({
   saved,
   onSave,
   onVisit,
+  priority = false,
 }: {
   story: WorldStory;
   now: number;
   saved?: boolean;
-  onSave: () => void;
-  onVisit?: () => void;
+  onSave: (story: WorldStory) => void;
+  onVisit?: (story: WorldStory) => void;
+  priority?: boolean;
 }) {
   const { isDark, theme } = useAppTheme();
   const { user } = useSessionContext();
@@ -83,61 +81,17 @@ export function WorldCard({
   const well = well3d(isDark);
   const [sharing, setSharing] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [failed, setFailed] = useState<string[]>([]);
-  const [preview, setPreview] = useState<LinkEmbed | null>();
+  const [failed, setFailed] = useState(false);
   const { source, title, url, media, author } = story;
   const name = outlets[source];
   const { accent } = outletThemes[source];
   const api = getApiBaseUrl();
-  const preferPreview = source === "bbc" || source === "atlantic";
-  const imageMissing = story.imageStatus === "missing";
-  const imageReady = story.imageStatus === "ready";
-  const needsPreview =
-    (!imageMissing && (preferPreview || !story.image)) ||
-    story.summary.length < 100 ||
-    (!imageMissing && failed.length > 0);
-
-  useEffect(() => {
-    if (!needsPreview) {
-      return;
-    }
-    let active = true;
-    const timer = setTimeout(() => {
-      void (async () => {
-        const result = await resolverForApiBase()
-          .load(url)
-          .catch(() => null);
-        if (active) {
-          setPreview(result);
-        }
-      })();
-    }, 180);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [needsPreview, url]);
-
-  const alternative =
-    preview?.imageUrl ?? youtubeEmbedThumbnail(preview?.videoId);
-  const guarded = worldImageUrl(story.key);
-  const image =
-    !imageMissing &&
-    (imageReady || story.image || alternative) &&
-    !failed.includes(guarded)
-      ? guarded
-      : undefined;
-  const thumbnail = image ? embedImageUrl(api, image) : undefined;
-  // Only reserve a skeleton when RSS or the thumbnail cache confirms an image
-  // exists; text-only posts stay compact until a real preview image arrives.
-  const reserveImage =
-    !imageMissing &&
-    !failed.includes(guarded) &&
-    (imageReady || Boolean(story.image));
-  const summary =
-    preview?.description && preview.description.length > story.summary.length
-      ? preview.description
-      : story.summary;
+  const layout = worldPhotoLayout(story);
+  const thumbnail =
+    layout === "none"
+      ? undefined
+      : embedImageUrl(api, worldImageUrl(story.key));
+  const { summary } = story;
   const caption = `${title} — ${name}`;
   const host = storyHost(url);
   const metaParts: string[] = [];
@@ -154,7 +108,7 @@ export function WorldCard({
     (source === "lobsters" || source === "hackernews");
 
   function visit() {
-    onVisit?.();
+    onVisit?.(story);
     void openExternalUrl(url);
   }
 
@@ -166,29 +120,37 @@ export function WorldCard({
     useComposerStore.getState().openWithContext({ kind: "world", story });
   }
 
-  const photo =
-    thumbnail || (reserveImage && !failed.includes(guarded)) ? (
-      <View
-        style={[
-          styles.mediaFrame,
-          {
-            backgroundColor: well.background,
-            borderColor: well.border,
-            boxShadow: well.shadows,
-          },
-        ]}
-      >
-        {thumbnail && image ? (
-          <Image
-            style={StyleSheet.absoluteFill}
-            source={{ uri: thumbnail }}
-            transition={260}
-            contentFit="cover"
-            onError={() => setFailed((previous) => [...previous, image])}
-          />
-        ) : null}
-      </View>
-    ) : null;
+  const photo = thumbnail ? (
+    <View
+      style={[
+        layout === "compact" ? styles.compactFrame : styles.mediaFrame,
+        {
+          backgroundColor: well.background,
+          borderColor: well.border,
+          boxShadow: well.shadows,
+        },
+      ]}
+    >
+      {failed ? (
+        <View className="flex-1 items-center justify-center gap-1 p-1">
+          <Rss color={accent} size={18} />
+          <Text style={{ color: theme.dividerText }} numberOfLines={1}>
+            {name}
+          </Text>
+        </View>
+      ) : (
+        <Image
+          style={StyleSheet.absoluteFill}
+          source={{ uri: thumbnail }}
+          priority={priority ? "high" : "normal"}
+          recyclingKey={story.key}
+          transition={90}
+          contentFit="cover"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </View>
+  ) : null;
 
   return (
     <View
@@ -237,7 +199,7 @@ export function WorldCard({
           icon={saved ? BookmarkCheck : Bookmark}
           accessibilityLabel={saved ? "Remove bookmark" : "Save story"}
           disabled={Boolean(user) && saved === undefined}
-          onPress={() => (user ? onSave() : router.push("/(auth)/login"))}
+          onPress={() => (user ? onSave(story) : router.push("/(auth)/login"))}
         />
       </View>
 
@@ -248,9 +210,12 @@ export function WorldCard({
           onPress={visit}
           style={styles.body}
         >
-          <Text style={[styles.title, { color: theme.inputText }]}>
-            {title}
-          </Text>
+          <View className="flex-row items-start gap-3">
+            <Text style={[styles.title, { color: theme.inputText, flex: 1 }]}>
+              {title}
+            </Text>
+            {layout === "compact" ? photo : null}
+          </View>
           {summary ? (
             <Text
               numberOfLines={expanded || summary.length <= 240 ? undefined : 4}
@@ -259,7 +224,7 @@ export function WorldCard({
               {summary}
             </Text>
           ) : null}
-          {photo}
+          {layout === "wide" ? photo : null}
           {visibleTags.length > 0 ? (
             <View style={styles.chipsRow}>
               {visibleTags.map((tag) => (
@@ -526,6 +491,13 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     padding: 6,
     width: 40,
+  },
+  compactFrame: {
+    height: 80,
+    width: 80,
+    overflow: "hidden",
+    borderRadius: 12,
+    borderWidth: 1,
   },
   mediaFrame: {
     aspectRatio: 16 / 9,

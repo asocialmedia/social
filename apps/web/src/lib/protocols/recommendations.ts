@@ -93,7 +93,23 @@ export function relatedFeedTopics(context: NetworkFeedContext) {
 // relationships help new profiles before the shared graph has enough edges.
 // Never use them for direct matches, upstream fetches, or general search.
 const publicNeighbors = new Map<string, string[]>([
-  ["anime", ["manga", "animeart", "sakuga", "animation", "cosplay"]],
+  [
+    "anime",
+    [
+      "manga",
+      "animeart",
+      "sakuga",
+      "animation",
+      "cosplay",
+      "fanart",
+      "animefanart",
+      "studioghibli",
+      "ghibli",
+      "animesketch",
+      "manhwa",
+      "visualnovel",
+    ],
+  ],
   ["manga", ["anime", "mangaart", "manhwa"]],
   ["animation", ["sakuga", "anime", "stopmotion"]],
   ["gaming", ["gamedev", "indiegames", "indiedev"]],

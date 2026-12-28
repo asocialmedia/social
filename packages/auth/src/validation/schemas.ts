@@ -193,6 +193,8 @@ const createPostShape = z.object({
         "petapixel",
         "krebs",
         "bbcsport",
+        "animecorner",
+        "anitrendz",
       ]),
       summary: z.string().max(500).nullish(),
       title: z

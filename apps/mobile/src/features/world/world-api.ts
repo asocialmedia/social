@@ -87,10 +87,12 @@ export async function fetchWorld(
   params: string,
   cursor?: string
 ): Promise<WorldPage> {
+  const request = new URLSearchParams(params);
+  request.set("edition", "2");
   const data = await readWorldPage(
     (token) =>
       requestWorld(
-        `/api/world/page?${params}${token ? `&cursor=${encodeURIComponent(token)}` : ""}`,
+        `/api/world/page?${request}${token ? `&cursor=${encodeURIComponent(token)}` : ""}`,
         options
       ),
     cursor
@@ -130,7 +132,7 @@ export function fetchEddies(
 }
 
 export async function fetchSavedWorld(options: ApiCallOptions) {
-  return parseStories(await read("/api/world/bookmarks", options));
+  return parseStories(await read("/api/world/bookmarks?edition=2", options));
 }
 
 export function savedKey(story: WorldStory) {

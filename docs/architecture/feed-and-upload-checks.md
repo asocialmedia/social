@@ -15,12 +15,12 @@ Use a test account with one interest and record its selected profile throughout 
 
 Two consecutive three-page runs after the scheduler update returned the following results for a single-interest profile. Timing is client wall time for the first page of each warm run. These are small samples. The table excludes native posts and RSS, which arrive independently.
 
-| Mode | Bluesky | Mastodon | Repeats within mode | First page |
-| --- | ---: | ---: | ---: | ---: |
-| For You | 60 | 1 | 0 | 402–659 ms |
-| Trending | 60 | 0 | 0 | 396–400 ms |
-| Latest | 60 | 1 | 0 | 350–393 ms |
-| Gusts | 52 | 0 | 0 | 379–520 ms |
+| Mode     | Bluesky | Mastodon | Repeats within mode | First page |
+| -------- | ------: | -------: | ------------------: | ---------: |
+| For You  |      60 |        1 |                   0 | 402–659 ms |
+| Trending |      60 |        0 |                   0 | 396–400 ms |
+| Latest   |      60 |        1 |                   0 | 350–393 ms |
+| Gusts    |      52 |        0 |                   0 | 379–520 ms |
 
 The signed-in network sidebar returned nine Bluesky topics, one Mastodon topic and one RSS topic. A warm guest request returned ten from each. A separate cold guest response omitted RSS. A fresh Web instance took about 2.6 seconds for the first personalized page. The focused Home RSS responses contained ten Mixed, four Trending and ten Latest candidates from two publishers. These measurements show persistent source scarcity even when pagination works.
 

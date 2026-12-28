@@ -1,3 +1,4 @@
+import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
 import { worldSorts } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
 import {
@@ -25,7 +26,7 @@ import {
   Settings2,
   History,
 } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -86,6 +87,8 @@ const categoryDefinitions = worldCategories.map((value) => ({
   label: value,
 }));
 
+const StoryCard = memo(WorldCard);
+
 export function WorldScreen() {
   const { theme } = useAppTheme();
   const { user } = useSessionContext();
@@ -139,27 +142,20 @@ export function WorldScreen() {
     [muted, pinned]
   );
 
-  const queryParams = new URLSearchParams({
-    category: activeCategory,
-    source: selected,
-    sort,
-    q: query,
-  });
-  if (pinned.length) {
-    queryParams.set("pinned", pinned.join(","));
-  }
-  if (muted.length) {
-    queryParams.set("muted", muted.join(","));
-  }
+  const queryParams = worldBrowseParams(
+    { pinned, muted },
+    { category: activeCategory, source: selected, sort, query }
+  );
+  const enabled = ready && (network.ready || Boolean(network.error));
   const feed = useWorldPages(
-    queryParams.toString(),
+    queryParams,
     user?.id ?? "",
     network.scope,
     network.locale,
-    ready,
+    enabled,
     focused
   );
-  const { cacheKey, load } = feed;
+  const { cacheKey } = feed;
   const stories = feed.data?.stories;
   const savedId = user && stories ? `${apiBase}:${user.id}` : null;
   const loadKeys = useCallback(
@@ -172,18 +168,17 @@ export function WorldScreen() {
   );
   const saved = useCachedResource(savedCache, savedId, loadKeys);
   useEffect(() => {
-    if (!focused) {
-      return;
+    if (focused) {
+      resetHeaderScroll();
     }
-    resetHeaderScroll();
-    function refreshStale() {
-      void feedCache.load(cacheKey, load);
-      if (savedId) {
-        void savedCache.load(savedId, loadKeys);
-      }
+  }, [focused]);
+  const displayed = useRef(cacheKey);
+  useEffect(() => {
+    if (displayed.current !== cacheKey) {
+      displayed.current = cacheKey;
+      list.current?.scrollToOffset({ offset: 0, animated: false });
     }
-    refreshStale();
-  }, [focused, cacheKey, load, savedId, loadKeys]);
+  }, [cacheKey]);
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 200);
     return () => clearTimeout(timer);
@@ -201,60 +196,66 @@ export function WorldScreen() {
       setCategory((current) => swipeTab(worldCategories, current, direction));
     }, [])
   );
-  async function toggle(story: WorldStory) {
-    const key = savedKey(story);
-    if (!user || !saved.data || pending.current.has(key)) {
-      return;
-    }
-    const save = !saved.data.has(key);
-    pending.current.add(key);
-    let ok = false;
-    try {
-      ok = await setWorldBookmark(story, save, {
-        apiBase,
-        cookie: await authClient.getCookie(),
-      });
-    } catch {
-      ok = false;
-    }
-    pending.current.delete(key);
-    if (ok) {
-      bookmarkChanged(user.id, `world:${key}`, save);
-    } else {
-      toast({
-        title: "Couldn’t update bookmark",
-        description: "Please try again.",
-        variant: "destructive",
-      });
-    }
-  }
+  const toggle = useCallback(
+    async (story: WorldStory) => {
+      const key = savedKey(story);
+      const keys = savedId && savedCache.read(savedId).data;
+      if (!user || !keys || pending.current.has(key)) {
+        return;
+      }
+      const save = !keys.has(key);
+      pending.current.add(key);
+      let ok = false;
+      try {
+        ok = await setWorldBookmark(story, save, {
+          apiBase,
+          cookie: await authClient.getCookie(),
+        });
+      } catch {
+        ok = false;
+      }
+      pending.current.delete(key);
+      if (ok) {
+        bookmarkChanged(user.id, `world:${key}`, save);
+      } else {
+        toast({
+          title: "Couldn’t update bookmark",
+          description: "Please try again.",
+          variant: "destructive",
+        });
+      }
+    },
+    [user, savedId, apiBase]
+  );
   async function refresh() {
     setRefreshing(true);
     await Promise.all([feed.reload(), saved.reload()]);
     setRefreshing(false);
   }
-  async function visit(story: WorldStory) {
-    const response = await fetch(`${apiBase}/api/world?open=${story.key}`, {
-      method: "POST",
-      headers: { Origin: apiBase },
-    }).catch(() => null);
-    if (!response?.ok) {
-      return;
-    }
-    const result = await response.json().catch(() => null);
-    const current = feedCache.read(cacheKey).data;
-    if (
-      current &&
-      Number.isFinite(result?.count) &&
-      current.opens[story.key] !== result.count
-    ) {
-      feedCache.setData(cacheKey, {
-        ...current,
-        opens: { ...current.opens, [story.key]: result.count },
-      });
-      feedCache.markStale(cacheKey);
-    }
-  }
+  const visit = useCallback(
+    async (story: WorldStory) => {
+      const response = await fetch(`${apiBase}/api/world?open=${story.key}`, {
+        method: "POST",
+        headers: { Origin: apiBase },
+      }).catch(() => null);
+      if (!response?.ok) {
+        return;
+      }
+      const result = await response.json().catch(() => null);
+      const current = feedCache.read(cacheKey).data;
+      if (
+        current &&
+        Number.isFinite(result?.count) &&
+        current.opens[story.key] !== result.count
+      ) {
+        feedCache.setData(cacheKey, {
+          ...current,
+          opens: { ...current.opens, [story.key]: result.count },
+        });
+      }
+    },
+    [apiBase, cacheKey]
+  );
   return (
     <View
       style={{
@@ -297,7 +298,10 @@ export function WorldScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: selected === "all" }}
-            onPress={() => setSelected("all")}
+            onPress={() => {
+              setCategory(activeCategory);
+              setSelected("all");
+            }}
             style={{
               alignItems: "center",
               backgroundColor:
@@ -331,7 +335,10 @@ export function WorldScreen() {
               accessibilityRole="button"
               accessibilityState={{ selected: selected === outlet }}
               key={outlet}
-              onPress={() => setSelected(outlet)}
+              onPress={() => {
+                setCategory(categoryOfOutlet(outlet));
+                setSelected(outlet);
+              }}
               style={{
                 alignItems: "center",
                 backgroundColor:
@@ -689,17 +696,9 @@ export function WorldScreen() {
           )}
           <FlatList
             ref={list}
-            key={JSON.stringify([
-              selected,
-              activeCategory,
-              sort,
-              query,
-              pinned.join(","),
-              muted.join(","),
-            ])}
             data={items}
             onEndReached={feed.failed ? undefined : feed.more}
-            onEndReachedThreshold={0.8}
+            onEndReachedThreshold={1.8}
             ListFooterComponent={
               feed.failed ? (
                 <Pressable onPress={refresh}>
@@ -735,13 +734,14 @@ export function WorldScreen() {
                 </Text>
               )
             }
-            renderItem={({ item }) => (
-              <WorldCard
+            renderItem={({ item, index }) => (
+              <StoryCard
                 story={item}
+                priority={index < 2}
                 now={feed.fetchedAt}
                 saved={saved.data?.has(savedKey(item))}
-                onSave={() => toggle(item)}
-                onVisit={() => visit(item)}
+                onSave={toggle}
+                onVisit={visit}
               />
             )}
           />

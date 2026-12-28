@@ -1,6 +1,7 @@
 import { prisma } from "@asm/db";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { publisherEdition } from "@/lib/world/editions";
 import { worldFeed } from "@/lib/world/feed";
 import { learnWorldAction } from "@/lib/world/feedback";
 import { worldLimit } from "@/lib/world/rate-limit";
@@ -27,7 +28,10 @@ export async function GET(request: Request) {
     .orderBy((row) => row.createdAt.desc())
     .all();
   return Response.json(
-    rows.map((row) => publicStory(JSON.parse(row.snapshot) as WorldStory))
+    publisherEdition(
+      rows.map((row) => JSON.parse(row.snapshot) as WorldStory),
+      new URL(request.url).searchParams.get("edition")
+    ).map(publicStory)
   );
 }
 

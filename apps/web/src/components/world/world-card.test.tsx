@@ -88,7 +88,7 @@ test("images only reserve 16:9 space when RSS or cache confirms an image exists"
   for (const source of sources) {
     // No RSS image and uncached preview -> no speculative skeleton flash.
     const textOnly = render(source, "", false);
-    expect(textOnly).toContain("grid-rows-[0fr]");
+    expect(textOnly).not.toContain("aspect-video");
     expect(textOnly).not.toContain("animate-pulse");
 
     // Confirmed RSS image -> reserves 16:9 space immediately and fades in.
@@ -96,13 +96,13 @@ test("images only reserve 16:9 space when RSS or cache confirms an image exists"
       image: "https://example.org/photo.jpg",
     });
     expect(withImage).toContain("aspect-video");
-    expect(withImage).toContain("grid-rows-[1fr]");
+    expect(withImage).not.toContain("grid-template-rows");
     expect(withImage).toContain("transition-opacity");
 
     // Cache says ready even before RSS image field arrives -> requests cached
     // thumbnail URL and keeps a loading skeleton until it decodes.
     const ready = render(source, "", false, { imageStatus: "ready" });
-    expect(ready).toContain("grid-rows-[1fr]");
+    expect(ready).toContain("aspect-video");
     expect(ready).toContain("animate-pulse");
     expect(ready).toContain(`/api/world/image?key=${"a".repeat(64)}`);
 
@@ -111,7 +111,7 @@ test("images only reserve 16:9 space when RSS or cache confirms an image exists"
       image: "https://example.org/photo.jpg",
       imageStatus: "missing",
     });
-    expect(missing).toContain("grid-rows-[0fr]");
+    expect(missing).not.toContain("aspect-video");
   }
 });
 
@@ -186,4 +186,13 @@ test("all outlets share the uniform editorial layout and app font", () => {
     expect(markup).toContain("aspect-video");
     expect(markup).not.toMatch(/font-(?:serif|mono)/);
   }
+});
+
+test("uncertain metadata uses a fixed compact guarded thumbnail without a separate preview lookup", () => {
+  const markup = render("nasa", "", false, { imageStatus: "unknown" });
+  expect(markup).toContain("size-20");
+  expect(markup).not.toContain("aspect-video");
+  expect(markup).toContain("/api/world/image?key=");
+  expect(markup).not.toContain("/api/link-preview");
+  expect(markup).not.toContain("grid-template-rows");
 });

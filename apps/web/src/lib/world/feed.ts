@@ -24,6 +24,8 @@ const urls = {
   insider: "https://feeds.businessinsider.com/custom/all",
   wsj: "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
   ign: "https://feeds.feedburner.com/ign/articles",
+  animecorner: "https://animecorner.me/feed/",
+  anitrendz: "https://anitrendz.net/news/feed/",
   anime: "https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us",
   eurogamer: "https://www.eurogamer.net/feed",
   variety: "https://variety.com/feed/",
@@ -537,36 +539,63 @@ export function mergeWorldEditions(issues: WorldStory[][], now: number) {
   );
   return ordered.filter((story) => chosen.has(story));
 }
-const merged = new Map<
-  Outlet,
-  { main: Snapshot; extra?: Snapshot[]; stories: WorldStory[]; expires: number }
->();
-function edition(source: Outlet, main: Snapshot, extra?: Snapshot[]) {
-  const previous = merged.get(source);
-  const now = Date.now();
-  if (
-    previous &&
-    previous.main === main &&
-    previous.extra === extra &&
-    previous.expires > now
+// A 304 or section poll can renew a snapshot without changing any articles.
+// Keep the immutable edition (and its indexes) until an issue changes or ages out.
+export function createWorldInventory() {
+  const merged = new Map<
+    Outlet,
+    { issues: WorldStory[][]; stories: WorldStory[] }
+  >();
+  let combined:
+    | { editions: WorldStory[][]; stories: WorldStory[]; expires: number }
+    | undefined;
+  function update(
+    snapshots: Snapshot[],
+    extra: Map<Outlet, Snapshot[]>,
+    now = Date.now()
   ) {
-    return previous.stories;
+    let expires = now + 60_000;
+    const editions = snapshots.map((main, index) => {
+      const source = sources[index];
+      const issues: WorldStory[][] = [];
+      for (const snapshot of [main, ...(extra.get(source) ?? [])]) {
+        if (snapshot.checked + day > now && snapshot.stories.length) {
+          expires = Math.min(expires, snapshot.checked + day);
+          issues.push(snapshot.stories);
+        }
+      }
+      const previous = merged.get(source);
+      if (
+        previous &&
+        previous.issues.length === issues.length &&
+        issues.every((issue, i) => issue === previous.issues[i])
+      ) {
+        return previous.stories;
+      }
+      const stories = mergeWorldEditions(issues, now);
+      merged.set(source, { issues, stories });
+      return stories;
+    });
+    if (
+      !combined ||
+      editions.length !== combined.editions.length ||
+      editions.some((items, i) => combined?.editions[i] !== items)
+    ) {
+      combined = { editions, stories: editions.flat(), expires };
+    } else {
+      combined.expires = expires;
+    }
+    return combined.stories;
   }
-  const snapshots = [main, ...(extra ?? [])].filter(
-    (snapshot) => now - snapshot.checked < day
-  );
-  const stories = mergeWorldEditions(
-    snapshots.map((snapshot) => snapshot.stories),
-    now
-  );
-  merged.set(source, { main, extra, stories, expires: now + 60_000 });
-  return stories;
+  function current(now = Date.now()): WorldStory[] {
+    return combined && combined.expires > now ? combined.stories : [];
+  }
+  return { update, current };
 }
-let combined:
-  | { editions: WorldStory[][]; stories: WorldStory[]; expires: number }
-  | undefined;
+
+const inventory = createWorldInventory();
 export function currentWorldStories(): WorldStory[] {
-  return combined && combined.expires > Date.now() ? combined.stories : [];
+  return inventory.current();
 }
 
 export async function worldFeed(schedule?: Schedule, wait = false) {
@@ -574,21 +603,8 @@ export async function worldFeed(schedule?: Schedule, wait = false) {
     readMainEditions(read, wait ? undefined : schedule),
     supplement(schedule, wait),
   ]);
-  const editions = snapshots.map((snapshot, index) =>
-    edition(sources[index], snapshot, extra.get(sources[index]))
-  );
-  if (
-    !combined ||
-    editions.some((items, i) => combined?.editions[i] !== items)
-  ) {
-    combined = {
-      editions,
-      stories: editions.flat(),
-      expires: Date.now() + 60_000,
-    };
-  }
   return {
-    stories: combined.stories,
+    stories: inventory.update(snapshots, extra),
     delayed: sources.filter((_, index) => snapshots[index].failures > 0),
   };
 }

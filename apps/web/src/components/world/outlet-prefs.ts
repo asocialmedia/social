@@ -20,7 +20,7 @@ function subscribePrefs(listener: () => void) {
   };
 }
 
-function getPrefsSnapshot(): OutletPrefs {
+export function getPrefsSnapshot(): OutletPrefs {
   if (typeof window === "undefined") {
     return EMPTY_PREFS;
   }

@@ -87,6 +87,21 @@ export function regionalRelevance(post: ExternalPost, locale: string) {
     : 0;
 }
 
+// Discount tag lists before the first 20 rows consume a cursor. Captioned
+// work retains more weight and no post is excluded solely because of tags.
+export function captionWeight(text: string) {
+  const words = text.replaceAll(/https?:\/\/\S+|@\S+/gu, " ");
+  const tags = new Set(words.toLowerCase().match(/#[\p{L}\p{N}_]+/gu));
+  if (tags.size <= 4) {
+    return 1;
+  }
+  const letters = words
+    .replaceAll(/#[\p{L}\p{N}_]+/gu, "")
+    .replaceAll(/[^\p{L}\p{N}]/gu, "");
+  const excess = Math.min(12, tags.size - 4);
+  return 1 / (1 + excess * (letters.length < 24 ? 0.7 : 0.22));
+}
+
 export function discoveryRelevance(
   post: ExternalPost,
   topics: string[],
@@ -108,6 +123,7 @@ export function discoveryRelevance(
     return (
       externalTrendingMomentum(post.upstreamCounts, hours) *
       specificity *
+      captionWeight(post.text) *
       (1 + regionalRelevance(post, locale) * 0.05)
     );
   }
@@ -123,8 +139,9 @@ export function discoveryRelevance(
     0
   );
   return (
-    popularity +
-    regionalRelevance(post, locale) * 2 +
-    (mode === "personalized" ? interest + 2 / (1 + hours) : 0)
+    (popularity +
+      regionalRelevance(post, locale) * 2 +
+      (mode === "personalized" ? interest + 2 / (1 + hours) : 0)) *
+    (mode === "latest" ? 1 : captionWeight(post.text))
   );
 }

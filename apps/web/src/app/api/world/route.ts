@@ -1,6 +1,7 @@
 import { getClientIpFromRequest, hashViewerId } from "@asm/db";
 import { after } from "next/server";
 
+import { legacyPublisher } from "@/lib/world/editions";
 import { eligibleWorldStories } from "@/lib/world/eligibility";
 import { worldFeed } from "@/lib/world/feed";
 import { readOpens, recordOpen } from "@/lib/world/opens";
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
   const bounded = feed.stories.filter((story) => {
     const count = counts.get(story.source) ?? 0;
     counts.set(story.source, count + 1);
-    return count < 50;
+    return legacyPublisher(story.source) && count < 50;
   });
   const stories = await eligibleWorldStories(bounded);
   return Response.json(

@@ -668,7 +668,10 @@ export default function HomeFeed({
     network.scope,
     network.settings.preferences.activeProfileId,
     visibleGlobalPosts.length + externalPosts.length,
-    variant
+    variant,
+    isLatest
+      ? 0
+      : externalPosts.filter((post) => post.source === "bluesky").length
   );
   const hasAnyPosts =
     worldStories.length > 0 ||

@@ -1,19 +1,35 @@
-import { createFeedReadScheduler } from "@asm/protocols/discovery";
+import {
+  createFeedReadScheduler,
+  networkPreferenceScope,
+} from "@asm/protocols/discovery";
+import {
+  worldBrowseParams,
+  checkWorldCursor,
+} from "@asm/ui/lib/world-feed-client";
 import { freshWorldStories, uniqueArticles } from "@asm/ui/lib/world-stories";
 import type { WorldPage } from "@asm/ui/lib/world-stories";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { authClient } from "@/features/auth/lib/auth-client";
 import { subscribeFeedEvents } from "@/features/feed/lib/feed-events";
 import {
+  GUEST_NETWORK_SETTINGS,
   refreshNetworkSettings,
   useNetworkStore,
 } from "@/features/network/state/use-network-settings";
 import { ResourceCache } from "@/lib/cache/resource-cache";
-import { useCachedResource } from "@/lib/cache/use-cached-resource";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { registerViewerCache } from "@/lib/offline/logout";
+import { useReconnect } from "@/lib/offline/use-reconnect";
 
+import { loadOutletPrefs } from "./outlet-prefs";
 import { fetchWorld } from "./world-api";
 
 export const feedCache = new ResourceCache<WorldPage>({
@@ -24,6 +40,32 @@ registerViewerCache(() => feedCache.clear());
 export async function worldOptions() {
   return { apiBase: getApiBaseUrl(), cookie: await authClient.getCookie() };
 }
+export function worldBrowseKey(viewer: string, scope: string, params: string) {
+  return JSON.stringify([getApiBaseUrl(), viewer, scope, params]);
+}
+
+// Start during the press gesture so the route and its first page load in
+// parallel. The screen joins the same in-flight ResourceCache request.
+export async function warmWorld(viewer: string) {
+  const prefs = await loadOutletPrefs();
+  const state = useNetworkStore.getState();
+  const confirmed = viewer
+    ? state.entries[viewer]?.settings
+    : GUEST_NETWORK_SETTINGS;
+  if (!confirmed) {
+    return;
+  }
+  const scope = `${networkPreferenceScope(confirmed)}:${state.generation}`;
+  const params = worldBrowseParams(prefs);
+  const key = worldBrowseKey(viewer, scope, params);
+  if (feedCache.read(key).data) {
+    return;
+  }
+  await feedCache.load(key, async () =>
+    fetchWorld(await worldOptions(), params)
+  );
+}
+
 export function useWorldPages(
   params: string,
   viewer: string,
@@ -32,16 +74,40 @@ export function useWorldPages(
   enabled = true,
   live = enabled
 ) {
-  const cacheKey = JSON.stringify([getApiBaseUrl(), viewer, scope, params]);
+  const cacheKey = worldBrowseKey(viewer, scope, params);
   const load = useCallback(
     async () => fetchWorld(await worldOptions(), params),
     [params]
   );
-  const feed = useCachedResource(feedCache, enabled ? cacheKey : null, load);
+  const browse = new URLSearchParams(params).get("home") !== "1";
+  const snapshot = useCallback(
+    () => feedCache.read(enabled ? cacheKey : ""),
+    [enabled, cacheKey]
+  );
+  const feed = useSyncExternalStore(feedCache.subscribe, snapshot, snapshot);
+  const reload = useCallback(
+    () => (enabled ? feedCache.load(cacheKey, load, true) : Promise.resolve()),
+    [enabled, cacheKey, load]
+  );
+  const requestLive = useRef<(() => void) | null>(null);
+  // Keep an already displayed order until explicit refresh or acceptance.
+  // Reconnecting must not discard appended pages while the reader scrolls.
+  useEffect(() => {
+    if (enabled && (!browse || !feedCache.read(cacheKey).data)) {
+      void feedCache.load(cacheKey, load);
+    }
+  }, [enabled, browse, cacheKey, load]);
+  useReconnect(() => {
+    if (browse && feed.data) {
+      requestLive.current?.();
+    } else {
+      void reload();
+    }
+  });
   const [candidate, setCandidate] = useState<{
     key: string;
     page: WorldPage;
-    first?: string;
+    first: WorldPage["stories"][number];
   } | null>(null);
   useEffect(() => {
     if (!live || !enabled) {
@@ -59,13 +125,19 @@ export function useWorldPages(
           return;
         }
         if (before.stories.length) {
-          setCandidate({ key: cacheKey, page, first: before.stories[0].key });
+          setCandidate({ key: cacheKey, page, first: before.stories[0] });
         } else {
           feedCache.setData(cacheKey, page);
         }
       },
-      1200 + Math.random() * 1800
+      1200 + Math.random() * 1800,
+      browse ? 90_000 : undefined
     );
+    requestLive.current = scheduler.schedule;
+    const cached = feedCache.read(cacheKey);
+    if (browse && cached.data && Date.now() - cached.fetchedAt > 15_000) {
+      scheduler.schedule();
+    }
     const unsubscribe = subscribeFeedEvents(
       viewer || undefined,
       locale,
@@ -87,14 +159,15 @@ export function useWorldPages(
     );
     return () => {
       stopped = true;
+      requestLive.current = null;
       scheduler.stop();
       unsubscribe();
     };
-  }, [enabled, live, viewer, locale, params, cacheKey]);
+  }, [enabled, live, viewer, locale, params, cacheKey, browse]);
   const incoming =
     enabled &&
     candidate?.key === cacheKey &&
-    candidate.first === feed.data?.stories[0]?.key
+    candidate.first === feed.data?.stories[0]
       ? candidate.page
       : null;
   const fresh = useMemo(
@@ -111,36 +184,51 @@ export function useWorldPages(
     setCandidate(null);
   }
   const pending = useRef(new Set<string>());
-  const [failed, setFailed] = useState("");
+  const [failed, setFailed] = useState<{ key: string; cursor: string } | null>(
+    null
+  );
   const next = feed.data?.nextCursor;
   const more = useCallback(async () => {
-    if (!enabled || !next || pending.current.has(cacheKey)) {
+    const before = feedCache.read(cacheKey).data;
+    if (
+      !enabled ||
+      !next ||
+      before?.nextCursor !== next ||
+      pending.current.has(cacheKey)
+    ) {
       return;
     }
     pending.current.add(cacheKey);
     try {
       const page = await fetchWorld(await worldOptions(), params, next);
       const current = feedCache.read(cacheKey).data;
-      if (current?.nextCursor === next) {
+      if (current?.nextCursor === next && current.stories === before.stories) {
+        if (browse) {
+          checkWorldCursor(next, page.nextCursor);
+        }
         feedCache.setData(cacheKey, {
           ...current,
+          opens: { ...current.opens, ...page.opens },
           nextCursor: page.nextCursor,
           stories: uniqueArticles([...current.stories, ...page.stories]),
         });
       }
-      setFailed("");
+      setFailed((currentFailure) =>
+        currentFailure?.key === cacheKey ? null : currentFailure
+      );
     } catch {
-      setFailed(next);
+      setFailed({ key: cacheKey, cursor: next });
     }
     pending.current.delete(cacheKey);
-  }, [enabled, next, params, cacheKey]);
+  }, [enabled, next, params, cacheKey, browse]);
   return {
     ...feed,
+    reload,
     fresh,
     accept,
     load,
     cacheKey,
     more,
-    failed: Boolean(next) && next === failed,
+    failed: failed?.key === cacheKey && next === failed.cursor,
   };
 }

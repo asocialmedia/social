@@ -126,3 +126,22 @@ test("an expired order retries only the same scope and never spins on repeated 4
   expect(replacement.stories).toEqual([story]);
   expect(calls.slice(3)).toEqual(["first.20", "head"]);
 });
+
+test("every native World page and live head sends exactly one current edition", async () => {
+  const calls: string[][] = [];
+  const baseFetch = ((input: RequestInfo | URL) => {
+    calls.push(new URL(String(input)).searchParams.getAll("edition"));
+    return Promise.resolve(
+      Response.json({ stories: [story], nextCursor: null })
+    );
+  }) as unknown as typeof fetch;
+  const options = {
+    apiBase: "https://example.test",
+    baseFetch,
+    cookie: "test",
+  };
+  await fetchWorld(options, "source=all&sort=Mixed");
+  await fetchWorld(options, "edition=2&source=all&live=1");
+  await fetchWorld(options, "home=1&edition=2&profile=test", "window.2");
+  expect(calls).toEqual([["2"], ["2"], ["2"]]);
+});

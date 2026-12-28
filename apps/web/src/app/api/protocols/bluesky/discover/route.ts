@@ -576,7 +576,7 @@ export function GET(request: Request) {
         .map((post) => post.id)
     );
     // Public inventory has no viewer terms. Apply the same learned topic gate locally.
-    if (rankedViewer && !cursor && !exploring && mastodon.length) {
+    if (rankedViewer && !exploring && mastodon.length) {
       const terms = localDiscoveryTopics(network, neighbors);
       for (const post of mastodon) {
         if (isRelatedFeedPost(post, network, terms)) {

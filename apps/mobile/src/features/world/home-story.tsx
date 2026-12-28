@@ -73,11 +73,19 @@ export function useWorldHome(
     enabled && prefs.ready
   );
   const stories = data?.stories;
+  const bluesky =
+    variant === "latest"
+      ? 0
+      : rows.filter((row) => row.kind === "bluesky").length;
   useEffect(() => {
-    if (!failed && stories && needsHomeStories(rows.length, stories.length)) {
+    if (
+      !failed &&
+      stories &&
+      needsHomeStories(rows.length, stories.length, bluesky)
+    ) {
       void more();
     }
-  }, [more, rows.length, stories, failed]);
+  }, [more, rows.length, stories, failed, bluesky]);
   const { slots, tail } = useMemo(
     () =>
       homeSlots(
@@ -92,7 +100,8 @@ export function useWorldHome(
                 row.value.externalLink?.url ?? "",
               ],
         (row) => row.kind !== "asm" || !row.value.hasThreadChild,
-        variant === "latest" ? (row) => row.createdAt : undefined
+        variant === "latest" ? (row) => row.createdAt : undefined,
+        (row) => row.kind
       ),
     [rows, stories, variant]
   );

@@ -10,7 +10,7 @@ let snapshot: OutletPrefs & { ready: boolean } = {
   pinned: [],
   ready: false,
 };
-let loading = false;
+let loading: Promise<void> | undefined;
 function publish(prefs: OutletPrefs) {
   snapshot = { ...prefs, ready: true };
   for (const listener of listeners) {
@@ -23,12 +23,16 @@ async function restore() {
     publish(parseOutletPrefs(raw));
   }
 }
+export async function loadOutletPrefs() {
+  if (!snapshot.ready) {
+    loading ??= restore();
+    await loading;
+  }
+  return snapshot;
+}
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  if (!loading && !snapshot.ready) {
-    loading = true;
-    void restore();
-  }
+  void loadOutletPrefs();
   return () => {
     listeners.delete(listener);
   };

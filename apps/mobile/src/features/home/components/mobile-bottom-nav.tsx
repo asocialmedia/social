@@ -151,6 +151,11 @@ function FilledPlus() {
   );
 }
 
+async function warmWorldTab(viewer: string) {
+  const { warmWorld } = await import("@/features/world/use-world-pages");
+  await warmWorld(viewer);
+}
+
 function DockTab({
   active,
   overVideo,
@@ -159,6 +164,7 @@ function DockTab({
   icon: Icon,
   label,
   onPress,
+  onPressIn,
 }: {
   active: boolean;
   overVideo: boolean;
@@ -167,6 +173,7 @@ function DockTab({
   icon: MobileNavItem["icon"];
   label: string;
   onPress?: () => void;
+  onPressIn?: () => void;
 }) {
   const { isDark: themeDark, theme } = useAppTheme();
   const isDark = overVideo || themeDark;
@@ -183,6 +190,7 @@ function DockTab({
       }
       disabled={disabled}
       hitSlop={2}
+      onPressIn={onPressIn}
       onPress={() => {
         if (!active) {
           haptic();
@@ -356,6 +364,13 @@ export function MobileBottomNav({
         icon={item.icon}
         key={item.label}
         label={item.label}
+        onPressIn={
+          item.href === "/world" && !state.selected
+            ? () => {
+                void warmWorldTab(user?.id ?? "").catch(() => null);
+              }
+            : undefined
+        }
         onPress={() => {
           onNavigate?.();
           if (!state.selected) {

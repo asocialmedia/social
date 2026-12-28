@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { recordPromotionObservations } from "@asm/db";
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import { sources } from "@asm/ui/lib/world-stories";
 
 import { nextRotationState, worldPage } from "./pages";
 import { worldPromotionPost } from "./promotion";
@@ -222,4 +223,137 @@ integration(
     );
     expect(chronological?.stories[0]?.source).toBe("guardian");
   }
+);
+
+integration(
+  "Mixed page one and live probes share a stable order and preserve publisher filters",
+  async () => {
+    const rows = edition(384).map((item, index) => ({
+      ...item,
+      source: sources[index % sources.length],
+    }));
+    const opts = {
+      ...options,
+      sort: "Mixed" as const,
+      rotationScope: crypto.randomUUID(),
+    };
+    const first = await worldPage(rows, opts, null);
+    const live = await worldPage(rows, { ...opts, live: true }, null);
+    const repeated = await worldPage(rows, opts, null);
+    expect(first?.stories).toHaveLength(18);
+    expect(live?.stories).toEqual(first?.stories);
+    expect(repeated?.stories).toEqual(first?.stories);
+    expect(repeated?.nextCursor).toBe(first?.nextCursor);
+    const muted = first?.stories[0].source ?? "bbc";
+    const changed = await worldPage(rows, { ...opts, muted: [muted] }, null);
+    expect(changed?.stories.some((story) => story.source === muted)).toBe(
+      false
+    );
+    expect(
+      changed?.overview?.popular.some((story) => story.source === muted)
+    ).toBe(false);
+    expect(
+      await worldPage(
+        rows,
+        { ...opts, muted: [muted] },
+        first?.nextCursor ?? null
+      )
+    ).toBeNull();
+    const next = await worldPage(
+      [...edition(2), ...rows],
+      opts,
+      first?.nextCursor ?? null
+    );
+    const previous = new Set(first?.stories.map((story) => story.key));
+    expect(next?.stories).toHaveLength(18);
+    expect(next?.stories.every((story) => !previous.has(story.key))).toBe(true);
+  }
+);
+
+integration(
+  "a cached directory and sidebar recheck promotions and pick up replacements",
+  async () => {
+    const rows = edition(80);
+    const [offer] = rows;
+    offer.summary = "Shop our new designs today";
+    const first = await worldPage(rows, options, null);
+    expect(first?.stories[0].key).toBe(offer.key);
+    expect(first?.overview?.popular[0].key).toBe(offer.key);
+    await recordPromotionObservations([
+      {
+        post: worldPromotionPost(offer),
+        model: {
+          commercial: 0.99,
+          solicitation: 0.99,
+          creative: 0.99,
+          editorial: 0.01,
+        },
+      },
+    ]);
+    const refreshed = await worldPage(rows, options, null);
+    expect(refreshed?.stories).toHaveLength(18);
+    expect(refreshed?.stories[0].key).toBe(rows[1].key);
+    expect(refreshed?.overview?.popular[0].key).toBe(rows[1].key);
+    const updated = [
+      { ...offer, summary: "A new discovery" },
+      ...rows.slice(1),
+    ];
+    const edited = await worldPage(updated, options, null);
+    expect(edited?.stories[0].key).toBe(offer.key);
+  }
+);
+
+const sampleStats = ([cold, ...warm]: number[]) => {
+  warm.sort((a, b) => a - b);
+  return { cold, p50: warm[6], p95: warm[11] };
+};
+
+test.skipIf(
+  process.env.ASM_TEST_CONTAINERS !== "1" || process.env.ASM_WORLD_BENCH !== "1"
+)(
+  "benchmark World directory reads against local Redis",
+  async () => {
+    const rows = edition(12_000).map((item, index) => ({
+      ...item,
+      source: sources[index % sources.length],
+      title: `Science dispatch ${index} reveals new findings about region ${index % 89}`,
+      summary:
+        "Scientists released a new set of public measurements from the study.",
+      tags: ["Science", "Research"],
+      published: item.published - index * 30_000,
+    }));
+    const measure = async (sort: "Mixed" | "Latest") => {
+      const opts = { ...options, sort, rotationScope: crypto.randomUUID() };
+      const heads = new Set<string>();
+      const initial: number[] = [];
+      const continuation: number[] = [];
+      for (let sample = 0; sample < 13; sample += 1) {
+        const start = performance.now();
+        // oxlint-disable-next-line no-await-in-loop -- Measure serial requests without queueing.
+        const page = await worldPage(rows, opts, null);
+        const afterFirst = performance.now();
+        expect(page?.nextCursor).toBeTruthy();
+        heads.add(JSON.stringify(page?.stories.map(({ key }) => key)));
+        // oxlint-disable-next-line no-await-in-loop -- Use the cursor from this specific read.
+        const more = await worldPage(rows, opts, page?.nextCursor ?? null);
+        continuation.push(performance.now() - afterFirst);
+        initial.push(afterFirst - start);
+        expect(more?.stories).toHaveLength(18);
+      }
+      expect(heads.size).toBe(1);
+      console.info(
+        JSON.stringify({
+          event: "world_bench",
+          sort,
+          rows: rows.length,
+          heads: heads.size,
+          initial: sampleStats(initial),
+          continuation: sampleStats(continuation),
+        })
+      );
+    };
+    await measure("Mixed");
+    await measure("Latest");
+  },
+  120_000
 );

@@ -143,7 +143,6 @@ function headlineMatches(
 const indexes = new WeakMap<
   WorldStory[],
   {
-    keys: Map<string, WorldStory>;
     labels: Map<string, WorldStory[]>;
     titles: Map<string, WorldStory[]>;
   }
@@ -167,11 +166,9 @@ function inventory(items: WorldStory[]) {
   if (existing) {
     return existing;
   }
-  const keys = new Map<string, WorldStory>();
   const labels = new Map<string, WorldStory[]>();
   const titles = new Map<string, WorldStory[]>();
   for (const item of items.toSorted((a, b) => b.published - a.published)) {
-    keys.set(item.key, item);
     for (const label of labelsFor(item)) {
       indexStory(labels, label, item);
     }
@@ -179,25 +176,37 @@ function inventory(items: WorldStory[]) {
       indexStory(titles, word, item);
     }
   }
-  const index = { keys, labels, titles };
+  const index = { labels, titles };
   indexes.set(items, index);
   return index;
 }
 
+// Image lookups and cursors need no tokenization or publication-time sort.
+const byKey = new WeakMap<WorldStory[], Map<string, WorldStory>>();
+
 export function articleWindow(
   items: WorldStory[],
   keys: string[],
-  limit = keys.length
+  limit = keys.length,
+  offset = 0
 ) {
-  const lookup = inventory(items).keys;
+  let lookup = byKey.get(items);
+  if (!lookup) {
+    lookup = new Map();
+    for (const story of items) {
+      lookup.set(story.key, story);
+    }
+    byKey.set(items, lookup);
+  }
   const stories: WorldStory[] = [];
-  for (const key of keys) {
-    const story = lookup.get(key);
+  for (
+    let index = offset;
+    index < keys.length && stories.length < limit;
+    index += 1
+  ) {
+    const story = lookup.get(keys[index]);
     if (story) {
       stories.push(story);
-      if (stories.length === limit) {
-        break;
-      }
     }
   }
   return stories;
@@ -298,6 +307,20 @@ export function homeCandidates(
   return [...chosen];
 }
 
+const explicit = new WeakMap<WorldStory, boolean>();
+function explicitStory(item: WorldStory, labels: string[]) {
+  const existing = explicit.get(item);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const result = blueskyMediaIsExplicit({
+    text: `${item.title} ${item.summary}`,
+    tags: labels,
+  });
+  explicit.set(item, result);
+  return result;
+}
+
 export function scoreArticles(
   items: WorldStory[],
   context: NetworkFeedContext | undefined,
@@ -353,12 +376,14 @@ export function scoreArticles(
       labels.some(
         (label) => excluded.has(label) || (home && negative.has(label))
       ) ||
-      blueskyMediaIsExplicit({
-        text: `${item.title} ${item.summary}`,
-        tags: labels,
-      }) ||
+      explicitStory(item, labels) ||
       votes.get(item.key) === -1 ||
-      matchesAvoidedTopic(`${item.title} ${item.summary}`, item.tags, avoided)
+      (avoided.length &&
+        matchesAvoidedTopic(
+          `${item.title} ${item.summary}`,
+          item.tags,
+          avoided
+        ))
     ) {
       continue;
     }

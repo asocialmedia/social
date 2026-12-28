@@ -23,6 +23,8 @@ export const sections: Partial<Record<Outlet, string[]>> = {
     "uk/sport",
     "uk/film",
     "culture/anime",
+    "books/manga",
+    "film/animation",
     "science/space",
   ].map((section) => `https://www.theguardian.com/${section}/rss`),
   anime: ["review", "feature", "interest"].map(
@@ -57,6 +59,7 @@ export const sections: Partial<Record<Outlet, string[]>> = {
       (section) => `https://variety.com/v/${section}/feed/`
     ),
     "https://variety.com/t/anime/feed/",
+    "https://variety.com/t/crunchyroll/feed/",
   ],
   thehindu: [
     "https://www.thehindu.com/entertainment/feeder/default.rss",

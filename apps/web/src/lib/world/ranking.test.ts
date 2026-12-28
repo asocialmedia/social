@@ -14,6 +14,7 @@ import {
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 import { recentCoverage } from "./coverage";
+import { publisherEdition } from "./editions";
 import { editionTrends, homeCandidates, rankArticles } from "./ranking";
 
 const now = Date.UTC(2026, 11, 27, 12);
@@ -721,6 +722,7 @@ test("both Home clients carry validated preferences and reserve five stories amo
   );
   expect(worldHomeParams("everyday", "Mixed", prefs)).toEqual({
     home: "1",
+    edition: "2",
     profile: "everyday",
     sort: "Mixed",
     muted: "bbc",
@@ -766,4 +768,44 @@ test("sustained RSS reporting admits distinct updates but cannot manufacture a p
       true
     ).size
   ).toBe(1);
+});
+
+test("ranked Home interrupts Bluesky runs with eligible news while preserving sparse tails and chronological Latest", () => {
+  const rows = Array.from({ length: 20 }, (_, i) => i);
+  const articles = rows
+    .slice(0, 10)
+    .map((i) =>
+      article(String(i), ["anime"], i % 2 ? "animecorner" : "anitrendz")
+    );
+  const place = (news: WorldStory[], chronological = false) =>
+    homeSlots(
+      rows,
+      news,
+      String,
+      () => [],
+      () => true,
+      chronological ? () => new Date(now + 3_600_000).toISOString() : undefined,
+      () => "bluesky"
+    );
+  const mixed = place(articles);
+  expect([...mixed.slots.keys()]).toEqual([
+    "1",
+    "3",
+    "5",
+    "7",
+    "9",
+    "11",
+    "13",
+    "15",
+    "17",
+    "19",
+  ]);
+  expect(mixed.tail).toHaveLength(0);
+  expect(place(articles.slice(0, 2)).slots.size).toBe(2);
+  expect(place(articles, true).slots.size).toBe(0);
+  expect(needsHomeStories(18, 10, 18)).toBe(true);
+  const legacy = [...articles, article("original", ["Anime"])];
+  expect(publisherEdition(legacy, null)).toEqual([legacy.at(-1)]);
+  expect(publisherEdition(legacy, null)).toBe(publisherEdition(legacy, "1"));
+  expect(publisherEdition(legacy, "2")).toBe(legacy);
 });

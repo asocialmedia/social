@@ -504,7 +504,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 entry.value.externalLink?.url ?? "",
               ],
         () => true,
-        sortBy === "newest" ? (entry) => entry.createdAt : undefined
+        sortBy === "newest" ? (entry) => entry.createdAt : undefined,
+        (entry) => entry.kind
       ),
     [renderedGroups, worldStories, sortBy]
   );

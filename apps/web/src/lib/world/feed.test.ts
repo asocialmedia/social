@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   createReader,
+  createWorldInventory,
   readMainEditions,
   sectionReader,
   mergeWorldEditions,
@@ -532,4 +533,44 @@ test("a busy main edition retains a quieter section without duplicating syndicat
   expect(result[0]).toBe(wire[0]);
   expect(result.at(-1)).toBe(section);
   expect(new Set(result.map((story) => story.key)).size).toBe(1500);
+});
+
+test("an unchanged edition renews the sidebar lease but never outlives a publisher", () => {
+  const inventory = createWorldInventory();
+  const start = Date.now();
+  const main = {
+    checked: start,
+    refresh: start,
+    stories: parseFeed(sources[0], xml),
+    failures: 0,
+    headers: {},
+  };
+  const first = inventory.update([main], new Map(), start);
+  expect(inventory.current(start + 60_001)).toEqual([]);
+  expect(inventory.update([{ ...main }], new Map(), start + 60_002)).toBe(
+    first
+  );
+  expect(inventory.current(start + 60_003)).toBe(first);
+  const expiry = start + 86_400_000;
+  expect(inventory.update([main], new Map(), expiry - 1)).toBe(first);
+  expect(inventory.current(expiry)).toEqual([]);
+  expect(inventory.update([main], new Map(), expiry)).toEqual([]);
+  const updated = {
+    ...main,
+    checked: expiry,
+    stories: [{ ...main.stories[0], title: "Revised" }],
+  };
+  const next = inventory.update(
+    [main],
+    new Map([[sources[0], [updated]]]),
+    expiry
+  );
+  expect(next[0].title).toBe("Revised");
+  expect(
+    inventory.update(
+      [main],
+      new Map([[sources[0], [{ ...updated }]]]),
+      expiry + 1
+    )
+  ).toBe(next);
 });
