@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 // oxlint-disable react/todo -- Async mutations release their guard after success and failure.
 import { ArrowLeft, Info, Search } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
@@ -28,8 +28,8 @@ import { useAppTheme } from "@/theme";
 
 import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalFollowRevision } from "../state/use-external-follow";
-import { BlueskyIcon } from "./bluesky-icon";
 import { FeedErrorState } from "./feed-error-state";
+import { ExternalSourceIcon } from "./mastodon-icon";
 
 function FollowRowSeparator() {
   const { theme } = useAppTheme();
@@ -73,10 +73,22 @@ type Author = z.infer<typeof schema>["authors"][number];
 
 export function ExternalFollowingScreen() {
   const { user } = useSessionContext();
-  return <ExternalFollowingContent key={user?.id ?? "guest"} />;
+  const params = useLocalSearchParams<{ source?: string }>();
+  const source = params.source === "mastodon" ? "mastodon" : "bluesky";
+  return (
+    <ExternalFollowingContent
+      source={source}
+      key={JSON.stringify([user?.id, source])}
+    />
+  );
 }
 
-function ExternalFollowingContent() {
+function ExternalFollowingContent({
+  source,
+}: {
+  source: "mastodon" | "bluesky";
+}) {
+  const provider = source === "mastodon" ? "Mastodon" : "Bluesky";
   const { user } = useSessionContext();
   const router = useRouter();
   const { theme, isDark } = useAppTheme();
@@ -98,7 +110,7 @@ function ExternalFollowingContent() {
       }
       try {
         const next = schema.parse(
-          await networkRequest("/api/protocols/bluesky/follows", { signal })
+          await networkRequest(`/api/protocols/${source}/follows`, { signal })
         );
         if (!signal.aborted) {
           setAuthors(next.authors);
@@ -114,7 +126,7 @@ function ExternalFollowingContent() {
         }
       }
     },
-    [user]
+    [user, source]
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -132,7 +144,7 @@ function ExternalFollowingContent() {
     }
     setRemoving(did);
     try {
-      await networkRequest("/api/protocols/bluesky/follows", {
+      await networkRequest(`/api/protocols/${source}/follows`, {
         body: JSON.stringify({ active: false, actor: did }),
         method: "POST",
       });
@@ -150,7 +162,7 @@ function ExternalFollowingContent() {
   const query = search.trim().toLowerCase();
   let emptyMessage = query
     ? "No accounts match your search."
-    : "Visit a Bluesky profile in ASM and choose Follow.";
+    : `Visit a ${provider} profile in ASM and choose Follow.`;
   if (status === "loading") {
     emptyMessage = "Loading followed accounts…";
   }
@@ -208,7 +220,7 @@ function ExternalFollowingContent() {
             }
           />
           <View className="flex-1 flex-row items-center justify-center gap-2">
-            <BlueskyIcon size={20} />
+            <ExternalSourceIcon source={source} size={20} />
             <Text
               accessibilityRole="header"
               numberOfLines={1}
@@ -219,7 +231,7 @@ function ExternalFollowingContent() {
                 color: theme.inputText,
               }}
             >
-              Bluesky follows
+              {provider} follows
             </Text>
             {user && status === "success" ? (
               <View
@@ -290,7 +302,7 @@ function ExternalFollowingContent() {
               renderItem={({ item }) => (
                 <View className="flex-row items-center gap-3 px-1 py-3">
                   <Pressable
-                    accessibilityLabel={`Open @${item.handle}'s Bluesky profile`}
+                    accessibilityLabel={`Open @${item.handle}'s ${provider} profile`}
                     accessibilityRole="link"
                     className="flex-1 flex-row items-center gap-3"
                     onPress={() =>
@@ -379,7 +391,9 @@ function ExternalFollowingContent() {
                   lineHeight: 17,
                 }}
               >
-                These follows stay in ASM even if you disconnect Bluesky.
+                {source === "mastodon"
+                  ? "These follows stay in ASM."
+                  : "These follows stay in ASM even if you disconnect Bluesky."}
               </Text>
             </Gradient3D>
           ) : null}

@@ -1,3 +1,4 @@
+import { externalProvider } from "@asm/protocols/discovery";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance, TextInputInstance } from "react-native";
@@ -200,30 +201,16 @@ function ExternalPostContent({ uri }: { uri: string }) {
       >
         {!offline && !data?.post && (error || data) ? (
           <View style={{ margin: 16 }}>
-            {uri.startsWith("https://") ? (
-              <PostReadNotice
-                original
-                onRetry={
-                  error
-                    ? () => {
-                        void load();
-                      }
-                    : undefined
-                }
-                title="Mastodon post unavailable"
-                description="This post could not be verified on its original server."
-              />
-            ) : (
-              <BlueskyUnavailable
-                onRetry={
-                  error
-                    ? () => {
-                        void load();
-                      }
-                    : undefined
-                }
-              />
-            )}
+            <BlueskyUnavailable
+              source={externalProvider(uri)}
+              onRetry={
+                error
+                  ? () => {
+                      void load();
+                    }
+                  : undefined
+              }
+            />
           </View>
         ) : null}
         {data?.post ? (

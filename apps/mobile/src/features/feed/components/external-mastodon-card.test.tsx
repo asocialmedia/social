@@ -62,6 +62,10 @@ test("the shared card presents a Mastodon address, mark and internal destination
     <ExternalSourceIcon source={view.external?.source} />
   );
   expect(html).toContain("Mastodon");
+  const large = renderToStaticMarkup(
+    <ExternalSourceIcon source="mastodon" size={32} />
+  );
+  expect(large).toContain("Mastodon");
   expect(html).not.toContain("Bluesky");
   expect(externalProfilePath(post.author.id)).toBe(
     `/network/mastodon/profile?actor=${encodeURIComponent(post.author.id)}`

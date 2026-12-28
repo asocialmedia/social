@@ -59,7 +59,9 @@ export function ExternalRelatedFeed({
     },
     network.ready
   );
-  const external = useBlueskyFeed(mode, true, network.viewer);
+  const external = useBlueskyFeed(mode, true, network.viewer, false, {
+    mixed: true,
+  });
   const rows = useMemo(
     () =>
       mixedFeedRows(

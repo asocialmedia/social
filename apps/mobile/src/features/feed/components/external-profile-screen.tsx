@@ -309,7 +309,7 @@ function ExternalProfileContent({
         )}
         ListEmptyComponent={
           author && display.kind === "loading" ? (
-            <FeedSkeleton count={2} source="bluesky" />
+            <FeedSkeleton count={2} source={externalProvider(actor)} />
           ) : undefined
         }
         onEndReachedThreshold={0.5}

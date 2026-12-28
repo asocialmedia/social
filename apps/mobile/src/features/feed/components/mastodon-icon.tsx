@@ -6,11 +6,12 @@ import { BlueskyIcon } from "./bluesky-icon";
 
 export function MastodonIcon({
   reversed = false,
-}: { reversed?: boolean } = {}) {
+  size = 16,
+}: { reversed?: boolean; size?: number } = {}) {
   const id = useId();
   if (reversed) {
     return (
-      <Svg width={16} height={16} viewBox="0 0 74 79">
+      <Svg width={size} height={size} viewBox="0 0 74 79">
         <Path d={mastodonWhiteMark} fill="#fff" />
       </Svg>
     );
@@ -20,8 +21,8 @@ export function MastodonIcon({
       accessible
       accessibilityRole="image"
       accessibilityLabel="Mastodon"
-      width={16}
-      height={16}
+      width={size}
+      height={size}
       viewBox="0 0 75 79"
       fill="none"
     >
@@ -46,13 +47,19 @@ export function MastodonIcon({
 
 export function ExternalSourceIcon({
   source,
+  size = 16,
   reversed = false,
 }: {
   reversed?: boolean;
+  size?: number;
   source?: "bluesky" | "mastodon" | "asm";
 }) {
   if (source === "mastodon") {
-    return <MastodonIcon reversed={reversed} />;
+    return <MastodonIcon size={size} reversed={reversed} />;
   }
-  return reversed ? <BlueskyIcon color="#fff" /> : <BlueskyIcon />;
+  return reversed ? (
+    <BlueskyIcon color="#fff" size={size} />
+  ) : (
+    <BlueskyIcon size={size} />
+  );
 }

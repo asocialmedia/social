@@ -41,13 +41,25 @@ export function nativeNetworkPath(value: string): string | null {
   }
   if (url.pathname === "/network/mastodon") {
     const uri = mastodonPostId.safeParse(url.searchParams.get("uri")).data;
-    return uri ? `/external-post?${new URLSearchParams({ uri })}` : null;
+    if (!uri) {
+      return null;
+    }
+    const media = url.searchParams.get("media");
+    if (media === null) {
+      return `/external-post?${new URLSearchParams({ uri })}`;
+    }
+    return /^[0-3]$/u.test(media)
+      ? `/external-media?${new URLSearchParams({ index: media, uri })}`
+      : null;
   }
   if (url.pathname === "/network/mastodon/profile") {
     const actor = mastodonAuthorId.safeParse(
       url.searchParams.get("actor")
     ).data;
     return actor ? `/external-profile?${new URLSearchParams({ actor })}` : null;
+  }
+  if (url.pathname === "/network/mastodon/following") {
+    return "/external-following?source=mastodon";
   }
   if (url.pathname === "/network/bluesky/following") {
     return "/external-following";

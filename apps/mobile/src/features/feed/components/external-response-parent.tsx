@@ -61,6 +61,7 @@ export function ExternalResponseParent({
     return (
       <View style={{ marginBottom: 12 }}>
         <BlueskyUnavailable
+          source={uri.startsWith("https://") ? "mastodon" : "bluesky"}
           retrying={query.loading}
           onRetry={
             query.error

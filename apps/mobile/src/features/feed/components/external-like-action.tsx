@@ -21,61 +21,40 @@ const likeSchema = z.object({
   liked: z.boolean(),
   likes: z.number().nullable(),
 });
-export function ExternalLikeAction(
-  props: Parameters<typeof BlueskyLikeAction>[0]
-) {
+export function ExternalLikeAction(props: LikeProps) {
   if (props.post.source === "mastodon") {
     return <MastodonLikeNotice {...props} />;
   }
   return <BlueskyLikeAction {...props} />;
 }
-function MastodonLikeNotice({
-  post,
-  color,
-  labelStyle,
-  size = 16,
-}: Parameters<typeof BlueskyLikeAction>[0]) {
-  const { theme } = useAppTheme();
-  const count = post.upstreamCounts.likes ?? null;
-  const label = color ?? theme.dividerText;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Likes on Mastodon: ${count ?? "unavailable"}. Read only.`}
-      accessibilityHint="Show why likes are unavailable"
-      hitSlop={6}
-      onPress={(event) => {
-        event.stopPropagation();
-        toast({
-          title: "Likes on Mastodon",
-          description:
-            "Likes are read-only here. Open the original post to favourite it on Mastodon.",
-        });
-      }}
-    >
-      <View className="flex-row items-center gap-1">
-        <Heart size={size} color={label} opacity={0.5} />
-        <Text style={[{ color: label, fontSize: 12 }, labelStyle]}>
-          {count === null ? "—" : formatNumber(count)}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-function BlueskyLikeAction({
-  post,
-  size = 16,
-  color,
-  labelStyle,
-}: {
+interface LikeProps {
   post: ExternalPost;
   size?: number;
   color?: string;
   labelStyle?: StyleProp<TextStyle>;
-}) {
+}
+function MastodonLikeNotice(props: LikeProps) {
+  const count = props.post.upstreamCounts.likes ?? null;
+  return (
+    <LikeButton
+      {...props}
+      label={`Likes on Mastodon: ${count ?? "unavailable"}. Read only.`}
+      count={count}
+      readOnly
+      onPress={() =>
+        toast({
+          title: "Likes on Mastodon",
+          description:
+            "Likes are read-only here. Open the original post to favourite it on Mastodon.",
+        })
+      }
+    />
+  );
+}
+function BlueskyLikeAction(props: LikeProps) {
+  const { post } = props;
   const { user } = useSessionContext();
   const router = useRouter();
-  const { theme } = useAppTheme();
   const [pending, setPending] = useState(false);
   const [optimistic, setOptimistic] = useState<z.infer<
     typeof likeSchema
@@ -159,18 +138,58 @@ function BlueskyLikeAction({
     label = "Retry Bluesky like";
   }
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ checked: liked, disabled: pending }}
-      accessibilityLabel={label}
-      disabled={pending}
+    <LikeButton
+      {...props}
+      count={count}
+      label={label}
+      liked={liked}
+      pending={pending}
       onPress={() => {
         void toggle();
+      }}
+    />
+  );
+}
+function LikeButton({
+  count,
+  label,
+  liked = false,
+  pending = false,
+  readOnly = false,
+  size = 16,
+  color,
+  labelStyle,
+  onPress,
+}: LikeProps & {
+  count: number | null;
+  label: string;
+  liked?: boolean;
+  pending?: boolean;
+  readOnly?: boolean;
+  onPress: () => void;
+}) {
+  const { theme } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{
+        checked: readOnly ? undefined : liked,
+        disabled: pending,
+      }}
+      accessibilityHint={
+        readOnly ? "Show why likes are unavailable" : undefined
+      }
+      accessibilityLabel={label}
+      disabled={pending}
+      onPress={(event) => {
+        event.stopPropagation();
+        onPress();
       }}
       hitSlop={6}
     >
       <View className="flex-row items-center gap-1">
         <Heart
+          opacity={readOnly ? 0.5 : 1}
           color={liked ? "#f43f5e" : (color ?? theme.dividerText)}
           fill={liked ? "#f43f5e" : "none"}
           size={size}
