@@ -525,6 +525,7 @@ const PostContent: React.FC<PostContentProps> = ({
         <PostLinkEmbeds
           className=""
           embeds={plainEmbeds}
+          largeMedia={Boolean(post.world)}
           siteIconUrl={
             post.world ? (post.user?.avatarUrl ?? undefined) : undefined
           }

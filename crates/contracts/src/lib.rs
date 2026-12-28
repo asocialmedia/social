@@ -16,6 +16,8 @@ pub struct Task {
     pub external: Option<External>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub neighborhood: Option<Neighborhood>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world: Option<WorldMix>,
     pub config: Config,
     pub rows: Vec<(u16, Vec<u16>, Vec<u16>)>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -29,6 +31,28 @@ pub struct Task {
     // Age in hours, upvotes, saves, comments, responses, relevance, seen fraction, demotion.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub momentum: Option<Vec<[f64; 8]>>,
+}
+// Age in hours, base score prior, category id, has image, has summary,
+// headline simhash (hi u32, lo u32), engagement strength.
+#[derive(Serialize, Deserialize, Clone, Copy)]
+pub struct WorldSignal(
+    pub f64,
+    pub f64,
+    pub u16,
+    pub bool,
+    pub bool,
+    pub u32,
+    pub u32,
+    pub f64,
+);
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct WorldMix {
+    pub signals: Vec<WorldSignal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent_outlets: Option<Vec<(u16, u16)>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent_categories: Option<Vec<(u16, u16)>>,
 }
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -58,9 +82,49 @@ pub fn permutation(order: &[usize], size: usize) -> bool {
 }
 impl Task {
     pub fn valid(&self) -> bool {
+        if let Some(world) = &self.world {
+            let size = self.rows.len();
+            return (1..=1200).contains(&size)
+                && (1..=1200).contains(&self.config.page_size)
+                && self.external.is_none()
+                && self.neighborhood.is_none()
+                && self.features.is_none()
+                && self.native.is_none()
+                && self.momentum.is_none()
+                && self.sources.is_none()
+                && self.weights.is_none()
+                && world.signals.len() == size
+                && world.signals.iter().all(|s| {
+                    (0.0..=2232.0).contains(&s.0)
+                        && s.1.is_finite()
+                        && (-100.0..=100.0).contains(&s.1)
+                        && usize::from(s.2) < size.max(64)
+                        && s.7.is_finite()
+                        && (0.0..=1000.0).contains(&s.7)
+                })
+                && world.recent_outlets.as_ref().is_none_or(|items| {
+                    items.len() <= 128
+                        && items
+                            .iter()
+                            .all(|&(id, count)| usize::from(id) < size.max(64) && count <= 1000)
+                })
+                && world.recent_categories.as_ref().is_none_or(|items| {
+                    items.len() <= 128
+                        && items
+                            .iter()
+                            .all(|&(id, count)| usize::from(id) < size.max(64) && count <= 1000)
+                })
+                && self.rows.iter().all(|(outlet, tags, media)| {
+                    usize::from(*outlet) < size.max(64)
+                        && tags.len() <= 2
+                        && tags.iter().all(|&tag| usize::from(tag) < size * 2 + 64)
+                        && media.len() <= 32
+                });
+        }
         if let Some(rows) = &self.momentum
             && (self.external.is_some()
                 || self.neighborhood.is_some()
+                || self.world.is_some()
                 || self.features.is_some()
                 || self.native.is_some()
                 || self.sources.is_some()

@@ -723,6 +723,7 @@ export async function buildDiscoverySuggestions(
       avatarUrl: author.avatarUrl ?? null,
       bannerUrl: author.bannerUrl ?? null,
       bio: author.description ?? null,
+      createdAt: author.createdAt,
       displayName: author.displayName || author.handle,
       followers: author.upstreamCounts.followers ?? 0,
       following: false,

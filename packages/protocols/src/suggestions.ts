@@ -4,6 +4,7 @@ export const recommendedAccountSchema = z.object({
   avatarUrl: z.string().nullable(),
   bannerUrl: z.string().nullable().optional(),
   bio: z.string().nullable().optional(),
+  createdAt: z.string().optional(),
   displayName: z.string(),
   followers: z.number().nonnegative(),
   following: z.boolean(),

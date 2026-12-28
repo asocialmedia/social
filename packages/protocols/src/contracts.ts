@@ -19,6 +19,7 @@ export interface ExternalAuthor {
   url: string;
   avatarUrl?: string;
   bannerUrl?: string;
+  createdAt?: string;
   description?: string;
   labels: string[];
   upstreamCounts: { followers?: number; following?: number; posts?: number };

@@ -214,6 +214,7 @@ export * from "./src/recommendation/topics/knowledge-graph";
 export * from "./src/recommendation/ranking/rank-feed";
 export {
   scheduleRanking,
+  scheduleWorldMix,
   scheduledPermutation,
 } from "./src/recommendation/ranking/scheduler";
 export * from "./src/recommendation/ranking/score-candidate";

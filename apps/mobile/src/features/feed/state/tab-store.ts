@@ -59,6 +59,7 @@ export const PROFILE_TABS: ReadonlySet<ProfileTab> = new Set([
 
 const EXPLORE_GUEST_TABS: ReadonlySet<ExploreTab> = new Set([
   "gusts",
+  "people",
   "trending",
 ]);
 

@@ -1,11 +1,30 @@
 import { createHash } from "node:crypto";
 
-import { cacheRedis, prisma, rawQuery, scheduleRanking } from "@asm/db";
-import { abortable, rankSnapshot } from "@asm/protocols/discovery";
+import {
+  cacheRedis,
+  prisma,
+  rawQuery,
+  scheduleRanking,
+  scheduleWorldMix,
+} from "@asm/db";
+import {
+  abortable,
+  findWorldClusters,
+  headlineSimhash,
+  keywordTopicKeys,
+  rankSnapshot,
+} from "@asm/protocols/discovery";
+import type { WorldRotationState } from "@asm/protocols/discovery";
 import { searchWorld, sortWorld, worldStats } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
+import {
+  outletsInCategory,
+  outletThemes,
+  sources,
+} from "@asm/ui/lib/world-stories";
 import type {
   Outlet,
+  WorldCategory,
   WorldEntry,
   WorldPage,
   WorldStory,
@@ -27,19 +46,113 @@ import {
   articleDiversity,
 } from "./ranking";
 import { publicStory } from "./stories";
+import { worldImageStatuses } from "./thumbnails";
 
 interface Options {
   source: Outlet | "all";
+  category?: WorldCategory;
   sort: WorldSort;
   query: string;
   home: boolean;
   viewer: string;
+  rotationScope?: string;
+  pinned?: readonly Outlet[];
+  muted?: readonly Outlet[];
   context?: NetworkFeedContext;
   live?: boolean;
+}
+
+const ROTATION_TTL_SECONDS = 900;
+
+async function readRotationState(
+  scope: string | undefined
+): Promise<WorldRotationState | undefined> {
+  if (!scope) {
+    return undefined;
+  }
+  const raw = await abortable(
+    cacheRedis.get(`asm:world:recent:${scope}:v1`),
+    AbortSignal.timeout(250)
+  ).catch(() => null);
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as WorldRotationState;
+    if (typeof parsed !== "object" || parsed === null) {
+      return undefined;
+    }
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+const validSources = new Set<string>(sources);
+
+function decayCounts(
+  counts: Readonly<Record<string, number>> = {}
+): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(counts)
+      .map(([key, value]) => [key, Math.floor(value / 2)] as const)
+      .filter(([, value]) => value > 0)
+  );
+}
+
+export function nextRotationState(
+  previous: WorldRotationState | undefined,
+  served: Pick<WorldEntry, "source">[]
+): WorldRotationState | undefined {
+  if (!served.length) {
+    return undefined;
+  }
+  const recentOutlets: Record<string, number> = decayCounts(
+    previous?.recentOutlets
+  );
+  const recentCategories: Record<string, number> = decayCounts(
+    previous?.recentCategories
+  );
+  for (const item of served) {
+    const { category } = outletThemes[item.source];
+    recentOutlets[item.source] = Math.min(
+      8,
+      (recentOutlets[item.source] ?? 0) + 1
+    );
+    recentCategories[category] = Math.min(
+      8,
+      (recentCategories[category] ?? 0) + 1
+    );
+  }
+  return { recentCategories, recentOutlets };
+}
+
+async function recordRotationState(
+  scope: string | undefined,
+  previous: WorldRotationState | undefined,
+  served: WorldEntry[]
+): Promise<void> {
+  if (!scope) {
+    return;
+  }
+  const next = nextRotationState(previous, served);
+  if (!next) {
+    return;
+  }
+  await abortable(
+    cacheRedis.set(
+      `asm:world:recent:${scope}:v1`,
+      JSON.stringify(next),
+      "EX",
+      ROTATION_TTL_SECONDS
+    ),
+    AbortSignal.timeout(250)
+  ).catch(() => null);
 }
 interface Window {
   keys: string[];
   expires: number;
+  clusters?: Record<string, string[]>;
 }
 const windows = new Map<string, Window>();
 const ttl = 1800;
@@ -47,9 +160,48 @@ function hash(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-async function remember(scope: string, keys: string[]) {
+function sanitizeClusters(
+  value: unknown
+): Record<string, string[]> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const entries: [string, string[]][] = [];
+  for (const [key, list] of Object.entries(value)) {
+    if (
+      !/^[a-f0-9]{64}$/u.test(key) ||
+      !Array.isArray(list) ||
+      entries.length >= 1200
+    ) {
+      continue;
+    }
+    const outletsList = list
+      .filter(
+        (item): item is string =>
+          typeof item === "string" && validSources.has(item)
+      )
+      .slice(0, 4);
+    if (outletsList.length > 0) {
+      entries.push([key, outletsList]);
+    }
+  }
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+async function remember(
+  scope: string,
+  keys: string[],
+  clusters?: ReadonlyMap<string, string[]>
+) {
   const id = hash([scope, keys]);
-  const entry = { keys, expires: Date.now() + ttl * 1000 };
+  const savedClusters = clusters
+    ? sanitizeClusters(Object.fromEntries(clusters))
+    : undefined;
+  const entry: Window = {
+    keys,
+    expires: Date.now() + ttl * 1000,
+    ...(savedClusters ? { clusters: savedClusters } : {}),
+  };
   if (windows.size >= 128) {
     windows.delete(windows.keys().next().value ?? "");
   }
@@ -60,7 +212,7 @@ async function remember(scope: string, keys: string[]) {
   ).catch(() => null);
   return id;
 }
-async function resume(id: string, scope: string) {
+async function resume(id: string, scope: string): Promise<Window | null> {
   let entry = windows.get(id);
   if (!entry) {
     const value = await abortable(
@@ -77,7 +229,12 @@ async function resume(id: string, scope: string) {
             (key) => typeof key === "string" && /^[a-f0-9]{64}$/u.test(key)
           )
         ) {
-          entry = parsed;
+          const clusters = sanitizeClusters(parsed.clusters);
+          entry = {
+            keys: parsed.keys,
+            expires: parsed.expires,
+            ...(clusters ? { clusters } : {}),
+          };
         }
       } catch {
         return null;
@@ -85,7 +242,7 @@ async function resume(id: string, scope: string) {
     }
   }
   return entry && entry.expires > Date.now() && hash([scope, entry.keys]) === id
-    ? entry.keys
+    ? entry
     : null;
 }
 
@@ -134,12 +291,24 @@ export async function worldPage(
   cursor: string | null
 ): Promise<WorldPage | null> {
   const { home, context, viewer, source, query, sort } = opts;
+  const category = opts.category ?? "All";
+  const pinned = opts.pinned ?? [];
+  const muted = opts.muted ?? [];
+  const pinnedSet = new Set(pinned);
+  const mutedSet = new Set(muted);
+  const categoryAllowed =
+    source === "all" && category !== "All"
+      ? new Set(outletsInCategory(category))
+      : null;
   const scope = hash([
     viewer,
     context?.revision,
     context?.selected.id,
     context?.selected.interests,
     source,
+    category,
+    pinned,
+    muted,
     sort,
     query,
     home,
@@ -147,7 +316,8 @@ export async function worldPage(
   const size = home ? 10 : 18;
   const [token, offsetText] = cursor?.split(".") ?? ["", "0"];
   const offset = Number(offsetText);
-  const previous = cursor ? await resume(token, scope) : null;
+  const saved = cursor ? await resume(token, scope) : null;
+  const previous = saved?.keys ?? null;
   if (cursor && (!previous || offset >= previous.length)) {
     return null;
   }
@@ -163,7 +333,16 @@ export async function worldPage(
   } else if (home) {
     filtered = homeCandidates(stories, context, now, sort);
   } else {
-    filtered = searchWorld(stories, source, query);
+    const base = searchWorld(stories, source, query);
+    filtered = base.filter((item) => {
+      if (source === "all" && mutedSet.has(item.source)) {
+        return false;
+      }
+      if (categoryAllowed && !categoryAllowed.has(item.source)) {
+        return false;
+      }
+      return true;
+    });
   }
   const [opens, signals, recent] = await Promise.all([
     (cursor && !trending) || !filtered.length
@@ -179,7 +358,7 @@ export async function worldPage(
       : [],
   ]);
   const votes = new Map(signals.map((row) => [row.storyKey, row.value]));
-  const candidates = scoreArticles(
+  const rawCandidates = scoreArticles(
     filtered,
     context,
     opens,
@@ -190,14 +369,48 @@ export async function worldPage(
     sort,
     search
   );
+  // Ensure every outlet (especially weekly magazines and pinned sources) enters
+  // the 1200-item mixer head slice instead of being starved by high-volume wires.
+  let candidates = rawCandidates;
+  if (search && sort === "Mixed") {
+    const relevanceOrder = new Map(
+      filtered.map((item, index) => [item.key, index])
+    );
+    candidates = rawCandidates.toSorted(
+      (a, b) =>
+        (relevanceOrder.get(a.post.id) ?? Number.MAX_SAFE_INTEGER) -
+        (relevanceOrder.get(b.post.id) ?? Number.MAX_SAFE_INTEGER)
+    );
+  } else if (!home && !previous && sort === "Mixed" && source === "all") {
+    const reserved = new Set<string>();
+    const perOutlet = new Map<Outlet, number>();
+    const reservedRows: typeof rawCandidates = [];
+    for (const row of rawCandidates) {
+      const outlet = row.post.item.source;
+      const cap = pinnedSet.has(outlet) ? 24 : 12;
+      const used = perOutlet.get(outlet) ?? 0;
+      if (used < cap) {
+        perOutlet.set(outlet, used + 1);
+        reserved.add(row.post.id);
+        reservedRows.push(row);
+      }
+    }
+    candidates = [
+      ...reservedRows,
+      ...rawCandidates.filter((row) => !reserved.has(row.post.id)),
+    ];
+  }
   // Apply current policy before diversifying the head. Leave the rest as keys
   // only, and verify them when requested instead of issuing 24k Redis reads.
   const head =
-    !previous && (sort === "Mixed" || trending)
+    !previous && !search && (sort === "Mixed" || trending)
       ? Math.min(1200, candidates.length)
       : 0;
   const items = candidates.map((row) => row.post.item);
-  const sorted = previous || head ? items : sortWorld(items, sort, opens, now);
+  const sorted =
+    previous || head || (search && sort === "Mixed")
+      ? items
+      : sortWorld(items, sort, opens, now);
   let scanned = Math.min(head || checkLimit, sorted.length);
   const window = sorted.slice(0, scanned);
   const eligible = search ? window : await eligibleWorldStories(window, viewer);
@@ -212,10 +425,50 @@ export async function worldPage(
     .slice(0, head ? scanned : 0)
     .filter((row) => checked.has(row.post.id));
   const diversity = articleDiversity(home);
-  const orderedHead =
-    pool.length < 512
-      ? rankSnapshot(pool, diversity)
-      : await scheduleRanking(pool, diversity);
+  const useWorldMixer =
+    !home && !search && sort === "Mixed" && source === "all" && pool.length > 0;
+  const rotation =
+    useWorldMixer && !cursor && !opts.live
+      ? await readRotationState(opts.rotationScope)
+      : undefined;
+  let clusters = new Map<string, string[]>(
+    saved?.clusters ? Object.entries(saved.clusters) : []
+  );
+  let orderedHead: (typeof pool)[number]["post"][];
+  if (useWorldMixer) {
+    const mixCandidates = pool.map((row) => {
+      const { item } = row.post;
+      const opened = opens[item.key] ?? 0;
+      const hn = item.source === "hackernews" && item.hnId;
+      const engagement = Math.max(
+        opened,
+        hn ? (item.points ?? 0) + (item.comments ?? 0) : 0
+      );
+      const rawTags = row.post.semanticTags;
+      const semanticTags =
+        rawTags.length >= 2
+          ? rawTags.slice(0, 2)
+          : [...rawTags, ...keywordTopicKeys(item.title, 2 - rawTags.length)];
+      const pinBoost = pinnedSet.has(item.source) ? 1.5 : 0;
+      return {
+        ageHours: Math.max(0, now - item.published) / 3_600_000,
+        baseScore: row.score + pinBoost,
+        category: outletThemes[item.source].category,
+        engagement: Math.log1p(Math.max(0, engagement)),
+        hasImage: Boolean(item.image),
+        hasSummary: item.summary.trim().length >= 40,
+        post: { ...row.post, semanticTags },
+        simhash: headlineSimhash(item.title),
+      };
+    });
+    clusters = findWorldClusters(mixCandidates);
+    orderedHead = await scheduleWorldMix(mixCandidates, diversity, rotation);
+  } else {
+    orderedHead =
+      pool.length < 512
+        ? rankSnapshot(pool, diversity)
+        : await scheduleRanking(pool, diversity);
+  }
   const ordered = [
     ...(head ? orderedHead.map((row) => row.item) : eligible),
     ...sorted.slice(scanned),
@@ -243,16 +496,29 @@ export async function worldPage(
       page.push(item);
     }
   }
-  const id = token || (end < keys.length ? await remember(scope, keys) : "");
+  const id =
+    token || (end < keys.length ? await remember(scope, keys, clusters) : "");
+  const hydrated = home ? await enrich(page, viewer) : page;
+  const statuses = await worldImageStatuses(hydrated);
   const result: WorldPage = {
-    stories: (home ? await enrich(page, viewer) : page).map((item) => ({
-      ...publicStory(item),
-      profileRevision: context?.revision,
-    })),
+    stories: hydrated.map((item, index) => {
+      const others = (clusters.get(item.key) ?? [])
+        .filter((outlet): outlet is Outlet => validSources.has(outlet))
+        .slice(0, 4);
+      return {
+        ...publicStory(item),
+        ...(others.length ? { alsoCoveredBy: others } : {}),
+        imageStatus: statuses[index],
+        profileRevision: context?.revision,
+      };
+    }),
     opens: {},
     total: keys.length,
     nextCursor: end < keys.length ? `${id}.${end}` : null,
   };
+  if (useWorldMixer && !cursor && !opts.live) {
+    await recordRotationState(opts.rotationScope, rotation, hydrated);
+  }
   if (home && sort !== "Latest" && !opts.live && viewer) {
     await recordServedIds(
       viewer,

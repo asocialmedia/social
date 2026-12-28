@@ -90,11 +90,12 @@ export function WorldCard({
   const { accent } = outletThemes[source];
   const api = getApiBaseUrl();
   const preferPreview = source === "bbc" || source === "atlantic";
+  const imageMissing = story.imageStatus === "missing";
+  const imageReady = story.imageStatus === "ready";
   const needsPreview =
-    preferPreview ||
-    !story.image ||
+    (!imageMissing && (preferPreview || !story.image)) ||
     story.summary.length < 100 ||
-    failed.length > 0;
+    (!imageMissing && failed.length > 0);
 
   useEffect(() => {
     if (!needsPreview) {
@@ -121,10 +122,18 @@ export function WorldCard({
     preview?.imageUrl ?? youtubeEmbedThumbnail(preview?.videoId);
   const guarded = worldImageUrl(story.key);
   const image =
-    (story.image || alternative) && !failed.includes(guarded)
+    !imageMissing &&
+    (imageReady || story.image || alternative) &&
+    !failed.includes(guarded)
       ? guarded
       : undefined;
   const thumbnail = image ? embedImageUrl(api, image) : undefined;
+  // Only reserve a skeleton when RSS or the thumbnail cache confirms an image
+  // exists; text-only posts stay compact until a real preview image arrives.
+  const reserveImage =
+    !imageMissing &&
+    !failed.includes(guarded) &&
+    (imageReady || Boolean(story.image));
   const summary =
     preview?.description && preview.description.length > story.summary.length
       ? preview.description
@@ -158,7 +167,7 @@ export function WorldCard({
   }
 
   const photo =
-    thumbnail || (needsPreview && preview === undefined) ? (
+    thumbnail || (reserveImage && !failed.includes(guarded)) ? (
       <View
         style={[
           styles.mediaFrame,
@@ -271,6 +280,55 @@ export function WorldCard({
                   </Text>
                 </View>
               ))}
+            </View>
+          ) : null}
+          {story.alsoCoveredBy?.length ? (
+            <View
+              style={[
+                styles.clusterChip,
+                {
+                  backgroundColor: chip.background,
+                  borderColor: chip.border,
+                  boxShadow: chip.shadows,
+                },
+              ]}
+            >
+              <View style={styles.clusterLogos}>
+                {story.alsoCoveredBy.slice(0, 3).map((outlet, index) => (
+                  <View
+                    key={outlet}
+                    style={[
+                      styles.clusterLogoTile,
+                      index > 0 ? styles.clusterLogoOverlap : null,
+                    ]}
+                  >
+                    {outlet === "toi" ? (
+                      <Text style={styles.clusterToi}>T</Text>
+                    ) : (
+                      <Image
+                        contentFit="contain"
+                        source={{
+                          uri: `${api}/world/${logoFiles[outlet] ?? `${outlet}.png`}`,
+                        }}
+                        style={styles.logo}
+                      />
+                    )}
+                  </View>
+                ))}
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[styles.clusterText, { color: theme.dividerText }]}
+              >
+                Also covered by{" "}
+                {story.alsoCoveredBy
+                  .slice(0, 2)
+                  .map((outlet) => outlets[outlet])
+                  .join(", ")}
+                {story.alsoCoveredBy.length > 2
+                  ? ` +${story.alsoCoveredBy.length - 2}`
+                  : ""}
+              </Text>
             </View>
           ) : null}
         </Pressable>
@@ -393,6 +451,30 @@ const styles = StyleSheet.create({
     position: "relative",
   },
   chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  clusterChip: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    borderRadius: 9999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  clusterLogoOverlap: { marginLeft: -5 },
+  clusterLogoTile: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.95)",
+    borderRadius: 9999,
+    height: 16,
+    justifyContent: "center",
+    overflow: "hidden",
+    padding: 1.5,
+    width: 16,
+  },
+  clusterLogos: { alignItems: "center", flexDirection: "row" },
+  clusterText: { fontFamily: "SofiaProMed", fontSize: 11 },
+  clusterToi: { color: "#dc2626", fontFamily: "SofiaProBold", fontSize: 8 },
   expandText: { fontFamily: "SofiaProBold", fontSize: 13 },
   footer: {
     alignItems: "center",

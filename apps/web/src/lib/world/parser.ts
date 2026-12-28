@@ -14,6 +14,8 @@ interface Element {
   "@_term"?: string;
   "@_href"?: string;
   "@_url"?: string;
+  "@_width"?: string;
+  "@_height"?: string;
   "@_type"?: string;
   "@_medium"?: string;
   "@_rel"?: string;
@@ -148,6 +150,15 @@ function publisherViews(item: Entry): number | undefined {
   return undefined;
 }
 
+function imageWidthOf(element: Element, src: string): number {
+  const attr = Number(element["@_width"]);
+  if (Number.isFinite(attr) && attr > 0) {
+    return attr;
+  }
+  const param = Number(new URL(src).searchParams.get("width"));
+  return Number.isFinite(param) && param > 0 ? param : 0;
+}
+
 function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
   const links = list<string | Element>(item.link);
   const link =
@@ -177,6 +188,7 @@ function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
     .flatMap((value) => list<string | Element>(value))
     .filter((entry): entry is Element => typeof entry === "object");
   let image: string | undefined;
+  let imageWidth = -1;
   let media: WorldStory["media"];
   for (const element of elements) {
     const src = webUrl(element["@_url"]);
@@ -187,7 +199,13 @@ function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
     if (kind === "video" || kind === "audio") {
       media = { kind, url: src };
     } else if (!kind || kind === "image") {
-      image ??= src;
+      // Pick the widest candidate so multi-size feeds (e.g. The Guardian's
+      // 140/460/700px entries) serve crisp photos instead of the first tiny one.
+      const width = imageWidthOf(element, src);
+      if (!image || width > imageWidth) {
+        image = src;
+        imageWidth = width;
+      }
     }
   }
   const inline = /<img\b[^>]*?\ssrc=["'](?<src>[^"']+)["']/i.exec(html)?.groups

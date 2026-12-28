@@ -1,16 +1,33 @@
 import { worldSorts } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
-import { outlets, sources } from "@asm/ui/lib/world-stories";
-import type { WorldEntry, Outlet, WorldStory } from "@asm/ui/lib/world-stories";
+import {
+  categoryOfOutlet,
+  outlets,
+  outletsInCategory,
+  outletThemes,
+  sources,
+  worldCategories,
+} from "@asm/ui/lib/world-stories";
+import type {
+  WorldCategory,
+  WorldEntry,
+  Outlet,
+  WorldStory,
+} from "@asm/ui/lib/world-stories";
+import { Image } from "expo-image";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import * as SecureStore from "expo-secure-store";
 import {
   ChartNoAxesColumn,
   Check,
+  EyeOff,
+  LayoutGrid,
+  Pin,
   Settings2,
   History,
 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -40,7 +57,7 @@ import { useAppTheme } from "@/theme";
 
 import { feedCache, useWorldPages } from "./use-world-pages";
 import { fetchSavedKeys, savedKey, setWorldBookmark } from "./world-api";
-import { WorldCard } from "./world-card";
+import { WorldCard, logoFiles } from "./world-card";
 
 const savedCache = new ResourceCache<Set<string>>({
   maxEntries: 3,
@@ -64,10 +81,10 @@ onBookmarkChange(({ viewer, postId, saved }) => {
   }
   savedCache.setData(scope, next);
 });
-const tabs = ["all", ...sources] as const;
-const definitions = tabs.map((value) => ({
+const PREFS_KEY = "asm-world-prefs-v1";
+const categoryDefinitions = worldCategories.map((value) => ({
   value,
-  label: value === "all" ? "All" : outlets[value],
+  label: value,
 }));
 
 export function WorldScreen() {
@@ -80,6 +97,12 @@ export function WorldScreen() {
   const [selected, setSelected] = useState<Outlet | "all">(
     () => sources.find((item) => item === params.source) ?? "all"
   );
+  const [category, setCategory] = useState<WorldCategory>(() => {
+    const initial = sources.find((item) => item === params.source);
+    return initial ? categoryOfOutlet(initial) : "All";
+  });
+  const [pinned, setPinned] = useState<Outlet[]>([]);
+  const [muted, setMuted] = useState<Outlet[]>([]);
   const [sort, setSort] = useState<WorldSort>("Mixed");
   const router = useRouter();
   const [statsOpen, setStatsOpen] = useState(false);
@@ -89,10 +112,94 @@ export function WorldScreen() {
   const [height, setHeight] = useState(56);
   const [refreshing, setRefreshing] = useState(false);
   const pending = useRef(new Set<string>());
+  const prefsDirty = useRef(false);
   const list = useRef<FlatList<WorldEntry>>(null);
   const network = useNetworkSettings();
+  const activeCategory: WorldCategory =
+    selected === "all" ? category : categoryOfOutlet(selected);
+  const categoryOutlets =
+    activeCategory === "All" ? [] : outletsInCategory(activeCategory);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const raw = await SecureStore.getItemAsync(PREFS_KEY);
+        if (!active || prefsDirty.current || !raw) {
+          return;
+        }
+        const parsed = JSON.parse(raw) as {
+          muted?: unknown;
+          pinned?: unknown;
+        };
+        const allowed = new Set<string>(sources);
+        const clean = (value: unknown) =>
+          Array.isArray(value)
+            ? value.filter(
+                (item): item is Outlet =>
+                  typeof item === "string" && allowed.has(item)
+              )
+            : [];
+        setPinned(clean(parsed.pinned));
+        setMuted(clean(parsed.muted));
+      } catch {
+        // Ignore unavailable secure store.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const persistPrefs = useCallback(
+    (nextPinned: Outlet[], nextMuted: Outlet[]) => {
+      prefsDirty.current = true;
+      setPinned(nextPinned);
+      setMuted(nextMuted);
+      void SecureStore.setItemAsync(
+        PREFS_KEY,
+        JSON.stringify({ muted: nextMuted, pinned: nextPinned })
+      ).catch(() => null);
+    },
+    []
+  );
+
+  const togglePin = useCallback(
+    (outlet: Outlet) => {
+      const nextPinned = pinned.includes(outlet)
+        ? pinned.filter((item) => item !== outlet)
+        : [...pinned, outlet];
+      const nextMuted = muted.filter((item) => item !== outlet);
+      persistPrefs(nextPinned, nextMuted);
+    },
+    [muted, persistPrefs, pinned]
+  );
+
+  const toggleMute = useCallback(
+    (outlet: Outlet) => {
+      const nextMuted = muted.includes(outlet)
+        ? muted.filter((item) => item !== outlet)
+        : [...muted, outlet];
+      const nextPinned = pinned.filter((item) => item !== outlet);
+      persistPrefs(nextPinned, nextMuted);
+    },
+    [muted, persistPrefs, pinned]
+  );
+
+  const queryParams = new URLSearchParams({
+    category: activeCategory,
+    source: selected,
+    sort,
+    q: query,
+  });
+  if (pinned.length) {
+    queryParams.set("pinned", pinned.join(","));
+  }
+  if (muted.length) {
+    queryParams.set("muted", muted.join(","));
+  }
   const feed = useWorldPages(
-    new URLSearchParams({ source: selected, sort, q: query }).toString(),
+    queryParams.toString(),
     user?.id ?? "",
     network.scope,
     network.locale,
@@ -136,11 +243,10 @@ export function WorldScreen() {
     }
   }, [savedId, stories, loadKeys]);
   const swipe = useTabSwipe(
-    useCallback(
-      (direction: -1 | 1) =>
-        setSelected((current) => swipeTab(tabs, current, direction)),
-      []
-    )
+    useCallback((direction: -1 | 1) => {
+      setSelected("all");
+      setCategory((current) => swipeTab(worldCategories, current, direction));
+    }, [])
   );
   async function toggle(story: WorldStory) {
     const key = savedKey(story);
@@ -207,9 +313,12 @@ export function WorldScreen() {
       <View className="flex-row items-center gap-2 pr-3">
         <View style={{ flex: 1 }}>
           <FeedTabs
-            active={selected}
-            tabs={definitions}
-            onChange={setSelected}
+            active={activeCategory}
+            tabs={categoryDefinitions}
+            onChange={(next) => {
+              setCategory(next);
+              setSelected("all");
+            }}
             scrollable
             alignment="start"
             bordered={false}
@@ -222,6 +331,113 @@ export function WorldScreen() {
           onPress={() => setTuning(true)}
         />
       </View>
+      {categoryOutlets.length > 0 ? (
+        <ScrollView
+          contentContainerStyle={{
+            gap: 6,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+          }}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: selected === "all" }}
+            onPress={() => setSelected("all")}
+            style={{
+              alignItems: "center",
+              backgroundColor:
+                selected === "all" ? "#ed7312" : theme.containerBg,
+              borderColor: selected === "all" ? "#ed7312" : theme.cardBorder,
+              borderCurve: "continuous",
+              borderRadius: 10,
+              borderWidth: 1,
+              flexDirection: "row",
+              gap: 6,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+            }}
+          >
+            <LayoutGrid
+              color={selected === "all" ? "white" : theme.dividerText}
+              size={14}
+            />
+            <Text
+              style={{
+                color: selected === "all" ? "white" : theme.dividerText,
+                fontFamily: "SofiaProMed",
+                fontSize: 12,
+              }}
+            >
+              All in {activeCategory}
+            </Text>
+          </Pressable>
+          {categoryOutlets.map((outlet) => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: selected === outlet }}
+              key={outlet}
+              onPress={() => setSelected(outlet)}
+              style={{
+                alignItems: "center",
+                backgroundColor:
+                  selected === outlet ? "#ed7312" : theme.containerBg,
+                borderColor: selected === outlet ? "#ed7312" : theme.cardBorder,
+                borderCurve: "continuous",
+                borderRadius: 10,
+                borderWidth: 1,
+                flexDirection: "row",
+                gap: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+              }}
+            >
+              <View
+                style={{
+                  alignItems: "center",
+                  backgroundColor: "rgba(255,255,255,0.95)",
+                  borderRadius: 4,
+                  height: 16,
+                  justifyContent: "center",
+                  overflow: "hidden",
+                  padding: 1,
+                  width: 16,
+                }}
+              >
+                {outlet === "toi" ? (
+                  <Text
+                    style={{
+                      color: "#dc2626",
+                      fontFamily: "SofiaProBold",
+                      fontSize: 6.5,
+                    }}
+                  >
+                    TOI
+                  </Text>
+                ) : (
+                  <Image
+                    contentFit="contain"
+                    source={{
+                      uri: `${apiBase}/world/${logoFiles[outlet] ?? `${outlet}.png`}`,
+                    }}
+                    style={{ borderRadius: 2, height: "100%", width: "100%" }}
+                  />
+                )}
+              </View>
+              <Text
+                style={{
+                  color: selected === outlet ? "white" : theme.dividerText,
+                  fontFamily: "SofiaProMed",
+                  fontSize: 12,
+                }}
+              >
+                {outlets[outlet]}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
       <View className="flex-row items-center gap-2 px-3 py-2">
         <View style={{ flex: 1 }}>
           <HnSearchBar
@@ -318,7 +534,7 @@ export function WorldScreen() {
       {tuning && (
         <DialogPanel
           title="Feed tuning"
-          description="Sort World stories"
+          description="Sort stories and pin or mute outlets"
           onClose={() => setTuning(false)}
         >
           {worldSorts.map((option) => (
@@ -346,6 +562,154 @@ export function WorldScreen() {
               {option === sort && <Check size={16} color="white" />}
             </Pressable>
           ))}
+          <Text
+            style={{
+              color: theme.dividerText,
+              fontFamily: "SofiaProBold",
+              fontSize: 12,
+              marginBottom: 6,
+              marginTop: 12,
+            }}
+          >
+            Outlets ({pinned.length} pinned · {muted.length} muted)
+          </Text>
+          <ScrollView style={{ maxHeight: 240 }}>
+            {sources
+              .toSorted(
+                (a, b) =>
+                  Number(muted.includes(a)) -
+                  Number(pinned.includes(a)) -
+                  (Number(muted.includes(b)) - Number(pinned.includes(b)))
+              )
+              .map((outlet) => {
+                const isPinned = pinned.includes(outlet);
+                const isMuted = muted.includes(outlet);
+                return (
+                  <View
+                    className="flex-row items-center gap-2.5 rounded-xl px-2 py-2"
+                    key={outlet}
+                    style={{
+                      backgroundColor: isPinned
+                        ? "rgba(249,115,22,0.1)"
+                        : "transparent",
+                      opacity: isMuted ? 0.6 : 1,
+                    }}
+                  >
+                    <View
+                      style={{
+                        alignItems: "center",
+                        backgroundColor: "rgba(255,255,255,0.95)",
+                        borderRadius: 6,
+                        height: 24,
+                        justifyContent: "center",
+                        overflow: "hidden",
+                        padding: 2,
+                        width: 24,
+                      }}
+                    >
+                      {outlet === "toi" ? (
+                        <Text
+                          style={{
+                            color: "#dc2626",
+                            fontFamily: "SofiaProBold",
+                            fontSize: 8,
+                          }}
+                        >
+                          TOI
+                        </Text>
+                      ) : (
+                        <Image
+                          contentFit="contain"
+                          source={{
+                            uri: `${apiBase}/world/${logoFiles[outlet] ?? `${outlet}.png`}`,
+                          }}
+                          style={{
+                            borderRadius: 3,
+                            height: "100%",
+                            width: "100%",
+                          }}
+                        />
+                      )}
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          color: isMuted ? theme.dividerText : theme.inputText,
+                          fontFamily: "SofiaProMed",
+                          fontSize: 13,
+                          textDecorationLine: isMuted ? "line-through" : "none",
+                        }}
+                      >
+                        {outlets[outlet]}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          color: theme.dividerText,
+                          fontFamily: "SofiaProReg",
+                          fontSize: 11,
+                        }}
+                      >
+                        {outletThemes[outlet].category}
+                      </Text>
+                    </View>
+                    <View className="flex-row items-center gap-1.5">
+                      <Pressable
+                        accessibilityLabel={
+                          isPinned
+                            ? `Unpin ${outlets[outlet]}`
+                            : `Pin ${outlets[outlet]}`
+                        }
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isPinned }}
+                        onPress={() => togglePin(outlet)}
+                        style={{
+                          backgroundColor: isPinned
+                            ? "#ed7312"
+                            : theme.containerBg,
+                          borderColor: isPinned ? "#ed7312" : theme.cardBorder,
+                          borderCurve: "continuous",
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          padding: 7,
+                        }}
+                      >
+                        <Pin
+                          color={isPinned ? "white" : theme.dividerText}
+                          size={14}
+                        />
+                      </Pressable>
+                      <Pressable
+                        accessibilityLabel={
+                          isMuted
+                            ? `Unmute ${outlets[outlet]}`
+                            : `Mute ${outlets[outlet]}`
+                        }
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isMuted }}
+                        onPress={() => toggleMute(outlet)}
+                        style={{
+                          backgroundColor: isMuted
+                            ? "rgba(239,68,68,0.16)"
+                            : theme.containerBg,
+                          borderColor: isMuted ? "#ef4444" : theme.cardBorder,
+                          borderCurve: "continuous",
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          padding: 7,
+                        }}
+                      >
+                        <EyeOff
+                          color={isMuted ? "#ef4444" : theme.dividerText}
+                          size={14}
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+          </ScrollView>
         </DialogPanel>
       )}
       <GestureDetector gesture={swipe}>
@@ -372,7 +736,14 @@ export function WorldScreen() {
           )}
           <FlatList
             ref={list}
-            key={JSON.stringify([selected, sort, query])}
+            key={JSON.stringify([
+              selected,
+              activeCategory,
+              sort,
+              query,
+              pinned.join(","),
+              muted.join(","),
+            ])}
             data={items}
             onEndReached={feed.failed ? undefined : feed.more}
             onEndReachedThreshold={0.8}

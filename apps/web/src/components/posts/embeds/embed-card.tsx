@@ -57,10 +57,12 @@ function SiteBadge({
 export function EmbedCard({
   embed,
   compact = false,
+  largeMedia = false,
   siteIconUrl,
 }: {
   embed: LinkEmbed;
   compact?: boolean;
+  largeMedia?: boolean;
   siteIconUrl?: string;
 }) {
   const image = useEmbedImageError(embed.imageUrl);
@@ -71,7 +73,7 @@ export function EmbedCard({
     host && host.toLowerCase() !== siteLabel.toLowerCase()
   );
 
-  if (showImage && !compact) {
+  if (largeMedia && showImage && !compact) {
     return (
       <a
         className="embed-panel-3d group block overflow-hidden transition-colors duration-150 hover:bg-[hsl(var(--muted)/0.55)]"
@@ -159,11 +161,11 @@ export function EmbedCard({
             </p>
           ) : null}
         </div>
-        {showImage && compact ? (
+        {showImage ? (
           // oxlint-disable-next-line next/no-img-element -- dynamic third-party origin, optimizer rejects proxy paths
           <img
             alt=""
-            className="border-border/40 h-16 w-16 shrink-0 rounded-lg border object-cover"
+            className={`border-border/40 shrink-0 rounded-lg border object-cover ${compact ? "h-16 w-16" : "h-20 w-20 sm:h-24 sm:w-24"}`}
             loading="lazy"
             onError={image.handleError}
             referrerPolicy="no-referrer"

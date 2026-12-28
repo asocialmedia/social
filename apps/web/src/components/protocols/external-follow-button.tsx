@@ -120,6 +120,7 @@ export function ExternalFollowButton({
       }
       await Promise.all([
         client.invalidateQueries({ queryKey: ["external-follows"] }),
+        client.invalidateQueries({ queryKey: ["explore-people"] }),
         client.invalidateQueries({ queryKey: ["profile-user-list"] }),
         client.invalidateQueries({ queryKey: ["user"] }),
         client.invalidateQueries({ queryKey: ["bluesky-following"] }),

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { recordPromotionObservations } from "@asm/db";
 
-import { worldPage } from "./pages";
+import { nextRotationState, worldPage } from "./pages";
 import { worldPromotionPost } from "./promotion";
 import type { WorldStory } from "./stories";
 
@@ -154,3 +154,16 @@ integration(
     expect(next?.nextCursor).toBeNull();
   }
 );
+
+test("rotation state decays prior counts before adding the served page", () => {
+  const decayed = nextRotationState(
+    {
+      recentCategories: { Science: 4, Music: 1 },
+      recentOutlets: { quanta: 4, pitchfork: 1, bbc: 2 },
+    },
+    [{ source: "bbc" }, { source: "bbc" }]
+  );
+  expect(decayed?.recentOutlets).toEqual({ quanta: 2, bbc: 3 });
+  expect(decayed?.recentCategories).toEqual({ Science: 2, World: 2 });
+  expect(nextRotationState(decayed, [])).toBeUndefined();
+});

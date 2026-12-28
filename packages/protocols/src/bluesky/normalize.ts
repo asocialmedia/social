@@ -140,6 +140,7 @@ export function normalizeAuthor(
   return {
     avatarUrl: mediaLink(profile.avatar),
     bannerUrl: mediaLink(profile.banner),
+    ...(profile.createdAt ? { createdAt: profile.createdAt } : {}),
     description: profile.description,
     displayName: profile.displayName || profile.handle,
     handle: profile.handle,

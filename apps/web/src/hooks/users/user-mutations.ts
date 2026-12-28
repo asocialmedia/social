@@ -149,6 +149,7 @@ export function useFollowUserMutation() {
           queryKey: QUERY_KEYS.userProfile(userId),
         }),
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.followStates }),
+        queryClient.invalidateQueries({ queryKey: ["explore-people"] }),
       ]);
     },
     onSuccess: (data, userId) => {
@@ -260,6 +261,7 @@ export function useUnfollowUserMutation() {
           queryKey: QUERY_KEYS.userProfile(userId),
         }),
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.followStates }),
+        queryClient.invalidateQueries({ queryKey: ["explore-people"] }),
       ]);
     },
     onSuccess: (data, userId) => {
