@@ -19,6 +19,7 @@ import {
   isFeedPromotion,
   discoveryContentSchema,
   discoveryModeSchema,
+  splitMixedCursor,
   discoveryLocaleSchema,
   filterExternalRecommendations,
   DISCOVERY_WATCH_CHANNEL,
@@ -60,6 +61,7 @@ import {
 import { concurrentPublicRead } from "@/lib/protocols/public-read";
 import {
   boundDiscoveryPage,
+  isRelatedFeedPost,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
@@ -108,7 +110,17 @@ export function GET(request: Request) {
     if (!content.success) {
       throw new ProtocolGatewayError(400, "invalid_content");
     }
-    const cursor = query.get("cursor") ?? undefined;
+    const rawCursor = query.get("cursor") ?? undefined;
+    const windowId = query.get("window");
+    const continuation =
+      windowId === null ? rawCursor : `${rawCursor}.${windowId}`;
+    const parts =
+      continuation &&
+      query.get("mixed") === "1" &&
+      query.get("federated") === "1"
+        ? splitMixedCursor(continuation)
+        : undefined;
+    const cursor = parts?.[0] ?? continuation;
     const locale = discoveryLocaleSchema.safeParse(query.get("locale") ?? "en");
     if (!locale.success) {
       throw new ProtocolGatewayError(400, "invalid_locale");
@@ -464,19 +476,11 @@ export function GET(request: Request) {
           );
         });
       }
+      const terms = prepared?.related.length
+        ? neighbors.slice(0, 15)
+        : adjacentTopics;
       return adjacent.items
-        .filter(
-          (post) =>
-            externalNetworkInterestScore(
-              post,
-              prepared?.related.length ? neighbors.slice(0, 15) : adjacentTopics
-            ) > 0 &&
-            externalNetworkInterestScore(
-              post,
-              network.selected.interests,
-              network.topicScope
-            ) === 0
-        )
+        .filter((post) => isRelatedFeedPost(post, network, terms))
         .slice(0, 20);
     };
     const window = federated
@@ -534,7 +538,7 @@ export function GET(request: Request) {
         rankedViewer && !cursor
           ? readServedIds(rankedViewer, servedSurface, 200)
           : [],
-        window?.read(cursor, request.signal, prepared?.federated) ?? [],
+        window?.read(continuation, request.signal, prepared?.federated) ?? [],
       ]);
     // A supplemental snapshot must never overwrite a newer primary result.
     const primaryIds = new Set(
@@ -550,6 +554,18 @@ export function GET(request: Request) {
         )
         .map((post) => post.id)
     );
+    // Public inventory has no viewer terms. Apply the same learned topic gate locally.
+    if (rankedViewer && !cursor && !exploring && neighbors.length) {
+      const terms = neighbors.slice(0, 15);
+      for (const post of mastodon) {
+        if (
+          !recentlyServed.has(post.id) &&
+          isRelatedFeedPost(post, network, terms)
+        ) {
+          relatedIds.add(post.id);
+        }
+      }
+    }
     const oldest =
       mode.data === "latest" && page.cursor && page.items.length
         ? Math.min(...page.items.map((post) => Date.parse(post.createdAt)))
@@ -705,12 +721,24 @@ export function GET(request: Request) {
         .slice(0, primaryCount ? primaryCount * 2 : items.length)
         .map((post) => post.id)
     );
+    if (mastodonOnly && relatedIds.size) {
+      // Share the mixed page's limit on neighboring results without truncating direct continuations.
+      const neighborsOnPage = new Set(
+        items.filter((post) => relatedIds.has(post.id)).slice(0, 4)
+      );
+      items = items.filter(
+        (post) => !relatedIds.has(post.id) || neighborsOnPage.has(post)
+      );
+    }
     const pending = mastodonOnly ? items.slice(25) : [];
     items = mastodonOnly
       ? items.slice(0, 25)
       : boundDiscoveryPage(
           items.filter(
-            (post) => post.source !== "mastodon" || competitive.has(post.id)
+            (post) =>
+              post.source !== "mastodon" ||
+              relatedIds.has(post.id) ||
+              competitive.has(post.id)
           ),
           page.items,
           relatedIds
@@ -726,14 +754,13 @@ export function GET(request: Request) {
     }
     let nextCursor = page.cursor;
     if (window && pending.length) {
-      nextCursor = crypto.randomUUID();
-      await window.save(nextCursor, pending, items);
+      nextCursor = await window.save(crypto.randomUUID(), pending, items);
     } else if (page.cursor && window && page.cursor !== cursor) {
       const boundary =
         mode.data === "latest" && items.length
           ? Math.min(...items.map((post) => Date.parse(post.createdAt)))
           : Number.POSITIVE_INFINITY;
-      await window.save(
+      nextCursor = await window.save(
         page.cursor,
         mastodon.filter((post) => Date.parse(post.createdAt) <= boundary),
         items
@@ -837,6 +864,10 @@ export function GET(request: Request) {
     stopSerialization();
     for (const [stage, count] of Object.entries({
       mastodon_candidates: mastodon.length,
+      mastodon_matched: matching.filter((post) => post.source === "mastodon")
+        .length,
+      mastodon_eligible: filtered.filter((post) => post.source === "mastodon")
+        .length,
       mastodon_delivered: items.filter((post) => post.source === "mastodon")
         .length,
       primary: page.items.length,

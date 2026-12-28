@@ -101,19 +101,15 @@ export async function viewedTimeline(scope: string) {
   if (epoch !== generation) {
     return [];
   }
-  return Object.entries(entries)
-    .slice(-historyLimit())
-    .toReversed()
-    .flatMap(([key, entry]) => {
-      if (
-        !key.startsWith(`${scope}|`) ||
-        !isFreshEntry(entry, Date.now(), day)
-      ) {
-        return [];
-      }
-      const parsed = externalPostSchema.safeParse(entry.data);
-      return parsed.success && key === `${scope}|${parsed.data.id}`
-        ? [parsed.data]
-        : [];
-    });
+  const recent = Object.entries(entries).slice(-historyLimit());
+  // oxlint-disable-next-line unicorn/no-array-reverse -- The slice is private and some runtimes lack toReversed.
+  return recent.reverse().flatMap(([key, entry]) => {
+    if (!key.startsWith(`${scope}|`) || !isFreshEntry(entry, Date.now(), day)) {
+      return [];
+    }
+    const parsed = externalPostSchema.safeParse(entry.data);
+    return parsed.success && key === `${scope}|${parsed.data.id}`
+      ? [parsed.data]
+      : [];
+  });
 }

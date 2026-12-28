@@ -89,6 +89,22 @@ export function relatedFeedTopics(context: NetworkFeedContext) {
   return topics.length || !scoped?.length ? topics : choose(scoped);
 }
 
+export function isRelatedFeedPost(
+  post: ExternalPost,
+  context: NetworkFeedContext,
+  neighbors: readonly string[]
+) {
+  return (
+    neighbors.length > 0 &&
+    externalNetworkInterestScore(post, neighbors) > 0 &&
+    externalNetworkInterestScore(
+      post,
+      context.selected.interests,
+      context.topicScope
+    ) === 0
+  );
+}
+
 export function viewerDiscoveryTopics(
   interests: readonly string[],
   scope: NetworkTopicScope | undefined,

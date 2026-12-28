@@ -2,6 +2,7 @@ import {
   isPromotionCommentary,
   promotionDestination,
   promotionFeatures,
+  promotionLinks,
   assessPromotion,
 } from "./promotion-intent";
 // Eligibility only. A negative score must never change a post's stored aura.
@@ -15,6 +16,8 @@ const pitch =
   /\b(?:premium|quality|trusted|leading|affordable|best prices?|wholesale|bulk orders?|factory prices?|free shipping|limited time|exclusive offer|sale ends|while stocks last|link in (?:my |our )?bio)\b/i;
 const offer =
   /\b(?:save (?:up to )?|get )?\d{1,3}\s*%\s*(?:off|discount)|\b(?:on sale now|for sale|free shipping|order yours|starting at|buy one get one)\b/i;
+const stockAnnouncement =
+  /^[^\p{L}\p{N}\p{Quotation_Mark}]{0,16}(?:in stock now|now in stock|back in stock|pre[- ]?orders? (?:now )?open)\b/iu;
 const storefront =
   /(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.apple\.com)/i;
 const mapSiteName = /^(?:google|apple)\s+maps$/i;
@@ -171,6 +174,85 @@ export function promotionalImageText(value: unknown): boolean {
   );
 }
 
+const socialPath =
+  /^\/(?:@[\w.-]+(?:@[\w.-]+)?|users\/[\w.-]+|ap\/users\/\d+|tags\/[^/]+)\/?$/iu;
+const mentionLabel = /^@[\w.-]+(?:@[\w.-]+)?$/iu;
+
+function stockDestination(href: unknown, label = ""): boolean {
+  if (typeof href !== "string" || !href || href.length > 2048) {
+    return false;
+  }
+  const destination = promotionDestination("", href);
+  // Hashtags such as /tags/shop are navigation even though the final path looks commercial.
+  if (
+    destination.domain &&
+    !destination.affiliate &&
+    socialPath.test(new URL(href).pathname)
+  ) {
+    return false;
+  }
+  // A store or affiliate URL still counts when its label looks like a mention.
+  if (destination.storefront || destination.affiliate) {
+    return true;
+  }
+  return Boolean(destination.domain) && !mentionLabel.test(label.trim());
+}
+
+function hasCommentaryBeforeLinks(post: unknown, original: string) {
+  const segments = field(post, "segments");
+  const first = Array.isArray(segments) ? segments[0] : undefined;
+  const ranges = field(first, "links");
+  if (!Array.isArray(ranges) || field(first, "text") !== original) {
+    return false;
+  }
+  // Remove only a suffix of linked labels, using the original UTF-16 offsets.
+  let prose = original.trimEnd();
+  for (let index = Math.min(ranges.length, 16) - 1; index >= 0; index -= 1) {
+    const link = ranges[index];
+    const start = field(link, "start");
+    if (
+      typeof start !== "number" ||
+      !Number.isInteger(start) ||
+      start < 0 ||
+      start >= prose.length ||
+      field(link, "end") !== prose.length
+    ) {
+      break;
+    }
+    prose = prose.slice(0, start).trimEnd();
+  }
+  return prose.length < original.length && isPromotionCommentary(prose);
+}
+
+function hasStockDestination(post: unknown, message: string, preview: string) {
+  if (promotionLinks(message, preview).some((href) => stockDestination(href))) {
+    return true;
+  }
+  const segments = field(post, "segments");
+  if (!Array.isArray(segments)) {
+    return false;
+  }
+  // Mastodon stores UTF-16 ranges against the original segment, before normalization.
+  const ranges = field(segments[0], "links");
+  if (Array.isArray(ranges)) {
+    const text = copy(field(segments[0], "text"));
+    return ranges.slice(0, 16).some((link) => {
+      const start = field(link, "start");
+      const end = field(link, "end");
+      const label =
+        typeof start === "number" && typeof end === "number"
+          ? text.slice(start, end)
+          : "";
+      return stockDestination(field(link, "href"), label);
+    });
+  }
+  return segments
+    .slice(0, 32)
+    .some((segment) =>
+      stockDestination(field(segment, "href"), copy(field(segment, "text")))
+    );
+}
+
 function score(post: unknown): number {
   if (!post) {
     return 0;
@@ -250,6 +332,15 @@ function score(post: unknown): number {
     .normalize("NFKC")
     .replaceAll(/[\u200B-\u200D\uFEFF]/g, "")
     .trim();
+  // Stock alerts often omit a call to action. Require the seller's own price and a destination.
+  if (
+    stockAnnouncement.test(message) &&
+    price.test(message.replaceAll(/https?:\/\/\S+/giu, "")) &&
+    !hasCommentaryBeforeLinks(post, original) &&
+    hasStockDestination(post, message, linkUrl)
+  ) {
+    return -90;
+  }
   if (linkUrl && servicePitch(message, post)) {
     return -90;
   }

@@ -260,3 +260,69 @@ test("location previews cannot turn personal experiences or public notices into 
     ).toBe(false);
   }
 });
+
+test("priced stock announcements with a sales link are promotions", () => {
+  const text =
+    "🛒 In Stock Now — Japan Import!\n✨ One Piece - Usopp - S.H.Figuarts - Romance Dawn - 2027 Re-release (Bandai Spirits)\n📦 $74.21\n#AnimeFigure #Toyphotography";
+  const externalLink = {
+    url: "https://solarisjapan.com/products/usopp",
+    title: "One Piece - Usopp - S.H.Figuarts",
+  };
+  expect(
+    isFeedPromotion({
+      text: `${text} Details`,
+      segments: [{ text }, { text: " Details", href: externalLink.url }],
+    })
+  ).toBe(true);
+  expect(isFeedPromotion({ text, externalLink })).toBe(true);
+  expect(isFeedPromotion({ external: { text, externalLink } })).toBe(true);
+  expect(
+    isFeedPromotion({
+      content: "Pre-orders now open! Signed prints USD 24",
+      embeds: [externalLink],
+    })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({
+      content:
+        "Back in stock! Collector print £24 https://example.org/shop/print",
+    })
+  ).toBe(true);
+  expect(
+    isFeedPromotion({
+      text: "Now in stock — limited print €35",
+      externalLink: { url: "https://example.org/print" },
+    })
+  ).toBe(true);
+});
+
+test("stock, prices and store previews alone do not suppress collectors", () => {
+  const externalLink = {
+    url: "https://example.org/products/figure",
+    title: "In Stock Now — Japan Import $74.21",
+  };
+  for (const text of [
+    "I bought this figure for $74.21 and took these photos.",
+    "In stock now for $74.21. Is the paint any better?",
+    "Back in stock! My review of the $74.21 reissue.",
+    "Finally in stock now. Look at the new sculpt!",
+    "In stock now — Japan Import",
+    "In stock now — see the gallery",
+    "Back in stock! https://example.org/products/$74.21",
+    "The ad says “In stock now — $74.21”",
+    "“In stock now — $74.21”. Those are the words on the ad. The paint still looks awful.",
+    '🛒 "In stock now — $74.21" is what they promised.',
+  ]) {
+    expect(isFeedPromotion({ text, externalLink })).toBe(false);
+  }
+  expect(isFeedPromotion({ text: "In stock now for $74.21" })).toBe(false);
+});
+
+test("hashtag navigation alone does not make a stock alert a listing", () => {
+  const text = "In stock now for $74.21";
+  for (const tag of ["figures", "shop", "products"]) {
+    const url = `https://mastodon.social/tags/${tag}`;
+    expect(isFeedPromotion({ text: `${text} ${url}` })).toBe(false);
+    expect(isFeedPromotion({ text, externalLink: { url } })).toBe(false);
+  }
+});

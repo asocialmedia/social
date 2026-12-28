@@ -21,6 +21,9 @@ test-timings.json
 .pi
 .vercel
 docs/
+!/docs/
+/docs/*
+!/docs/architecture/
 .next/
 dbdump/
 out/

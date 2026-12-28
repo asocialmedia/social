@@ -487,13 +487,14 @@ export async function startProtocols() {
             "Mastodon inventory refresh"
           );
         },
-        (signal, since) =>
+        (signal, since, previous) =>
           mastodonCandidates(
             signal,
             pool?.fetch,
             instance,
             since,
-            Date.now() < mastodonVideoUntil
+            Date.now() < mastodonVideoUntil,
+            previous
           ),
         instance,
         pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import {
+  defaultNetworkPreferences,
+  externalNetworkPostRecommended,
   externalFeedbackSchema,
   externalPostSchema,
   mastodonPostSchema,
@@ -595,6 +597,122 @@ test.each(["edited", "private", "missing", "throttled", "suspended", "stale"])(
   }
 );
 
+function normalizeLinkedStatus(body: string) {
+  return normalizeMastodonStatus(
+    { ...status, content: `<p>${body}</p>` },
+    observedAt
+  );
+}
+
+test("a mixed feed keeps linked stock commentary without Array.prototype.toReversed", async () => {
+  const text = "In stock now for $74.21";
+  const linked = normalizeLinkedStatus(
+    `${text}. Is the paint any better? <a href="https://example.org/products/figure">Details</a>`
+  );
+  const tag = normalizeMastodonStatus(
+    {
+      ...status,
+      id: "124",
+      uri: `${status.account.uri}/statuses/124`,
+      url: `${status.account.url}/124`,
+      content: `<p>${text} <a href="https://mastodon.social/tags/figures">Figures</a></p>`,
+    },
+    observedAt
+  );
+  if (!linked || !tag) {
+    throw new Error("Missing linked Mastodon fixture");
+  }
+  const method = Object.getOwnPropertyDescriptor(Array.prototype, "toReversed");
+  try {
+    expect(Reflect.deleteProperty(Array.prototype, "toReversed")).toBe(true);
+    const page = await readDiscoveryPage({
+      cursor: null,
+      mode: "latest",
+      mixed: true,
+      federated: true,
+      signal: new AbortController().signal,
+      fetch: () =>
+        Promise.resolve(
+          Response.json({
+            cursor: null,
+            items: [tag, linked],
+            partial: false,
+          })
+        ),
+    });
+    expect(page.items.map((item) => item.id)).toEqual([tag.id, linked.id]);
+  } finally {
+    if (method) {
+      Reflect.defineProperty(Array.prototype, "toReversed", method);
+    }
+  }
+});
+
+test("priced Mastodon stock alerts use labeled destinations without treating every link as a sale", () => {
+  const details = '<a href="https://example.org/products/figure">Details</a>';
+  const alert = "In Stock Now — Figure $74.21";
+  const discussion = '<a href="https://reddit.com/r/figures">Discussion</a>';
+  expect(normalizeLinkedStatus(`${alert} ${details}`)).toBeNull();
+  expect(
+    normalizeLinkedStatus(`“${alert}” — apparently. ${details}`)
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(
+      `${alert} <a href="https://mastodon.social/tags/figures/">#figures</a>`
+    )
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(`${alert}. Is the paint any better? ${details}`)
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(
+      `🛒 ${alert}. Is the paint any better? ${discussion} ${details}`
+    )
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(
+      `${alert}. Is the paint any better? ${details} Available today!`
+    )
+  ).toBeNull();
+  expect(normalizeLinkedStatus(`${alert} ${discussion} ${details}`)).toBeNull();
+  expect(normalizeLinkedStatus(`${alert} ${discussion}`)).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(`${alert} <a href="javascript:void(0)">Details</a>`)
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(`In Stock Now — Figure ${details}`)
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(`${alert} ${details} — my review`)
+  ).not.toBeNull();
+});
+
+test.each([
+  ["https://mastodon.social/@friend", "@<span>friend</span>"],
+  ["https://example.org/@friend@other.social/", "@friend@other.social"],
+  ["https://mastodon.online/users/friend", "Friend"],
+  ["https://mastodon.social/ap/users/123", "Profile"],
+  ["https://example.org/people/123", "@friend"],
+  ["https://mastodon.social/@friend", "https://mastodon.social/@friend"],
+])(
+  "a profile link to %s labeled %s does not make a collector post a sale",
+  (href, label) => {
+    const message = `🛒 In Stock Now — Figure $74.21 <a class="mention" href="${href}">${label}</a>`;
+    const post = normalizeLinkedStatus(message);
+    expect(post?.segments[0]?.links).toMatchObject([{ href }]);
+    const product = '<a href="https://example.org/products/figure">Details</a>';
+    expect(normalizeLinkedStatus(`${message} ${product}`)).toBeNull();
+  }
+);
+
+test("mention-like labels cannot conceal a store listing", () => {
+  expect(
+    normalizeLinkedStatus(
+      'In Stock Now — Figure $74.21 <a href="https://example.org/products/figure">@friend</a>'
+    )
+  ).toBeNull();
+});
+
 test("Mastodon links preserve text, ranges and safe destinations while dropping hostile markup", () => {
   const post = normalizeMastodonStatus(
     {
@@ -789,4 +907,78 @@ test("video watches request one bounded local media page and revalidate GIFV bef
       Date.now()
     )
   ).toBeNull();
+});
+
+const emptyTimeline = () => Promise.resolve(Response.json([]));
+
+test("discovery rotates public subjects across origins without a viewer query", async () => {
+  const pairs = new Set<string>();
+  await Promise.all(
+    (["mastodon.social", "mastodon.online", "fosstodon.org"] as const).map(
+      async (instance) => {
+        const tags: URL[] = [];
+        await mastodonCandidates(
+          new AbortController().signal,
+          (url) => {
+            const target = new URL(url);
+            if (target.pathname.includes("/timelines/tag/")) {
+              tags.push(target);
+            }
+            return emptyTimeline();
+          },
+          instance
+        );
+        expect(tags).toHaveLength(2);
+        for (const path of tags) {
+          expect(path.searchParams.get("local")).toBe("true");
+          pairs.add(path.pathname);
+        }
+      }
+    )
+  );
+  expect(pairs.size).toBe(6);
+});
+
+test("shared feed readers keep related Mastodon posts only for the originating interests", async () => {
+  const post = normalizeMastodonStatus(
+    { ...status, content: "Robotics lab", tags: [] },
+    observedAt
+  );
+  const discoveryContext = { interests: ["software"], level: 1 };
+  const page = await readDiscoveryPage({
+    mode: "trending",
+    mixed: true,
+    federated: true,
+    cursor: null,
+    signal: new AbortController().signal,
+    fetch: () =>
+      Promise.resolve(
+        Response.json({
+          items: [{ ...post, discoveryContext }],
+          cursor: null,
+          partial: false,
+        })
+      ),
+  });
+  const [item] = page.items;
+  if (!item) {
+    throw new Error("Missing related post");
+  }
+  const prefs = defaultNetworkPreferences();
+  const legacy = mastodonPostSchema.parse(item);
+  expect(externalNetworkPostRecommended(legacy, prefs, ["software"])).toBe(
+    false
+  );
+  expect(item.discoveryContext).toEqual(discoveryContext);
+  expect(externalNetworkPostRecommended(item, prefs, ["software"])).toBe(true);
+  expect(externalNetworkPostRecommended(item, prefs, ["gardening"])).toBe(
+    false
+  );
+  expect(
+    externalNetworkPostRecommended(
+      item,
+      { ...prefs, avoidedTopics: ["robotics"] },
+      ["software"]
+    )
+  ).toBe(false);
 });
