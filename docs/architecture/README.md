@@ -6,10 +6,11 @@ Start with the [system overview](overview.svg) for the application, background w
 
 ## Follow a request
 
-| Diagram | What to look for |
+| Guide or diagram | What to look for |
 | --- | --- |
-| [Feed delivery](feed-delivery.svg) | How native and Bluesky posts reach the home timeline, including media checks and visibility filtering |
-| [Recommendations](recommendation-system.svg) | How workers rank candidates and Web validates the returned order |
+| [Feed delivery](feed-delivery.svg) | How native, Bluesky and Mastodon posts reach the home timeline, including media checks and visibility filtering |
+| [Mastodon](mastodon.md) | Which actions stay local, why a network can look empty and how edits and withdrawals reach readers |
+| [Recommendations](recommendation-system.svg) | How Web mixes eligible sources, delegates ranking and validates the returned order |
 | [Ordinary messages](encrypted-messages.svg) | Where key recovery and search indexing apply to existing history |
 | [Private delivery](private-delivery.svg) | How devices enroll, members approve the switch and the relay handles new messages |
 

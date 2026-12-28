@@ -1,0 +1,53 @@
+# Mastodon in the shared feed
+
+**All networks** includes asocialmedia, Bluesky and Mastodon by default on web and supported Android builds. Readers can select each network separately. Bluesky remains the primary external source. A page can contain zero Mastodon posts even when the public servers are healthy.
+
+See [feed delivery](feed-delivery.svg) for ingestion and [recommendations](recommendation-system.svg) for ranking and fallback.
+
+## What a reader can do
+
+| Surface | Behavior |
+| --- | --- |
+| Home and Explore | Shared cards display the Mastodon mark and full `@name@instance` address. The card opens detail and the author opens an in-app profile. **Open original** goes to the public server. |
+| Search and Following | [Search](../../apps/web/src/lib/protocols/mastodon-search.ts) matches eligible inventory locally. The query stays in ASM. Following includes authors the reader explicitly followed in ASM. |
+| Detail and profile | Public replies, poll results and upstream likes are read-only. Boosts credit the booster separately. A quoted post must pass its own checks. |
+| Eddies and Respond | Eddies and nested replies belong to the local discussion. Respond creates an ASM post. Neither operation publishes to Mastodon. |
+| Library and safety | Bookmarks, Amplify, follows, hides, mutes, blocks and reports stay in ASM. A withdrawn bookmark can appear as unavailable. |
+| Gusts | Eligible clips use the existing media and classification pipeline. Playback requires a current source and a safe verdict. |
+
+The [identity contract](../../packages/protocols/src/mastodon.ts) uses the original actor and status URIs. Numeric IDs are strings scoped to the reading server. Two servers can both have a status numbered `42`. Copies of one original share a bookmark and a discussion, while unrelated originals keep separate keys. Existing Bluesky identifiers remain unchanged.
+
+The server checks the viewer and current post before accepting an interaction. A private `external-state` event carries a revision. Signed-in web and Android clients refresh local feedback and up to 20 mounted posts at a time. Failed refreshes can retry the same revision. A disconnected client catches up after reconnecting.
+
+## How a post reaches the feed
+
+1. **Request.** The [discovery route](../../apps/web/src/app/api/protocols/bluesky/discover/route.ts) keeps its historical Bluesky path. Level-zero requests need both `mixed=1` and `federated=1` to receive Mastodon. Adding `source=mastodon` selects just that source. Older clients keep their existing response format.
+2. **Discovery.** Web reads current Redis inventory and signals demand. The [coordinator](../../apps/protocols/src/index.ts) keeps discovery active for three minutes after a watch. Video demand has its own window. A cold feed can return other sources while the background refresh runs.
+3. **Public reads.** The [allowlist](../../packages/protocols/src/mastodon.ts) separates three discovery origins from an additional conversation origin. The [reader pool](../../apps/protocols/src/reader/read-worker-pool.ts) routes bounded public operations through the scheduler and readers, with limited local fallback. Viewer interests and credentials stay out of public requests.
+4. **Refresh.** Each [origin refresh](../../apps/protocols/src/discovery/mastodon-inventory.ts) samples trends and rotating tags. One origin also supports an anonymous incremental local timeline. The coordinator checks public originals and account discovery permissions, then re-reads up to 24 candidates before publication. Each origin has a 60-second lease and a 90-second snapshot. An aborted owner can preserve a throttle pause while it holds the lease. It cannot publish the cancelled result or change a successor's lease.
+5. **Preparation.** [Prepared pages](../../apps/web/src/lib/protocols/prepared-discovery.ts) carry Mastodon references and revisions. [Continuation state](../../apps/web/src/lib/protocols/mastodon-candidates.ts) expires after 90 seconds and separates viewers, profiles, revisions, languages, source choices and safety settings. Only references that still match current inventory can return.
+6. **Selection.** Web applies visibility, feedback, language, topic, promotion and media checks before [external ranking](../../apps/web/src/lib/protocols/recommendations.ts). Eligible batches of 200–256 candidates with at most 32 tags each can use Rust workers. Workers receive numeric features. Web ranks locally outside those limits or if the returned order is late or invalid. The mixer preserves primary results and admits competitive supplements without a source quota.
+
+## Why a network can look empty
+
+Selecting Mastodon narrows the candidate pool. It keeps the active recommendation profile in effect. With selected interests, a level-zero post needs a [topic match](../../packages/protocols/src/network-content-policy.ts) even on Latest and Trending. Search can find a public post outside those interests.
+
+- **Latest** orders by creation time. A mixed page holds older supplements for later page boundaries.
+- **Trending** requires [at least ten upstream interactions](../../packages/protocols/src/trending.ts) before ranking. It uses age, engagement and observed growth where available.
+- **For You** uses profile interests, feedback and recent delivery history. Cold starts also require engagement.
+
+To diagnose a gap, check the selected network and profile first. Compare the coordinator's `discovery.mastodon` accepted and failed counts with the `mastodon_candidates` and `mastodon_delivered` stages of `asm.feed.discovery.candidates` by mode and page. An accepted post can still fail viewer checks. A delivered post only establishes inclusion in an API response. Confirm impressions separately in the client.
+
+## Edits, withdrawals and media
+
+[Resource reads](../../apps/protocols/src/discovery/mastodon-resource.ts) share a 36-read budget per origin per minute. Media checks stop at 28 to reserve capacity for interactive reads and reconciliation. [Request sharing](../../apps/protocols/src/discovery/mastodon-reads.ts) keeps media and interactive requests separate. Cached bytes still require a current visibility and revision check.
+
+[Revision fences](../../apps/protocols/src/discovery/mastodon-fences.ts) prevent a late result from restoring withdrawn content. A missing batch entry is withheld pending confirmation. A confirmed deletion leaves a tombstone. ASM keeps the local reference and interactions without preserving the withdrawn body or attachments.
+
+The [saved-reference sweep](../../apps/protocols/src/discovery/mastodon-saved.ts) checks up to 12 references per origin each minute even after the discovery watch expires. This is a rotating check. Larger backlogs, throttling and offline devices can delay reconciliation.
+
+## Pause and resume
+
+Set `ASM_MASTODON_READS=0` on web, media, the coordinator and every reader. Restart through the normal deployment workflow. Confirm refreshes stop, allow existing snapshots to expire and check native and Bluesky delivery. Leave shared Redis data, PostgreSQL references, discussions, follows and bookmarks intact.
+
+To resume, set the flag to `1` on the same services and redeploy. Open a supported feed, check each origin's refresh and verify a current post in the client before concluding that delivery has recovered.

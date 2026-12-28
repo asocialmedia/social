@@ -302,12 +302,19 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
         [
           910,
           118,
+          "Mastodon",
+          "purple",
+          "Mastodon APIs",
+          "Public trends, tags and statuses",
+        ],
+        [
+          1270,
+          118,
           "Redis",
           "green",
-          "Queue Redis",
-          "Hydration queue and leases",
+          "Queue and state Redis",
+          "Jobs, leases and cursors",
         ],
-        [1270, 118, "Redis", "green", "State Redis", "Cursor and checkpoint"],
       ];
   const bottom = rank
     ? [
@@ -325,7 +332,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Network mixer",
-          "Native and Bluesky candidates",
+          "ASM, Bluesky and Mastodon",
         ],
         [
           900,
@@ -360,7 +367,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Home timeline",
-          "Native and Bluesky pages",
+          "ASM, Bluesky and Mastodon",
         ],
         [
           1075,
@@ -414,10 +421,9 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
     );
   } else {
     shifted.push(
-      ["550,186 550,211 614,211 614,286 550,286 550,318", "blue"],
-      ["577,118 883,118", "green"],
-      ["577,108 655,108 655,80 1270,80 1270,91", "cyan", true],
-      ["910,186 910,207 978,207 978,309 910,309 910,318", "green"],
+      ["550,186 550,211 414,211 414,286 538,286 538,318", "blue"],
+      ["567,318 567,305 693,305 693,223 1270,223 1270,187", "green"],
+      ["910,318 910,283 1040,283 1040,201 910,201 910,187", "purple"],
       ["190,186 190,207 15,207 15,843 163,843", "green"],
       ["523,1025 202,1025", "green", true],
       ["577,1025 793,1025", "blue"],
@@ -426,7 +432,8 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
       ["1310,1095 1310,1120 820,1120 820,1095", "purple", true]
     );
     notes.push(
-      [730, 109, "Hydration jobs", "green"],
+      [795, 217, "Jobs and cursors", "green"],
+      [1152, 217, "Per-origin leases", "green"],
       [366, 1015, "Save snapshot", "green"],
       [687, 1015, "Ranked pages", "blue"],
       [946, 1015, "Feed events", "cyan"],
@@ -472,7 +479,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
 flow(
   "recommendation-system",
   "How a recommendation page is ranked",
-  "Staged Rust pipeline  ·  Web retains user profiles and permissions  ·  Workers receive bounded numeric tasks",
+  "Web joins native candidates with Bluesky and Mastodon inventory  ·  Rust workers receive numeric features",
   [
     [
       [
@@ -483,7 +490,7 @@ flow(
       [
         "ASM Web",
         "Web prepares candidates",
-        "Filter, score and encode features",
+        "Score eligible posts from all sources",
       ],
       ["Worker link server", "Permanent ranking link", "Private tunnel to Web"],
       [
@@ -513,7 +520,7 @@ flow(
       [
         "check",
         "Web validates the order",
-        "Check permissions and post visibility",
+        "Recheck visibility, safety and revisions",
       ],
       ["merge", "Ordered indices", "No post bodies or viewer identities"],
       ["merge", "Ordered indices", "Retry elsewhere if the link drops"],
@@ -540,8 +547,8 @@ flow(
   [
     [
       "blue",
-      "Live requests",
-      "The scheduler gets a short deadline. Web falls back to local ranking on timeout, invalid output or unavailable capacity.",
+      "External ranking",
+      "Bluesky and Mastodon share scoring. Web ranks locally outside the worker limits or if the returned order is invalid or late.",
     ],
     [
       "purple",
@@ -558,27 +565,23 @@ flow(
 flow(
   "feed-delivery",
   "How posts reach the home feed",
-  "From a Jetstream event to an authorized page  ·  The temporary worker adds read, inference and ranking capacity",
+  "All networks combines native posts, Bluesky and Mastodon  ·  Each source can continue independently",
   [
     [
-      ["Bluesky worker", "Protocols worker", "Claim hydration jobs from Redis"],
+      ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       [
         "Protocols coordinator",
-        "Jetstream coordinator",
-        "Save the cursor and queue hydration",
+        "Protocols coordinator",
+        "Track Jetstream and refresh origins",
       ],
-      [
-        "Bluesky worker",
-        "Protocols worker",
-        "Claim hydration jobs over Redis TLS",
-      ],
+      ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
     ],
     [
       [
         "Worker gateway",
         "ASM Media + gateway",
-        "Send each image to one classifier",
+        "Classify images and video frames",
       ],
       [
         "Worker link server",
@@ -590,7 +593,7 @@ flow(
     ],
     [
       ["SwiftFormer", "Local SwiftFormer", "Fallback inference on Data"],
-      ["Redis", "Eligible inventory", "Gate visual posts on safety verdicts"],
+      ["Redis", "Eligible inventory", "Check revisions, promotions and safety"],
       ["check", "Safety verdict", "Return to the media gateway"],
       ["check", "Safety verdict", "Same policy over the optional relay"],
     ],
@@ -600,20 +603,12 @@ flow(
         "Native posts and permissions",
         "Web checks visibility before serving",
       ],
-      ["feed", "Page assembly", "Mix prepared IDs and native posts"],
-      [
-        "rank",
-        "Rust recsys · staged",
-        "Prepare active feeds in the background",
-      ],
-      [
-        "rank",
-        "Rust recsys · staged",
-        "Optional preparation over a pinned link",
-      ],
+      ["feed", "Page assembly", "Mix current references and native posts"],
+      ["rank", "Rust recsys", "Prepare active feeds in the background"],
+      ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
   ],
-  [[195, "blue", "Hydration", "Hydration", "Optional reads"]],
+  [[195, "blue", "Public reads", "Public reads", "Optional reads"]],
   [
     ["190,263 190,334", "green"],
     ["217,361 523,361", "cyan", true],
@@ -643,17 +638,17 @@ flow(
     [
       "green",
       "Media safety",
-      "Media handles the verdict and cache. Text can proceed while unchecked images wait for a safe result.",
+      "Media checks the exact image or sampled clip. A changed revision or withdrawal blocks delivery of cached Mastodon media.",
     ],
     [
       "blue",
       "Active feeds",
-      "When enabled, active scopes refresh every 24 seconds. A previous page can remain usable for 30 seconds.",
+      "Each Mastodon origin refreshes under its own lease. Web reads Redis without waiting for a public server.",
     ],
     [
       "orange",
       "Worker loss",
-      "Permanent workers continue serving reads, inference and ranking. The coordinator keeps the Jetstream cursor and shared queues.",
+      "Other workers can retry public reads. An origin cooldown survives cancelled refreshes and leaves the other sources available.",
     ],
   ]
 );

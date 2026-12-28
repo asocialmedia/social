@@ -7,6 +7,7 @@ Compare the implementation with the affected diagrams before finishing a code or
 | Service responsibilities, storage, queues or notifications | `overview.svg` |
 | Connections between services, worker roles or failover | `cloud-topology.svg` and `overview.svg` |
 | Ingestion, hydration, media checks, visibility or timeline assembly | `feed-delivery.svg` |
+| Mastodon sources, interactions, eligibility or reconciliation | `mastodon.md` and the affected feed and ranking diagrams |
 | Candidate pools, scoring, worker selection or ranking fallback | `recommendation-system.svg` and the ranking steps in `feed-delivery.svg` |
 | Ordinary message encryption, recovery, history or indexing | `encrypted-messages.svg` and the history section of `private-delivery.md` |
 | Device enrollment, consent, relay, directory or erasure | `private-delivery.svg` and `private-delivery.md` |
