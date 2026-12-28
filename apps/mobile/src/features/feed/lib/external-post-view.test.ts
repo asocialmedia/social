@@ -23,6 +23,7 @@ import {
   mediaGridImageUrl,
   mediaImageUrl,
   mediaPosterUrl,
+  mediaVideoSource,
   mediaVideoUrl,
 } from "./media-url";
 
@@ -362,4 +363,20 @@ test("a Mastodon card cannot become an offline profile, post or media preview", 
   expect(cachedExternalPost(original.id, "fixture")).toBeUndefined();
   expect(cachedExternalMedia(original.id, "fixture")).toBeUndefined();
   expect(cachedExternalAuthor(actor)).toBeUndefined();
+});
+
+test("Bluesky clips without a poster or playlist extension stay playable inline", () => {
+  const url = "https://video.bsky.app/watch/stream?token=fixture";
+  const [video] =
+    externalPostView({
+      ...post,
+      media: [{ alt: "", type: "video", url }],
+    }).attachments ?? [];
+  expect(video && mediaVideoSource("https://asm.example", video)).toEqual({
+    contentType: "hls",
+    uri: url,
+  });
+  expect(mediaVideoSource("https://asm.example", { id: "local" })).toBe(
+    "https://asm.example/api/media/local/v/mp4-h264.mp4?d=4"
+  );
 });

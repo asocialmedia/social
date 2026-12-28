@@ -74,7 +74,7 @@ import {
   isVideoMedia,
   mediaImageUrl,
   mediaPosterUrl,
-  mediaVideoUrl,
+  mediaVideoSource,
 } from "../lib/media-url";
 import { downloadMedia, saveMedia } from "../lib/save-media";
 import { useMediaPreviewStore } from "../state/media-preview-store";
@@ -192,7 +192,7 @@ function MediaAction({
 function PreviewVideo({ request }: { request: MediaPreviewRequest }) {
   const [ready, setReady] = useState(false);
   const player = useVideoPlayer(
-    mediaVideoUrl(getApiBaseUrl(), request.media.id, request.media.hasHls),
+    mediaVideoSource(getApiBaseUrl(), request.media),
     (instance) => {
       instance.muted = true;
       instance.loop = true;

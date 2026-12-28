@@ -87,7 +87,7 @@ import {
   mediaGridImageUrl,
   mediaImageUrl,
   mediaPosterUrl,
-  mediaVideoUrl,
+  mediaVideoSource,
 } from "@/features/feed/lib/media-url";
 import { saveMedia } from "@/features/feed/lib/save-media";
 import {
@@ -269,15 +269,12 @@ function VideoSurface({
   const isMuted = useVideoMuteStore((state) => state.isMuted);
   const setMuted = useVideoMuteStore((state) => state.setMuted);
   const viewRef = useRef<VideoViewType>(null);
-  const player = useVideoPlayer(
-    mediaVideoUrl(apiBase, media.id, media.hasHls),
-    (created) => {
-      // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
-      created.muted = useVideoMuteStore.getState().isMuted;
-      // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
-      created.timeUpdateEventInterval = 0.25;
-    }
-  );
+  const player = useVideoPlayer(mediaVideoSource(apiBase, media), (created) => {
+    // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
+    created.muted = useVideoMuteStore.getState().isMuted;
+    // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
+    created.timeUpdateEventInterval = 0.25;
+  });
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(() => player.duration);
   const [playing, setPlaying] = useState(false);
