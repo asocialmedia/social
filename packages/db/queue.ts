@@ -583,9 +583,20 @@ export async function enqueueMessageUnreadCounter(
   );
 }
 
+// All jobs in this queue need a nonzero priority. BullMQ drains unprioritized jobs first.
+export function scanPriority(sizeBytes = 0) {
+  if (sizeBytes > 64 * 1024 ** 2) {
+    return 3;
+  }
+  if (sizeBytes > 8 * 1024 ** 2) {
+    return 2;
+  }
+  return 1;
+}
+
 export async function enqueueMediaScan(
   mediaId: string,
-  options?: { backfill?: boolean; jobIdSuffix?: string }
+  options?: { backfill?: boolean; sizeBytes?: number; jobIdSuffix?: string }
 ): Promise<void> {
   const queue = getQueue(MEDIA_SCAN_QUEUE);
   const jobId = options?.jobIdSuffix
@@ -596,10 +607,13 @@ export async function enqueueMediaScan(
     "media-scan",
     jobId,
     { backfill: options?.backfill ?? false, mediaId },
-    mediaJobOptions(
-      "scan",
-      options?.jobIdSuffix ? `${mediaId}-${options.jobIdSuffix}` : mediaId
-    )
+    {
+      ...mediaJobOptions(
+        "scan",
+        options?.jobIdSuffix ? `${mediaId}-${options.jobIdSuffix}` : mediaId
+      ),
+      priority: options?.backfill ? 10 : scanPriority(options?.sizeBytes),
+    }
   );
 }
 

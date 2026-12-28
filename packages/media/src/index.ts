@@ -181,3 +181,9 @@ export type {
   EngagementEventType,
   EngagementSample,
 } from "./engagement";
+export {
+  transferParts,
+  videoTransferPlan,
+  withVideoEncoder,
+} from "./upload-transfer";
+export { inspectVideoContainer } from "./video-provenance";

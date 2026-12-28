@@ -8,7 +8,7 @@ import { MAX_POST_ATTACHMENTS } from "@asm/media";
 // Behaviour carried over from web:
 // - posts attach before READY (waitForProcessing:false): once finalized the
 //   tile shows "Processing in background" and a watcher follows the status;
-//   eddies wait for READY before they can be sent
+//   Eddies follow the same rule
 // - cancel/remove aborts the transfer and discards the server draft
 // - retry resumes at the failed step (re-finalize or keep polling) and only
 //   re-sends bytes when the bytes never landed
@@ -43,6 +43,7 @@ import {
 import type { StoredAttachment } from "./attachment-persist";
 
 export interface PickedMedia {
+  standardVideo?: boolean;
   durationMs?: number | null;
   height?: number;
   mimeType: string;
@@ -64,6 +65,7 @@ export type AttachmentStatus =
   | "uploading";
 
 export interface DraftAttachment {
+  standardVideo?: boolean;
   audioOverlayId?: string;
   altText: string;
   bytesPercent: number;
@@ -274,6 +276,8 @@ async function run(
             })
           : await uploadMedia(
               {
+                durationMs: item.durationMs,
+                standardVideo: item.standardVideo,
                 height: item.height,
                 mimeType: item.mimeType,
                 name: item.name,
@@ -298,8 +302,7 @@ async function run(
         return;
       }
       if (outcome.status === "DETACHED" && item.waitForProcessing) {
-        // Eddies wait for READY before they can send: keep web's "Still
-        // processing" copy and let retry re-attach the watcher.
+        // A blocking attachment can resume polling without sending bytes again.
         patch(localId, {
           bytesPercent: 100,
           error: STILL_PROCESSING_COPY,
@@ -372,6 +375,7 @@ export const attachmentActions = {
         altText: "",
         audioOverlayId: options.audioOverlayId,
         bytesPercent: 0,
+        standardVideo: file.standardVideo,
         durationMs: file.durationMs ?? null,
         error: null,
         failedStage: null,
@@ -445,6 +449,9 @@ export const attachmentActions = {
   clear(scope: string, options: { discard: boolean }): void {
     const items = useAttachmentState.getState().scopes[scope] ?? EMPTY;
     for (const item of items) {
+      if (!options.discard && item.status === "processing" && item.mediaId) {
+        void watchPublished(item.mediaId);
+      }
       controllers.get(item.localId)?.abort();
       controllers.delete(item.localId);
       if (options.discard && item.mediaId) {
@@ -687,4 +694,21 @@ export function hydrateAttachmentDrafts(
     })();
   }
   return hydratePromise;
+}
+
+async function watchPublished(mediaId: string) {
+  try {
+    await watchMediaStatus(mediaId, {
+      timeoutMs: 30 * 60_000,
+      intervalMs: 5000,
+    });
+  } catch (error) {
+    if (error instanceof UploadError && error.terminalFailure) {
+      toast({
+        title: "Published attachment unavailable",
+        description: error.userMessage,
+        variant: "destructive",
+      });
+    }
+  }
 }

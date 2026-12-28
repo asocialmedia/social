@@ -1,7 +1,9 @@
+import { withVideoEncoder, transferParts } from "@asm/media";
+
 // Native port of web's uploadMediaFile + watchMediaStatus
 // (apps/web/src/lib/media/media-upload-client.ts):
 //
-//   initiate -> bytes (single PUT, or multipart: 3 workers, per-part retry,
+//   initiate -> bytes (single PUT, or multipart: adaptive workers, per-part retry,
 //   complete) -> finalize (retried) -> optional status polling.
 //
 // Fault tolerance: every step retries transient failures (network, 408, 429
@@ -32,6 +34,8 @@ import type { ServerMediaStatus, UploadStage } from "./upload-status";
 import { putFilePart, putWholeFile } from "./upload-transport";
 
 export interface UploadSource {
+  standardVideo?: boolean;
+  durationMs?: number | null;
   height?: number;
   mimeType: string;
   name: string;
@@ -47,6 +51,7 @@ export class UploadError extends Error {
   // True when the server refused the media (REJECTED): the attachment must be
   // removed with web's "Attachment Removed" copy, not retried.
   readonly rejected: boolean;
+  readonly terminalFailure: boolean;
   readonly step: FailedStep;
   readonly userMessage: string;
   constructor(
@@ -54,7 +59,8 @@ export class UploadError extends Error {
     userMessage: string,
     mediaId: string | null,
     cause?: unknown,
-    rejected = false
+    rejected = false,
+    terminalFailure = false
   ) {
     super(userMessage);
     this.name = "UploadError";
@@ -63,6 +69,7 @@ export class UploadError extends Error {
     this.mediaId = mediaId;
     this.cause = cause;
     this.rejected = rejected;
+    this.terminalFailure = terminalFailure;
   }
 }
 
@@ -85,7 +92,7 @@ export interface UploadOptions extends UploadCallbacks {
   viewOnce?: boolean;
   purpose: UploadPurpose;
   signal?: AbortSignal;
-  // Posts attach before READY (web's waitForProcessing:false); comments wait.
+  // Posts and Eddies attach after finalization. Messages wait for READY.
   waitForProcessing: boolean;
 }
 
@@ -95,7 +102,6 @@ export interface UploadOutcome {
   status: ServerMediaStatus | "DETACHED";
 }
 
-const PART_CONCURRENCY = 3;
 const POLL_INTERVAL_MS = 1500;
 const POLL_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -140,11 +146,13 @@ async function uploadMultipart(options: {
   mediaId: string;
   onBytes?: (percent: number) => void;
   partSize: number;
+  partUrls?: string[];
   signal?: AbortSignal;
   source: UploadSource;
   uploadId: string;
 }): Promise<void> {
   const { family, mediaId, source, uploadId } = options;
+  const startedAt = Date.now();
   const parts = planParts(source.size, options.partSize);
   const sent = new Map<number, number>();
   const eTags = new Map<number, string>();
@@ -156,29 +164,41 @@ async function uploadMultipart(options: {
     options.onBytes?.(Math.min(100, (total / source.size) * 100));
   };
 
-  let cursor = 0;
-  const worker = async () => {
-    for (;;) {
-      const part = parts[cursor];
-      cursor += 1;
+  const retryPart = retryLogger("part", family);
+  const partsController = new AbortController();
+  const stopParts = () => partsController.abort();
+  if (options.signal?.aborted) {
+    throw new AbortError();
+  }
+  options.signal?.addEventListener("abort", stopParts, { once: true });
+  try {
+    await transferParts(parts.length, async (index, backoff) => {
+      const part = parts[index];
       if (!part) {
-        return;
+        throw new Error("Invalid part index");
       }
-      // eslint-disable-next-line no-await-in-loop -- each worker uploads its parts one after another; parallelism comes from PART_CONCURRENCY workers
       const eTag = await withRetry(
-        async () => {
+        async (attempt) => {
           sent.set(part.partNumber, 0);
-          const { uploadUrl } = await presignPart(
-            { mediaId, partNumber: part.partNumber, uploadId },
-            options.signal
-          );
+          let uploadUrl = options.partUrls?.[part.partNumber - 1];
+          if (
+            !uploadUrl ||
+            attempt > 1 ||
+            Date.now() - startedAt >= 12 * 60_000
+          ) {
+            const refreshed = await presignPart(
+              { mediaId, partNumber: part.partNumber, uploadId },
+              partsController.signal
+            );
+            ({ uploadUrl } = refreshed);
+          }
           return await putFilePart({
             end: part.end,
             onProgress: (bytes) => {
               sent.set(part.partNumber, bytes);
               report();
             },
-            signal: options.signal,
+            signal: partsController.signal,
             start: part.start,
             uri: source.uri,
             url: uploadUrl,
@@ -186,20 +206,21 @@ async function uploadMultipart(options: {
         },
         {
           attempts: 3,
-          onRetry: retryLogger("part", family),
-          signal: options.signal,
+          onRetry: (error, attempt, delay) => {
+            backoff();
+            retryPart(error, attempt, delay);
+          },
+          signal: partsController.signal,
         }
       );
       sent.set(part.partNumber, part.end - part.start);
       eTags.set(part.partNumber, eTag);
       report();
-    }
-  };
-
-  await Promise.all(
-    Array.from({ length: Math.min(PART_CONCURRENCY, parts.length) }, worker)
-  );
-
+    });
+  } finally {
+    stopParts();
+    options.signal?.removeEventListener("abort", stopParts);
+  }
   await withRetry(
     () =>
       completeMultipart(
@@ -230,6 +251,7 @@ export async function watchMediaStatus(
   options: {
     onStage?: (stage: UploadStage) => void;
     signal?: AbortSignal;
+    intervalMs?: number;
     timeoutMs?: number;
   } = {}
 ): Promise<ServerMediaStatus | "DETACHED"> {
@@ -247,7 +269,8 @@ export async function watchMediaStatus(
             rejectionCopy(status.rejectedReason ?? status.failureCode),
             mediaId,
             undefined,
-            status.status === "REJECTED"
+            status.status === "REJECTED",
+            true
           );
         }
         options.onStage?.("ready");
@@ -283,7 +306,7 @@ export async function watchMediaStatus(
       }
     }
     // eslint-disable-next-line no-await-in-loop -- the poll interval must elapse between checks
-    await sleep(POLL_INTERVAL_MS, options.signal);
+    await sleep(options.intervalMs ?? POLL_INTERVAL_MS, options.signal);
   }
   return "DETACHED";
 }
@@ -347,6 +370,38 @@ export async function uploadMedia(
       null,
       error
     );
+  }
+  if (
+    source.standardVideo &&
+    family === "VIDEO" &&
+    options.purpose === "post"
+  ) {
+    options.onStage?.("compressing");
+    const prepared = await withVideoEncoder(() => {
+      if (options.signal?.aborted) {
+        return null;
+      }
+      return import("./prepare-video").then(({ prepareVideo }) =>
+        prepareVideo(source, options.signal, (n) => options.onBytes?.(n))
+      );
+    }).catch(() => null);
+    try {
+      if (options.signal?.aborted) {
+        throw new AbortError();
+      }
+      options.onBytes?.(0);
+      options.onStage?.("uploading");
+      return await uploadMedia(
+        { ...(prepared?.source ?? source), standardVideo: false },
+        options
+      );
+    } finally {
+      try {
+        prepared?.dispose();
+      } catch {
+        // The OS can reclaim the temporary file if deletion fails.
+      }
+    }
   }
   const multipart = source.size > 64 * 1024 * 1024;
   logInfo("upload.start", {
@@ -417,6 +472,7 @@ export async function uploadMedia(
           mediaId: initiated.mediaId,
           onBytes: options.onBytes,
           partSize: initiated.multipartUpload.partSize,
+          partUrls: initiated.multipartUpload.partUrls,
           signal: options.signal,
           source,
           uploadId: initiated.multipartUpload.uploadId,

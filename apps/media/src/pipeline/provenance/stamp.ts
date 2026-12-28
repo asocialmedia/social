@@ -10,11 +10,10 @@
 // not impossible; Media.aiGenerated in Postgres is the authoritative flag.
 
 import { MEDIA_PIPELINE_VERSION } from "@asm/media";
-import { Builder, Context, Reader } from "@contentauth/c2pa-node";
+import { Builder, Context } from "@contentauth/c2pa-node";
 
-import { mediaLogger } from "../../observability/log";
 import { workerEnv } from "../../runtime/env";
-import { loadProvenanceSigner } from "./signer";
+import { addOriginalManifest, loadProvenanceSigner } from "./signer";
 
 export interface StampContext {
   // Why the pipeline classified this asset as synthetic.
@@ -24,6 +23,7 @@ export interface StampContext {
   // no extension, so the SDK cannot infer the type and refuses to sign with
   // "Input asset must have a mime type".
   mime: string;
+  original?: { path: string; mimeType: string };
   mediaId: string;
   // Platform provenance mirror. AI-flagged assets are stamped by THIS pass
   // instead of the platform stamp, so the assertion must carry the same
@@ -59,22 +59,7 @@ export async function stampAiGenerated(
 
   // Keep whatever provenance chain the upload already had: its manifests
   // become ingredients of ours instead of being discarded.
-  try {
-    const source = await Reader.fromAsset(
-      { mimeType: context.mime, path: inputPath },
-      sdkContext
-    );
-    if (source?.getActive()) {
-      builder.addIngredientFromReader(source);
-    }
-  } catch {
-    // No embedded chain to preserve - fine.
-    mediaLogger.debug(
-      { mediaId: context.mediaId },
-      "no source C2PA chain to preserve while stamping"
-    );
-  }
-
+  await addOriginalManifest(builder, context.original);
   builder.setIntent("edit");
 
   const flaggedAt = new Date().toISOString();

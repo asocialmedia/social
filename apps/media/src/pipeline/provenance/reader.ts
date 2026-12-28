@@ -7,6 +7,7 @@ import type { AiProvenanceVerdict } from "@asm/media";
 import {
   detectAiFromManifestStore,
   detectAiFromXmp,
+  inspectVideoContainer,
   readMediaIdentityXmp,
 } from "@asm/media";
 import { Context, Reader } from "@contentauth/c2pa-node";
@@ -38,6 +39,34 @@ export async function inspectAssetProvenance(
       sourceMediaId = readMediaIdentityXmp(metadata.xmp?.toString());
     } catch {
       // Unsupported image containers can still carry a C2PA manifest.
+    }
+  }
+  if (mime.startsWith("video/")) {
+    try {
+      const file = Bun.file(filePath);
+      await inspectVideoContainer(
+        file.size,
+        async (offset, length) =>
+          new Uint8Array(
+            await file.slice(offset, offset + length).arrayBuffer()
+          ),
+        (text) => {
+          // Only interpret explicit XMP packets. A file's claimed source ID is
+          // a lookup hint, never a trusted identity or authorization.
+          const start = text.indexOf("<x:xmpmeta");
+          const end = text.indexOf("</x:xmpmeta>", start);
+          if (start === -1 || end === -1) {
+            return;
+          }
+          const packet = text.slice(start, end);
+          sourceMediaId ??= readMediaIdentityXmp(packet);
+          const verdict = detectAiFromXmp(packet);
+          xmpVerdict.aiGenerated ||= verdict.aiGenerated;
+          xmpVerdict.evidence.push(...verdict.evidence.slice(0, 8));
+        }
+      );
+    } catch {
+      // The native reader can still recover the signed manifest.
     }
   }
   const xmpResult =

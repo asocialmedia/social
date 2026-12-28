@@ -70,13 +70,8 @@ export async function POST(request: Request) {
     );
   }
 
-  // An earlier completion can succeed in storage just before a network error.
-  // Treat the final object as authoritative so a safe retry remains idempotent.
-  const alreadyCompleted = await headStoredObject(media.originalKey);
-  if (alreadyCompleted?.contentLength === media.size) {
-    return NextResponse.json({ mediaId: parsed.data.mediaId });
-  }
-
+  // The final key normally does not exist yet. Probe only on an ambiguous
+  // completion failure so the happy path avoids a failing HEAD and range GET.
   try {
     await completeMultipartStoredUpload({
       key: media.originalKey,

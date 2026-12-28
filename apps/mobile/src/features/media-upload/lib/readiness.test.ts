@@ -32,7 +32,7 @@ describe("scopeReadiness", () => {
     expect(result.mediaIds).toEqual(["m1"]);
   });
 
-  test("an eddie tile waits for READY", () => {
+  test("an attachment requiring processing waits for READY", () => {
     expect(
       scopeReadiness([item({ status: "processing", waitForProcessing: true })])
         .isBusy

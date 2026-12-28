@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { resolveClefDailyNeurons } from "../analyze/budget/cloudflare-budget";
 import { loadRootEnv } from "./load-env";
+import { resolveSigningFiles } from "./signing-files";
 
 // Ensure root .env is loaded before environment evaluation
 loadRootEnv();
@@ -246,6 +247,11 @@ const clefEnabled = clefFlag(keys.MEDIA_CLEF_ENABLED, "MEDIA_CLEF_ENABLED");
 // Validate legacy deployments without allowing external inventory to spend the ASM quota.
 clefFlag(keys.MEDIA_EXTERNAL_CLEF_ENABLED, "MEDIA_EXTERNAL_CLEF_ENABLED");
 
+const signingFiles = resolveSigningFiles(
+  keys.MEDIA_C2PA_CERT_PATH,
+  keys.MEDIA_C2PA_KEY_PATH
+);
+
 // Runtime accessor surface used across the worker, derived from the validated
 // keys so no module reads process.env directly.
 export const workerEnv = {
@@ -262,10 +268,10 @@ export const workerEnv = {
     return keys.MEDIA_BACKFILL_ENABLED === "1";
   },
   get C2PA_CERT_PATH() {
-    return keys.MEDIA_C2PA_CERT_PATH;
+    return signingFiles.certPath;
   },
   get C2PA_KEY_PATH() {
-    return keys.MEDIA_C2PA_KEY_PATH;
+    return signingFiles.keyPath;
   },
   get C2PA_STAMP_ENABLED() {
     return keys.MEDIA_C2PA_STAMP === "1";

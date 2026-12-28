@@ -16,7 +16,10 @@ export interface CommentAttachmentDraft {
 }
 
 async function uploadCommentMedia(file: File): Promise<{ mediaId: string }> {
-  const result = await uploadMediaFile(file, { purpose: "comment" });
+  const result = await uploadMediaFile(file, {
+    purpose: "comment",
+    waitForProcessing: false,
+  });
   if (result.status === "REJECTED") {
     throw new Error("Attachment was rejected by moderation scanning");
   }

@@ -40,6 +40,7 @@ import {
   sanitizeDisplayName,
   UploadPolicyError,
 } from "./upload-policy";
+import { uploadChecksumPolicy } from "./upload-signing";
 
 export {
   mediaTypeFromMime,
@@ -65,6 +66,7 @@ function getPresignClient(): S3Client {
   if (!presignClient) {
     const endpoint = env.ASMOB_PUBLIC_ENDPOINT ?? env.ASMOB_ENDPOINT;
     presignClient = new S3Client({
+      ...uploadChecksumPolicy,
       credentials: {
         accessKeyId: env.ASMOB_ROOT_USER,
         secretAccessKey: env.ASMOB_ROOT_PASSWORD,
@@ -95,6 +97,7 @@ function getInternalClient(): S3Client {
   if (!internalClient) {
     const endpoint = env.ASMOB_ENDPOINT;
     internalClient = new S3Client({
+      ...uploadChecksumPolicy,
       credentials: {
         accessKeyId: env.ASMOB_ROOT_USER,
         secretAccessKey: env.ASMOB_ROOT_PASSWORD,
@@ -120,6 +123,7 @@ export interface InitiatedUpload {
   mediaId: string;
   multipartUpload?: {
     partSize: number;
+    partUrls: string[];
     uploadId: string;
   };
   status?: string;
@@ -766,12 +770,26 @@ export async function createInitiatedUpload(input: {
     if (!multipart.UploadId) {
       throw new Error("Storage did not return a multipart upload id");
     }
+    const uploadId = multipart.UploadId;
+    // Bound the signing work even when operators raise the video limit.
+    const partUrls = await Promise.all(
+      Array.from(
+        { length: Math.min(64, multipartPartCount(fileSize)) },
+        (_, index) =>
+          createMultipartPartUploadUrl({
+            key: originalKey,
+            partNumber: index + 1,
+            uploadId,
+          })
+      )
+    );
     return {
       extension: sanitizeExtension(extensionGuess),
       mediaId: media.id,
       multipartUpload: {
         partSize: MULTIPART_UPLOAD_PART_SIZE_BYTES,
-        uploadId: multipart.UploadId,
+        partUrls,
+        uploadId,
       },
       uploadUrl: null,
     };
@@ -821,6 +839,7 @@ function getCompletionClient(): S3Client {
   if (!completionClient) {
     const endpoint = env.ASMOB_ENDPOINT;
     completionClient = new S3Client({
+      ...uploadChecksumPolicy,
       credentials: {
         accessKeyId: env.ASMOB_ROOT_USER,
         secretAccessKey: env.ASMOB_ROOT_PASSWORD,

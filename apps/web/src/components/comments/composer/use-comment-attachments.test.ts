@@ -6,7 +6,7 @@ import { renderToString } from "react-dom/server";
 import type { CommentAttachmentDraft } from "./use-comment-attachments";
 
 const mockUploadMediaFile = mock(() =>
-  Promise.resolve({ mediaId: "media-mock-1", status: "READY" })
+  Promise.resolve({ mediaId: "media-mock-1", status: "QUEUED" })
 );
 const mockToast = mock(() => {});
 
@@ -123,6 +123,10 @@ describe("useCommentAttachments", () => {
       // 1st attachment upload
       const file1 = new File(["img1"], "photo.png", { type: "image/png" });
       await hook.startUpload([file1]);
+      expect(mockUploadMediaFile).toHaveBeenCalledWith(file1, {
+        purpose: "comment",
+        waitForProcessing: false,
+      });
 
       hookIndex = 0;
       hook = useCommentAttachments();

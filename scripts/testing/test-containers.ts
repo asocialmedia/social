@@ -120,8 +120,12 @@ export async function withIntegrationContainers<T>(
       },
     ])
     .withEnvironment({
-      CLAMD_CONF_MaxFileSize: "300M",
-      CLAMD_CONF_StreamMaxLength: "300M",
+      CLAMD_CONF_MaxFileSize: "1024M",
+      CLAMD_CONF_MaxScanSize: "1536M",
+      CLAMD_CONF_MaxScanTime: "240000",
+      CLAMD_CONF_DisableCache: "no",
+      CLAMD_CONF_CacheSize: "147456",
+      CLAMD_CONF_StreamMaxLength: "1024M",
     })
     .withExposedPorts(3310)
     .withWaitStrategy(Wait.forLogMessage("socket found, clamd started", 1))

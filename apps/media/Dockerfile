@@ -1,5 +1,9 @@
 # syntax=docker/dockerfile:1
 
+FROM docker.io/library/rust:1.100.1-slim-bookworm AS ingest
+COPY crates/media-ingest/src/main.rs /ingest.rs
+RUN rustc --edition=2024 -O /ingest.rs -o /asm-media-ingest
+
 FROM docker.io/oven/bun:1.5.0 AS build
 LABEL org.opencontainers.image.title="Asocialmedia Media Processing" \
       org.opencontainers.image.description="Media pipeline worker: scan, validate, transcode, publish" \
@@ -29,6 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && groupadd -g 1001 media \
     && useradd -m -u 1001 -g media media
 WORKDIR /app
+COPY --from=ingest /asm-media-ingest /usr/local/bin/asm-media-ingest
 COPY --from=build /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=build --chown=media:media /app/node_modules ./node_modules
 COPY --from=build --chown=media:media /app/packages ./packages

@@ -6,13 +6,12 @@
 // metadata dropped before stamping.
 //
 // Losslessness: `-c copy` never touches encoded packets, so there is zero
-// generational quality loss and the remux is I/O-fast even for 250MB videos.
+// generational quality loss and the remux is I/O-fast even for 1 GiB videos.
 // What survives the scrub is structural (codec headers, handler names,
 // language tags, brands, the rotation display matrix) - never user content.
 //
-// Failure contract: any ffmpeg failure throws; the scan stage catches and
-// publishes the scanned bytes unmodified rather than blocking the upload,
-// mirroring the image stripper's fallback.
+// Failure contract: the scan stage keeps the original private and retries
+// when ffmpeg fails.
 
 import { avContainerExtension, needsFaststart } from "@asm/media";
 

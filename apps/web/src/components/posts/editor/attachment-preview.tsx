@@ -872,6 +872,9 @@ const AttachmentPreviewInner = ({
 
 function stageText(stage?: UploadStage): string {
   switch (stage) {
+    case "compressing": {
+      return "Preparing video…";
+    }
     case "queued": {
       return "Queued…";
     }

@@ -37,6 +37,7 @@ test("allows safe document uploads only for messages", () => {
 
 describe("assertUploadable", () => {
   test("accepts files within the family cap", () => {
+    expect(assertUploadable("video/mp4", 1024 ** 3)).toBe("VIDEO");
     expect(assertUploadable("image/png", 1024)).toBe("IMAGE");
   });
 
@@ -45,8 +46,8 @@ describe("assertUploadable", () => {
     expect(() => assertUploadable("image/png", 26 * 1024 * 1024)).toThrow(
       "Images can be up to 25MB."
     );
-    expect(() => assertUploadable("video/mp4", 251 * 1024 * 1024)).toThrow(
-      "Videos can be up to 250MB."
+    expect(() => assertUploadable("video/mp4", 1024 ** 3 + 1)).toThrow(
+      "Videos can be up to 1024MB."
     );
   });
 });

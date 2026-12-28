@@ -1,5 +1,7 @@
 import {
   DEFAULT_LIMITS,
+  withVideoEncoder,
+  transferParts,
   maxBytesForType,
   maxStickerInputBytes,
   messageAttachmentMediaType,
@@ -27,7 +29,12 @@ export type UploadStatus =
 
 // User-facing pipeline phases surfaced in the composer progress UI. Derived
 // from real poll statuses - never simulated.
-export type UploadStage = "uploading" | "queued" | "scanning" | "processing";
+export type UploadStage =
+  | "compressing"
+  | "uploading"
+  | "queued"
+  | "scanning"
+  | "processing";
 
 export interface CompletedUpload {
   mediaId: string;
@@ -177,11 +184,24 @@ function createXhrSettlement<T>(
 } {
   const abortUpload = () => xhr.abort();
   let settled = false;
+  // A stalled PUT should release its worker even if the network never closes.
+  const stalled = () => {
+    rejectUpload("Storage upload stalled");
+    xhr.abort();
+  };
+  let idle = setTimeout(stalled, 90_000);
+  xhr.upload.addEventListener("progress", () => {
+    if (!settled) {
+      clearTimeout(idle);
+      idle = setTimeout(stalled, 90_000);
+    }
+  });
   const rejectUpload = (message: string) => {
     if (settled) {
       return;
     }
     settled = true;
+    clearTimeout(idle);
     signal?.removeEventListener("abort", abortUpload);
     reject(new MediaUploadError(message));
   };
@@ -191,6 +211,7 @@ function createXhrSettlement<T>(
       return;
     }
     settled = true;
+    clearTimeout(idle);
     signal?.removeEventListener("abort", abortUpload);
     resolve(value as T);
   };
@@ -292,9 +313,38 @@ function uploadMultipartPart(
   });
 }
 
+async function refreshPartUrl(
+  mediaId: string,
+  uploadId: string,
+  partNumber: number,
+  signal: AbortSignal
+) {
+  const partUrlResponse = await fetch("/api/upload/part", {
+    body: JSON.stringify({
+      mediaId,
+      partNumber,
+      uploadId,
+    }),
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    method: "POST",
+    signal,
+  });
+  if (!partUrlResponse.ok) {
+    throw new MediaUploadError(await parseErrorMessage(partUrlResponse));
+  }
+  const responseBody = (await partUrlResponse.json()) as {
+    uploadUrl?: unknown;
+  };
+  if (typeof responseBody.uploadUrl !== "string" || !responseBody.uploadUrl) {
+    throw new MediaUploadError("Storage part URL was not provided");
+  }
+  return responseBody.uploadUrl;
+}
+
 async function putMultipartToPresignedUrls(
   file: File,
-  multipartUpload: { partSize: number; uploadId: string },
+  multipartUpload: { partSize: number; partUrls?: string[]; uploadId: string },
   mediaId: string,
   onProgress: (percent: number) => void,
   signal?: AbortSignal
@@ -302,6 +352,7 @@ async function putMultipartToPresignedUrls(
   if (multipartUpload.partSize !== MULTIPART_UPLOAD_PART_SIZE_BYTES) {
     throw new MediaUploadError("Unsupported multipart upload configuration");
   }
+  const startedAt = Date.now();
   const partCount = multipartPartCount(file.size);
   const parts: ({ eTag: string; partNumber: number } | undefined)[] = [];
   const uploadedPartBytes = new Map<number, number>();
@@ -311,7 +362,6 @@ async function putMultipartToPresignedUrls(
     abortMultipartUpload();
   }
   signal?.addEventListener("abort", abortMultipartUpload, { once: true });
-  let nextPartNumber = 1;
 
   // Running total updated by per-part deltas: O(1) per progress event instead
   // of re-summing every part on every XHR callback.
@@ -323,83 +373,57 @@ async function putMultipartToPresignedUrls(
     onProgress(Math.round((totalUploadedBytes / file.size) * 100));
   };
 
-  const uploadNextPart = async (): Promise<void> => {
-    for (;;) {
-      const partNumber = nextPartNumber;
-      nextPartNumber += 1;
-      if (partNumber > partCount) {
-        return;
-      }
-      const bounds = multipartPartBounds(file.size, partNumber);
-      if (!bounds) {
-        throw new MediaUploadError("Unable to split upload into storage parts");
-      }
-      // URLs are still requested immediately before each PUT. Three concurrent
-      // parts hide edge/signature latency while capping memory and bandwidth.
-      // eslint-disable-next-line no-await-in-loop -- each worker gets a URL for its next fresh part
-      const partUrlResponse = await fetch("/api/upload/part", {
-        body: JSON.stringify({
-          mediaId,
-          partNumber,
-          uploadId: multipartUpload.uploadId,
-        }),
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-        signal: multipartAbortController.signal,
-      });
-      if (!partUrlResponse.ok) {
-        // eslint-disable-next-line no-await-in-loop -- the error body belongs to this part request
-        throw new MediaUploadError(await parseErrorMessage(partUrlResponse));
-      }
-      // eslint-disable-next-line no-await-in-loop -- the response body belongs to this part request
-      const responseBody = (await partUrlResponse.json()) as {
-        uploadUrl?: unknown;
-      };
-      if (
-        typeof responseBody.uploadUrl !== "string" ||
-        !responseBody.uploadUrl
-      ) {
-        throw new MediaUploadError("Storage part URL was not provided");
-      }
-      // A transient part failure no longer fails the whole upload: each part
-      // gets a bounded retry with backoff. Aborts propagate immediately.
-      const MAX_PART_ATTEMPTS = 3;
-      let eTag = "";
-      for (let attempt = 1; attempt <= MAX_PART_ATTEMPTS; attempt += 1) {
-        try {
-          // eslint-disable-next-line no-await-in-loop -- a worker must finish its current PUT before taking another part
-          eTag = await uploadMultipartPart(
-            responseBody.uploadUrl,
-            file.slice(bounds.start, bounds.end),
-            (uploadedBytes) => reportPartProgress(partNumber, uploadedBytes),
-            multipartAbortController.signal
-          );
-          break;
-        } catch (partError) {
-          if (
-            attempt === MAX_PART_ATTEMPTS ||
-            multipartAbortController.signal.aborted
-          ) {
-            throw partError;
-          }
-          reportPartProgress(partNumber, 0);
-          // eslint-disable-next-line no-await-in-loop, no-promise-executor-return, promise/avoid-new -- transient storage retry
-          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
-        }
-      }
-      parts[partNumber - 1] = { eTag, partNumber };
+  const uploadPart = async (
+    index: number,
+    backoff: () => void
+  ): Promise<void> => {
+    const partNumber = index + 1;
+    const bounds = multipartPartBounds(file.size, partNumber);
+    if (!bounds) {
+      throw new MediaUploadError("Unable to split upload into storage parts");
     }
+    const initialUrl = multipartUpload.partUrls?.[partNumber - 1];
+    // A transient part failure no longer fails the whole upload: each part
+    // gets a bounded retry with backoff. Aborts propagate immediately.
+    const MAX_PART_ATTEMPTS = 3;
+    let eTag = "";
+    for (let attempt = 1; attempt <= MAX_PART_ATTEMPTS; attempt += 1) {
+      try {
+        const url =
+          attempt === 1 && initialUrl && Date.now() - startedAt < 12 * 60_000
+            ? initialUrl
+            : // oxlint-disable-next-line no-await-in-loop -- refresh an expired or failed part within its own retry
+              await refreshPartUrl(
+                mediaId,
+                multipartUpload.uploadId,
+                partNumber,
+                multipartAbortController.signal
+              );
+        // oxlint-disable-next-line no-await-in-loop -- each retry needs a fresh URL
+        eTag = await uploadMultipartPart(
+          url,
+          file.slice(bounds.start, bounds.end),
+          (uploadedBytes) => reportPartProgress(partNumber, uploadedBytes),
+          multipartAbortController.signal
+        );
+        break;
+      } catch (partError) {
+        if (
+          attempt === MAX_PART_ATTEMPTS ||
+          multipartAbortController.signal.aborted
+        ) {
+          throw partError;
+        }
+        backoff();
+        reportPartProgress(partNumber, 0);
+        // eslint-disable-next-line no-await-in-loop, no-promise-executor-return, promise/avoid-new -- transient storage retry
+        await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+      }
+    }
+    parts[partNumber - 1] = { eTag, partNumber };
   };
-
-  const MAX_CONCURRENT_MULTIPART_PARTS = 3;
   try {
-    await Promise.all(
-      Array.from(
-        { length: Math.min(MAX_CONCURRENT_MULTIPART_PARTS, partCount) },
-        () => uploadNextPart()
-      )
-    );
+    await transferParts(partCount, uploadPart);
   } catch (error) {
     // Stop sibling XHRs as soon as one part fails. The uncompleted multipart
     // session remains invisible and the storage lifecycle handles cleanup.
@@ -415,20 +439,44 @@ async function putMultipartToPresignedUrls(
     throw new MediaUploadError("One or more upload parts did not complete");
   }
 
-  const completeResponse = await fetch("/api/upload/complete", {
-    body: JSON.stringify({
-      mediaId,
-      parts: completedParts,
-      uploadId: multipartUpload.uploadId,
-    }),
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    method: "POST",
-    signal,
-  });
-  if (!completeResponse.ok) {
-    throw new MediaUploadError(await parseErrorMessage(completeResponse));
-  }
+  // The completion endpoint checks storage before replaying a lost response.
+  const complete = async (attempt: number): Promise<void> => {
+    const completeResponse = await fetch("/api/upload/complete", {
+      body: JSON.stringify({
+        mediaId,
+        parts: completedParts,
+        uploadId: multipartUpload.uploadId,
+      }),
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+      signal,
+    }).catch(() => null);
+    if (completeResponse?.ok) {
+      return;
+    }
+    if (signal?.aborted) {
+      throw new MediaUploadError("Upload aborted");
+    }
+    if (
+      attempt === 3 ||
+      (completeResponse &&
+        completeResponse.status < 500 &&
+        ![408, 429].includes(completeResponse.status))
+    ) {
+      throw new MediaUploadError(
+        completeResponse
+          ? await parseErrorMessage(completeResponse)
+          : "Unable to complete upload"
+      );
+    }
+    // oxlint-disable-next-line promise/avoid-new -- bounded backoff
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, attempt * 500);
+    });
+    return complete(attempt + 1);
+  };
+  await complete(1);
   onProgress(100);
 }
 
@@ -470,6 +518,7 @@ export async function uploadMediaFile(
     /** Media id of an AUDIO upload whose track replaces the video's own
      * audio during pipeline processing (gust "sound"). */
     audioOverlayId?: string | null;
+    standardVideo?: boolean;
     // Conversation a message attachment belongs to. Required when purpose is
     // "message" so the peer can fetch the bytes back.
     messageConversationId?: string | null;
@@ -538,6 +587,38 @@ export async function uploadMediaFile(
     );
   }
 
+  if (
+    options.standardVideo &&
+    category === "VIDEO" &&
+    file.size >= 16 * 1024 ** 2 &&
+    (options.purpose ?? "post") === "post"
+  ) {
+    reportStage("compressing");
+    const prepared = await withVideoEncoder(() => {
+      if (options.signal?.aborted) {
+        return null;
+      }
+      return import("./prepare-video").then(({ prepareVideo }) =>
+        prepareVideo(file, options.signal, report)
+      );
+    }).catch(() => null);
+    try {
+      if (options.signal?.aborted) {
+        throw new MediaUploadError("Upload aborted");
+      }
+      report(0);
+      reportStage("uploading");
+      return await uploadMediaFile(prepared?.file ?? file, {
+        ...options,
+        standardVideo: false,
+        width: prepared?.width ?? options.width,
+        height: prepared?.height ?? options.height,
+      });
+    } finally {
+      await prepared?.dispose();
+    }
+  }
+
   // Pre-compute content hash to check for server-side deduplication / reuse.
   // file.arrayBuffer() materializes the whole upload in memory. Multipart
   // videos skip that preflight pass, so their bytes go straight to storage
@@ -577,7 +658,11 @@ export async function uploadMediaFile(
     uploadUrl,
   } = (await initiateResponse.json()) as {
     mediaId: string;
-    multipartUpload: { partSize: number; uploadId: string } | null;
+    multipartUpload: {
+      partSize: number;
+      partUrls?: string[];
+      uploadId: string;
+    } | null;
     status: UploadStatus;
     uploadUrl: string | null;
   };
@@ -723,6 +808,7 @@ export type StatusWatchOutcome =
 export async function watchMediaStatus(
   mediaId: string,
   options: {
+    background?: boolean;
     onStage?: (stage: UploadStage) => void;
     signal?: AbortSignal;
   } = {}
@@ -732,7 +818,8 @@ export async function watchMediaStatus(
     (() => {
       // No action is required here.
     });
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  const deadline =
+    Date.now() + (options.background ? 30 * 60_000 : POLL_TIMEOUT_MS);
   // oxlint-disable-next-line no-await-in-loop -- sequential status polling
   for (;;) {
     if (Date.now() > deadline) {
@@ -741,14 +828,20 @@ export async function watchMediaStatus(
       return { reason: "watch deadline exceeded", status: "DETACHED" };
     }
     // eslint-disable-next-line no-await-in-loop, no-promise-executor-return, promise/avoid-new -- sequential polling with sleep
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, options.background ? 5000 : POLL_INTERVAL_MS);
+    });
     if (options.signal?.aborted) {
       return { reason: "aborted", status: "DETACHED" };
     }
     // oxlint-disable-next-line no-await-in-loop -- sequential polling
     const poll = await fetch(`/api/media/${mediaId}/status`, {
       credentials: "same-origin",
-    });
+      signal: options.signal,
+    }).catch(() => null);
+    if (!poll) {
+      continue;
+    }
     if (!poll.ok) {
       // Auth failures never heal by retrying - bail out immediately instead
       // of spinning until the deadline on every attachment.

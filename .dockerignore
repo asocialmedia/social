@@ -171,3 +171,7 @@ docs/observability
 **/*service-account*.json
 **/*serviceAccount*.json
 .cache/native-rust
+
+.dev-c2pa
+**/*.key.pem
+**/key.pem

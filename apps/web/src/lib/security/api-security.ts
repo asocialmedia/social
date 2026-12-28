@@ -21,7 +21,7 @@ const MEDIA_TIER: ApiTier = { bucket: "media", limitPerMinute: 600 };
 // Expensive database-backed reads: full-text search and personalized feeds.
 const HEAVY_READ_TIER: ApiTier = { bucket: "heavy-read", limitPerMinute: 120 };
 
-// Uploads parse multipart bodies into memory; keep this tight per IP.
+// New sessions allocate quota and storage. Keep the existing initiation limit.
 const UPLOAD_TIER: ApiTier = { bucket: "upload", limitPerMinute: 20 };
 
 // Everything else under /api/.
@@ -54,6 +54,16 @@ const TIER_RULES: TierRule[] = [
   // through to DEFAULT_TIER, so a page of avatars ate the same 240/min budget
   // as every other uncategorised /api/ route and tripped the guard on itself.
   { pattern: PROFILE_IMAGE_PATTERN, tier: MEDIA_TIER },
+  // A ten-file album can need twenty completion calls. Keep retries and
+  // URL refreshes independent so they cannot block an already paid transfer.
+  {
+    pattern: /^\/api\/upload\/part\/?$/,
+    tier: { bucket: "upload-part", limitPerMinute: 90 },
+  },
+  {
+    pattern: /^\/api\/upload\/(?:complete|finalize)\/?$/,
+    tier: { bucket: "upload-finish", limitPerMinute: 30 },
+  },
   { pattern: /^\/api\/upload/, tier: UPLOAD_TIER },
   { pattern: /^\/api\/search/, tier: HEAVY_READ_TIER },
   {

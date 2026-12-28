@@ -2,7 +2,7 @@
 // ported from web's CommentInput + use-comment-attachments:
 // - draft text per (post, parent) that survives unmounts
 // - one attachment, images and GIFs only, uploaded with purpose "comment"
-//   and waited on until READY (the server re-checks ownership and type)
+//   and submitted after finalization (the server re-checks ownership and type)
 // - limits: 2000 words / 10000 chars, counter from 80%
 // - send posts through POST /api/posts/:id/comments, merges the returned
 //   eddie into the thread, clears the draft, toasts like web
@@ -62,7 +62,7 @@ export function useEddieSender(postId: string, parentId?: string | null) {
     const result = attachmentActions.add(scope, picked, {
       max: MAX_COMMENT_ATTACHMENTS,
       purpose: "comment",
-      waitForProcessing: true,
+      waitForProcessing: false,
     });
     if (result.rejected) {
       toast({
@@ -118,7 +118,7 @@ export function useEddieSender(postId: string, parentId?: string | null) {
       // echo bumps it again on arrival, same as web's realtime handler.
       applyCountDelta({ field: "comments", postId }, 1);
       toast({
-        description: "Your eddie is live, nice one!",
+        description: "Your eddie was posted.",
         title: "Eddie Created",
       });
       setSending(false);

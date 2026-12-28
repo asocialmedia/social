@@ -234,8 +234,12 @@ services:
     container_name: asmdev-clamav
     image: docker.io/clamav/clamav:1.5.5
     environment:
-      CLAMD_CONF_StreamMaxLength: 300M
-      CLAMD_CONF_MaxFileSize: 300M
+      CLAMD_CONF_StreamMaxLength: 1024M
+      CLAMD_CONF_MaxFileSize: 1024M
+      CLAMD_CONF_MaxScanSize: 1536M
+      CLAMD_CONF_MaxScanTime: "240000"
+      CLAMD_CONF_DisableCache: "no"
+      CLAMD_CONF_CacheSize: "147456"
     ports:
       - "3310:3310"
     volumes:

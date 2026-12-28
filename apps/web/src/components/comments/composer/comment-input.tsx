@@ -28,6 +28,7 @@ import LinkEmbedComposer from "@/components/posts/editor/link-embed-composer";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useToast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
+import { watchPublished } from "@/lib/media/watch-published";
 import { cn } from "@/lib/utils";
 
 import { useSubmitCommentMutation } from "../data/mutations";
@@ -189,6 +190,9 @@ export default function CommentInput({
       },
       {
         onSuccess: () => {
+          for (const id of mediaIds) {
+            void watchPublished(id);
+          }
           clearCommentDraft(post.id, parentId);
           setInput("");
           setDismissedEmbedUrls([]);

@@ -82,3 +82,47 @@ The executable workspace is `@asm/media-worker`. The shared types and queue cont
 | maintenance         | Scheduled sweeps and reprocessing CLI              |
 | observability       | Feed health, metrics and logs                      |
 | test-support        | Shared integration fixtures                        |
+
+## Upload transport and scanning
+
+Web and mobile send files directly to private object storage. Videos over 64 MiB use 16 MiB parts. Initiation returns up to 64 signed URLs, enough for a 1 GiB video. Clients request fresh URLs for retries and slow transfers. The storage CORS policy must expose ETag for browser uploads. The signer cannot compute a checksum before it receives a body, so the SDK must only request checksums when required.
+
+Build the native ingest worker from the repository root with `cargo build --release -p asm-media-ingest`. The media container builds and installs it automatically. Source checkouts without the binary use the previous two-pass scanner. Rebuild the binary after editing its source.
+
+The Rust process reads the private object from stdin and writes the same chunks to a private temporary file and ClamAV. The parent enforces a deadline, checks the byte count and scanner verdict, and owns cleanup. It validates the media, scrubs metadata and applies the existing provenance policy before marking the asset ready. Derivatives run separately.
+
+For the default 1 GiB video cap, configure ClamAV with `StreamMaxLength=1024M`, `MaxFileSize=1024M` and `MaxScanSize=1536M`. Check the daemon startup limits and scanner health before raising the application cap. Budget disk space for concurrent private copies, scanner spools and remuxed files. Keep the 500 MiB aggregate message budget separate.
+
+Compare `upload.ingest` (private storage read, type check and antivirus) with `upload.playable` (initiation through publication) when diagnosing delays. Test the storage path with a nonempty body. An empty PUT can hide a signed empty-body checksum.
+
+Development and integration scanners allow up to 240000 ms for a scan within the default five-minute worker deadline. They use `DisableCache=no` and `CacheSize=147456`. The cache is local to ClamAV. The worker still submits every file and requires a verdict. Increasing cache capacity can help repeat uploads when entries would otherwise be evicted. It does not speed up a first scan. Apply those settings to the existing daemon and restart it to change its cache capacity. No new service is required.
+
+## Private media signing authority
+
+The verification page at `/verify` checks embedded C2PA credentials in the browser. The only trust anchor is [the public root](../../apps/web/public/asocialmedia-root.pem). Third-party verifiers will need to trust this authority separately. The page checks the current manifest and signed content. It makes no network requests for revocation status or remote manifests. An uploader handle is a recorded account attribution. It does not authenticate the human creator.
+
+### Key custody and renewal
+
+Keep the encrypted root directory on offline storage. Back up its randomly generated passphrase separately. Never copy either into the media container, application environment, repository or a build context. The [issuance script](../../scripts/security/media-ca.sh) takes three absolute paths. With a new root directory it also creates a new passphrase file. With an existing root it issues a fresh one-year leaf. Use a new output directory each time.
+
+```sh
+bash scripts/security/media-ca.sh "$ROOT_DIRECTORY" "$PASSPHRASE_FILE" "$NEW_SIGNER_DIRECTORY"
+openssl verify -CAfile apps/web/public/asocialmedia-root.pem "$NEW_SIGNER_DIRECTORY/leaf.pem"
+```
+
+Check that the existing public anchor verifies the new leaf before proceeding. A root rotation requires a coordinated trust update. Use a trusted timestamp service for long-term verification. A date written by the signer alone cannot establish signing time after the certificate expires.
+
+### Worker rollout
+
+1. Build and deploy the updated web and media applications. The worker excludes message, lifecycle-protected and view-once attachments from account signing.
+2. Mount only `chain.pem` and `key.pem` as read-only secrets readable by the media container's UID 1001. Keep them out of the web container. Set `MEDIA_C2PA_STAMP=1`. The worker discovers the pair at the paths below when neither path override is set. To use another location, set both overrides. Restart the worker after installation or renewal. The signer caches its identity in memory.
+3. Check the startup field `c2paSigningConfigured`, then confirm a `C2PA manifest signed` event for a new test upload. Download its published original and check it at `/verify`. The startup flag alone checks configuration, not a successful signature. Existing uploads and derivatives do not automatically acquire signatures.
+4. If the signing key is compromised, stop signing and withdraw trust in affected credentials. This offline verifier has no live revocation service. Rotating the leaf alone does not invalidate the previous key.
+
+```sh
+MEDIA_C2PA_STAMP=1
+MEDIA_C2PA_CERT_PATH=/run/secrets/asm-media/chain.pem
+MEDIA_C2PA_KEY_PATH=/run/secrets/asm-media/key.pem
+```
+
+Run `CHROME_PATH=/path/to/chrome bash scripts/testing/verify-media.sh` with FFmpeg and OpenSSL installed. This creates an isolated test authority and removes the test keys on exit.

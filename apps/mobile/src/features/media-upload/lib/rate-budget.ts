@@ -1,9 +1,5 @@
-// Client-side request budget for the server's per-IP `/api/upload*` limit
-// (20/min, lib/security/api-security.ts). A single 250MB video needs 16 part
-// URLs plus initiate/complete/finalize, so two big uploads back to back would
-// trip the limit; spacing requests under the budget avoids 429s instead of
-// bouncing off them. A 429 still backs off via retry-after (see retry.ts).
-//
+// Separate budgets mirror the per-IP upload tiers in web. Reserve headroom
+// for other clients and retries on the same network.
 // Sliding window, FIFO waiters; the clock and timer are injectable so the
 // scheduling is unit-tested without real time.
 
@@ -74,5 +70,16 @@ export class RateBudget {
   }
 }
 
-// 18 of the 20 per minute: headroom for web tabs and clock skew.
-export const uploadRateBudget = new RateBudget({ limit: 18, windowMs: 60_000 });
+const initiationBudget = new RateBudget({ limit: 18, windowMs: 60_000 });
+const partBudget = new RateBudget({ limit: 80, windowMs: 60_000 });
+const completionBudget = new RateBudget({ limit: 27, windowMs: 60_000 });
+
+export function uploadBudgetFor(path: string) {
+  if (path === "/api/upload/part") {
+    return partBudget;
+  }
+  if (path === "/api/upload/complete" || path === "/api/upload/finalize") {
+    return completionBudget;
+  }
+  return initiationBudget;
+}

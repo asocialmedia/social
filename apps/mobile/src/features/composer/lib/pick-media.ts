@@ -9,6 +9,7 @@ import * as DocumentPicker from "expo-document-picker";
 // for the attachment store; picker cancellation resolves to [].
 import { Directory, File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
+import { Alert } from "react-native";
 
 import type { PickedMedia } from "@/features/media-upload/state/attachment-store";
 import { logWarn } from "@/lib/lifecycle/telemetry";
@@ -59,6 +60,7 @@ function pickerTypes(options: {
 }
 
 export async function pickPhotosAndVideos(options: {
+  chooseQuality?: boolean;
   imagesOnly?: boolean;
   remaining: number;
   videoOnly?: boolean;
@@ -77,12 +79,25 @@ export async function pickPhotosAndVideos(options: {
   if (result.canceled) {
     return [];
   }
-  return result.assets.slice(0, options.remaining).map((asset) => {
+  const assets = result.assets.slice(0, options.remaining);
+  const choose =
+    options.chooseQuality &&
+    assets.some(
+      (asset) =>
+        asset.type === "video" &&
+        (asset.fileSize ?? Number.POSITIVE_INFINITY) >= 16 * 1024 ** 2
+    );
+  const quality = choose ? await chooseVideoQuality() : "original";
+  if (!quality) {
+    return [];
+  }
+  return assets.map((asset) => {
     const name =
       asset.fileName ??
       asset.uri.split("/").pop() ??
       (asset.type === "video" ? "video.mp4" : "image.jpg");
     return {
+      standardVideo: quality === "standard",
       durationMs: asset.duration ?? null,
       height: asset.height || undefined,
       mimeType:
@@ -198,4 +213,20 @@ export async function downloadGif(gif: KlipyGif): Promise<PickedMedia> {
     });
     throw error;
   }
+}
+
+function chooseVideoQuality() {
+  // oxlint-disable-next-line promise/avoid-new -- native dialogs resolve through button callbacks
+  return new Promise<"standard" | "original" | null>((resolve) => {
+    Alert.alert(
+      "Video quality",
+      "Standard reduces large videos to save data. Original keeps the selected file.",
+      [
+        { text: "Cancel", style: "cancel", onPress: () => resolve(null) },
+        { text: "Original", onPress: () => resolve("original") },
+        { text: "Standard", onPress: () => resolve("standard") },
+      ],
+      { cancelable: true, onDismiss: () => resolve(null) }
+    );
+  });
 }

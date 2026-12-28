@@ -242,6 +242,12 @@ export function SupportContactCard({ className = "" }: { className?: string }) {
           <span className="text-xs font-semibold">Support</span>
         </div>
         <Link
+          className="text-muted-foreground hover:text-foreground ml-auto text-[11px] transition-colors"
+          href="/verify"
+        >
+          Verify media
+        </Link>
+        <Link
           className="text-muted-foreground hover:text-foreground text-[11px] transition-colors"
           href="/support"
         >

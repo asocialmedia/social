@@ -62,7 +62,7 @@ export const DEFAULT_LIMITS: MediaLimits = {
   maxUploadsPerDayPerUser: 120,
   maxUploadsPerMinutePerUser: 10,
   maxUserStorageBytes: 5 * 1024 * 1024 * 1024,
-  maxVideoBytes: 250 * 1024 * 1024,
+  maxVideoBytes: 1024 ** 3,
   maxVideoDurationSec: 30 * 60,
   maxWallpaperBytes: 10 * 1024 * 1024,
   originalRetentionDays: 30,

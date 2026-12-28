@@ -30,6 +30,7 @@ import LinkEmbedComposer from "@/components/posts/editor/link-embed-composer";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useToast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
+import { watchPublished } from "@/lib/media/watch-published";
 import { cn } from "@/lib/utils";
 
 const SEND_BTN_SHADOW =
@@ -160,6 +161,9 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
       },
       {
         onSuccess: () => {
+          for (const id of mediaIds) {
+            void watchPublished(id);
+          }
           clearCommentDraft(post.id, replyingTo?.commentId);
           setInput("");
           setDismissedEmbedUrls([]);

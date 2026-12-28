@@ -1,6 +1,6 @@
 {
   "name": "@asocialmedia/mobile",
-  "version": "0.5.64",
+  "version": "0.5.65",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -87,8 +87,10 @@
     "react-cropper": "^2.3.3",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-compressor": "^2.0.6",
     "react-native-css": "3.1.0-rc.0",
     "react-native-gesture-handler": "~3.3.0",
+    "react-native-nitro-modules": "0.37.2",
     "react-native-otel": "^0.1.14",
     "react-native-qrcode-svg": "^6.3.59",
     "react-native-reanimated": "4.7.1",

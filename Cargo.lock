@@ -147,7 +147,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "asm-classifier"
-version = "0.1.31"
+version = "0.1.32"
 dependencies = [
  "anyhow",
  "asm-common",
@@ -238,6 +238,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "asm-media-ingest"
+version = "0.1.0"
+
+[[package]]
 name = "asm-mobile-files"
 version = "0.1.0"
 dependencies = [
@@ -257,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "asm-recsys"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "anyhow",
  "asm-common",
@@ -286,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "asm-scheduler"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "anyhow",
  "asm-common",

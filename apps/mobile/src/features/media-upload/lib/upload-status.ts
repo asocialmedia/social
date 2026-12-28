@@ -13,6 +13,7 @@ export type ServerMediaStatus =
   | "UPLOADING";
 
 export type UploadStage =
+  | "compressing"
   | "error"
   | "processing"
   | "queued"
@@ -89,6 +90,12 @@ export function uploadProgressInfo(
   bytesPercent: number
 ): { label: string; percent: number } {
   switch (stage) {
+    case "compressing": {
+      return {
+        label: `Preparing video · ${Math.round(bytesPercent)}%`,
+        percent: bytesPercent,
+      };
+    }
     case "queued": {
       return { label: "55% · Queued…", percent: 55 };
     }
