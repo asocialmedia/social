@@ -60,7 +60,11 @@ function publicTags(
   if (!subjects.length) {
     return [];
   }
-  const slots = trends.length === 2 ? subjects : subjects.slice(0, 2);
+  // Read the less frequent subject before the optional tail of the batch.
+  const slots =
+    trends.length === 2
+      ? [subjects[2], subjects[0], subjects[1]]
+      : subjects.slice(0, 2);
   const names = new Map<string, string>();
   for (const name of [...slots, ...trends]) {
     const key = name.toLowerCase();
@@ -92,30 +96,34 @@ function endorsedClip(post: ExternalPost) {
   );
 }
 
-// Give each subject from the last two turns one chance to survive a dense
-// trends page. The six representatives share the same verification budget.
-// Choose from ranked originals and spend at most one slot per author.
+// Keep two independent authors per recent subject in contention. Include
+// the current rotation so a failed tag read cannot evict both originals.
+// Only IDs carry forward. The batch must confirm each before publication.
 function returningSubjects(
   posts: ExternalPost[],
   instance: MastodonInstance,
   minute: number
 ) {
   const remaining = new Set(posts);
-  const groups = [1, 2].map((age) => {
-    const group: ExternalPost[] = [];
-    for (const tagName of scheduledSubjects(instance, minute - age)) {
-      const representative = posts.find(
-        (post) =>
-          remaining.has(post) &&
-          post.tags?.some((name) => name.toLowerCase() === tagName)
-      );
-      if (representative) {
-        group.push(representative);
-        remaining.delete(representative);
+  const groups: ExternalPost[][] = [];
+  const subjects = new Set(
+    [1, 2, 0].flatMap((age) => scheduledSubjects(instance, minute - age))
+  );
+  for (const name of subjects) {
+    const representatives: ExternalPost[] = [];
+    for (const post of remaining) {
+      if (post.tags?.some((tagName) => tagName.toLowerCase() === name)) {
+        representatives.push(post);
+        remaining.delete(post);
+        if (representatives.length === 2) {
+          break;
+        }
       }
     }
-    return group;
-  });
+    if (representatives.length) {
+      groups.push(representatives);
+    }
+  }
   return [...groups, [...remaining]];
 }
 

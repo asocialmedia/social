@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Four seeds recheck sparse subjects and endorsed clips. Mixed pages continue through remaining Mastodon and RSS rows.",
+      "Four seeds recheck two authors per recent subject and endorsed clips. Mixed pages continue across Mastodon and RSS.",
     ],
     [
       "orange",

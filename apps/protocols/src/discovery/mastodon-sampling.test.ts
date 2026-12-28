@@ -129,6 +129,7 @@ test("a full rotation rechecks sparse subjects between reads without extra reque
   const pool = new Map<string, ReturnType<typeof original>>();
   const pages = new Map<string, ReturnType<typeof original>[]>();
   const counts = new Map<string, number>();
+  const misses = new Set(["anime", "manga"]);
   try {
     for (let minute = 0; minute < 12; minute += 1) {
       clock.mockReturnValue(start + minute * 60_000);
@@ -157,9 +158,14 @@ test("a full rotation rechecks sparse subjects between reads without extra reque
             tags.add(topic);
             counts.set(topic, (counts.get(topic) ?? 0) + 1);
           }
+          // Simulate a failed second read of each scarce subject. The public
+          // batch endpoint is still available to confirm the prior originals.
+          if (counts.get(topic) === 2 && misses.delete(topic)) {
+            return Promise.resolve(new Response(null, { status: 503 }));
+          }
           if (!pages.has(topic)) {
             const sparse = topic === "anime" || topic === "manga";
-            const rows = Array.from({ length: sparse ? 1 : 20 }, () => {
+            const rows = Array.from({ length: sparse ? 2 : 20 }, () => {
               const row = original(1000 + pool.size, topic);
               row.favourites_count = sparse ? 1 : 100;
               pool.set(row.id, row);
@@ -180,8 +186,13 @@ test("a full rotation rechecks sparse subjects between reads without extra reque
       previous = result.items;
       if (minute >= 2) {
         for (const topic of ["anime", "manga"]) {
-          const item = previous.find((post) => post.tags?.includes(topic));
-          expect(item?.countersObservedAt).toBe(Date.now());
+          const confirmed = previous.filter((post) =>
+            post.tags?.includes(topic)
+          );
+          expect(confirmed.map((post) => post.countersObservedAt)).toEqual([
+            Date.now(),
+            Date.now(),
+          ]);
         }
       }
     }
