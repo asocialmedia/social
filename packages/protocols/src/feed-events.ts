@@ -102,16 +102,26 @@ export function createFeedWatchdog(reconnect: () => void, timeoutMs = 65_000) {
 // A burst schedules one read; arrivals during that read schedule one follow-up.
 export function createFeedReadScheduler(
   read: () => Promise<unknown>,
-  delayMs: number | (() => number) = 1500
+  delayMs: number | (() => number) = 1500,
+  quietMs?: number
 ) {
   let stopped = false;
   let running = false;
   let dirty = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // SSE heartbeats can be healthy while a source misses an inventory hint.
+  // Reset after each read so normal traffic never adds a polling request.
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const armQuietRead = () => {
+    if (!stopped && quietMs) {
+      quiet = setTimeout(schedule, quietMs);
+    }
+  };
   const schedule = () => {
     if (stopped) {
       return;
     }
+    clearTimeout(quiet);
     dirty = true;
     if (running || timer) {
       return;
@@ -129,16 +139,20 @@ export function createFeedReadScheduler(
           running = false;
           if (dirty) {
             schedule();
+          } else {
+            armQuietRead();
           }
         }
       },
       typeof delayMs === "function" ? delayMs() : delayMs
     );
   };
+  armQuietRead();
   return {
     schedule,
     stop: () => {
       stopped = true;
+      clearTimeout(quiet);
       clearTimeout(timer);
     },
   };

@@ -2,6 +2,7 @@
 
 import type { PostData } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { warmDiscoveryHead } from "@asm/protocols/discovery";
 import {
   discoveryFleetFeed,
   homeFeedTabs,
@@ -37,6 +38,7 @@ import { useDiscoveryLocale } from "@/hooks/feed/use-discovery-locale";
 import { useFeedScrollMemory } from "@/hooks/feed/use-feed-scroll-memory";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
 import { useFeedTabSelection } from "@/hooks/feed/use-feed-tab-selection";
+import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { useHideOnScroll } from "@/hooks/use-hide-on-scroll";
 import { requestFeedTop } from "@/lib/posts/feed-top-request";
 import { useFeedSourceStore } from "@/store/feed-source-store";
@@ -124,7 +126,29 @@ const ClientHome: React.FC<ClientHomeProps> = ({
 
   const feedScrollRef = useRef<HTMLDivElement>(null);
   const source = useFeedSourceStore((state) => state.source);
-  const { locale } = useDiscoveryLocale();
+  const { locale, ready } = useDiscoveryLocale();
+  const network = useNetworkSettings();
+  const warmTab = (mode: DiscoveryFleetFeed | "latest") => {
+    if (
+      tab === mode ||
+      source === "asm" ||
+      !ready ||
+      !network.ready ||
+      (!user && mode === "personalized") ||
+      navigator.onLine === false
+    ) {
+      return;
+    }
+    warmDiscoveryHead({
+      mode,
+      profile: network.settings.preferences.activeProfileId,
+      locale,
+      mixed: source !== "bluesky",
+      federated: source !== "bluesky",
+      mastodonOnly: source === "mastodon",
+      warmScope: JSON.stringify([user?.id ?? "guest", network.scope]),
+    });
+  };
   const hideTopBar = useHideOnScroll(feedScrollRef);
   // Each tab keeps its own scroll position: leaving for a post (or another
   // tab) and coming back lands exactly where you left.
@@ -176,6 +200,8 @@ const ClientHome: React.FC<ClientHomeProps> = ({
                   active={tab === "personalized"}
                   layoutId="home-tab-indicator"
                   value="personalized"
+                  onPointerEnter={() => warmTab("personalized")}
+                  onFocus={() => warmTab("personalized")}
                   onReselect={() => handleTabChange("personalized")}
                 >
                   For you
@@ -184,6 +210,8 @@ const ClientHome: React.FC<ClientHomeProps> = ({
                   active={tab === "latest"}
                   layoutId="home-tab-indicator"
                   value="latest"
+                  onPointerEnter={() => warmTab("latest")}
+                  onFocus={() => warmTab("latest")}
                   onReselect={() => handleTabChange("latest")}
                 >
                   Latest
@@ -192,6 +220,8 @@ const ClientHome: React.FC<ClientHomeProps> = ({
                   active={tab === "trending"}
                   layoutId="home-tab-indicator"
                   value="trending"
+                  onPointerEnter={() => warmTab("trending")}
+                  onFocus={() => warmTab("trending")}
                   onReselect={() => handleTabChange("trending")}
                 >
                   Trending

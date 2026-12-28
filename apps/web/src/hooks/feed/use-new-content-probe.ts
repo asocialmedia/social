@@ -249,13 +249,15 @@ export function useNewContentProbe<T extends NewContentItem>({
         eventSource === "mastodon" ||
         eventSource === "external"
       ) {
-        nextEventAt = Date.now() + (ranked ? 15_000 : 6000);
+        nextEventAt = Date.now() + (eventMode === "latest" ? 6000 : 15_000);
       }
       await probe();
     };
     // Firehose hints are frequent. Coalesce them while keeping explicit refresh immediate.
-    const scheduler = createFeedReadScheduler(eventProbe, () =>
-      Math.max(1500, nextEventAt - Date.now())
+    const scheduler = createFeedReadScheduler(
+      eventProbe,
+      () => Math.max(1500, nextEventAt - Date.now()),
+      eventMode ? 30_000 + Math.random() * 5000 : undefined
     );
     scheduleRef.current = scheduler.schedule;
     const onVisible = () => {
@@ -282,7 +284,7 @@ export function useNewContentProbe<T extends NewContentItem>({
       window.removeEventListener("online", scheduler.schedule);
       window.removeEventListener("network:learned", scheduler.schedule);
     };
-  }, [client, enabled, eventSource, probeOnMount, ranked, resetKey]);
+  }, [client, enabled, eventMode, eventSource, probeOnMount, ranked, resetKey]);
 
   const clearNewItems = useCallback(() => {
     setBadge((previous) => ({ ...previous, items: [] }));

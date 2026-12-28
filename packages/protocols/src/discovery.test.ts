@@ -11,6 +11,8 @@ import {
   discoveryPageSchema,
   mixFeedItems,
   readDiscoveryPage,
+  warmDiscoveryHead,
+  discardWarmDiscovery,
   externalSelection,
   externalFeedbackSchema,
   externalFeedbackKey,
@@ -333,4 +335,64 @@ test("mixed readers keep the primary UUID usable across a web rollback", async (
       );
     },
   });
+});
+
+test("single-use warm discovery coalesces reads and never crosses viewer, source, revision, refresh or visibility resets", async () => {
+  const calls: string[] = [];
+  const warmOptions = {
+    mode: "personalized" as const,
+    locale: "en",
+    profile: "everyday",
+    warmScope: "viewer/1",
+    content: "video" as const,
+    mixed: true,
+    federated: true,
+    fetch: (url: string) => {
+      calls.push(url);
+      return Promise.resolve(
+        Response.json({
+          cursor: null,
+          items: [
+            { ...external, text: url.includes("prefetch") ? "warm" : "cold" },
+          ],
+          partial: false,
+        })
+      );
+    },
+  };
+  const read = async (
+    override: Partial<Parameters<typeof readDiscoveryPage>[0]> = {}
+  ) => {
+    const page = await readDiscoveryPage({
+      ...warmOptions,
+      cursor: null,
+      signal: new AbortController().signal,
+      ...override,
+    });
+    return page.items[0]?.text;
+  };
+  warmDiscoveryHead(warmOptions);
+  warmDiscoveryHead(warmOptions);
+  expect(calls).toHaveLength(1);
+  expect(await read({ warmScope: "other/1" })).toBe("cold");
+  expect(await read({ warmScope: "viewer/2" })).toBe("cold");
+  expect(await read({ mixed: false })).toBe("cold");
+  expect(await read({ refresh: true })).toBe("cold");
+  expect(await read()).toBe("warm");
+  expect(calls).toHaveLength(5);
+  expect(await read()).toBe("cold");
+  warmDiscoveryHead(warmOptions);
+  discardWarmDiscovery();
+  expect(await read()).toBe("cold");
+  let attempts = 0;
+  warmDiscoveryHead({
+    ...warmOptions,
+    fetch: () => {
+      attempts += 1;
+      return Promise.resolve(new Response(null, { status: 503 }));
+    },
+    wait: () => Promise.resolve(),
+  });
+  expect(await read()).toBe("cold");
+  expect(attempts).toBe(1);
 });

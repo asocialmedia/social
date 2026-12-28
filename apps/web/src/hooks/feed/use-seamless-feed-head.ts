@@ -41,6 +41,7 @@ export function useSeamlessFeedHead<T extends { id: string }>({
   refreshing = false,
   paging = false,
   preserveRestoredHead = false,
+  holdAtHead = false,
 }: {
   root: RefObject<HTMLDivElement | null>;
   enabled: boolean;
@@ -52,6 +53,7 @@ export function useSeamlessFeedHead<T extends { id: string }>({
   refreshing?: boolean;
   paging?: boolean;
   preserveRestoredHead?: boolean;
+  holdAtHead?: boolean;
 }) {
   const tracksUnread = pendingItems !== EMPTY_PENDING_ITEMS;
   const [notice, setNotice] = useState<{
@@ -299,15 +301,16 @@ export function useSeamlessFeedHead<T extends { id: string }>({
           return { items, scope: current.scope, seenPending };
         });
       };
-      // On a warm reopen, let the reader choose when to leave the saved head.
+      // Keep the current story still while someone reads at the top.
+      // Empty feeds can immediately admit the first recovered batch.
       if (!atHead) {
         acceptedScope.current = scope;
       }
       if (
         admitHead &&
         atHead &&
-        preserveRestoredHead &&
-        acceptedScope.current !== scope &&
+        (holdAtHead ||
+          (preserveRestoredHead && acceptedScope.current !== scope)) &&
         feed.querySelector("[data-post-id]")
       ) {
         return;
@@ -407,7 +410,7 @@ export function useSeamlessFeedHead<T extends { id: string }>({
         onPostVisible
       );
     };
-  }, [enabled, root, scope, tracksUnread, preserveRestoredHead]);
+  }, [enabled, root, scope, tracksUnread, preserveRestoredHead, holdAtHead]);
 
   useEffect(() => {
     if (

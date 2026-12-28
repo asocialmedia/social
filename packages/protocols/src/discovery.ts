@@ -579,7 +579,8 @@ export function splitMixedCursor(cursor: string) {
   return mixedCursor.safeParse(cursor.split(".")).data;
 }
 
-export async function readDiscoveryPage(options: {
+interface DiscoveryRequest {
+  warmScope?: string;
   surface?: "home" | "explore";
   discoveryLevel?: number;
   topicPage?: number;
@@ -598,7 +599,103 @@ export async function readDiscoveryPage(options: {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   timeoutMs?: number;
   wait?: typeof waitForReadRetry;
-}): Promise<DiscoveryPage> {
+}
+
+const preparedReads = new Map<
+  string,
+  {
+    expires: number;
+    read: Promise<DiscoveryPage | null>;
+  }
+>();
+export function discardWarmDiscovery() {
+  preparedReads.clear();
+}
+
+function warmKey(options: DiscoveryRequest) {
+  return JSON.stringify([
+    options.warmScope,
+    options.baseUrl,
+    options.mode,
+    options.content ?? "all",
+    options.profile,
+    options.locale,
+    Boolean(options.mixed),
+    Boolean(options.federated),
+    Boolean(options.mastodonOnly),
+  ]);
+}
+
+// Single-use, memory-only first pages. A different viewer, preference revision,
+// source, locale or media type must never inherit another navigation's result.
+export function warmDiscoveryHead(
+  options: Omit<
+    DiscoveryRequest,
+    | "cursor"
+    | "signal"
+    | "refresh"
+    | "following"
+    | "surface"
+    | "topicPage"
+    | "discoveryLevel"
+  > & { warmScope: string }
+) {
+  const request = {
+    ...options,
+    cursor: null,
+    signal: AbortSignal.timeout(5000),
+  };
+  const key = warmKey(request);
+  const now = Date.now();
+  if ((preparedReads.get(key)?.expires ?? 0) > now) {
+    return;
+  }
+  for (const [id, entry] of preparedReads) {
+    if (entry.expires <= now || preparedReads.size >= 4) {
+      preparedReads.delete(id);
+    }
+  }
+  const read = requestDiscoveryPage(request, true)
+    .then((page) => (page.items.length && !page.sourceStatus ? page : null))
+    .catch(() => null);
+  const entry = { expires: now + 30_000, read };
+  preparedReads.set(key, entry);
+  setTimeout(() => {
+    if (preparedReads.get(key) === entry) {
+      preparedReads.delete(key);
+    }
+  }, 30_000);
+}
+
+export async function readDiscoveryPage(
+  options: DiscoveryRequest
+): Promise<DiscoveryPage> {
+  if (
+    options.warmScope &&
+    !options.cursor &&
+    !options.refresh &&
+    !options.following &&
+    options.surface !== "explore" &&
+    !options.discoveryLevel &&
+    !options.topicPage
+  ) {
+    const key = warmKey(options);
+    const entry = preparedReads.get(key);
+    if (entry && entry.expires > Date.now()) {
+      preparedReads.delete(key);
+      const result = await abortable(entry.read, options.signal);
+      if (result) {
+        return result;
+      }
+    }
+  }
+  return requestDiscoveryPage(options);
+}
+
+async function requestDiscoveryPage(
+  options: DiscoveryRequest,
+  prefetch = false
+): Promise<DiscoveryPage> {
   let { cursor } = options;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (options.signal.aborted) {
@@ -615,6 +712,9 @@ export async function readDiscoveryPage(options: {
       }
       if (options.topicPage) {
         query.set("topicPage", String(options.topicPage));
+      }
+      if (prefetch) {
+        query.set("prefetch", "1");
       }
       if (options.refresh) {
         query.set("refresh", "1");
@@ -705,7 +805,7 @@ export async function readDiscoveryPage(options: {
         failure instanceof FeedReadError ? failure.retryAfter : 0,
         500 * 2 ** attempt + Math.floor(Math.random() * 250)
       );
-      if (!canRetryRead(failure) || attempt === 2 || delay > 5000) {
+      if (prefetch || !canRetryRead(failure) || attempt === 2 || delay > 5000) {
         throw failure;
       }
       await (options.wait ?? waitForReadRetry)(delay, options.signal);
@@ -930,3 +1030,131 @@ export {
   readsAdvisories,
 } from "./bluesky/labels";
 export type { BlueskyLabels } from "./bluesky/labels";
+
+export interface DiscoveryPosition {
+  cursor: string | null;
+  level: number;
+  topicPage: number;
+  pages: number;
+}
+
+export type ProgressiveDiscoveryPage = DiscoveryPage & {
+  nextPosition: DiscoveryPosition | null;
+};
+
+export const initialDiscoveryPosition: DiscoveryPosition = {
+  cursor: null,
+  level: 0,
+  pages: 0,
+  topicPage: 0,
+};
+
+export function nextDiscoveryPosition(
+  position: DiscoveryPosition,
+  page: DiscoveryPage
+): DiscoveryPosition | null {
+  if (page.cursor && page.cursor !== position.cursor) {
+    return { ...position, cursor: page.cursor, pages: position.pages + 1 };
+  }
+  if (position.level === 0) {
+    return { cursor: null, level: 1, pages: 0, topicPage: 0 };
+  }
+  if (position.level === 1) {
+    return page.moreRelatedTopics
+      ? { cursor: null, level: 1, pages: 0, topicPage: position.topicPage + 1 }
+      : { cursor: null, level: 2, pages: 0, topicPage: 0 };
+  }
+  return null;
+}
+
+// Each load can move through the focused, neighboring and broad pools without recycling a head.
+export async function readProgressiveDiscovery(
+  options: Parameters<typeof readDiscoveryWindow>[0],
+  position: DiscoveryPosition,
+  known: ReadonlySet<string>,
+  read = readDiscoveryWindow,
+  maximumLevel = 2
+): Promise<ProgressiveDiscoveryPage> {
+  let current = position;
+  const signal = AbortSignal.any([options.signal, AbortSignal.timeout(30_000)]);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each bounded read depends on the previous pool's continuation.
+    const page = await read(
+      {
+        ...options,
+        cursor: current.cursor,
+        discoveryLevel: current.level,
+        signal,
+        topicPage: current.topicPage,
+      },
+      known
+    );
+    if (page.sourceStatus) {
+      return { ...page, nextPosition: null };
+    }
+    if (page.partial && !page.items.length && !page.cursor) {
+      throw new Error(
+        "Recommendations are temporarily unavailable. Please retry."
+      );
+    }
+    const continuation = nextDiscoveryPosition(current, page);
+    const nextPosition =
+      continuation && continuation.level <= maximumLevel ? continuation : null;
+    if (
+      options.content !== "video" &&
+      maximumLevel === 1 &&
+      current.level === 0 &&
+      nextPosition?.level === 1 &&
+      page.items.length > 0 &&
+      page.items.length < 5 &&
+      attempt < 2
+    ) {
+      const seen = new Set(known);
+      for (const item of page.items) {
+        seen.add(item.id);
+      }
+      // An optional top-up must not discard a working exact page or skip its next cursor.
+      // oxlint-disable-next-line no-await-in-loop -- only after exhausting exact matches.
+      const extra = await read(
+        {
+          ...options,
+          cursor: null,
+          discoveryLevel: 1,
+          topicPage: 0,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(250)]),
+        },
+        seen
+      ).catch(() => null);
+      if (signal.aborted) {
+        throw new DOMException("Request cancelled", "AbortError");
+      }
+      if (
+        !extra ||
+        extra.sourceStatus ||
+        (extra.partial && !extra.items.length)
+      ) {
+        return { ...page, nextPosition };
+      }
+      const next = nextDiscoveryPosition(nextPosition, extra);
+      return {
+        ...extra,
+        items: [
+          ...page.items,
+          ...extra.items.filter((item) => !seen.has(item.id)),
+        ],
+        partial: page.partial || extra.partial,
+        nextPosition: next?.level === 1 ? next : null,
+      };
+    }
+    if (
+      page.items.length ||
+      (options.content === "video" && Boolean(page.cursor)) ||
+      !nextPosition ||
+      attempt === 2
+    ) {
+      return { ...page, nextPosition };
+    }
+    current = nextPosition;
+  }
+  throw new Error("Discovery did not advance");
+}

@@ -55,7 +55,6 @@ import {
   networkPostRecommended,
   networkPostAllowed,
 } from "@/lib/posts/network-content-policy";
-import { restoredFeedIds } from "@/lib/posts/persisted-feeds";
 import type { PresentedPost } from "@/lib/posts/presentation";
 import { externalPostView } from "@/lib/posts/presentation";
 import { readFeedPage } from "@/lib/posts/read-feed-page";
@@ -707,16 +706,8 @@ export default function HomeFeed({
       globalStatus === "pending" ||
       (useArchive && archive.isPending),
   });
-  const restoredHead = useMemo(
-    () =>
-      restoredFeedIds(
-        includesNativeSource(source) ? visibleGlobalPosts.slice(0, 1) : [],
-        source === "asm" ? [] : externalPosts.slice(0, 1)
-      ).size > 0,
-    [source, visibleGlobalPosts, externalPosts]
-  );
   const headNotice = useSeamlessFeedHead<PresentedPost>({
-    preserveRestoredHead: restoredHead,
+    holdAtHead: true,
     count:
       (includesNativeSource(source) ? newPosts.length : 0) +
       (source === "asm" ? 0 : external.newItems.length),
@@ -939,8 +930,20 @@ export default function HomeFeed({
         </div>
       ) : null}
       <InfiniteScrollContainer
-        prefetchDistance={3200}
-        onBottomReached={handleBottomReached}
+        prefetchDistance={4800}
+        onBottomReached={() => {
+          if (
+            feedComplete &&
+            worldHasMore &&
+            !offline &&
+            !worldLoading &&
+            !worldFailed
+          ) {
+            void moreWorld({ cancelRefetch: false });
+          } else {
+            handleBottomReached();
+          }
+        }}
       >
         {/* Community segment leads. `showCommunity={false}` because every post
             here already belongs to the community being read. */}
@@ -1032,7 +1035,7 @@ export default function HomeFeed({
         {!offline && !isFetchingNextPage && !initialSourceLoading
           ? manualContinuation
           : null}
-        {feedComplete && worldHasMore && !offline ? (
+        {feedComplete && worldHasMore && worldFailed && !offline ? (
           <div className="flex justify-center p-4">
             <Button
               variant="premium"
@@ -1041,7 +1044,7 @@ export default function HomeFeed({
                 void moreWorld({ cancelRefetch: false });
               }}
             >
-              {worldFailed ? "Retry older stories" : "Load more stories"}
+              Retry older stories
             </Button>
           </div>
         ) : null}

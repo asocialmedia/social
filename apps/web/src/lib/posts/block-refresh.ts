@@ -1,3 +1,4 @@
+import { discardWarmDiscovery } from "@asm/protocols/discovery";
 import type { QueryClient } from "@tanstack/react-query";
 
 const contentQueries = new Set([
@@ -51,6 +52,7 @@ const contentQueries = new Set([
 ]);
 
 export function resetBlockedContent(client: QueryClient) {
+  discardWarmDiscovery();
   return client.resetQueries({
     predicate: (query) => contentQueries.has(String(query.queryKey[0])),
   });

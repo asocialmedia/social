@@ -479,7 +479,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
 flow(
   "recommendation-system",
   "How a recommendation page is ranked",
-  "Web joins native candidates with Bluesky and Mastodon inventory  ·  Rust workers receive numeric features",
+  "Web mixes eligible native and network posts with RSS  ·  Rust workers receive numeric features",
   [
     [
       [
@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Starter Pack follows are local signals. Pinned generators skip ranking. Web ranks locally on late or invalid worker results.",
+      "Web spaces ranked sources and keeps Latest chronological. Late or invalid worker results use local ranking.",
     ],
     [
       "purple",
@@ -565,7 +565,7 @@ flow(
 flow(
   "feed-delivery",
   "How posts reach the home feed",
-  "All networks combines native posts, Bluesky and Mastodon  ·  Each source can continue independently",
+  "Home combines native posts, Bluesky, Mastodon and RSS  ·  Each source can continue independently",
   [
     [
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Web checks visibility before serving",
       ],
-      ["feed", "Page assembly", "Apply viewer labels and visibility"],
+      ["feed", "Page assembly", "Check visibility and resume each source"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],

@@ -134,3 +134,21 @@ test("Mastodon follow changes reach only matching external subscriptions", () =>
   expect(shouldReadFeed(change, "bluesky-following")).toBe(false);
   expect(shouldReadFeed(change, "asm")).toBe(false);
 });
+
+test("a missed feed hint gets a bounded fallback read that stops with its subscription", async () => {
+  const notified = Promise.withResolvers<undefined>();
+  let reads = 0;
+  const scheduler = createFeedReadScheduler(
+    () => {
+      reads += 1;
+      notified.resolve();
+      return Promise.resolve();
+    },
+    1,
+    20
+  );
+  await notified.promise;
+  scheduler.stop();
+  await Bun.sleep(45);
+  expect(reads).toBe(1);
+});

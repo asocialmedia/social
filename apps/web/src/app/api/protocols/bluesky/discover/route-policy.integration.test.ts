@@ -28,6 +28,7 @@ import {
   mastodonInventoryKey,
   mastodonInventoryFor,
   mastodonDiscoveryInstances,
+  mastodonOriginLimit,
   mastodonPostSchema,
   mixedExternalPostSchema,
 } from "@asm/protocols/discovery";
@@ -1187,7 +1188,13 @@ test("full preparation keeps the primary and 72 references readable on the previ
     expect(saved.federated).toHaveLength(72);
     expect(saved.additionalFederated).toHaveLength(48);
     const full = await preparedDiscovery(activity, context);
-    expect(full?.federated).toHaveLength(120);
+    expect(full?.federated).toHaveLength(
+      mastodonOriginLimit * mastodonDiscoveryInstances.length
+    );
+    delete saved.extendedFederated;
+    await redis.set(key, JSON.stringify(saved), "EX", 90);
+    const previous = await preparedDiscovery(activity, context);
+    expect(previous?.federated).toHaveLength(120);
     delete saved.additionalFederated;
     await redis.set(key, JSON.stringify(saved), "EX", 90);
     const legacy = await preparedDiscovery(activity, context);
@@ -1507,6 +1514,85 @@ async function seedMixedInventory(start: number) {
   await redis.set(mastodonInventoryKey, JSON.stringify(rows), "EX", 90);
   return rows;
 }
+
+test("one malformed Mastodon row cannot suppress a whole origin and malformed windows fail closed", async () => {
+  const { mastodonWindow } =
+    await import("@/lib/protocols/mastodon-candidates");
+  const valid = federated("valid", "Software architecture", 11);
+  const bad = {
+    ...federated("broken", "Software invalid", 12),
+    media: [{ type: "video", url: "invalid" }],
+  };
+  const stale = {
+    ...federated("old", "Software outdated", 13),
+    countersObservedAt: Date.now() - 95_000,
+  };
+  const scoped = {
+    ...federated("personal", "Software scope", 14),
+    networkRecommendationToken: "private",
+  };
+  keys.add(mastodonInventoryKey);
+  await redis.set(
+    mastodonInventoryKey,
+    JSON.stringify([valid, bad, stale, scoped]),
+    "EX",
+    90
+  );
+  const window = mastodonWindow(["test", viewerId], redis);
+  const { signal } = new AbortController();
+  const head = await window.read(undefined, signal);
+  expect(head.map((item) => item.id)).toEqual([valid.id]);
+  const validReference = { id: valid.id, revision: valid.revision };
+  const malformed = { id: valid.id, revision: "malformed" };
+  expect(
+    await window.read(undefined, signal, [validReference, malformed])
+  ).toEqual([]);
+  const badWindow = mastodonWindow(["test", viewerId], {
+    eval: (...args) => redis.eval(...args),
+    get: () => Promise.resolve(JSON.stringify([validReference, malformed])),
+    set: () => Promise.resolve("OK"),
+  });
+  expect(await badWindow.read(crypto.randomUUID(), signal)).toEqual([]);
+});
+
+test("a sparse primary cannot cap Mastodon discovery or strand an eligible tail", async () => {
+  const start = Date.now() - 1000;
+  upstream = {
+    cursor: null,
+    partial: false,
+    items: [post("one", "Software test design")],
+  };
+  const all = await Promise.all(
+    mastodonDiscoveryInstances.slice(0, 2).map(async (instance, origin) => {
+      const key = mastodonInventoryFor(instance);
+      keys.add(key);
+      const entries = Array.from({ length: 32 }, (_, index) => {
+        const id = index + origin * 32;
+        return federated(
+          `writer${id}`,
+          `Software report ${id}`,
+          id + 1,
+          new Date(start - 60_000 - 1000 * id).toISOString(),
+          instance
+        );
+      });
+      await redis.set(key, JSON.stringify(entries), "EX", 90);
+      return entries;
+    })
+  );
+  const query = "mode=latest&mixed=1&federated=1";
+  const head = await getMixedDiscovery(query);
+  expect(head.items.length).toBe(50);
+  expect(head.cursor).toBeString();
+  const reads = read.mock.calls.length;
+  const tail = await getMixedDiscovery(`${query}&cursor=${head.cursor}`);
+  expect(tail.cursor).toBeNull();
+  expect(read.mock.calls.length).toBe(reads);
+  const items = [...head.items, ...tail.items];
+  expect(items.map((item) => item.id)).toEqual(
+    [...upstream.items, ...all.flat()].map((item) => item.id)
+  );
+});
 
 test("a full origin pages past 25 results without replaying new or edited IDs on a continuation", async () => {
   const start = Date.now() - 60_000;

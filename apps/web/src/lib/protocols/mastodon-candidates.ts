@@ -10,13 +10,18 @@ import {
   mastodonPostSchema,
   mastodonPostId,
 } from "@asm/protocols/discovery";
+import { metrics } from "@opentelemetry/api";
 import { z } from "zod";
 
 import { concurrentPublicRead } from "./public-read";
 
 type InventoryStore = Parameters<typeof readMastodonInventory>[0];
 const inventoryRead = concurrentPublicRead<ExternalPost[], InventoryStore>();
-const snapshot = z.array(mastodonPostSchema).max(mastodonOriginLimit);
+const inventoryDeadline = 200;
+const snapshot = z.array(z.unknown()).max(mastodonOriginLimit);
+const inventory = metrics
+  .getMeter("asm-web")
+  .createCounter("asm.feed.mastodon.inventory");
 
 // Only the coordinator contacts Mastodon. No remote I/O, profile-specific
 // upstream query or stale-on-error fallback in the reader's request.
@@ -34,27 +39,57 @@ async function loadInventory(
 ): Promise<ExternalPost[]> {
   const batches = await Promise.all(
     mastodonDiscoveryInstances.map(async (instance) => {
+      const deadline = AbortSignal.timeout(inventoryDeadline);
       try {
         const raw = await abortable(
           readMastodonInventory(store, mastodonInventoryFor(instance)),
-          AbortSignal.any([signal, AbortSignal.timeout(60)])
+          AbortSignal.any([signal, deadline])
         );
         if (!raw || raw.length > 512_000) {
+          inventory.add(1, { instance, outcome: raw ? "oversized" : "absent" });
           return [];
         }
         const now = Date.now();
-        return snapshot
-          .parse(JSON.parse(raw))
-          .filter(
-            (post) =>
-              (post.reading?.instance ?? "mastodon.social") === instance &&
-              post.author.id.startsWith(`https://${instance}/`) &&
-              !post.asm &&
-              post.countersObservedAt <= now + 5000 &&
-              now - post.countersObservedAt < 90_000 &&
-              !post.networkRecommendationToken
-          );
-      } catch {
+        const rows = snapshot.parse(JSON.parse(raw));
+        const accepted: ExternalPost[] = [];
+        for (const row of rows) {
+          const parsed = mastodonPostSchema.safeParse(row);
+          if (!parsed.success) {
+            inventory.add(1, { instance, outcome: "invalid_row" });
+            continue;
+          }
+          const post = parsed.data;
+          if (
+            (post.reading?.instance ?? "mastodon.social") !== instance ||
+            !post.author.id.startsWith(`https://${instance}/`) ||
+            post.asm ||
+            post.networkRecommendationToken !== undefined
+          ) {
+            inventory.add(1, { instance, outcome: "wrong_scope" });
+            continue;
+          }
+          if (
+            post.countersObservedAt > now + 5000 ||
+            now - post.countersObservedAt >= 90_000
+          ) {
+            inventory.add(1, { instance, outcome: "stale" });
+            continue;
+          }
+          accepted.push(post);
+        }
+        inventory.add(accepted.length, { instance, outcome: "accepted" });
+        return accepted;
+      } catch (error) {
+        let outcome = "read_error";
+        if (deadline.aborted) {
+          outcome = "timeout";
+        } else if (
+          error instanceof SyntaxError ||
+          error instanceof z.ZodError
+        ) {
+          outcome = "invalid_snapshot";
+        }
+        inventory.add(1, { instance, outcome });
         return [];
       }
     })
@@ -63,7 +98,12 @@ async function loadInventory(
 }
 
 const references = z
-  .array(z.object({ id: mastodonPostId, revision: z.string().max(64) }))
+  .array(
+    z.object({
+      id: mastodonPostId,
+      revision: z.iso.datetime({ offset: true }).max(64),
+    })
+  )
   .max(mastodonOriginLimit * mastodonDiscoveryInstances.length);
 type Reference = z.infer<typeof references>[number];
 export function mastodonWindow(
@@ -92,16 +132,19 @@ export function mastodonWindow(
       const [posts, prior] = await Promise.all([
         readMastodonCandidates(store, signal),
         cursor
-          ? abortable(store.get(key(cursor)), AbortSignal.timeout(60)).catch(
-              () => null
-            )
+          ? abortable(
+              store.get(key(cursor)),
+              AbortSignal.timeout(inventoryDeadline)
+            ).catch(() => null)
           : null,
       ]);
       if (cursor && !prior) {
         return [];
       }
       try {
-        const pending = prior ? references.parse(JSON.parse(prior)) : prepared;
+        const stored = prior ? JSON.parse(prior) : prepared;
+        const pending =
+          stored === undefined ? undefined : references.parse(stored);
         if (!pending) {
           return posts;
         }
@@ -115,6 +158,7 @@ export function mastodonWindow(
         // Only a head can admit new IDs. Continuations must stay within the saved window.
         return cursor ? matched : [...matched, ...current.values()];
       } catch {
+        inventory.add(1, { outcome: "invalid_references" });
         return [];
       }
     },
@@ -130,7 +174,7 @@ export function mastodonWindow(
       }
       await abortable(
         store.set(key(issued), JSON.stringify(pending), "EX", 90),
-        AbortSignal.timeout(60)
+        AbortSignal.timeout(inventoryDeadline)
       ).catch(() => null);
       return issued;
     },

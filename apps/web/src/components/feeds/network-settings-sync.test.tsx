@@ -32,6 +32,7 @@ test("settings events reset current Trending data and learning invalidates it fo
   );
   const channel = new BroadcastChannel("asm-network-settings");
   const key = trendingFeedQueryKey("viewer");
+  const settings = ["network-settings", "viewer"];
   const other = trendingFeedQueryKey("other");
   const waitForChange = (condition: () => boolean) => {
     const done = Promise.withResolvers<boolean>();
@@ -53,8 +54,10 @@ test("settings events reset current Trending data and learning invalidates it fo
     );
     client.setQueryData(other, "other-viewer's topics");
     client.setQueryData(key, "previous topics");
+    client.setQueryData(settings, "confirmed profile");
     dom.dispatchEvent(new dom.Event("network:settings-changed"));
     expect(client.getQueryData(key)).toBeUndefined();
+    expect(client.getQueryState(settings)?.isInvalidated).toBe(false);
 
     client.setQueryData(key, "previous profile");
     const reset = waitForChange(() => !client.getQueryData(key));
@@ -62,6 +65,7 @@ test("settings events reset current Trending data and learning invalidates it fo
     channel.postMessage("changed");
     await reset;
     expect(client.getQueryData(key)).toBeUndefined();
+    expect(client.getQueryState(settings)?.isInvalidated).toBe(true);
 
     client.setQueryData(key, "current topics");
     const invalidated = waitForChange(() =>

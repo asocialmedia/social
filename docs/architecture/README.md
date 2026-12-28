@@ -19,6 +19,12 @@ Start with the [system overview](overview.svg) for the application, background w
 
 The [private delivery guide](private-delivery.md) explains which history remains recoverable and how account deletion works.
 
+## Feed delivery and freshness
+
+The shared web and mobile reader asks for direct matches first, then related subjects. Only unfocused profiles can broaden to the public feed. An eligible head can display while other sources load. The first video page can be prefetched into a scoped, single-use 30-second cache. Prefetch does not record a served impression. Changing profile, policy or source separates that state. A web preference save with no avoided topics can use the cached scope while enrichment runs after the response.
+
+The new-post indicator retains a visible web head until the reader accepts an update. Stream hints are backed by a quiet-period probe after 30–35 seconds. A hint alone never increments the count. A reader can exhaust a finite set of eligible items. Home continues through remaining Mastodon references and RSS pages instead of replaying old posts.
+
 ## Media while scrolling
 
 Web primes images, posters, avatars and the video player module up to 2,400 pixels ahead when the connection permits. Mobile keeps a bounded queue after the visible rows, with four concurrent requests and at most sixteen targets. Both paths use the same assets and eligibility checks as visible cards. Neither requires a lower resolution rendition. Mastodon routes expose server timing and the `asm.feed.stage.duration` histogram for image and attachment reads.

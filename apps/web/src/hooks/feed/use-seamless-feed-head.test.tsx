@@ -146,15 +146,18 @@ test("automatic head admission preserves the unread pill and waits for paginatio
 function FeedAtHead({
   scope = "all",
   restored = false,
+  holdAtHead = false,
 }: {
   scope?: string;
   restored?: boolean;
+  holdAtHead?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState([{ id: "live" }]);
   const notice = useSeamlessFeedHead({
     count: pending.length,
     preserveRestoredHead: restored,
+    holdAtHead,
     enabled: true,
     merge: () => setPending([]),
     pendingItems: pending,
@@ -164,7 +167,7 @@ function FeedAtHead({
   });
   return (
     <div ref={ref}>
-      {restored ? <article data-post-id="cached" /> : null}
+      {restored || holdAtHead ? <article data-post-id="cached" /> : null}
       <button
         type="button"
         onClick={() => {
@@ -234,24 +237,29 @@ test("changing sources reschedules a queued merge even when the unread count is 
   }
 });
 
-test("a restored head stays in place until the viewer accepts the new posts pill", async () => {
-  const host = dom.document.createElement("div");
-  host.style.overflowY = "auto";
-  dom.document.body.append(host);
-  const root = createRoot(host as unknown as HTMLElement);
-  try {
-    await act(() => root.render(<FeedAtHead restored />));
-    await act(async () => {
-      await Bun.sleep(40);
-    });
-    expect(host.querySelector("output")?.textContent).toBe("1");
-    expect(host.querySelector('[data-post-id="live"]')).toBeNull();
-    expect(host.querySelector('[data-post-id="cached"]')).toBeTruthy();
-    await act(() => host.querySelector("button")?.click());
-    expect(host.querySelector("output")?.textContent).toBe("0");
-    expect(host.querySelector('[data-post-id="live"]')).toBeTruthy();
-  } finally {
-    await act(() => root.unmount());
-    host.remove();
+test.each([true, false])(
+  "a populated head stays in place until the viewer accepts the new posts pill (restored=%s)",
+  async (restored) => {
+    const host = dom.document.createElement("div");
+    host.style.overflowY = "auto";
+    dom.document.body.append(host);
+    const root = createRoot(host as unknown as HTMLElement);
+    try {
+      await act(() =>
+        root.render(<FeedAtHead restored={restored} holdAtHead={!restored} />)
+      );
+      await act(async () => {
+        await Bun.sleep(40);
+      });
+      expect(host.querySelector("output")?.textContent).toBe("1");
+      expect(host.querySelector('[data-post-id="live"]')).toBeNull();
+      expect(host.querySelector('[data-post-id="cached"]')).toBeTruthy();
+      await act(() => host.querySelector("button")?.click());
+      expect(host.querySelector("output")?.textContent).toBe("0");
+      expect(host.querySelector('[data-post-id="live"]')).toBeTruthy();
+    } finally {
+      await act(() => root.unmount());
+      host.remove();
+    }
   }
-});
+);
