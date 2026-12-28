@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { mastodonResourceSchema } from "@asm/protocols/discovery";
+import {
+  watchMastodonClip,
+  mastodonResourceSchema,
+} from "@asm/protocols/discovery";
 
 import { mastodonFixture as status } from "./mastodon-fixture";
 import { createMastodonResource } from "./mastodon-resource";
@@ -146,6 +149,68 @@ test.each(["valid", "deleted", "private", "timeout"])(
         text: "Origin text",
         boostedBy: { id: status.account.uri, handle: "team@mastodon.social" },
       });
+    }
+  }
+);
+
+test.each(["delete", "edit", "media", "timeout", "unmount"])(
+  "active Mastodon playback rejects %s without overlapping polls",
+  async (mode) => {
+    const clip = {
+      type: "video",
+      url: "https://files.mastodon.social/media_attachments/files/111/222/333/original/film.mp4",
+      id: "111222333",
+      description: "Flight",
+      meta: { original: { width: 720, height: 480, duration: 12 } },
+    };
+    const post = normalizeMastodonStatus(
+      { ...status, media_attachments: [clip] },
+      Date.now()
+    );
+    if (!post) {
+      throw new Error("Missing clip fixture");
+    }
+    let count = 0;
+    let withdrawn = 0;
+    const watch = watchMastodonClip(
+      post.id,
+      post.revision,
+      () => {
+        count += 1;
+        if (count === 1) {
+          return Promise.resolve({ post });
+        }
+        if (mode === "timeout") {
+          return Promise.reject(new Error("offline"));
+        }
+        if (mode === "edit") {
+          return Promise.resolve({
+            post: { ...post, revision: post.indexedAt },
+          });
+        }
+        if (mode === "media") {
+          return Promise.resolve({ post: { ...post, media: [] } });
+        }
+        return Promise.resolve({ post: null });
+      },
+      () => {
+        withdrawn += 1;
+      }
+    );
+    try {
+      await Promise.all([watch.check(), watch.check()]);
+      expect(count).toBe(1);
+      expect(withdrawn).toBe(0);
+      const pending = watch.check();
+      if (mode === "unmount") {
+        watch.stop();
+      }
+      await pending;
+      await watch.check();
+      expect(count).toBe(2);
+      expect(withdrawn).toBe(mode === "unmount" ? 0 : 1);
+    } finally {
+      watch.stop();
     }
   }
 );

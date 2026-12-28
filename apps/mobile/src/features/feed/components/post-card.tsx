@@ -389,16 +389,16 @@ export const PostCard = memo(
                   });
                 }
               }}
-              style={styles.recommendationRow}
+              style={styles.boostRow}
             >
               <MastodonIcon />
               <Text
                 style={[
                   styles.recommendationText,
+                  { flexShrink: 1 },
                   { color: theme.dividerText },
                 ]}
               >
-                {" "}
                 Boosted by @{post.external.boostedBy.handle}
               </Text>
             </Pressable>
@@ -989,6 +989,12 @@ const styles = StyleSheet.create({
   },
   recommendationLink: {
     fontFamily: "SofiaProMed",
+  },
+  boostRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 8,
   },
   recommendationRow: {
     marginBottom: 8,

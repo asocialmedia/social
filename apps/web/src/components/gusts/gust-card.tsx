@@ -1,6 +1,7 @@
 "use client";
 
 import type { UserData } from "@asm/db";
+import { watchMastodonClip } from "@asm/protocols/discovery";
 import { isRapidGustTap } from "@asm/ui/lib/aura-burst";
 import { DropdownMenuItem } from "@asm/ui/shadui/dropdown-menu";
 import {
@@ -52,6 +53,7 @@ import { useVideoDelivery } from "@/lib/media/use-video-delivery";
 import { getPostAttachments } from "@/lib/posts/post-normalize";
 import type { PresentedPost } from "@/lib/posts/presentation";
 import { blueskyProfilePath } from "@/lib/protocols/paths";
+import { readProtocolResource } from "@/lib/protocols/read-resource";
 import { toggleAltReveal, useAltRevealed } from "@/lib/stores/alt-reveal-store";
 import { useExplicitRevealed } from "@/lib/stores/explicit-reveal-store";
 import { useVideoCaptionsStore } from "@/lib/stores/video-captions-store";
@@ -79,7 +81,63 @@ interface GustCardProps {
   shouldMountVideo?: boolean;
 }
 
-export const GustCard: React.FC<GustCardProps> = ({
+export function GustCard(props: GustCardProps) {
+  const { external } = props.post;
+  if (external?.source !== "mastodon") {
+    return <GustPlayer {...props} />;
+  }
+  return (
+    <MastodonGust
+      key={JSON.stringify([external.id, external.revision])}
+      {...props}
+      uri={external.id}
+      revision={external.revision}
+    />
+  );
+}
+function MastodonGust({
+  uri,
+  revision,
+  ...props
+}: GustCardProps & { uri: string; revision: string }) {
+  const [withdrawn, setWithdrawn] = useState(false);
+  const active = props.isActive && props.shouldMountVideo !== false;
+  useEffect(() => {
+    if (!active || withdrawn) {
+      return;
+    }
+    const params = new URLSearchParams({ kind: "post", uri });
+    const watch = watchMastodonClip(
+      uri,
+      revision,
+      (signal) =>
+        readProtocolResource(
+          `/api/protocols/mastodon/interactions?${params}`,
+          signal
+        ),
+      () => setWithdrawn(true)
+    );
+    function resume() {
+      if (!document.hidden) {
+        void watch.check();
+      }
+    }
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      watch.stop();
+    };
+  }, [active, withdrawn, uri, revision]);
+  if (withdrawn) {
+    return (
+      <div className="flex size-full items-center justify-center bg-black text-white">
+        This post is unavailable.
+      </div>
+    );
+  }
+  return <GustPlayer {...props} />;
+}
+const GustPlayer: React.FC<GustCardProps> = ({
   post,
   isActive,
   onUnavailable,

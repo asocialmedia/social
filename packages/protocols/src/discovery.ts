@@ -52,6 +52,7 @@ export {
   mastodonAuthorId,
   mastodonPostId,
 } from "./mastodon";
+export { watchMastodonClip } from "./mastodon-playback";
 export type { MastodonInstance } from "./mastodon";
 export { normalizeHashtag, hasHashtag } from "./hashtags";
 

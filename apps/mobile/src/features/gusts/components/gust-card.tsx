@@ -1,5 +1,6 @@
 import { EngagementSession } from "@asm/media";
 import type { EngagementEvent } from "@asm/media";
+import { watchMastodonClip } from "@asm/protocols/discovery";
 import { GUST_SPEED_BOOST } from "@asm/ui/lib/gust-speed";
 import { useEvent, useEventListener } from "expo";
 // One full-screen gust, a 1:1 port of web's gust-card.tsx at phone size:
@@ -60,6 +61,7 @@ import {
   isExplicitRevealed,
   markExplicitRevealed,
 } from "@/features/feed/components/post-media";
+import { externalRequest } from "@/features/feed/lib/external-interactions";
 import { fetchCaptionsVtt } from "@/features/feed/lib/feed-api";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { extractInlineMeta } from "@/features/feed/lib/feed-types";
@@ -150,7 +152,65 @@ function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function GustCard({
+export function GustCard(props: GustCardProps) {
+  const { external } = props.post;
+  if (external?.source !== "mastodon") {
+    return <GustPlayer {...props} />;
+  }
+  return (
+    <MastodonGust
+      key={JSON.stringify([external.id, external.revision])}
+      {...props}
+      uri={external.id}
+      revision={external.revision}
+    />
+  );
+}
+function MastodonGust({
+  uri,
+  revision,
+  ...props
+}: GustCardProps & { uri: string; revision: string }) {
+  const [withdrawn, setWithdrawn] = useState(false);
+  const active = props.isActive && !props.suspended && props.mountVideo;
+  useEffect(() => {
+    if (!active || withdrawn) {
+      return;
+    }
+    const params = new URLSearchParams({ kind: "post", uri });
+    const watch = watchMastodonClip(
+      uri,
+      revision,
+      (signal) => externalRequest(params, { signal, cache: "no-store" }),
+      () => setWithdrawn(true)
+    );
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        void watch.check();
+      }
+    });
+    return () => {
+      subscription.remove();
+      watch.stop();
+    };
+  }, [active, withdrawn, uri, revision]);
+  if (withdrawn) {
+    return (
+      <View
+        style={{
+          height: props.pageHeight,
+          justifyContent: "center",
+          alignItems: "center",
+          backgroundColor: "black",
+        }}
+      >
+        <Text style={{ color: "white" }}>This post is unavailable.</Text>
+      </View>
+    );
+  }
+  return <GustPlayer {...props} />;
+}
+function GustPlayer({
   apiBase,
   onRecommendationEvent,
   captionsOn,
