@@ -11,6 +11,7 @@ import { getSessionFromApi } from "@/lib/auth/session";
 import { mastodonImage } from "@/lib/protocols/mastodon-image";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import {
+  classifiedMastodonPhoto,
   classifiedMastodonClip,
   clipResponse,
 } from "@/lib/protocols/mastodon-video";
@@ -81,11 +82,10 @@ export async function GET(request: Request) {
   if (params.poster || url.endsWith(".mp4")) {
     return unavailable();
   }
-  const bytes = await mastodonImage(
-    url,
-    true,
-    `${detail.post.text}\n${image.alt}`
-  );
+  const bytes =
+    (await classifiedMastodonPhoto(detail.post, url, index).catch(
+      () => null
+    )) ?? (await mastodonImage(url, true, `${detail.post.text}\n${image.alt}`));
   if (!bytes || request.signal.aborted || (await externalTargetHidden(uri))) {
     return unavailable();
   }

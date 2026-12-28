@@ -18,7 +18,7 @@ import { ClefDeferredError } from "../../analyze/classification/clef";
 import { assessExternalImages } from "../../analyze/safety/external-image-assessment";
 import { recordMediaMetric } from "../../observability/metrics";
 import { workerEnv } from "../../runtime/env";
-import { prepareClip } from "./mastodon-clip";
+import { prepareMastodonMedia } from "./mastodon-clip";
 import { hasPromotionalImage } from "./promotional-image";
 
 export class ExternalMediaDownloadDeferredError extends Error {
@@ -194,7 +194,7 @@ export async function processExternalMediaSafety(raw: unknown) {
   }
   const directory = await mkdtemp(path.join(tmpdir(), "asm-external-safety-"));
   try {
-    const clip = await prepareClip(input, directory);
+    const clip = await prepareMastodonMedia(input, directory);
     let promotional = false;
     let explicit = false;
     let uncertain = false;

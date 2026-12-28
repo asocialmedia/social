@@ -320,8 +320,10 @@ export function normalizeMastodonStatus(
     (surface === "discovery" &&
       row.media_attachments.some((asset) => {
         const { width, height, duration, bitrate } = asset.meta.original;
+        if (asset.type === "image") {
+          return width * height > 16_000_000;
+        }
         return (
-          asset.type === "image" ||
           Math.max(width, height) > 1920 ||
           (duration !== undefined &&
             (duration > 30 ||

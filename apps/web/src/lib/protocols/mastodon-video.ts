@@ -68,3 +68,38 @@ export function clipResponse(bytes: Uint8Array, range: string | null) {
     status: range ? 206 : 200,
   });
 }
+
+export async function classifiedMastodonPhoto(
+  post: ExternalPost,
+  source: string,
+  index: number
+) {
+  const { key } = externalMediaSafetyInput(post);
+  const [verdict, raw] = await cacheRedis.mget(key, `${key}:photos`);
+  if (verdict !== "safe" || !raw) {
+    return null;
+  }
+  const item = z
+    .array(
+      z.object({
+        source: z.string(),
+        digest: z.string().regex(/^[a-f0-9]{64}$/u),
+      })
+    )
+    .max(4)
+    .parse(JSON.parse(raw))[index];
+  if (!item || source !== item.source) {
+    return null;
+  }
+  const bytes = await cacheRedis.getBuffer(
+    `asm:thumbnail:mastodon:${item.digest}`
+  );
+  if (
+    !bytes?.length ||
+    bytes.length > 196_608 ||
+    createHash("sha256").update(bytes).digest("hex") !== item.digest
+  ) {
+    return null;
+  }
+  return bytes;
+}

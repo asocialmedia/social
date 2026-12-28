@@ -177,9 +177,9 @@ export async function mastodonCandidates(
         const prior = verified.get(post.id) ?? posts.get(post.id);
         if (prior && Date.parse(post.revision) >= Date.parse(prior.revision)) {
           verified.set(post.id, post);
-          const [media] = post.media;
-          if (media?.type === "video") {
-            const [url] = mastodonAttachmentSources(row);
+          const sources = mastodonAttachmentSources(row);
+          for (const [index, media] of post.media.entries()) {
+            const url = sources[index];
             if (url) {
               clips.set(media.url, url);
             }
@@ -252,10 +252,9 @@ export function createMastodonRefresh(
       const cancelled = signal.aborted;
       const eligible = cancelled ? [] : items;
       const keys = eligible.flatMap(fenceKeys);
-      const videos = eligible.map((post) => {
-        const [media] = post.media;
-        return media?.type === "video" ? (clips?.get(media.url) ?? "") : "";
-      });
+      const sources = eligible.map((post) =>
+        post.media.map((media) => clips?.get(media.url) ?? "")
+      );
       const args = eligible.flatMap((post) => [
         ...revisionArgs(post),
         JSON.stringify(post),
@@ -268,16 +267,15 @@ if tonumber(ARGV[2])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber
 if tonumber(ARGV[2])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[2])>0 then redis.call('SET',KEYS[5],'1','PX',ARGV[2]) end
 if ARGV[3]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[5] then return -1 end
 local rows={}
-local videos=cjson.decode(ARGV[#ARGV-1])
+local sources=cjson.decode(ARGV[#ARGV-1])
 redis.call('DEL',KEYS[6])
 for i=7,#KEYS,3 do
  if accept(i,ARGV[i-1],ARGV[i]) then
   table.insert(rows,ARGV[i+1])
   local post=cjson.decode(ARGV[i+1])
   remember(KEYS[2],post.id,ARGV[#ARGV])
-  local url=videos[1+(i-7)/3]
-  if url and url~='' then
-   redis.call('HSET',KEYS[6],post.media[1].url,url)
+  for index,url in ipairs(sources[1+(i-7)/3]) do
+   if url~='' then redis.call('HSET',KEYS[6],post.media[index].url,url) end
   end
  end
 end
@@ -299,7 +297,7 @@ return #rows+1`,
         cursor ?? "",
         generation,
         ...args,
-        JSON.stringify(videos),
+        JSON.stringify(sources),
         Date.now()
       );
       if (typeof count === "number" && count > 0) {

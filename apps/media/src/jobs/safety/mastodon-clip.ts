@@ -14,6 +14,7 @@ import {
   mastodonInstance,
   mastodonAttachmentPath,
 } from "@asm/protocols/discovery";
+import sharp from "sharp";
 import { z } from "zod";
 
 import { extractVideoSamples } from "../../analyze/sources/video-samples";
@@ -36,7 +37,11 @@ export function clipOrigin(resource: string) {
   return mastodonInstance.parse(new URL(uri).hostname);
 }
 
-async function download(source: string) {
+async function download(source: string, photo = false) {
+  const limit = photo ? 2 * 1024 * 1024 : maximum;
+  const accepted = photo
+    ? ["image/jpeg", "image/png", "image/webp"]
+    : ["video/mp4"];
   const target = new URL(source);
   const host = target.hostname;
   const signal = AbortSignal.timeout(8000);
@@ -50,7 +55,7 @@ async function download(source: string) {
   }
   target.hostname = selected.address;
   const response = await fetch(target, {
-    headers: { host, accept: "video/mp4" },
+    headers: { host, accept: accepted.join(", ") },
     tls: { serverName: host },
     proxy: false,
     redirect: "error",
@@ -59,8 +64,10 @@ async function download(source: string) {
   if (
     response.status !== 200 ||
     !response.body ||
-    response.headers.get("content-type")?.split(";")[0] !== "video/mp4" ||
-    Number(response.headers.get("content-length")) > maximum
+    !accepted.includes(
+      response.headers.get("content-type")?.split(";")[0] ?? ""
+    ) ||
+    Number(response.headers.get("content-length")) > limit
   ) {
     await response.body?.cancel();
     throw new Error("Unusable clip response");
@@ -76,7 +83,7 @@ async function download(source: string) {
         break;
       }
       size += next.value.byteLength;
-      if (size > maximum) {
+      if (size > limit) {
         throw new Error("Oversized clip");
       }
       parts.push(next.value);
@@ -159,7 +166,129 @@ export async function transcodeClip(bytes: Buffer, directory: string) {
   return { clip, paths, poster: await readFile(paths[0]) };
 }
 
-export async function prepareClip(
+async function preparePhotos(
+  input: ReturnType<typeof mediaSafetyInput>,
+  directory: string,
+  first: string
+) {
+  const url = new URL(first, "https://local.invalid");
+  const uri = mastodonPostId.parse(url.searchParams.get("uri"));
+  const revision = z.iso
+    .datetime({ offset: true })
+    .parse(url.searchParams.get("revision"));
+  const origin = clipOrigin(first);
+  const inventory = mastodonInventoryFor(origin);
+  if (
+    input.images.some(
+      (image, index) => image !== mastodonAttachmentPath(uri, revision, index)
+    )
+  ) {
+    throw new Error("Mixed Mastodon media");
+  }
+  const current = async () =>
+    z
+      .array(mastodonAttachmentSource)
+      .length(input.images.length)
+      .parse(
+        await redis.eval(
+          "if redis.call('EXISTS',KEYS[1])==1 then return redis.call('HMGET',KEYS[2],unpack(ARGV)) end return {}",
+          2,
+          inventory,
+          `${inventory}:clips`,
+          ...input.images
+        )
+      );
+  const sources = await current();
+  if (
+    sources.some(
+      (source) =>
+        !source.startsWith(`https://${mastodonMediaHost(origin)}/`) ||
+        source.endsWith(".mp4")
+    )
+  ) {
+    throw new Error("Unverified photo origin");
+  }
+  const count = await redis.eval(
+    "local n=redis.call('INCRBY',KEYS[1],ARGV[1]) if n==tonumber(ARGV[1]) then redis.call('EXPIRE',KEYS[1],60) end return n",
+    1,
+    "asm:mastodon:downloads",
+    sources.length
+  );
+  if (Number(count) > 36) {
+    throw new Error("Mastodon photo budget reached");
+  }
+  const photos: {output:string;source:string;bytes:Buffer;digest:string}[] = [];
+  for (const [index, source] of sources.entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- Decode one bounded attachment at a time.
+    const raw = await download(source, true);
+    if (
+      raw.toString("hex", 0, 3) !== "ffd8ff" &&
+      raw.toString("hex", 0, 8) !== "89504e470d0a1a0a" &&
+      !(
+        raw.toString("ascii", 0, 4) === "RIFF" &&
+        raw.toString("ascii", 8, 12) === "WEBP"
+      )
+    ) {
+      throw new Error("Invalid raster header");
+    }
+    const image = sharp(raw, { limitInputPixels: 16_000_000, failOn: "error" });
+    // oxlint-disable-next-line no-await-in-loop -- Reject non-raster formats before transformation.
+    const info = await image.metadata();
+    if (
+      !["png", "jpeg", "webp"].includes(info.format) ||
+      (info.pages ?? 1) > 1
+    ) {
+      throw new Error("Unsupported photo");
+    }
+    // oxlint-disable-next-line no-await-in-loop -- The classifier sees the exact JPEG delivered.
+    const bytes = await image
+      .rotate()
+      .resize(1200, 1200, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 82 })
+      .timeout({ seconds: 3 })
+      .toBuffer();
+    if (bytes.length > 196_608) {
+      throw new Error("Oversized photo");
+    }
+    const output = path.join(directory, `photo-${index}.jpg`);
+    // oxlint-disable-next-line no-await-in-loop -- Keep decoded image memory bounded.
+    await writeFile(output, bytes);
+    photos.push({
+      output,
+      source,
+      bytes,
+      digest: createHash("sha256").update(bytes).digest("hex"),
+    });
+  }
+  return {
+    paths: photos.map((p) => p.output),
+    async publish() {
+      if (JSON.stringify(await current()) !== JSON.stringify(sources)) {
+        throw new Error("Photo revision expired");
+      }
+      const batch = cacheRedis.multi();
+      for (const photo of photos) {
+        batch.set(
+          `asm:thumbnail:mastodon:${photo.digest}`,
+          photo.bytes,
+          "EX",
+          120
+        );
+      }
+      await batch
+        .set(
+          `${input.key}:photos`,
+          JSON.stringify(
+            photos.map(({ source, digest }) => ({ source, digest }))
+          ),
+          "EX",
+          120
+        )
+        .exec();
+    },
+  };
+}
+export async function prepareMastodonMedia(
   input: ReturnType<typeof mediaSafetyInput>,
   directory: string
 ) {
@@ -169,7 +298,7 @@ export async function prepareClip(
   }
   if (
     process.env.ASM_MASTODON_READS === "0" ||
-    input.images.length !== 1 ||
+    input.images.length > 4 ||
     mediaSafetyInput(input.images, input.text).key !== input.key
   ) {
     throw new Error("Invalid video safety job");
@@ -185,9 +314,12 @@ export async function prepareClip(
       resource
     );
   const source = mastodonAttachmentSource.parse(await current());
+  if (!source.endsWith(".mp4")) {
+    return preparePhotos(input, directory, resource);
+  }
   if (
     !source.startsWith(`https://${mastodonMediaHost(origin)}/`) ||
-    !source.endsWith(".mp4")
+    input.images.length !== 1
   ) {
     throw new Error("Unverified video origin");
   }

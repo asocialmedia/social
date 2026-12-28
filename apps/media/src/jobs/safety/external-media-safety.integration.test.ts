@@ -448,3 +448,55 @@ test("only classified Mastodon MP4 bytes and a sampled frame become playable", a
     );
   }
 });
+
+test("a gallery requires every authorized JPEG and loses publication when the origin withdraws it", async () => {
+  const revision = new Date().toISOString();
+  const resources = [0, 1].map((index) =>
+    mastodonAttachmentPath(
+      "https://mastodon.social/users/team/statuses/123",
+      revision,
+      index
+    )
+  );
+  const sources = [1, 2].map(
+    (id) =>
+      `https://files.mastodon.social/media_attachments/files/111/222/33${id}/original/photo.jpeg`
+  );
+  const key = `${mastodonInventoryKey}:clips`;
+  const job = {
+    ...mediaSafetyInput(resources, "Gallery"),
+    queuedAt: Date.now(),
+  };
+  const manifest = `${job.key}:photos`;
+  let withdraw = false;
+  globalThis.fetch = Object.assign(
+    mock(async (target: URL, init?: RequestInit) => {
+      expect(target.hostname).toBe("1.1.1.1");
+      expect(init?.redirect).toBe("error");
+      if (withdraw) {
+        await redis.del(key);
+      }
+      return new Response(jpeg, { headers: { "content-type": "image/jpeg" } });
+    }),
+    { preconnect: originalFetch.preconnect }
+  ) as typeof fetch;
+  try {
+    await redis.set(mastodonInventoryKey, "[]", "EX", 60);
+    await redis.hset(key, resources[0], sources[0], resources[1], sources[1]);
+    await processExternalMediaSafety(job);
+    expect(await cacheRedis.get(job.key)).toBe("safe");
+    const photos = JSON.parse((await cacheRedis.get(manifest)) ?? "[]");
+    expect(photos).toHaveLength(2);
+    expect(photos[1]?.source).toBe(sources[1]);
+    const thumbnail = `asm:thumbnail:mastodon:${photos[0].digest}`;
+    const bytes = await cacheRedis.getBuffer(thumbnail);
+    expect(bytes?.readUInt16BE(0)).toBe(65_496);
+    await cacheRedis.del(thumbnail, manifest, job.key);
+    withdraw = true;
+    await expect(processExternalMediaSafety(job)).rejects.toThrow();
+    expect(await cacheRedis.exists(manifest, job.key, thumbnail)).toBe(0);
+  } finally {
+    await redis.del(key, mastodonInventoryKey, "asm:mastodon:downloads");
+    await cacheRedis.del(job.key, manifest);
+  }
+});

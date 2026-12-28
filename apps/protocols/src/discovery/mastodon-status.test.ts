@@ -496,7 +496,9 @@ test("media reads require reviewed operations, a local photo and the exact statu
     meta: { original: { width: 800, height: 600 } },
   };
   const raw = { ...status, content: "", media_attachments: [image] };
-  expect(normalizeMastodonStatus(raw, observedAt)).toBeNull();
+  expect(normalizeMastodonStatus(raw, observedAt)?.media[0]?.type).toBe(
+    "image"
+  );
   const read = (patch: Record<string, unknown>) =>
     normalizeMastodonStatus(
       { ...raw, ...patch },

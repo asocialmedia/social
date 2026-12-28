@@ -135,3 +135,31 @@ test("late HLS manifests resume an intended hover preview but never restart afte
   expect(play).toHaveBeenCalledTimes(1);
   await act(() => root.unmount());
 });
+
+test("Mastodon Gusts keep their progressive source on AV1-capable browsers", async () => {
+  const source = "/api/protocols/mastodon/attachment?uri=fixture";
+  const canPlayType = mock(() => "probably" as const);
+  function Gust() {
+    const ref = useRef<HTMLVideoElement>(null);
+    useVideoDelivery(ref, source, true);
+    return (
+      <video
+        ref={(element) => {
+          ref.current = element;
+          if (element) {
+            element.canPlayType = canPlayType;
+          }
+        }}
+        src={source}
+      >
+        <track kind="captions" />
+      </video>
+    );
+  }
+  const host = dom.document.createElement("div");
+  const root = createRoot(host as unknown as HTMLElement);
+  await act(() => root.render(<Gust />));
+  expect(canPlayType).not.toHaveBeenCalled();
+  expect(host.querySelector("video")?.getAttribute("src")).toBe(source);
+  await act(() => root.unmount());
+});
