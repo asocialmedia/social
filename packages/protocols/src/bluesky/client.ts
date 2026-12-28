@@ -410,19 +410,36 @@ export class BlueskyClient {
   }
 
   async searchActors(query: string, limit = 6): Promise<ExternalAuthor[]> {
+    const page = await this.searchActorsPage(query, limit);
+    return page.items;
+  }
+
+  async searchActorsPage(
+    query: string,
+    limit: number,
+    cursor?: string
+  ): Promise<ExternalPage<ExternalAuthor>> {
     const parsed = z
       .object({
+        cursor: z.string().min(1).max(4096).optional(),
         limit: z.number().int().min(1).max(20),
         query: z.string().trim().min(1).max(80),
       })
-      .safeParse({ limit, query });
+      .safeParse({ cursor, limit, query });
     if (!parsed.success) {
       throw new ProtocolError("invalid_input", "Invalid profile search");
     }
     const page = await this.request(
       "app.bsky.actor.searchActors",
-      { limit: String(parsed.data.limit), q: parsed.data.query },
-      z.object({ actors: z.array(z.unknown()).max(100) }),
+      {
+        ...(cursor ? { cursor } : {}),
+        limit: String(parsed.data.limit),
+        q: parsed.data.query,
+      },
+      z.object({
+        actors: z.array(z.unknown()).max(100),
+        cursor: z.string().min(1).max(4096).optional(),
+      }),
       120_000
     );
     const authors: ExternalAuthor[] = [];
@@ -439,7 +456,7 @@ export class BlueskyClient {
         }
       }
     }
-    return authors.slice(0, limit);
+    return { items: authors.slice(0, limit), cursor: page.cursor ?? null };
   }
 
   async getAuthorFeed(

@@ -162,13 +162,15 @@ describe("Bluesky public read boundary", () => {
     expect(new URL(urls[0] ?? "").searchParams.get("q")).toBe("bluesky");
     await client.searchActors("bluesky", 6);
     expect(urls).toHaveLength(1);
+    await client.searchActorsPage("bluesky", 6, "page-two");
+    expect(new URL(urls[1] ?? "").searchParams.get("cursor")).toBe("page-two");
     await expect(client.searchActors("x".repeat(81))).rejects.toMatchObject({
       code: "invalid_input",
     });
     await expect(client.searchActors("bluesky", 100)).rejects.toMatchObject({
       code: "invalid_input",
     });
-    expect(urls).toHaveLength(1);
+    expect(urls).toHaveLength(2);
   });
   test("search uses the public AppView search host without forwarding credentials", async () => {
     const calls: string[] = [];

@@ -1,0 +1,185 @@
+import { describe, expect, test } from "bun:test";
+
+import type { ExplorePerson } from "@asm/protocols/discovery";
+
+import {
+  applyPendingFollows,
+  reconcilePeoplePage,
+  followWriteKey,
+  buildExplorePeoplePath,
+  ExplorePeopleApiError,
+  externalFollowErrorMessage,
+  fetchExplorePeoplePage,
+  mergePeoplePages,
+  mutateBlueskyFollow,
+} from "./explore-people-api";
+
+function makePerson(
+  source: "asm" | "bluesky",
+  id: string,
+  overrides: Partial<ExplorePerson> = {}
+): ExplorePerson {
+  return {
+    avatarUrl: null,
+    bannerUrl: null,
+    bio: null,
+    displayName: `Person ${id}`,
+    followers: 5,
+    following: false,
+    handle: `user${id}`,
+    href:
+      source === "asm" ? `/user${id}` : `/network/bluesky/profile?actor=${id}`,
+    id,
+    isNew: false,
+    joinedAt: null,
+    source,
+    ...overrides,
+  };
+}
+
+function mockFetch(fn: () => Promise<Response>): typeof fetch {
+  return Object.assign(fn, { preconnect: fetch.preconnect });
+}
+
+describe("explore people native api", () => {
+  test("buildExplorePeoplePath includes active filters and omits empty ones", () => {
+    expect(
+      buildExplorePeoplePath({
+        followingOnly: false,
+        newOnly: false,
+        query: "   ",
+        source: "all",
+      })
+    ).toBe("/api/explore/people?limit=24&source=all");
+
+    const path = buildExplorePeoplePath({
+      cursor: "abc123",
+      followingOnly: true,
+      includeNewJoins: true,
+      limit: 12,
+      newOnly: true,
+      query: "  hana  ",
+      source: "bluesky",
+    });
+    expect(path).toBe(
+      "/api/explore/people?limit=12&source=bluesky&q=hana&newOnly=1&followingOnly=1&includeNewJoins=1&cursor=abc123"
+    );
+  });
+
+  test("rollback reveals refreshed counts and leaves concurrent writes intact", () => {
+    const asm = makePerson("asm", "a", { followers: 25 });
+    const bluesky = makePerson("bluesky", "b");
+    const rows = [asm, bluesky];
+    const first = followWriteKey("viewer", asm);
+    const second = followWriteKey("viewer", bluesky);
+    const pending = new Map([
+      [first, true],
+      [second, true],
+    ]);
+    expect(applyPendingFollows(rows, pending, "viewer")[0]?.followers).toBe(26);
+    pending.delete(first);
+    const result = applyPendingFollows(rows, pending, "viewer");
+    expect(result[0]).toEqual(rows[0]);
+    expect(result[1]).toMatchObject({ following: true, followers: 5 });
+    expect(applyPendingFollows(rows, pending, "other")).toEqual(rows);
+  });
+
+  test("a page started before a follow preserves committed state and upstream counts", () => {
+    const rows = [
+      makePerson("asm", "a"),
+      makePerson("bluesky", "b", { followers: 25 }),
+    ];
+    const write = { followers: 6, isFollowing: true };
+    const result = reconcilePeoplePage(
+      rows,
+      new Map([
+        ["asm:a", write],
+        ["bluesky:b", write],
+      ])
+    );
+    expect(result[0]).toMatchObject({ following: true, followers: 6 });
+    expect(result[1]).toMatchObject({ following: true, followers: 25 });
+  });
+
+  test("mergePeoplePages deduplicates strictly by source:id", () => {
+    const merged = mergePeoplePages(
+      [makePerson("asm", "1"), makePerson("bluesky", "1")],
+      [
+        makePerson("asm", "1", { displayName: "Updated" }),
+        makePerson("asm", "2"),
+      ]
+    );
+    expect(merged.map((p) => `${p.source}:${p.id}`)).toEqual([
+      "asm:1",
+      "bluesky:1",
+      "asm:2",
+    ]);
+    expect(merged[0]?.displayName).toBe("Person 1");
+  });
+
+  test("the deadline includes a stalled response body", async () => {
+    const stream = new ReadableStream<Uint8Array>();
+    await expect(
+      fetchExplorePeoplePage(
+        { followingOnly: false, newOnly: false, query: "", source: "all" },
+        {
+          apiBase: "https://example.test",
+          timeoutMs: 15,
+          baseFetch: mockFetch(() => Promise.resolve(new Response(stream))),
+        }
+      )
+    ).rejects.toMatchObject({ name: "RequestTimeoutError" });
+  });
+
+  test("fetchExplorePeoplePage validates payloads and surfaces typed errors", async () => {
+    const page = await fetchExplorePeoplePage(
+      { followingOnly: false, newOnly: false, query: "", source: "all" },
+      {
+        apiBase: "https://example.test",
+        baseFetch: mockFetch(() =>
+          Promise.resolve(
+            Response.json({
+              items: [makePerson("asm", "1")],
+              nextCursor: null,
+              partial: false,
+              unavailableSources: [],
+            })
+          )
+        ),
+      }
+    );
+    expect(page.items).toHaveLength(1);
+
+    await expect(
+      fetchExplorePeoplePage(
+        { followingOnly: false, newOnly: false, query: "", source: "all" },
+        {
+          apiBase: "https://example.test",
+          baseFetch: mockFetch(() =>
+            Promise.resolve(
+              Response.json({ error: "rate_limited" }, { status: 429 })
+            )
+          ),
+        }
+      )
+    ).rejects.toMatchObject({
+      code: "rate_limited",
+      name: "ExplorePeopleApiError",
+      status: 429,
+    });
+  });
+
+  test("mutateBlueskyFollow maps known server error codes", async () => {
+    expect(externalFollowErrorMessage("follow_limit")).toContain("100 Bluesky");
+    await expect(
+      mutateBlueskyFollow("did:plc:abc", true, {
+        apiBase: "https://example.test",
+        baseFetch: mockFetch(() =>
+          Promise.resolve(
+            Response.json({ error: "author_blocked" }, { status: 403 })
+          )
+        ),
+      })
+    ).rejects.toBeInstanceOf(ExplorePeopleApiError);
+  });
+});

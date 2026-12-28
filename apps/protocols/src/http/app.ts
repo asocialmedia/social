@@ -55,6 +55,7 @@ export interface ProtocolsAppOptions {
         | "getPostThread"
         | "allowsRecommendations"
         | "searchActors"
+        | "searchActorsPage"
         | "searchPosts"
       >
     >;
@@ -283,6 +284,7 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
           "/bluesky/search",
           {
             query: t.Object({
+              cursor: t.Optional(t.String({ minLength: 1, maxLength: 4096 })),
               kind: t.Optional(
                 t.Union([
                   t.Literal("all"),
@@ -306,7 +308,8 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
                   query.limit ?? 6,
                   query.kind ?? "all",
                   new URL(request.url).searchParams.get("explicit") === "1",
-                  request.signal
+                  request.signal,
+                  query.cursor
                 )
             )
         )

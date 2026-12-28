@@ -14,7 +14,7 @@ import type { SharedReadStore } from "@asm/protocols/discovery";
 import { z } from "zod";
 
 type SearchClient = Partial<
-  Pick<BlueskyClient, "searchActors" | "searchPosts">
+  Pick<BlueskyClient, "searchActors" | "searchActorsPage" | "searchPosts">
 >;
 export type SearchKind = "all" | "user" | "post";
 
@@ -33,7 +33,13 @@ export function createBlueskySearch(options: {
   });
   const profiles = new SharedReadCache({
     deadlineMs: 8500,
-    parse: (value) => z.array(externalAuthorSchema).max(10).parse(value),
+    parse: (value) =>
+      z
+        .object({
+          items: z.array(externalAuthorSchema).max(10),
+          cursor: z.string().nullable(),
+        })
+        .parse(value),
     queue,
     store: options.store,
     ttlMs: 30_000,
@@ -70,7 +76,8 @@ export function createBlueskySearch(options: {
       limit: number,
       kind: SearchKind,
       explicit: boolean,
-      signal: AbortSignal
+      signal: AbortSignal,
+      cursor?: string
     ) => {
       const client = explicit
         ? (options.explicitClient ?? options.client)
@@ -81,17 +88,23 @@ export function createBlueskySearch(options: {
           .digest("hex")}}`;
       const [authors, results] = await Promise.allSettled([
         kind === "post"
-          ? Promise.resolve([])
+          ? Promise.resolve({ items: [], cursor: null })
           : profiles.read(
-              key("profiles"),
-              () => {
+              key(`profiles-page:${cursor ?? ""}`),
+              async () => {
+                if (client.searchActorsPage) {
+                  return client.searchActorsPage(query, limit, cursor);
+                }
                 if (!client.searchActors) {
                   throw new ProtocolError(
                     "unavailable",
                     "Profile search unavailable"
                   );
                 }
-                return client.searchActors(query, limit);
+                return {
+                  items: await client.searchActors(query, limit),
+                  cursor: null,
+                };
               },
               signal
             ),
@@ -127,7 +140,10 @@ export function createBlueskySearch(options: {
       }
       return {
         posts: results.status === "fulfilled" ? results.value : [],
-        profiles: authors.status === "fulfilled" ? authors.value : [],
+        profiles: authors.status === "fulfilled" ? authors.value.items : [],
+        ...(authors.status === "fulfilled" && authors.value.cursor
+          ? { cursor: authors.value.cursor }
+          : {}),
         unavailable: [
           ...(authors.status === "rejected" ? ["profiles"] : []),
           ...(results.status === "rejected" ? ["posts"] : []),

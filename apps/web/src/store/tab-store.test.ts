@@ -79,13 +79,18 @@ describe("explore tab resolution", () => {
       resolveExploreTab(
         null,
         false,
+        { updatedAt: FRESH, value: "people" },
+        true
+      )
+    ).toBe("people");
+    expect(
+      resolveExploreTab(
+        null,
+        false,
         { updatedAt: FRESH, value: "for-you" },
         true
       )
     ).toBe("trending");
-    expect(
-      resolveExploreTab(null, false, { updatedAt: FRESH, value: "gusts" }, true)
-    ).toBe("gusts");
   });
 
   test("logged-in users restore any remembered tab", () => {
