@@ -5,11 +5,15 @@ import {
   freshWorldStories,
   worldLeadSlot,
   homeSlots,
+  needsHomeStories,
+  parseOutletPrefs,
+  worldHomeParams,
   uniqueArticles,
   sources,
 } from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
+import { recentCoverage } from "./coverage";
 import { editionTrends, homeCandidates, rankArticles } from "./ranking";
 
 const now = Date.UTC(2026, 11, 27, 12);
@@ -97,7 +101,7 @@ test("outlet mirrors, tracking links and shared posts do not consume extra slots
     (id) => (id === "0" ? [copy.url] : []),
     (id) => id !== "3"
   );
-  expect([...slots.keys()]).toEqual(["4", "10"]);
+  expect([...slots.keys()]).toEqual(["2", "7"]);
   expect([...slots.values()].map((item) => item.key)).toEqual(["3", "5"]);
 });
 
@@ -668,4 +672,98 @@ test("coverage needs distinct articles, ages out and reserves one example per ou
       coverage
     )
   ).toHaveLength(2);
+});
+
+test("a one-interest profile admits actual publisher subjects and short informative titles, never source branding alone", () => {
+  const selected = {
+    ...context,
+    selected: { ...context.selected, interests: ["anime"] },
+  };
+  const entries = [
+    article("combo", ["Anime & Manga"], "variety"),
+    { ...article("title", [], "guardian"), title: "Anime releases delayed" },
+    { ...article("nothing", []), title: "The latest gaming reviews" },
+    article("avoid", ["Anime; Sports"], "variety"),
+    article("unrelated", ["Animation"], "bbc"),
+  ];
+  const pool = homeCandidates(entries, selected, now);
+  expect(
+    rankArticles(pool, selected, {}, new Map(), now, true)
+      .map((item) => item.key)
+      .toSorted()
+  ).toEqual(["combo", "title"]);
+  const muted = homeCandidates(
+    entries,
+    selected,
+    now,
+    "Mixed",
+    new Set(["variety"])
+  );
+  expect(muted.map((item) => item.key)).toEqual(["title"]);
+  expect(
+    homeCandidates(
+      entries,
+      {
+        ...selected,
+        preferences: { ...selected.preferences, contentLanguages: ["fr"] },
+      },
+      now
+    )
+  ).toEqual([]);
+});
+
+test("both Home clients carry validated preferences and reserve five stories among twenty complete threads", () => {
+  const prefs = parseOutletPrefs(
+    JSON.stringify({
+      muted: ["bbc", "bbc", "unknown"],
+      pinned: ["nasa", "bbc"],
+    })
+  );
+  expect(worldHomeParams("everyday", "Mixed", prefs)).toEqual({
+    home: "1",
+    profile: "everyday",
+    sort: "Mixed",
+    muted: "bbc",
+    pinned: "nasa",
+  });
+  expect(parseOutletPrefs("{broken")).toEqual({ muted: [], pinned: [] });
+  const rows = Array.from({ length: 20 }, (_, i) => i);
+  const articles = rows.map((i) => article(String(i), ["Anime"]));
+  const result = homeSlots(
+    rows,
+    articles,
+    String,
+    () => [],
+    () => true
+  );
+  expect([...result.slots.keys()]).toEqual(["2", "6", "10", "14", "18"]);
+  expect(needsHomeStories(36, 10)).toBe(true);
+  expect(needsHomeStories(35, 10)).toBe(false);
+});
+
+test("sustained RSS reporting admits distinct updates but cannot manufacture a parent topic", () => {
+  const stories = Array.from({ length: 12 }, (_, hours) => ({
+    ...article(String(hours), ["Anime"]),
+    published: now - hours * 3_600_000,
+    title: `Studio dispatch number ${hours}`,
+    matched: ["Technology"],
+  }));
+  expect(recentCoverage(stories, now).map(({ topic }) => topic)).toEqual([
+    "anime",
+  ]);
+  expect([
+    ...editionTrends(stories, context, new Map(), now, true).keys(),
+  ]).toEqual(["0", "3", "6"]);
+  expect(
+    editionTrends(stories.slice(0, 5), context, new Map(), now, true).size
+  ).toBe(1);
+  expect(
+    editionTrends(
+      stories.map((item) => ({ ...item, published: now })),
+      context,
+      new Map(),
+      now,
+      true
+    ).size
+  ).toBe(1);
 });

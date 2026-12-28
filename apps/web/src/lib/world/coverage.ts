@@ -37,7 +37,16 @@ export function recentCoverage(stories: WorldEntry[], now: number) {
       continue;
     }
     seen.add(headline);
-    const tags = [...(story.matched ?? []), ...story.tags.slice(0, 12)];
+    // Related interests help retrieval, but a label must appear in the
+    // publisher's own words to count toward a trend.
+    const title = ` ${story.title
+      .normalize("NFKC")
+      .toLowerCase()
+      .replaceAll(/[^\p{L}\p{N}+#]+/gu, " ")} `;
+    const direct = (story.matched ?? []).filter((term) =>
+      title.includes(` ${term.normalize("NFKC").toLowerCase()} `)
+    );
+    const tags = [...direct, ...story.tags.slice(0, 12)];
     for (const tag of new Set(
       tags.map((label) => label.normalize("NFKC").trim().toLowerCase())
     )) {
@@ -68,27 +77,35 @@ export function recentCoverage(stories: WorldEntry[], now: number) {
         Math.sqrt(publishers) *
         (1 + Math.min(3, pace))) /
       (1 + age / 12);
-    topics.push({ topic, rows: latest, publishers, strength });
+    topics.push({ topic, rows: latest, publishers, strength, recent });
   }
   return topics.toSorted(
     (a, b) => b.strength - a.strength || a.topic.localeCompare(b.topic)
   );
 }
 
-// Limit each topic to fresh representatives per outlet rather than admitting
-// the entire publisher archive under a single broad tag.
+// A sustained burst can have multiple updates. Admit at most three distinct
+// reporting windows per outlet, keeping the most recent example strongest.
 export function coverageScores(topics: ReturnType<typeof recentCoverage>) {
   const scores = new Map<string, number>();
-  for (const { rows, strength } of topics) {
-    const used = new Set<string>();
+  for (const { rows, strength, recent } of topics) {
+    const used = new Map<string, number[]>();
     for (const row of rows) {
-      if (used.has(row.source)) {
+      const times = used.get(row.source) ?? [];
+      if (
+        times.length >= 3 ||
+        (times.length > 0 &&
+          (recent < 6 ||
+            rows[0].published - row.published > 12 * hour ||
+            (times.at(-1) ?? row.published) - row.published < 3 * hour))
+      ) {
         continue;
       }
-      used.add(row.source);
+      times.push(row.published);
+      used.set(row.source, times);
       scores.set(
         row.key,
-        Math.max(scores.get(row.key) ?? 0, Math.log1p(strength))
+        Math.max(scores.get(row.key) ?? 0, Math.log1p(strength) / times.length)
       );
     }
   }

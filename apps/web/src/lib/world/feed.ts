@@ -503,6 +503,40 @@ export function sectionReader(
   };
 }
 const supplement = sectionReader(read, sections, store);
+
+// Preserve a small number of current leads from each edition. A wire's
+// busiest day can otherwise expel a weekly section before topic matching.
+export function mergeWorldEditions(issues: WorldStory[][], now: number) {
+  const ordered = uniqueArticles(issues.flat()).toSorted(
+    (a, b) => b.published - a.published
+  );
+  const limit = 1500;
+  if (ordered.length <= limit) {
+    return ordered;
+  }
+  const leads = new Set(
+    issues.flatMap((issue) =>
+      issue
+        .filter(
+          (story) =>
+            story.published >= now - maxFeedHistoryMs && story.published <= now
+        )
+        .slice(0, 4)
+        .map((story) => story.key)
+    )
+  );
+  const chosen = new Set(
+    boundedStories(
+      [
+        ...ordered.filter((story) => leads.has(story.key)),
+        ...ordered.filter((story) => !leads.has(story.key)),
+      ],
+      limit,
+      now
+    )
+  );
+  return ordered.filter((story) => chosen.has(story));
+}
 const merged = new Map<
   Outlet,
   { main: Snapshot; extra?: Snapshot[]; stories: WorldStory[]; expires: number }
@@ -521,11 +555,8 @@ function edition(source: Outlet, main: Snapshot, extra?: Snapshot[]) {
   const snapshots = [main, ...(extra ?? [])].filter(
     (snapshot) => now - snapshot.checked < day
   );
-  const stories = boundedStories(
-    uniqueArticles(snapshots.flatMap((snapshot) => snapshot.stories)).toSorted(
-      (a, b) => b.published - a.published
-    ),
-    1500,
+  const stories = mergeWorldEditions(
+    snapshots.map((snapshot) => snapshot.stories),
     now
   );
   merged.set(source, { main, extra, stories, expires: now + 60_000 });

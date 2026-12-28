@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { recordPromotionObservations } from "@asm/db";
+import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 
 import { nextRotationState, worldPage } from "./pages";
 import { worldPromotionPost } from "./promotion";
@@ -167,3 +168,58 @@ test("rotation state decays prior counts before adding the served page", () => {
   expect(decayed?.recentCategories).toEqual({ Science: 2, World: 2 });
   expect(nextRotationState(decayed, [])).toBeUndefined();
 });
+
+integration(
+  "focused Home applies outlet mutes before sampling, boosts pinned matches and isolates cursors",
+  async () => {
+    const items = edition(15).map((entry, index): WorldStory => ({
+      ...entry,
+      source: index < 2 ? "guardian" : "anime",
+      tags: ["Anime"],
+    }));
+    const scope: Parameters<typeof worldPage>[1] = {
+      ...options,
+      home: true,
+      viewer: crypto.randomUUID(),
+      sort: "Mixed",
+      live: true,
+      context: {
+        selected: { id: "default", interests: ["anime"], name: "Everyday" },
+        preferences: defaultNetworkPreferences(),
+        profile: { tagWeights: { anime: 1 } },
+        topicScope: undefined,
+        revision: 1,
+      },
+    };
+    const pinned = await worldPage(
+      items,
+      { ...scope, pinned: ["anime"] },
+      null
+    );
+    expect(pinned?.stories[0]?.source).toBe("anime");
+    const muted = await worldPage(
+      items,
+      { ...scope, muted: ["guardian"] },
+      null
+    );
+    expect(muted?.stories).toHaveLength(10);
+    expect(muted?.stories.every((entry) => entry.source === "anime")).toBe(
+      true
+    );
+    expect(muted?.nextCursor).toBeTruthy();
+    expect(await worldPage(items, scope, muted?.nextCursor ?? null)).toBeNull();
+    const rest = await worldPage(
+      items,
+      { ...scope, muted: ["guardian"] },
+      muted?.nextCursor ?? null
+    );
+    expect(rest?.stories).toHaveLength(3);
+    expect(rest?.nextCursor).toBeNull();
+    const chronological = await worldPage(
+      items,
+      { ...scope, sort: "Latest", pinned: ["anime"] },
+      null
+    );
+    expect(chronological?.stories[0]?.source).toBe("guardian");
+  }
+);

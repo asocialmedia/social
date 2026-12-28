@@ -4,6 +4,8 @@ import type { ExternalComment } from "@asm/protocols/discovery";
 import {
   outlets,
   homeStorySort,
+  worldHomeParams,
+  needsHomeStories,
   readWorldPage,
   uniqueArticles,
   worldRevision,
@@ -33,6 +35,7 @@ import { worldPostView } from "@/lib/posts/presentation";
 import { useComposerStore } from "@/store/composer-store";
 
 import { useSaveStory, useWorldBookmarkKeys } from "./bookmarks";
+import { useOutletPrefs } from "./outlet-prefs";
 import { useWorldUpdates } from "./use-world-updates";
 import { logos } from "./world-card";
 
@@ -45,12 +48,14 @@ export function useHomeStories(
   variant = "personalized"
 ) {
   const sort = homeStorySort(variant);
-  const queryKey = ["world-home", viewer, scope, profile, sort];
+  const prefs = useOutletPrefs();
+  const params = worldHomeParams(profile, sort, prefs);
+  const queryKey = ["world-home", viewer, scope, profile, sort, prefs];
   const updates = useWorldUpdates(
     enabled,
     viewer,
     queryKey,
-    `home=1&sort=${sort}&profile=${encodeURIComponent(profile)}`
+    new URLSearchParams(params).toString()
   );
   const query = useInfiniteQuery({
     queryKey,
@@ -64,9 +69,7 @@ export function useHomeStories(
             retry: 0,
             throwHttpErrors: false,
             searchParams: {
-              home: 1,
-              sort,
-              profile,
+              ...params,
               ...(cursor ? { cursor } : {}),
             },
           }),
@@ -96,7 +99,7 @@ export function useHomeStories(
       hasNextPage &&
       !isFetching &&
       !isError &&
-      count >= stories.length * 6 - 6
+      needsHomeStories(count, stories.length)
     ) {
       void fetchNextPage();
     }

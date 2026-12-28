@@ -13,15 +13,7 @@ import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { LayoutGrid, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-  memo,
-  useMemo,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { memo, useMemo, useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trigger";
@@ -31,6 +23,10 @@ import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-botto
 import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton";
 import PostHistoryCard from "@/components/posts/views/post-history-card";
 import { useWorldBookmarkKeys } from "@/components/world/bookmarks";
+import {
+  useOutletPrefs,
+  writeOutletPrefs,
+} from "@/components/world/outlet-prefs";
 import { useWorldUpdates } from "@/components/world/use-world-updates";
 import { OutletMark, WorldCard } from "@/components/world/world-card";
 import { WorldSearch, WorldSortMenu } from "@/components/world/world-controls";
@@ -45,88 +41,6 @@ import kyInstance from "@/lib/ky";
 import type { WorldSort } from "@/lib/world/filters";
 import { outlets, sources } from "@/lib/world/stories";
 import type { Outlet, WorldStory } from "@/lib/world/stories";
-
-const PREFS_KEY = "asm:world:prefs:v1";
-
-interface OutletPrefs {
-  muted: Outlet[];
-  pinned: Outlet[];
-}
-
-function loadOutletPrefs(): OutletPrefs {
-  if (typeof window === "undefined") {
-    return { muted: [], pinned: [] };
-  }
-  try {
-    const raw = window.localStorage.getItem(PREFS_KEY);
-    if (!raw) {
-      return { muted: [], pinned: [] };
-    }
-    const parsed = JSON.parse(raw) as Partial<OutletPrefs>;
-    const allowed = new Set<string>(sources);
-    const clean = (list: unknown) =>
-      Array.isArray(list)
-        ? list.filter(
-            (item): item is Outlet =>
-              typeof item === "string" && allowed.has(item)
-          )
-        : [];
-    return { muted: clean(parsed.muted), pinned: clean(parsed.pinned) };
-  } catch {
-    return { muted: [], pinned: [] };
-  }
-}
-
-const EMPTY_PREFS: OutletPrefs = { muted: [], pinned: [] };
-let cachedPrefsRaw: string | null | undefined;
-let cachedPrefsSnapshot: OutletPrefs = EMPTY_PREFS;
-const prefsListeners = new Set<() => void>();
-
-function subscribePrefs(listener: () => void) {
-  prefsListeners.add(listener);
-  return () => {
-    prefsListeners.delete(listener);
-  };
-}
-
-function getPrefsSnapshot(): OutletPrefs {
-  if (typeof window === "undefined") {
-    return EMPTY_PREFS;
-  }
-  try {
-    const raw = window.localStorage.getItem(PREFS_KEY);
-    if (raw !== cachedPrefsRaw) {
-      cachedPrefsRaw = raw;
-      cachedPrefsSnapshot = loadOutletPrefs();
-    }
-    return cachedPrefsSnapshot;
-  } catch {
-    return cachedPrefsSnapshot;
-  }
-}
-
-function getServerPrefsSnapshot(): OutletPrefs {
-  return EMPTY_PREFS;
-}
-
-function writeOutletPrefs(next: OutletPrefs) {
-  const raw = JSON.stringify(next);
-  cachedPrefsSnapshot = next;
-  try {
-    window.localStorage.setItem(PREFS_KEY, raw);
-    cachedPrefsRaw = raw;
-  } catch {
-    // Keep the in-memory snapshot when storage writes fail.
-    try {
-      cachedPrefsRaw = window.localStorage.getItem(PREFS_KEY);
-    } catch {
-      cachedPrefsRaw = raw;
-    }
-  }
-  for (const listener of prefsListeners) {
-    listener();
-  }
-}
 
 const tabs = ["all", ...sources] as const;
 
@@ -216,11 +130,7 @@ export default function ClientWorld() {
   }, []);
   const [sort, setSort] = useState<WorldSort>("Mixed");
   const [category, setCategory] = useState<WorldCategory>("All");
-  const prefs = useSyncExternalStore(
-    subscribePrefs,
-    getPrefsSnapshot,
-    getServerPrefsSnapshot
-  );
+  const prefs = useOutletPrefs();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [mobileSearch, setMobileSearch] = useState(false);

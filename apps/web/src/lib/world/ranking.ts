@@ -12,7 +12,7 @@ import {
 } from "@asm/protocols/discovery";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
 import { uniqueArticles } from "@asm/ui/lib/world-stories";
-import type { WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
+import type { Outlet, WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
 
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
@@ -30,7 +30,7 @@ function metadataLabels(tags: string[]) {
   const labels = new Set<string>();
   for (const tag of tags) {
     labels.add(normalize(tag));
-    for (const part of tag.split(/\s+\/\s+|\s*>\s*/u)) {
+    for (const part of tag.split(/\s+[&/]\s+|\s*>\s*|\s*[,;|]\s*/u)) {
       labels.add(normalize(part));
     }
   }
@@ -112,7 +112,7 @@ function headlineWords(item: WorldStory) {
   let words = headlines.get(item);
   if (!words) {
     const parsed = tokens(item.title);
-    words = parsed.length >= 4 ? parsed : [];
+    words = parsed.length >= 3 ? parsed : [];
     headlines.set(item, words);
   }
   return words;
@@ -216,7 +216,8 @@ export function homeCandidates(
   items: WorldStory[],
   context: NetworkFeedContext | undefined,
   now: number,
-  sort: WorldSort = "Mixed"
+  sort: WorldSort = "Mixed",
+  muted: ReadonlySet<Outlet> = new Set()
 ) {
   const notBefore = homeHistoryStart(sort, now);
   const limit = 512;
@@ -229,7 +230,9 @@ export function homeCandidates(
     return [];
   }
   const inRange = (item: WorldStory) =>
-    item.published >= notBefore && item.published <= now + 300_000;
+    !muted.has(item.source) &&
+    item.published >= notBefore &&
+    item.published <= now + 300_000;
   const eligible = (item: WorldStory) =>
     inRange(item) && !isWorldPromotion(item);
   // Reserve each matching publisher's newest article before filling a

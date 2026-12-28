@@ -987,3 +987,27 @@ test("ranked discovery bounds source runs without disturbing chronology within e
     )
   ).toEqual([...first, ...second]);
 });
+
+test("an engaged word salad cannot crowd out a specific post in ranked feeds", () => {
+  const meaningful = {
+    ...post(
+      "original",
+      "Anime background painting process and detailed perspective study"
+    ),
+    upstreamCounts: { likes: 20, replies: 0, reposts: 0, quotes: 0 },
+  };
+  const noisy = {
+    ...meaningful,
+    id: "unfocused",
+    text: "#anime #food #coupon #promo #movies #sport #sale #art #random",
+    upstreamCounts: { ...meaningful.upstreamCounts, likes: 60 },
+  };
+  for (const mode of ["trending", "personalized"] as const) {
+    const ranked = rankExternalForViewer([noisy, meaningful], profile, {
+      mode,
+      interests: ["anime"],
+      now: Date.parse("2026-10-18T12:00:00Z"),
+    });
+    expect(ranked.map((item) => item.id)).toEqual(["original", "unfocused"]);
+  }
+});

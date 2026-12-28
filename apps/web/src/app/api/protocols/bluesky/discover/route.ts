@@ -36,6 +36,7 @@ import { after } from "next/server";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { getWebLogger } from "@/lib/otel";
 import {
   externalNetworkPostRecommended,
   externalNetworkInterestScore,
@@ -65,6 +66,7 @@ import {
   boundDiscoveryPage,
   diversifyDiscoverySources,
   isRelatedFeedPost,
+  localDiscoveryTopics,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
@@ -574,8 +576,8 @@ export function GET(request: Request) {
         .map((post) => post.id)
     );
     // Public inventory has no viewer terms. Apply the same learned topic gate locally.
-    if (rankedViewer && !cursor && !exploring && neighbors.length) {
-      const terms = neighbors.slice(0, 15);
+    if (rankedViewer && !cursor && !exploring && mastodon.length) {
+      const terms = localDiscoveryTopics(network, neighbors);
       for (const post of mastodon) {
         if (isRelatedFeedPost(post, network, terms)) {
           relatedIds.add(post.id);
@@ -623,6 +625,13 @@ export function GET(request: Request) {
     // without reaching the cross-network Trending threshold.
     const allowLocalClip =
       content.data === "video" && mode.data !== "trending" && !exploring;
+    // A signed-in reader explicitly following a topic need not wait for a
+    // small instance to accumulate votes on a fresh, reviewed original.
+    const allowFocusedOriginal =
+      viewer &&
+      !exploring &&
+      mode.data === "personalized" &&
+      network.selected.interests.length > 0;
     const matching = filterExternalRecommendations(
       candidates.filter(
         (post) => !hidden.has(post.id) && !hidden.has(post.author.id)
@@ -632,6 +641,10 @@ export function GET(request: Request) {
       (post) =>
         (!requireEngagement ||
           isExternalTrendingPost(post) ||
+          (allowFocusedOriginal &&
+            post.source === "mastodon" &&
+            now - Date.parse(post.createdAt) <= 48 * 3_600_000 &&
+            (post.media.length > 0 || post.text.length >= 80)) ||
           (allowLocalClip &&
             post.source === "mastodon" &&
             now - Date.parse(post.createdAt) <= 7 * 86_400_000 &&
@@ -881,7 +894,7 @@ export function GET(request: Request) {
         page.partial || Boolean(social?.partial) || Boolean(followed?.partial),
     });
     stopSerialization();
-    for (const [stage, count] of Object.entries({
+    const counts = {
       mastodon_candidates: mastodon.length,
       mastodon_clips: mastodon.filter((post) => post.media[0]?.type === "video")
         .length,
@@ -908,7 +921,19 @@ export function GET(request: Request) {
       ...(prefetch ? { prefetched: items.length } : {}),
       authors: new Set(items.map((post) => post.author.id)).size,
       related: items.filter((post) => relatedIds.has(post.id)).length,
-    })) {
+    };
+    if (federated && !cursor && !prefetch) {
+      getWebLogger()?.info(
+        {
+          event: "feed.discovery.coverage",
+          mode: mode.data,
+          content: content.data,
+          ...counts,
+        },
+        "Feed candidate counts"
+      );
+    }
+    for (const [stage, count] of Object.entries(counts)) {
       funnel.add(count, {
         stage,
         content: content.data,

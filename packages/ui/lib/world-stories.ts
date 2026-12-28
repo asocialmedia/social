@@ -627,7 +627,47 @@ export function homeStorySort(variant: string | undefined): HomeStorySort {
   return variant === "trending" ? "Trending" : "Mixed";
 }
 
+export interface OutletPrefs {
+  muted: Outlet[];
+  pinned: Outlet[];
+}
+
+export function parseOutletPrefs(raw: string | null): OutletPrefs {
+  try {
+    const parsed: { muted?: unknown; pinned?: unknown } = JSON.parse(
+      raw ?? "{}"
+    );
+    const clean = (list: unknown) =>
+      sources.filter((source) => Array.isArray(list) && list.includes(source));
+    const muted = clean(parsed.muted);
+    return {
+      muted,
+      pinned: clean(parsed.pinned).filter((source) => !muted.includes(source)),
+    };
+  } catch {
+    return { muted: [], pinned: [] };
+  }
+}
+
+export function worldHomeParams(
+  profile: string,
+  sort: HomeStorySort,
+  prefs: OutletPrefs
+) {
+  return {
+    home: "1",
+    sort,
+    profile,
+    ...(prefs.muted.length ? { muted: prefs.muted.join(",") } : {}),
+    ...(prefs.pinned.length ? { pinned: prefs.pinned.join(",") } : {}),
+  };
+}
+
 export const worldLeadSlot = "world:lead";
+const worldSpacing = 4;
+export function needsHomeStories(posts: number, articles: number) {
+  return posts >= (articles - 1) * worldSpacing;
+}
 
 export function homeSlots<T>(
   rows: readonly T[],
@@ -699,7 +739,7 @@ export function homeSlots<T>(
       continue;
     }
     count += 1;
-    if (count % 6 === 4 && eligible[slots.size]) {
+    if (count % worldSpacing === 3 && eligible[slots.size]) {
       slots.set(id(row), eligible[slots.size]);
     }
   }

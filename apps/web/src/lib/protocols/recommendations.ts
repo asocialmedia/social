@@ -89,6 +89,48 @@ export function relatedFeedTopics(context: NetworkFeedContext) {
   return topics.length || !scoped?.length ? topics : choose(scoped);
 }
 
+// Related discovery uses the existing four-slot budget. These public tag
+// relationships help new profiles before the shared graph has enough edges.
+// Never use them for direct matches, upstream fetches, or general search.
+const publicNeighbors = new Map<string, string[]>([
+  ["anime", ["manga", "animeart", "sakuga", "animation", "cosplay"]],
+  ["manga", ["anime", "mangaart", "manhwa"]],
+  ["animation", ["sakuga", "anime", "stopmotion"]],
+  ["gaming", ["gamedev", "indiegames", "indiedev"]],
+  ["gamedev", ["indiedev", "indiegames", "pixelart"]],
+  [
+    "photography",
+    ["streetphotography", "naturephotography", "astrophotography"],
+  ],
+  ["programming", ["coding", "opensource", "webdev"]],
+  ["art", ["illustration", "digitalart", "fanart", "pixelart"]],
+  ["space", ["astronomy", "astrophotography"]],
+]);
+
+export function localDiscoveryTopics(
+  context: NetworkFeedContext,
+  learned: readonly string[]
+) {
+  const { interests } = context.selected;
+  const excluded = [
+    ...context.preferences.avoidedTopics,
+    ...Object.keys(context.profile.negativeTagWeights ?? {}).filter(
+      (key) => (context.profile.negativeTagWeights?.[key] ?? 0) > 0
+    ),
+  ];
+  const neighbors = normalizeDiscoveryTopics(interests).flatMap(
+    (root) => publicNeighbors.get(root) ?? []
+  );
+  return [
+    ...new Set([
+      ...learned.slice(0, 15),
+      ...neighbors.filter(
+        (topic) => !matchesAvoidedTopic(topic, [topic], excluded)
+      ),
+    ]),
+  ].slice(0, 40);
+}
+
 export function isRelatedFeedPost(
   post: ExternalPost,
   context: NetworkFeedContext,
@@ -274,7 +316,17 @@ function scoreExternalForViewer(
     value -= post.replyTo ? 0.1 : 0;
     value +=
       Math.min(1, Math.max(0, options.socialProof?.get(post.id) ?? 0)) * 2;
-    const seen = options.recentlyServed?.has(post.id) ? 3 : 0;
+    // A long tag list can match many unrelated interests. Reduce its rank
+    // without penalizing concise captions, links, or untagged visual art.
+    const tags = new Set(post.text.toLowerCase().match(/#[\p{L}\p{N}_]+/gu));
+    const caption = post.text
+      .replaceAll(/https?:\/\/\S+|#[\p{L}\p{N}_]+|@\S+/gu, " ")
+      .trim();
+    const stuffing = Math.min(
+      4,
+      Math.max(0, tags.size - 4) * (caption.length < 24 ? 0.8 : 0.35)
+    );
+    const seen = (options.recentlyServed?.has(post.id) ? 3 : 0) + stuffing;
     if (options.mode === "trending") {
       const observed = options.trendGrowth?.get(post.id) ?? 0;
       const growth = Number.isFinite(observed)

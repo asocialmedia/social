@@ -16,7 +16,6 @@ import type {
 } from "@asm/ui/lib/world-stories";
 import { Image } from "expo-image";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import * as SecureStore from "expo-secure-store";
 import {
   ChartNoAxesColumn,
   Check,
@@ -55,6 +54,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { registerViewerCache } from "@/lib/offline/logout";
 import { useAppTheme } from "@/theme";
 
+import { useOutletPrefs, persistPrefs } from "./outlet-prefs";
 import { feedCache, useWorldPages } from "./use-world-pages";
 import { fetchSavedKeys, savedKey, setWorldBookmark } from "./world-api";
 import { WorldCard, logoFiles } from "./world-card";
@@ -81,7 +81,6 @@ onBookmarkChange(({ viewer, postId, saved }) => {
   }
   savedCache.setData(scope, next);
 });
-const PREFS_KEY = "asm-world-prefs-v1";
 const categoryDefinitions = worldCategories.map((value) => ({
   value,
   label: value,
@@ -101,8 +100,7 @@ export function WorldScreen() {
     const initial = sources.find((item) => item === params.source);
     return initial ? categoryOfOutlet(initial) : "All";
   });
-  const [pinned, setPinned] = useState<Outlet[]>([]);
-  const [muted, setMuted] = useState<Outlet[]>([]);
+  const { pinned, muted, ready } = useOutletPrefs();
   const [sort, setSort] = useState<WorldSort>("Mixed");
   const router = useRouter();
   const [statsOpen, setStatsOpen] = useState(false);
@@ -112,57 +110,12 @@ export function WorldScreen() {
   const [height, setHeight] = useState(56);
   const [refreshing, setRefreshing] = useState(false);
   const pending = useRef(new Set<string>());
-  const prefsDirty = useRef(false);
   const list = useRef<FlatList<WorldEntry>>(null);
   const network = useNetworkSettings();
   const activeCategory: WorldCategory =
     selected === "all" ? category : categoryOfOutlet(selected);
   const categoryOutlets =
     activeCategory === "All" ? [] : outletsInCategory(activeCategory);
-
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const raw = await SecureStore.getItemAsync(PREFS_KEY);
-        if (!active || prefsDirty.current || !raw) {
-          return;
-        }
-        const parsed = JSON.parse(raw) as {
-          muted?: unknown;
-          pinned?: unknown;
-        };
-        const allowed = new Set<string>(sources);
-        const clean = (value: unknown) =>
-          Array.isArray(value)
-            ? value.filter(
-                (item): item is Outlet =>
-                  typeof item === "string" && allowed.has(item)
-              )
-            : [];
-        setPinned(clean(parsed.pinned));
-        setMuted(clean(parsed.muted));
-      } catch {
-        // Ignore unavailable secure store.
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const persistPrefs = useCallback(
-    (nextPinned: Outlet[], nextMuted: Outlet[]) => {
-      prefsDirty.current = true;
-      setPinned(nextPinned);
-      setMuted(nextMuted);
-      void SecureStore.setItemAsync(
-        PREFS_KEY,
-        JSON.stringify({ muted: nextMuted, pinned: nextPinned })
-      ).catch(() => null);
-    },
-    []
-  );
 
   const togglePin = useCallback(
     (outlet: Outlet) => {
@@ -172,7 +125,7 @@ export function WorldScreen() {
       const nextMuted = muted.filter((item) => item !== outlet);
       persistPrefs(nextPinned, nextMuted);
     },
-    [muted, persistPrefs, pinned]
+    [muted, pinned]
   );
 
   const toggleMute = useCallback(
@@ -183,7 +136,7 @@ export function WorldScreen() {
       const nextPinned = pinned.filter((item) => item !== outlet);
       persistPrefs(nextPinned, nextMuted);
     },
-    [muted, persistPrefs, pinned]
+    [muted, pinned]
   );
 
   const queryParams = new URLSearchParams({
@@ -203,7 +156,7 @@ export function WorldScreen() {
     user?.id ?? "",
     network.scope,
     network.locale,
-    true,
+    ready,
     focused
   );
   const { cacheKey, load } = feed;

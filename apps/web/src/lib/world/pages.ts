@@ -29,6 +29,7 @@ import type {
   WorldPage,
   WorldStory,
 } from "@asm/ui/lib/world-stories";
+import { metrics } from "@opentelemetry/api";
 
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 import {
@@ -64,6 +65,9 @@ interface Options {
 }
 
 const ROTATION_TTL_SECONDS = 900;
+const homeCoverage = metrics
+  .getMeter("asm-web")
+  .createHistogram("asm.world.home.publishers");
 
 async function readRotationState(
   scope: string | undefined
@@ -332,7 +336,7 @@ export async function worldPage(
   if (previous) {
     filtered = articleWindow(stories, previous.slice(offset), checkLimit);
   } else if (home) {
-    filtered = homeCandidates(stories, context, now, sort);
+    filtered = homeCandidates(stories, context, now, sort, mutedSet);
   } else {
     const base = searchWorld(stories, source, query);
     filtered = base.filter((item) => {
@@ -389,6 +393,13 @@ export async function worldPage(
     search,
     coverage
   );
+  if (home && !previous && sort === "Mixed" && pinnedSet.size) {
+    for (const row of rawCandidates) {
+      if (pinnedSet.has(row.post.item.source)) {
+        row.score *= 1.5;
+      }
+    }
+  }
   // Ensure every outlet (especially weekly magazines and pinned sources) enters
   // the 1200-item mixer head slice instead of being starved by high-volume wires.
   let candidates = rawCandidates;
@@ -518,6 +529,20 @@ export async function worldPage(
   }
   const id =
     token || (end < keys.length ? await remember(scope, keys, clusters) : "");
+  if (home && !cursor && !opts.live) {
+    homeCoverage.record(new Set(filtered.map((story) => story.source)).size, {
+      sort,
+      stage: "retrieved",
+    });
+    homeCoverage.record(new Set(eligible.map((story) => story.source)).size, {
+      sort,
+      stage: "eligible",
+    });
+    homeCoverage.record(new Set(page.map((story) => story.source)).size, {
+      sort,
+      stage: "page",
+    });
+  }
   const hydrated = home ? await enrich(page, viewer) : page;
   const statuses = await worldImageStatuses(hydrated);
   const result: WorldPage = {

@@ -255,10 +255,13 @@ function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
     tags: [
       item.category,
       item["dc:subject"],
+      item["media:category"],
       ...["media:keywords", "itunes:keywords", "keywords"].flatMap((field) =>
-        plain(item[field])
-          .split(",")
-          .map((value) => value.trim())
+        list<string | Element>(item[field]).flatMap((value) =>
+          plain(value)
+            .split(",")
+            .map((keyword) => keyword.trim())
+        )
       ),
     ]
       .flatMap((value) => list<string | Element>(value))

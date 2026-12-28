@@ -22,6 +22,8 @@ export const sections: Partial<Record<Outlet, string[]>> = {
     "uk/environment",
     "uk/sport",
     "uk/film",
+    "culture/anime",
+    "science/space",
   ].map((section) => `https://www.theguardian.com/${section}/rss`),
   anime: ["review", "feature", "interest"].map(
     (section) =>
@@ -50,9 +52,16 @@ export const sections: Partial<Record<Outlet, string[]>> = {
   hackernews: ["best", "show", "ask", "newest"].map(
     (section) => `https://hnrss.org/${section}?count=100`
   ),
-  variety: ["film", "tv", "music", "digital", "gaming", "awards"].map(
-    (section) => `https://variety.com/v/${section}/feed/`
-  ),
+  variety: [
+    ...["film", "tv", "music", "digital", "gaming", "awards"].map(
+      (section) => `https://variety.com/v/${section}/feed/`
+    ),
+    "https://variety.com/t/anime/feed/",
+  ],
+  thehindu: [
+    "https://www.thehindu.com/entertainment/feeder/default.rss",
+    "https://www.thehindu.com/sci-tech/technology/feeder/default.rss",
+  ],
   verge: [
     "tech",
     "reviews",

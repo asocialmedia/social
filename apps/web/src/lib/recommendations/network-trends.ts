@@ -28,6 +28,7 @@ import { safeTrendLabel } from "@/components/home/sidebars/right/trending-utils"
 import { getWebLogger } from "@/lib/otel";
 import { readExternalFeedback } from "@/lib/protocols/feedback";
 import { readMastodonCandidates } from "@/lib/protocols/mastodon-candidates";
+import { localDiscoveryTopics } from "@/lib/protocols/recommendations";
 import { recentCoverage } from "@/lib/world/coverage";
 import { currentWorldStories, worldFeed } from "@/lib/world/feed";
 import { worldPromotionPost } from "@/lib/world/promotion";
@@ -49,6 +50,13 @@ export function mastodonTopics(
     string,
     Map<string, { post: ExternalPost; score: number }>
   >();
+  const related = localDiscoveryTopics(
+    {
+      ...context,
+      selected: { ...context.selected, interests: [...interests] },
+    },
+    []
+  );
   for (const post of posts) {
     const age = (now - Date.parse(post.createdAt)) / hour;
     if (
@@ -66,7 +74,11 @@ export function mastodonTopics(
       (interest) =>
         networkInterestScore(text, tags, [interest], context.topicScope) > 0
     );
-    if (interests.length && !roots.length) {
+    if (
+      interests.length &&
+      !roots.length &&
+      !tags.some((topic) => related.includes(topic))
+    ) {
       continue;
     }
     const engagement = externalTrendingEngagement(post);
@@ -76,7 +88,11 @@ export function mastodonTopics(
       ...roots.filter((root) => networkInterestScore(text, tags, [root]) > 0),
     ])) {
       const key = topic.toLowerCase();
-      if (!safeTrendLabel(key) || key.length < 3) {
+      if (
+        (interests.length && !roots.length && !related.includes(key)) ||
+        !safeTrendLabel(key) ||
+        key.length < 3
+      ) {
         continue;
       }
       const authors =
@@ -223,23 +239,26 @@ async function readRss(
       !policy.demoted.has(`world:${item.key}`)
   );
   const seen = new Set<string>();
-  return recentCoverage(visible, now)
-    .filter(({ rows }) => {
-      if (seen.has(rows[0].key)) {
-        return false;
-      }
-      seen.add(rows[0].key);
-      return true;
-    })
-    .slice(0, 12)
-    .map(({ topic, rows, publishers }) => ({
+  const topics: CoverageTopic[] = [];
+  for (const { topic, rows, publishers } of recentCoverage(visible, now)) {
+    const lead = rows.find((row) => !seen.has(row.key));
+    if (!lead) {
+      continue;
+    }
+    seen.add(lead.key);
+    topics.push({
       topic,
       source: "rss",
       type: "coverage_topic",
       displayName: topic,
-      link: rows[0].url,
+      link: lead.url,
       description: `RSS · ${rows.length} stories · ${publishers} ${publishers === 1 ? "publisher" : "publishers"}`,
-    }));
+    });
+    if (topics.length === 12) {
+      break;
+    }
+  }
+  return topics;
 }
 
 export async function networkCoverage(

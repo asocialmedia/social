@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 
-import { createReader, readMainEditions, sectionReader } from "./feed";
+import {
+  createReader,
+  readMainEditions,
+  sectionReader,
+  mergeWorldEditions,
+} from "./feed";
 import { parseFeed } from "./parser";
 import { mixStories, sources } from "./stories";
 
@@ -499,4 +504,32 @@ test("a publisher HTML response with status 200 cannot replace an earlier issue"
   const retried = await read("bandcamp");
   expect(retried.stories).toEqual(first.stories);
   expect(retried.failures).toBe(1);
+});
+
+test("publisher media categories and repeated keyword fields survive as evidence without adding an outlet label", () => {
+  const [story] = parseFeed(
+    "anime",
+    xml.replace(
+      "<description>",
+      "<media:category>Culture</media:category><media:keywords>Film, Reviews</media:keywords><media:keywords>Japan</media:keywords><description>"
+    )
+  );
+  expect(story.tags).toEqual(["Culture", "Film", "Reviews", "Japan"]);
+});
+
+test("a busy main edition retains a quieter section without duplicating syndicated links or inflating storage", () => {
+  const [sample] = parseFeed("guardian", xml);
+  const now = Date.UTC(2026, 11, 27, 12);
+  const wire = Array.from({ length: 1600 }, (_, index) => ({
+    ...sample,
+    key: String(index),
+    url: `https://example.org/${index}`,
+    published: now - index,
+  }));
+  const section = { ...sample, key: "section", published: now - 600_000 };
+  const result = mergeWorldEditions([wire, [section, wire[0]]], now);
+  expect(result).toHaveLength(1500);
+  expect(result[0]).toBe(wire[0]);
+  expect(result.at(-1)).toBe(section);
+  expect(new Set(result.map((story) => story.key)).size).toBe(1500);
 });
