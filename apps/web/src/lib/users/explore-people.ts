@@ -711,6 +711,7 @@ async function loadMastodonPeoplePage(options: {
       mapExternalAuthorToExplorePerson(author, followed.has(author.id), nowMs)
     ),
     done: nextOffset >= authors.length,
+    pending: inventory.length === 0,
     nextOffset,
     unavailable: false,
   };

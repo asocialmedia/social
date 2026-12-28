@@ -74,6 +74,7 @@ export const explorePeopleResponseSchema = z.object({
   items: z.array(explorePersonSchema),
   newJoins: z.array(explorePersonSchema).optional(),
   newJoinsUnavailable: z.boolean().optional(),
+  mastodonPending: z.literal(true).optional(),
   newJoinsTotal: z.number().int().min(0).optional(),
   nextCursor: z.string().nullable(),
   partial: z.boolean(),

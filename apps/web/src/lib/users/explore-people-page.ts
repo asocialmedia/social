@@ -22,6 +22,7 @@ export interface ExternalPageResult {
   items: ExplorePerson[];
   nextOffset: number;
   unavailable: boolean;
+  pending?: boolean;
 }
 
 interface PeoplePageOptions {
@@ -151,6 +152,7 @@ export async function readPeoplePage(
 
   const response: ExplorePeopleResponse = {
     items,
+    ...(!cursor && mastodon?.pending ? { mastodonPending: true as const } : {}),
     ...(rail ? { newJoins: rail.items, newJoinsTotal: rail.total } : {}),
     ...(railRead.status === "rejected" ? { newJoinsUnavailable: true } : {}),
     nextCursor,

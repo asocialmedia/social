@@ -19,7 +19,7 @@ import type { InfiniteData } from "@tanstack/react-query";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Clock, RotateCcw, UserCheck } from "lucide-react";
 import Image from "next/image";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
@@ -153,6 +153,26 @@ export function useExplorePeople(enabled: boolean) {
     },
     staleTime: 30_000,
   });
+
+  const { refetch } = peopleQuery;
+  const warming =
+    peopleQuery.data?.pages[0]?.mastodonPending &&
+    peopleQuery.data.pages.length <= 2;
+  // One delayed retry per active cold query. An unchanged empty response cannot restart the timer.
+  useEffect(() => {
+    if (!enabled || !warming) {
+      return;
+    }
+    const timeout = setTimeout(() => {
+      if (
+        document.visibilityState === "visible" &&
+        queryClient.getQueryState(queryKey)?.fetchStatus === "idle"
+      ) {
+        void refetch({ cancelRefetch: false });
+      }
+    }, 9000);
+    return () => clearTimeout(timeout);
+  }, [enabled, warming, refetch, queryClient, queryKey]);
 
   useFeedRecovery({
     enabled:
@@ -465,6 +485,7 @@ export function ExplorePeopleBoard({
               const active = sourceFilter === option.value;
               return (
                 <button
+                  aria-label={option.label}
                   aria-pressed={active}
                   className={cn(
                     "focus-visible:ring-ring inline-flex h-8 flex-auto cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-xs leading-none font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none @min-[690px]:flex-none @min-[690px]:px-3",

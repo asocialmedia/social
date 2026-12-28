@@ -124,6 +124,7 @@ export const ExplorePeopleScreen = memo(
     const [refreshing, setRefreshing] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const [appendError, setAppendError] = useState(false);
+    const [warming, setWarming] = useState(false);
     const [lastPageEmpty, setLastPageEmpty] = useState(false);
 
     const activeControllerRef = useRef<AbortController | null>(null);
@@ -159,6 +160,7 @@ export const ExplorePeopleScreen = memo(
 
         setAppendError(false);
         if (mode === "initial") {
+          setWarming(false);
           setStatus("loading");
           setUnavailableSources([]);
           setNextCursor(null);
@@ -207,6 +209,9 @@ export const ExplorePeopleScreen = memo(
               ? mergePeoplePages(current, page.items)
               : page.items
           );
+          if (mode !== "append") {
+            setWarming(mode === "initial" && Boolean(page.mastodonPending));
+          }
           setNextCursor(page.nextCursor);
           setLastPageEmpty(page.items.length === 0);
           setUnavailableSources((current) =>
@@ -252,6 +257,19 @@ export const ExplorePeopleScreen = memo(
         activeControllerRef.current?.abort();
       };
     }, [enabled, fetchPage, sessionPending, viewerId]);
+
+    useEffect(() => {
+      if (!enabled || !isActive || !warming) {
+        return;
+      }
+      const timeout = setTimeout(() => {
+        setWarming(false);
+        if (!activeControllerRef.current) {
+          void fetchPage(null, "refresh");
+        }
+      }, 9000);
+      return () => clearTimeout(timeout);
+    }, [enabled, isActive, warming, fetchPage]);
 
     const handleRefresh = useCallback(() => {
       void fetchPage(null, "refresh");

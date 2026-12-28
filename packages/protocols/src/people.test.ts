@@ -156,7 +156,7 @@ test("Mastodon people must use the canonical actor, local links and protected im
     ...makePerson("bluesky", id),
     source: "mastodon",
     handle: "artist@mastodon.social",
-    href: `/network/mastodon/profile?actor=${  encodeURIComponent(id)}`,
+    href: `/network/mastodon/profile?actor=${encodeURIComponent(id)}`,
   };
   const valid = (patch: Partial<ExplorePerson>) =>
     explorePeopleResponseSchema.safeParse({

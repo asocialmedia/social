@@ -251,3 +251,30 @@ test("legacy and explicit People filters never read another network", async () =
   expect(outage.response.items.map(personKey)).toEqual(["asm:0", "bluesky:0"]);
   expect(outage.response.unavailableSources).toEqual(["mastodon"]);
 });
+
+test("a cold Mastodon inventory requests one head retry without delaying the primary directory", async () => {
+  const readers = {
+    ...makeReaders(makePeople("asm", 30), makePeople("bluesky", 20)),
+    mastodon: () =>
+      Promise.resolve({
+        done: true,
+        items: [],
+        nextOffset: 0,
+        unavailable: false,
+        pending: true,
+      }),
+  };
+  const params = { ...options, federated: true };
+  const first = await readPeoplePage(params, readers);
+  expect(first.response.items.length).toBeGreaterThan(0);
+  expect(
+    explorePeopleResponseSchema.parse(first.response).mastodonPending
+  ).toBe(true);
+  const next = await readPeoplePage(
+    { ...params, cursor: first.response.nextCursor },
+    readers
+  );
+  expect(next.response.mastodonPending).toBeUndefined();
+  const legacy = await readPeoplePage(options, readers);
+  expect(legacy.response.mastodonPending).toBeUndefined();
+});
