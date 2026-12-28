@@ -310,8 +310,19 @@ test("stock, prices and store previews alone do not suppress collectors", () => 
     "In stock now — see the gallery",
     "Back in stock! https://example.org/products/$74.21",
     "The ad says “In stock now — $74.21”",
+    "“In stock now — $74.21”. Those are the words on the ad. The paint still looks awful.",
+    '🛒 "In stock now — $74.21" is what they promised.',
   ]) {
     expect(isFeedPromotion({ text, externalLink })).toBe(false);
   }
   expect(isFeedPromotion({ text: "In stock now for $74.21" })).toBe(false);
+});
+
+test("hashtag navigation alone does not make a stock alert a listing", () => {
+  const text = "In stock now for $74.21";
+  for (const tag of ["figures", "shop", "products"]) {
+    const url = `https://mastodon.social/tags/${tag}`;
+    expect(isFeedPromotion({ text: `${text} ${url}` })).toBe(false);
+    expect(isFeedPromotion({ text, externalLink: { url } })).toBe(false);
+  }
 });

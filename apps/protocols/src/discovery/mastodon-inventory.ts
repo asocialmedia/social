@@ -2,6 +2,8 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   mastodonInventoryFor,
   mastodonOriginLimit,
+  legacyMastodonOriginLimit,
+  readMastodonInventory,
   mastodonDiscoveryInstances,
   mastodonPostSchema,
   isExternalTrendingPost,
@@ -323,7 +325,10 @@ export function createMastodonRefresh(
       const { items, failed, backoff, cursor, clips } = await read(
         signal,
         since,
-        previousCandidates(await redis.get(inventory), instance)
+        previousCandidates(
+          await readMastodonInventory(redis, inventory),
+          instance
+        )
       );
       // Cancellation vetoes publication, but the current owner still owes the server its pause.
       const cancelled = signal.aborted;
@@ -352,22 +357,28 @@ if tonumber(ARGV[2])>0 then redis.call('PEXPIRE',KEYS[1],math.max(60000,tonumber
 if tonumber(ARGV[2])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[2])>0 then redis.call('SET',KEYS[5],'1','PX',ARGV[2]) end
 if ARGV[3]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[5] then return -1 end
 local rows={}
+local overflow={}
 local sources=cjson.decode(ARGV[#ARGV-1])
 redis.call('DEL',KEYS[6])
 for i=7,#KEYS,3 do
  if accept(i,ARGV[i-1],ARGV[i]) then
-  table.insert(rows,ARGV[i+1])
   local post=cjson.decode(ARGV[i+1])
+  if #rows<${legacyMastodonOriginLimit} then
+   table.insert(rows,ARGV[i+1])
+  else
+   table.insert(overflow,{id=post.id,actor=post.author.id,revision=post.revision,version=ARGV[i-1],raw=ARGV[i+1]})
+  end
   remember(KEYS[2],post.id,ARGV[#ARGV])
   for index,url in ipairs(sources[1+(i-7)/3]) do
    if url~='' then redis.call('HSET',KEYS[6],post.media[index].url,url) end
   end
  end
 end
+if #overflow>0 then redis.call('HSET',KEYS[6],'overflow',cjson.encode(overflow)) end
 redis.call('EXPIRE',KEYS[6],90)
 if ARGV[4]~='' then redis.call('SET',KEYS[3],ARGV[4],'EX',3600) end
 redis.call('SET',KEYS[2],'['..table.concat(rows,',')..']','EX',90)
-return #rows+1`,
+return #rows+#overflow+1`,
         6 + keys.length,
         leaseKey,
         inventory,

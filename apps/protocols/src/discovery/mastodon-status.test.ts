@@ -609,6 +609,27 @@ test("priced Mastodon stock alerts use labeled destinations without treating eve
   const alert = "In Stock Now — Figure $74.21";
   const discussion = '<a href="https://reddit.com/r/figures">Discussion</a>';
   expect(normalizeLinkedStatus(`${alert} ${details}`)).toBeNull();
+  expect(
+    normalizeLinkedStatus(`“${alert}” — apparently. ${details}`)
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(
+      `${alert} <a href="https://mastodon.social/tags/figures/">#figures</a>`
+    )
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(`${alert}. Is the paint any better? ${details}`)
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(
+      `🛒 ${alert}. Is the paint any better? ${discussion} ${details}`
+    )
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(
+      `${alert}. Is the paint any better? ${details} Available today!`
+    )
+  ).toBeNull();
   expect(normalizeLinkedStatus(`${alert} ${discussion} ${details}`)).toBeNull();
   expect(normalizeLinkedStatus(`${alert} ${discussion}`)).not.toBeNull();
   expect(
@@ -900,6 +921,10 @@ test("shared feed readers keep related Mastodon posts only for the originating i
     throw new Error("Missing related post");
   }
   const prefs = defaultNetworkPreferences();
+  const legacy = mastodonPostSchema.parse(item);
+  expect(externalNetworkPostRecommended(legacy, prefs, ["software"])).toBe(
+    false
+  );
   expect(item.discoveryContext).toEqual(discoveryContext);
   expect(externalNetworkPostRecommended(item, prefs, ["software"])).toBe(true);
   expect(externalNetworkPostRecommended(item, prefs, ["gardening"])).toBe(

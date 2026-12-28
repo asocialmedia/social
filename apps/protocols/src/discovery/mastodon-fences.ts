@@ -47,6 +47,21 @@ local function accept(offset,revision,ttl)
 end
 `;
 
+const inventoryRows = `
+local function inventoryRows(key)
+ local data=redis.call('GET',key)
+ if not data then return {} end
+ local rows=cjson.decode(data)
+ local overflow=redis.call('HGET',key..':clips','overflow')
+ if overflow then
+  for _,entry in ipairs(cjson.decode(overflow)) do
+   table.insert(rows,{id=entry.id,revision=entry.revision,author={id=entry.actor}})
+  end
+ end
+ return rows
+end
+`;
+
 export function revisionArgs(post: ExternalPost) {
   const revision = Date.parse(post.revision);
   return [revision, revision > Date.parse(post.createdAt) ? 90 * 86_400 : 180];
@@ -70,6 +85,7 @@ export async function currentMastodonPosts(
   });
   const accepted = await store.eval(
     `${acceptRevision}
+${inventoryRows}
 local result = {}
 local snapshots = {}
 local videos=cjson.decode(ARGV[#ARGV-1])
@@ -87,11 +103,8 @@ for i=1,#KEYS,5 do
    redis.call('EXPIRE',direct,90)
   end
   if snapshots[key]==nil then
-   local data=redis.call('GET',key)
    snapshots[key]={}
-   if data then
-    for _,row in ipairs(cjson.decode(data)) do snapshots[key][row.id]=row.revision end
-   end
+   for _,row in ipairs(inventoryRows(key)) do snapshots[key][row.id]=row.revision end
   end
   local old=snapshots[key][ARGV[j+2]]
   if old and old~=ARGV[j+3] then
@@ -135,12 +148,10 @@ export async function restrictMastodonTarget(
   const id = target.split("/").at(-1);
   await store.eval(
     `
-local snapshot=redis.call('GET',KEYS[2])
+${inventoryRows}
 local found=false
-if snapshot then
- for _,row in ipairs(cjson.decode(snapshot)) do
-  if row.id==ARGV[1] or (row.author and row.author.id==ARGV[1]) then found=true break end
- end
+for _,row in ipairs(inventoryRows(KEYS[2])) do
+ if row.id==ARGV[1] or (row.author and row.author.id==ARGV[1]) then found=true break end
 end
 local recent=KEYS[2]..':recent'
 if string.find(ARGV[1],'/statuses/',1,true) then

@@ -19,6 +19,7 @@ import {
   isFeedPromotion,
   discoveryContentSchema,
   discoveryModeSchema,
+  splitMixedCursor,
   discoveryLocaleSchema,
   filterExternalRecommendations,
   DISCOVERY_WATCH_CHANNEL,
@@ -109,7 +110,17 @@ export function GET(request: Request) {
     if (!content.success) {
       throw new ProtocolGatewayError(400, "invalid_content");
     }
-    const cursor = query.get("cursor") ?? undefined;
+    const rawCursor = query.get("cursor") ?? undefined;
+    const windowId = query.get("window");
+    const continuation =
+      windowId === null ? rawCursor : `${rawCursor}.${windowId}`;
+    const parts =
+      continuation &&
+      query.get("mixed") === "1" &&
+      query.get("federated") === "1"
+        ? splitMixedCursor(continuation)
+        : undefined;
+    const cursor = parts?.[0] ?? continuation;
     const locale = discoveryLocaleSchema.safeParse(query.get("locale") ?? "en");
     if (!locale.success) {
       throw new ProtocolGatewayError(400, "invalid_locale");
@@ -527,7 +538,7 @@ export function GET(request: Request) {
         rankedViewer && !cursor
           ? readServedIds(rankedViewer, servedSurface, 200)
           : [],
-        window?.read(cursor, request.signal, prepared?.federated) ?? [],
+        window?.read(continuation, request.signal, prepared?.federated) ?? [],
       ]);
     // A supplemental snapshot must never overwrite a newer primary result.
     const primaryIds = new Set(
@@ -743,14 +754,13 @@ export function GET(request: Request) {
     }
     let nextCursor = page.cursor;
     if (window && pending.length) {
-      nextCursor = crypto.randomUUID();
-      await window.save(nextCursor, pending, items);
+      nextCursor = await window.save(crypto.randomUUID(), pending, items);
     } else if (page.cursor && window && page.cursor !== cursor) {
       const boundary =
         mode.data === "latest" && items.length
           ? Math.min(...items.map((post) => Date.parse(post.createdAt)))
           : Number.POSITIVE_INFINITY;
-      await window.save(
+      nextCursor = await window.save(
         page.cursor,
         mastodon.filter((post) => Date.parse(post.createdAt) <= boundary),
         items

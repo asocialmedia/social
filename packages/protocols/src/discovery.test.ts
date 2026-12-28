@@ -314,3 +314,23 @@ test("A Mastodon selection sends capabilities and rejects AT results from older 
   });
   expect(page.items).toEqual([]);
 });
+
+test("mixed readers keep the primary UUID usable across a web rollback", async () => {
+  const primary = crypto.randomUUID();
+  const windowId = crypto.randomUUID();
+  await readDiscoveryPage({
+    mixed: true,
+    federated: true,
+    cursor: `${primary}.${windowId}`,
+    mode: "latest",
+    signal: new AbortController().signal,
+    fetch(url) {
+      const query = new URL(url, "https://example.org").searchParams;
+      expect(query.get("cursor")).toBe(primary);
+      expect(query.get("window")).toBe(windowId);
+      return Promise.resolve(
+        Response.json({ items: [], cursor: null, partial: false })
+      );
+    },
+  });
+});

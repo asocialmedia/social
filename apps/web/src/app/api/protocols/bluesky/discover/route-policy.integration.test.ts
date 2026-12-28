@@ -26,6 +26,8 @@ import {
   matchesAvoidedTopic,
   mastodonAttachmentPath,
   mastodonInventoryKey,
+  mastodonInventoryFor,
+  mastodonDiscoveryInstances,
   mastodonPostSchema,
   mixedExternalPostSchema,
 } from "@asm/protocols/discovery";
@@ -1106,10 +1108,11 @@ function federated(
   name: string,
   text: string,
   localId = 1,
-  stamp = new Date().toISOString()
+  stamp = new Date().toISOString(),
+  instance: (typeof mastodonDiscoveryInstances)[number] = "mastodon.social"
 ) {
-  const url = `https://mastodon.social/@${name}`;
-  const id = `https://mastodon.social/users/${name}`;
+  const url = `https://${instance}/@${name}`;
+  const id = `https://${instance}/users/${name}`;
   return {
     ...post("mastodon", text),
     tags: [],
@@ -1118,12 +1121,21 @@ function federated(
     createdAt: stamp,
     indexedAt: stamp,
     countersObservedAt: Date.now(),
+    ...(instance === "mastodon.social"
+      ? {}
+      : {
+          reading: {
+            instance,
+            accountId: String(localId),
+            statusId: String(localId),
+          },
+        }),
     id: `${id}/statuses/${localId}`,
     url: `${url}/${localId}`,
     author: {
       id,
       url,
-      handle: `${name}@mastodon.social`,
+      handle: `${name}@${instance}`,
       displayName: name,
       labels: [],
       upstreamCounts: {},
@@ -1131,6 +1143,61 @@ function federated(
     },
   };
 }
+
+test("full preparation keeps the primary and 72 references readable on the previous web release", async () => {
+  const { discoveryActivity, prepareDiscovery, preparedDiscovery } =
+    await import("@/lib/protocols/prepared-discovery");
+  const { preparationKey } = await import("@asm/db");
+  const context = await networkFeedContext(viewerId);
+  const activity = discoveryActivity(
+    viewerId,
+    context,
+    "en",
+    "all",
+    "personalized",
+    true
+  );
+  const key = `${preparationKey(activity)}:bluesky`;
+  const prefix = "asm:protocols:{inventory:v2}";
+  const primary = post("primary", "Software development on mobile");
+  upstream = { items: [primary], cursor: crypto.randomUUID(), partial: false };
+  keys.add(key);
+  keys.add(`${key}:lease`);
+  await redis.hset(`${prefix}:posts`, primary.id, JSON.stringify(primary));
+  await redis.zadd(`${prefix}:time`, Date.now(), primary.id);
+  try {
+    await Promise.all(
+      mastodonDiscoveryInstances.map((instance, origin) => {
+        const inventory = mastodonInventoryFor(instance);
+        keys.add(inventory);
+        const rows = Array.from({ length: 40 }, (_, index) =>
+          federated(
+            `writer${origin}x${index}`,
+            `Software tests for project ${origin} part ${index}`,
+            index + 1,
+            undefined,
+            instance
+          )
+        );
+        return redis.set(inventory, JSON.stringify(rows), "EX", 90);
+      })
+    );
+    expect(await prepareDiscovery(activity)).toBe(true);
+    const saved = JSON.parse((await redis.get(key)) ?? "{}");
+    expect(saved.federated).toHaveLength(72);
+    expect(saved.additionalFederated).toHaveLength(48);
+    const full = await preparedDiscovery(activity, context);
+    expect(full?.federated).toHaveLength(120);
+    delete saved.additionalFederated;
+    await redis.set(key, JSON.stringify(saved), "EX", 90);
+    const legacy = await preparedDiscovery(activity, context);
+    expect(legacy?.federated).toHaveLength(72);
+    expect(legacy?.page.items.map((row) => row.id)).toEqual([primary.id]);
+  } finally {
+    await redis.hdel(`${prefix}:posts`, primary.id);
+    await redis.zrem(`${prefix}:time`, primary.id);
+  }
+});
 
 test.each(["personalized", "trending"] as const)(
   "prepared %s preserves direct Mastodon matches and admits only relevant learned neighbors",
@@ -1205,7 +1272,7 @@ test.each(["personalized", "trending"] as const)(
       expect(
         mixed.items.find((row) => row.id === direct.id)?.discoveryContext
       ).toBeUndefined();
-      expect(mixed.cursor).toBe(upstream.cursor);
+      expect(mixed.cursor?.split(".")[0]).toBe(upstream.cursor);
       const fresh = federated("newcomer", "Software testing with fuzzers", 395);
       await redis.set(
         mastodonInventoryKey,
@@ -1214,6 +1281,8 @@ test.each(["personalized", "trending"] as const)(
         90
       );
       const updated = await getMixedDiscovery(query);
+      expect(updated.cursor).not.toBe(mixed.cursor);
+      expect(updated.cursor?.split(".")[0]).toBe(upstream.cursor);
       expect(
         updated.items
           .filter((row) => row.source === "mastodon")
@@ -1358,7 +1427,7 @@ test("mixed discovery ranks eligible Mastodon supplements without leaking them t
   await prisma.orm.public.ExternalPosts.where({
     uri: allowed.id,
   }).deleteAndCount();
-  expect(head.cursor).toBe(upstream.cursor);
+  expect(head.cursor?.split(".")[0]).toBe(upstream.cursor);
   expect(head.items.map((x) => x.id)).toContain(upstream.items[1].id);
   expect(
     head.items.filter((x) => x.source === "mastodon").map((x) => x.id)
@@ -1474,6 +1543,53 @@ test("a full origin pages past 25 results without replaying new or edited IDs on
   expect(read).not.toHaveBeenCalled();
 });
 
+test("two mixed heads sharing a primary cursor resume their own pending snapshots", async () => {
+  const start = Date.now() - 1000;
+  const rows = await seedMixedInventory(start);
+  const query = "mode=latest&mixed=1&federated=1";
+  upstream = primaryPage(0, start);
+  const first = await getMixedDiscovery(query);
+  const extra = federated(
+    "newarrival",
+    "Software release notes",
+    700,
+    rows[1].createdAt
+  );
+  await redis.set(
+    mastodonInventoryKey,
+    JSON.stringify([rows[0], extra, ...rows.slice(2)]),
+    "EX",
+    90
+  );
+  const second = await getMixedDiscovery(query);
+  expect(first.cursor).not.toBe(second.cursor);
+  const [primary, token] = second.cursor?.split(".") ?? [];
+  expect(primary).toBe(upstream.cursor);
+  expect(first.cursor?.split(".")[0]).toBe(primary);
+  await redis.set(
+    mastodonInventoryKey,
+    JSON.stringify([extra, ...rows]),
+    "EX",
+    90
+  );
+  upstream = primaryPage(1, start);
+  const one = await getMixedDiscovery(`${query}&cursor=${first.cursor}`);
+  const two = await getMixedDiscovery(
+    `${query}&cursor=${primary}&window=${token}`
+  );
+  expect(
+    one.items.filter((row) => row.source === "mastodon").map((row) => row.id)
+  ).toEqual([rows[1].id]);
+  expect(
+    two.items.filter((row) => row.source === "mastodon").map((row) => row.id)
+  ).toEqual([extra.id]);
+  for (const page of [one, two]) {
+    expect(
+      page.items.filter((row) => row.source === "bluesky").map((row) => row.id)
+    ).toEqual(upstream.items.map((row) => row.id));
+  }
+});
+
 test("Latest preserves all 100 primary posts across ten chronological mixed pages", async () => {
   const start = Date.now() - 1000;
   const supplements = await seedMixedInventory(start);
@@ -1489,7 +1605,7 @@ test("Latest preserves all 100 primary posts across ten chronological mixed page
         .filter((item) => item.source === "bluesky")
         .map((item) => item.id)
     ).toEqual(upstream.items.map((item) => item.id));
-    expect(result.cursor).toBe(upstream.cursor);
+    expect(result.cursor?.split(".")[0] ?? null).toBe(upstream.cursor);
     received.push(...result.items);
     if (result.cursor) {
       expect(cursors.has(result.cursor)).toBe(false);

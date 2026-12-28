@@ -4,6 +4,7 @@ import { once } from "node:events";
 import {
   mastodonInventoryKey,
   mastodonInventoryFor,
+  readMastodonInventory,
 } from "@asm/protocols/discovery";
 import Redis from "ioredis";
 
@@ -774,5 +775,63 @@ test("rotating public tag results survive a refresh only after successful origin
     expect(batches).toEqual([[row.id], [row.id], [row.id]]);
   } finally {
     await redis.del(lease, pause, mastodonInventoryKey);
+  }
+});
+
+test("a legacy snapshot remains readable while overflow follows revisions and withdrawals", async () => {
+  const key = mastodonInventoryKey;
+  const clips = `${key}:clips`;
+  const rows = Array.from({ length: 40 }, (_, index) => {
+    const post = normalizeMastodonStatus(
+      batchRow(String(880_000 + index)),
+      Date.now()
+    );
+    if (!post) {
+      throw new Error("Invalid Mastodon fixture");
+    }
+    return post;
+  });
+  const last = rows.at(-1);
+  if (!last) {
+    throw new Error("Missing overflow row");
+  }
+  const cleanup = [
+    key,
+    clips,
+    lease,
+    pause,
+    `${key}:generation`,
+    `${key}:recent`,
+    ...rows.flatMap(fenceKeys),
+  ];
+  const read = async () =>
+    JSON.parse(
+      (await readMastodonInventory(redis, key)) ?? "[]"
+    ) as typeof rows;
+  try {
+    await redis.del(...cleanup);
+    await createMastodonRefresh(
+      redis,
+      new AbortController().signal,
+      () => {},
+      () => Promise.resolve({ items: rows, failed: 0, backoff: 0 })
+    )();
+    expect(JSON.parse((await redis.get(key)) ?? "[]")).toEqual(
+      rows.slice(0, 24)
+    );
+    expect(await read()).toEqual(rows);
+    expect(await redis.ttl(clips)).toBeGreaterThan(0);
+    // An older coordinator can update the fence without seeing this row.
+    const [withdrawn, version] = fenceKeys(last);
+    await redis.set(withdrawn, "1", "EX", 60);
+    expect(await read()).toEqual(rows.slice(0, 39));
+    await redis.del(withdrawn);
+    await redis.set(version, String(Date.now()), "EX", 60);
+    expect(await read()).toEqual(rows.slice(0, 39));
+    await restrictMastodonTarget(redis, key, last.id);
+    expect(await redis.exists(key, clips)).toBe(0);
+    expect(await read()).toEqual([]);
+  } finally {
+    await redis.del(...cleanup);
   }
 });

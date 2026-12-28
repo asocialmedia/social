@@ -17,6 +17,7 @@ import {
   externalPostSchema,
   mastodonPostId,
   mastodonOriginLimit,
+  legacyMastodonOriginLimit,
   mastodonDiscoveryInstances,
   isFeedPromotion,
   isExternalTrendingPost,
@@ -42,18 +43,24 @@ const meter = metrics.getMeter("asm-web");
 const lookups = meter.createCounter("asm.feed.prepared.lookups");
 const age = meter.createHistogram("asm.feed.prepared.age", { unit: "ms" });
 const ids = z.array(z.string().min(1).max(2300));
+const legacyReferenceLimit =
+  legacyMastodonOriginLimit * mastodonDiscoveryInstances.length;
+const preparedReferences = z.array(
+  z.object({
+    source: z.literal("mastodon"),
+    id: mastodonPostId,
+    revision: z.iso.datetime({ offset: true }),
+  })
+);
 const snapshot = z.object({
   at: z.number().finite(),
   primary: ids.max(20),
-  federated: z
-    .array(
-      z.object({
-        source: z.literal("mastodon"),
-        id: mastodonPostId,
-        revision: z.iso.datetime({ offset: true }),
-      })
+  federated: preparedReferences.max(legacyReferenceLimit).default([]),
+  additionalFederated: preparedReferences
+    .max(
+      (mastodonOriginLimit - legacyMastodonOriginLimit) *
+        mastodonDiscoveryInstances.length
     )
-    .max(mastodonOriginLimit * mastodonDiscoveryInstances.length)
     .default([]),
   related: ids.max(236),
   cursor: z.uuid().nullable(),
@@ -201,7 +208,7 @@ async function load(
   }
   return {
     at: saved.at,
-    federated: saved.federated,
+    federated: [...saved.federated, ...saved.additionalFederated],
     page: { items, cursor: saved.cursor, partial: saved.partial },
     related: posts.filter((post) => !primary.has(post.id)),
     relatedPartial:
@@ -369,15 +376,18 @@ export async function prepareDiscovery(options: RefreshOptions) {
     },
     (payload, size) => scheduledPermutation(payload, size, true, options.userId)
   );
+  const references = ordered
+    .filter((post) => post.source === "mastodon")
+    .map(({ id, source, revision }) => ({ id, source, revision }));
   const value = snapshot.parse({
     at,
     primary,
     related: ordered
       .filter((post) => post.source === "bluesky")
       .map((post) => post.id),
-    federated: ordered
-      .filter((post) => post.source === "mastodon")
-      .map(({ id, source, revision }) => ({ id, source, revision })),
+    // Older web readers ignore the extra field and can still hydrate the primary page.
+    federated: references.slice(0, legacyReferenceLimit),
+    additionalFederated: references.slice(legacyReferenceLimit),
     cursor: page.cursor,
     partial: page.partial,
     relatedPartial: extra.some((batch) => !batch || batch.partial),
