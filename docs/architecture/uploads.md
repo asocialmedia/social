@@ -21,6 +21,12 @@ Web waits 500 ms before its first status request. Native checks immediately. Bot
 
 In OpenObserve, compare `upload.initiate` and `upload.finalize` using `elapsedMs` and `bytes`. Finalization includes `storageMs` for the object check and `enqueueMs` for the scan handoff. Measure the direct PUT separately on the client. Compare those timings with the worker's `upload.ingest` and `upload.playable` metrics. The latter starts at media row creation and therefore overlaps transfer and finalization.
 
+## Eddie previews and delivery
+
+For native ASM comments, the web and mobile clients show a local image or GIF before transfer completes. The preview belongs to the viewer, post and reply target. It stays in process memory and out of shared feed caches. A full browser reload requires selecting an unfinished file again.
+
+A second tap cannot send a duplicate while the first submission is pending. The comment service claims the finalized image atomically. A failed submit retains the caption and finalized media ID for retry. A realtime receipt with the matching attachment can confirm the submission if the HTTP response is lost. A local preview can bridge up to 90 seconds of processing after confirmation. Readers get a processing state until publication. The API omits private storage keys, pending descriptions and media from deleted or restricted comments. External discussion APIs still accept text only.
+
 ## Video quality and background publishing
 
 Standard prepares eligible post and Gust videos on the device, one encode at a time. Web uses WebCodecs and temporary origin-private storage. Mobile uses the native video compressor. The original remains available for local preview. Original skips client encoding. The source must fit the upload limit in either mode.

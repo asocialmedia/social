@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Web rotates topics and scores RSS coverage. Gusts weighs local endorsements. Latest stays chronological.",
+      "Web weighs local endorsements, spaces RSS updates and discounts tag lists. Latest stays chronological.",
     ],
     [
       "purple",
@@ -638,12 +638,12 @@ flow(
     [
       "green",
       "Media safety",
-      "Media checks JPEGs and clips. Clients prime nearby media. Mastodon rechecks revisions. Lemmy uses the same checks.",
+      "Media checks photos and clips. Clients prime nearby media. Video ranges reach Web. Mastodon rechecks revisions.",
     ],
     [
       "blue",
       "Active feeds",
-      "Four seeds rotate subjects and clips and recheck Mastodon posts. Mixed cursors can continue after Bluesky runs out.",
+      "Four seeds recheck sparse subjects and endorsed clips. Mixed pages continue through remaining Mastodon and RSS rows.",
     ],
     [
       "orange",
