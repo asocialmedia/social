@@ -886,7 +886,7 @@ draw(
     [
       "green",
       "Access",
-      "The server stores ciphertext and member wraps. Redis notifies devices about changes through server-sent events.",
+      "Redis fans out updates. Clients combine delivery and read positions across active peers for each outgoing message.",
     ],
     [
       "purple",

@@ -28,7 +28,7 @@ import {
 import { useMessagesIdentity } from "@/features/messages/state/message-identity";
 import { haptic } from "@/lib/interaction/haptics";
 import { getApiBaseUrl } from "@/lib/network/api-env";
-import { useAppTheme } from "@/theme";
+import { BRAND_COLORS, useAppTheme } from "@/theme";
 
 // The destructive ink, or undefined for a default button.
 function dangerInk(
@@ -183,29 +183,33 @@ export function StatusChip({
 }
 
 // A row exists only after server acknowledgement: one tick for sent, two for delivery/read.
-function receiptGlyph(label: MessageReceipt, color: string) {
-  return label === "sent" ? (
-    <Check color={color} size={12} />
-  ) : (
-    <CheckCheck color={color} size={12} />
-  );
-}
-
 export function ReceiptLine({
   label,
   at,
+  compact,
 }: {
   at: string;
   label: MessageReceipt;
+  compact: boolean;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const accent = isDark ? BRAND_COLORS.accent : BRAND_COLORS.accentDark;
+  const color = label === "read" ? accent : theme.dividerText;
+  const Icon = label === "sent" ? Check : CheckCheck;
+  const description = at ? `${receiptLabel(label)} ${at}` : receiptLabel(label);
   return (
-    <View style={styles.receipt}>
-      {receiptGlyph(label, theme.dividerText)}
-      <Text style={[styles.receiptText, { color: theme.dividerText }]}>
-        {receiptLabel(label)}
-        {at ? ` ${at}` : ""}
-      </Text>
+    <View
+      accessible
+      accessibilityLabel={description}
+      pointerEvents="none"
+      style={compact ? styles.receiptCompact : styles.receipt}
+    >
+      <Icon color={color} size={14} strokeWidth={2.5} />
+      {compact ? null : (
+        <Text style={[styles.receiptText, { color: theme.dividerText }]}>
+          {description}
+        </Text>
+      )}
     </View>
   );
 }
@@ -525,6 +529,12 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     paddingRight: 3,
     paddingTop: 2,
+  },
+  // The existing 16-point outer gutter keeps consecutive bubbles interlocked.
+  receiptCompact: {
+    bottom: 3,
+    position: "absolute",
+    right: 1,
   },
   receiptText: {
     fontFamily: "SofiaProReg",

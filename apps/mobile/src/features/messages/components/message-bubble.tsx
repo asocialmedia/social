@@ -500,6 +500,14 @@ function MessageBubbleInner({
     );
   }
 
+  const receiptLine =
+    showReceipt && mine && !ephemeral && receipt ? (
+      <ReceiptLine
+        at={group.isLastInGroup ? formatReceiptStamp(receipt.at) : ""}
+        compact={!group.isLastInGroup}
+        label={receipt.status}
+      />
+    ) : null;
   const bubbleWidth = Math.round(maxBubbleWidth * MAX_BUBBLE_WIDTH_RATIO);
 
   if (payload.type === "media") {
@@ -536,12 +544,7 @@ function MessageBubbleInner({
               reactions={reactions}
             />
           </View>
-          {showReceipt && mine && receipt ? (
-            <ReceiptLine
-              at={formatReceiptStamp(receipt.at)}
-              label={receipt.status}
-            />
-          ) : null}
+          {receiptLine}
         </View>
       );
     }
@@ -644,15 +647,7 @@ function MessageBubbleInner({
               reactions={reactions}
             />
           </View>
-          {showReceipt &&
-          mine &&
-          receipt &&
-          !attachments.some((attachment) => attachment.kind === "view-once") ? (
-            <ReceiptLine
-              at={formatReceiptStamp(receipt.at)}
-              label={receipt.status}
-            />
-          ) : null}
+          {receiptLine}
         </View>
       );
     }
@@ -732,12 +727,7 @@ function MessageBubbleInner({
             reactions={reactions}
           />
         </View>
-        {showReceipt && mine && receipt ? (
-          <ReceiptLine
-            at={formatReceiptStamp(receipt.at)}
-            label={receipt.status}
-          />
-        ) : null}
+        {receiptLine}
       </View>
     );
   }
@@ -784,12 +774,7 @@ function MessageBubbleInner({
             reactions={reactions}
           />
         </View>
-        {showReceipt && mine && receipt ? (
-          <ReceiptLine
-            at={formatReceiptStamp(receipt.at)}
-            label={receipt.status}
-          />
-        ) : null}
+        {receiptLine}
       </View>
     );
   }
@@ -864,12 +849,7 @@ function MessageBubbleInner({
           reactions={reactions}
         />
       </View>
-      {showReceipt && mine && receipt ? (
-        <ReceiptLine
-          at={formatReceiptStamp(receipt.at)}
-          label={receipt.status}
-        />
-      ) : null}
+      {receiptLine}
     </View>
   );
 }

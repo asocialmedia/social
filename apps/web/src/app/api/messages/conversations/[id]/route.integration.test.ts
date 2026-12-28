@@ -152,3 +152,30 @@ test("a DM omits windows and returns stored wraps, sent count, and the caller's 
     expect.objectContaining({ membershipWindows: expect.anything() })
   );
 });
+
+test("a reopened thread restores peer delivery and read positions only for active readers", async () => {
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: peer,
+  }).updateFirst({ lastDeliveredAt: day(4), lastReadAt: day(3) });
+  const peerMarks = async () => {
+    const response = await get();
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    return body.conversation.members.find(
+      (row: { userId: string }) => row.userId === peer
+    );
+  };
+  expect(await peerMarks()).toMatchObject({
+    lastDeliveredAt: "2026-01-04T00:00:00.000Z",
+    lastReadAt: "2026-01-03T00:00:00.000Z",
+  });
+  await tables.MessageConversationMembers.where({
+    conversationId,
+    userId: owner,
+  }).updateFirst({ leftAt: day(2) });
+  expect(await peerMarks()).toMatchObject({
+    lastDeliveredAt: null,
+    lastReadAt: null,
+  });
+});

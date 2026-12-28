@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import {
   advanceWatermark,
+  applyReceipt,
+  mergeReceiptRoster,
+  receiptFloor,
   EMPTY_WATERMARKS,
   getMessageReceipt,
   peerWatermarks,
@@ -124,4 +127,33 @@ describe("peerWatermarks", () => {
     expect(peerWatermarks(undefined, "me")).toEqual(EMPTY_WATERMARKS);
     expect(peerWatermarks([{ userId: "peer" }])).toEqual(EMPTY_WATERMARKS);
   });
+});
+
+test("group receipts require all active peers, including after stale details and roster changes", () => {
+  const members = [{ userId: "a" }, { userId: "b" }, { userId: "me" }];
+  const start = mergeReceiptRoster(members, "me");
+  const at = new Date(T0).toISOString();
+  const one = applyReceipt(start, "a", at, true);
+  expect(receiptFloor(one)).toEqual(EMPTY_WATERMARKS);
+  expect(applyReceipt(one, "me", at, true)).toBe(one);
+  expect(applyReceipt(one, "stranger", at, true)).toBe(one);
+  expect(applyReceipt(one, "b", "bad", true)).toBe(one);
+  const delivered = applyReceipt(one, "b", at, false);
+  expect(receiptFloor(delivered)).toEqual({ deliveredAt: T0, readAt: null });
+  const both = applyReceipt(delivered, "b", at, true);
+  expect(receiptFloor(mergeReceiptRoster(members, "me", both)).readAt).toBe(T0);
+  expect(
+    receiptFloor(
+      mergeReceiptRoster([...members, { userId: "new" }], "me", both)
+    ).readAt
+  ).toBeNull();
+  expect(
+    receiptFloor(
+      mergeReceiptRoster(
+        [{ userId: "a" }, { userId: "b", leftAt: at }],
+        "me",
+        one
+      )
+    ).readAt
+  ).toBe(T0);
 });

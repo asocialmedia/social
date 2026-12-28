@@ -186,12 +186,16 @@ import {
 } from "@/lib/messages/message-gestures";
 import type { PaneRect } from "@/lib/messages/message-gestures";
 import {
-  advanceWatermark,
+  applyReceipt,
   EMPTY_WATERMARKS,
   getMessageReceipt,
-  peerWatermarks,
+  mergeReceiptRoster,
+  receiptFloor,
 } from "@/lib/messages/message-receipts";
-import type { PeerWatermarks } from "@/lib/messages/message-receipts";
+import type {
+  ReceiptRoster,
+  MessageReceipt,
+} from "@/lib/messages/message-receipts";
 import { shouldReconcileMessageEvent } from "@/lib/messages/message-revision";
 import {
   paginateSearchResults,
@@ -910,7 +914,10 @@ function NormalMessageThread({
   const [deleteBusy, setDeleteBusy] = useState(false);
   // The peer's delivery/read watermarks, seeded from the conversation detail and
   // advanced by realtime events. Own-message receipts compare against these.
-  const [peerMarks, setPeerMarks] = useState<PeerWatermarks>(EMPTY_WATERMARKS);
+  const [receipts, setReceipts] = useState<{
+    scope: string;
+    peers: ReceiptRoster;
+  }>();
   // Gesture bookkeeping lives in refs so pointer moves never re-render the
   // window. `suppressClickRef` carries the drag verdict from pointerup to the
   // click that follows it.
@@ -1269,19 +1276,37 @@ function NormalMessageThread({
   );
   const showUnreadDivider = unreadAnchorId !== null && !unreadDismissed;
 
-  // Seed the peer watermarks from the conversation detail. Merged, never
-  // lowered, so a detail refetch cannot retract a receipt the realtime stream
-  // already advanced.
+  const receiptScope = JSON.stringify([conversationId, userId]);
+  const receiptMembers =
+    detail?.conversation.id === conversationId
+      ? detail.conversation.members
+      : undefined;
+  const peerMarks = useMemo(() => {
+    if (!receiptMembers) {
+      return EMPTY_WATERMARKS;
+    }
+    return receiptFloor(
+      mergeReceiptRoster(
+        receiptMembers,
+        userId,
+        receipts?.scope === receiptScope ? receipts.peers : undefined
+      )
+    );
+  }, [receiptMembers, userId, receipts, receiptScope]);
+
   useEffect(() => {
-    if (!detail) {
+    if (!receiptMembers) {
       return;
     }
-    const marks = peerWatermarks(detail.conversation.members, userId);
-    setPeerMarks((current) => ({
-      deliveredAt: advanceWatermark(current.deliveredAt, marks.deliveredAt),
-      readAt: advanceWatermark(current.readAt, marks.readAt),
+    setReceipts((current) => ({
+      scope: receiptScope,
+      peers: mergeReceiptRoster(
+        receiptMembers,
+        userId,
+        current?.scope === receiptScope ? current.peers : undefined
+      ),
     }));
-  }, [detail, userId]);
+  }, [receiptMembers, userId, receiptScope]);
 
   // The newest peer message currently loaded. Advancing the delivery watermark
   // to it is enough to cover every older peer message, so we ack one id per
@@ -4166,32 +4191,28 @@ function NormalMessageThread({
         return;
       }
 
-      // The peer confirmed receipt: advance the delivery watermark so our own
-      // bubbles flip to Delivered. Our own stream already dropped the echo.
-      if (event.kind === "conversation.delivered") {
-        if (event.userId && event.userId !== user?.id && event.deliveredAt) {
-          const deliveredAt = new Date(event.deliveredAt).getTime();
-          if (!Number.isNaN(deliveredAt)) {
-            setPeerMarks((current) => ({
-              ...current,
-              deliveredAt: advanceWatermark(current.deliveredAt, deliveredAt),
-            }));
-          }
-        }
-        return;
-      }
-
-      // The peer read the conversation: reading implies delivery, so advance
-      // both watermarks. This is what flips our own bubbles to Read.
-      if (event.kind === "conversation.read") {
-        if (event.userId && event.userId !== user?.id && event.readAt) {
-          const readAt = new Date(event.readAt).getTime();
-          if (!Number.isNaN(readAt)) {
-            setPeerMarks((current) => ({
-              deliveredAt: advanceWatermark(current.deliveredAt, readAt),
-              readAt: advanceWatermark(current.readAt, readAt),
-            }));
-          }
+      if (
+        event.kind === "conversation.read" ||
+        event.kind === "conversation.delivered"
+      ) {
+        const read = event.kind === "conversation.read";
+        const timestamp = read ? event.readAt : event.deliveredAt;
+        const sender = event.userId;
+        if (
+          event.conversationId === conversationId &&
+          sender &&
+          timestamp &&
+          sender !== user?.id
+        ) {
+          setReceipts((current) => {
+            if (current?.scope !== receiptScope) {
+              return current;
+            }
+            const peers = applyReceipt(current.peers, sender, timestamp, read);
+            return peers === current.peers
+              ? current
+              : { scope: receiptScope, peers };
+          });
         }
         return;
       }
@@ -4465,6 +4486,7 @@ function NormalMessageThread({
       outbox,
       queryClient,
       refreshLifecycle,
+      receiptScope,
       scheduleRead,
       user?.id,
     ]
@@ -5314,6 +5336,13 @@ function NormalMessageThread({
                               }}
                             >
                               <VirtualRow
+                                receipt={
+                                  getMessageReceipt({
+                                    createdAt: message.createdAt,
+                                    mine: message.senderId === userId,
+                                    watermarks: peerMarks,
+                                  })?.status
+                                }
                                 outgoing={outgoingById.get(message.id)}
                                 outbox={outbox}
                                 entrances={entrances}
@@ -5781,6 +5810,7 @@ function chatThemeVars(
 }
 
 interface VirtualRowProps {
+  receipt?: MessageReceipt;
   outgoing?: OutgoingMessage;
   outbox: MessageOutbox;
   entrances: BubbleEntranceRegistry;
@@ -5879,6 +5909,7 @@ function MessageRowFrame({
 // when it quotes a reply, the parent's) so a completion batch re-renders only
 // the rows whose payloads landed, never the whole visible window.
 function VirtualRowInner({
+  receipt,
   outgoing,
   outbox,
   entrances,
@@ -6149,6 +6180,15 @@ function VirtualRowInner({
       spacingClass={spacingClass}
     >
       <MessageBubble
+        receipt={
+          outgoing ||
+          (payload?.type === "media" &&
+            getMediaAttachments(payload).some(
+              (attachment) => attachment.kind === "view-once"
+            ))
+            ? undefined
+            : receipt
+        }
         deliveryState={outgoing?.status}
         onRetrySend={() => outbox.retry(message.id)}
         entrances={entrances}
@@ -6181,6 +6221,7 @@ function VirtualRowInner({
 const VirtualRow = memo(
   VirtualRowInner,
   (prev, next) =>
+    prev.receipt === next.receipt &&
     prev.outgoing === next.outgoing &&
     prev.outbox === next.outbox &&
     prev.entrances === next.entrances &&

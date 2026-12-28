@@ -49,7 +49,6 @@ import {
 import { messageDecryptor } from "@/features/messages/lib/decryptor";
 import type { DecryptItem } from "@/features/messages/lib/decryptor";
 import { DeliveryAcknowledger } from "@/features/messages/lib/delivery-acknowledger";
-import { peerWatermarks } from "@/features/messages/lib/message-receipts";
 import { messageReadRetryDelay } from "@/features/messages/lib/read-retry";
 import { readMessageStream } from "@/features/messages/lib/realtime";
 import type { MessageStreamEvent } from "@/features/messages/lib/realtime";
@@ -455,10 +454,7 @@ export function useTranscript(
         if (cancelled) {
           return;
         }
-        transcriptStore.setPeerWatermarks(
-          conversationId,
-          peerWatermarks(detail.conversation.members, userId)
-        );
+        transcriptStore.reconcileReceipts(detail.conversation, userId);
         const mine = detail.conversation.members.find(
           (member) => member.userId === userId
         );
@@ -654,36 +650,23 @@ export function useTranscript(
           }
           return;
         }
-        case "conversation.read": {
-          const row = conversationListStore
-            .getSnapshot()
-            .rows.find((item) => item.conversation.id === conversationId);
-          if (row?.conversation.type !== "DM") {
-            setNonce((value) => value + 1);
-            return;
-          }
-          if (event.userId === userId) {
-            return;
-          }
-          transcriptStore.advancePeerWatermark(conversationId, {
-            readAt: event.readAt ?? null,
-          });
-          return;
-        }
+        case "conversation.read":
         case "conversation.delivered": {
-          const row = conversationListStore
-            .getSnapshot()
-            .rows.find((item) => item.conversation.id === conversationId);
-          if (row?.conversation.type !== "DM") {
-            setNonce((value) => value + 1);
+          if (!event.userId || event.userId === userId || event.sessionId) {
             return;
           }
-          if (event.userId === userId) {
-            return;
+          const known = transcriptStore.advanceReceipt(
+            conversationId,
+            userId,
+            event.userId,
+            event.kind === "conversation.read"
+              ? { readAt: event.readAt }
+              : { deliveredAt: event.deliveredAt }
+          );
+          if (!known) {
+            // Direct links and cached history may precede the first member list.
+            setDetailRevision((value) => value + 1);
           }
-          transcriptStore.advancePeerWatermark(conversationId, {
-            deliveredAt: event.deliveredAt ?? null,
-          });
           return;
         }
         case "typing.started": {
@@ -744,6 +727,9 @@ export function useTranscript(
         }
         case "den.membership.changed":
         case "keys.rotated": {
+          if (event.kind === "den.membership.changed") {
+            transcriptStore.invalidateReceipts(conversationId);
+          }
           setDetailRevision((value) => value + 1);
           unreadMessageStore.notifyActivity();
           // A rotation invalidates every cached root for this conversation, so the

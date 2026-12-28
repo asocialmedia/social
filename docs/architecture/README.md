@@ -17,6 +17,8 @@ Start with the [system overview](overview.svg) for the application, background w
 | [Ordinary messages](encrypted-messages.svg) | Where key recovery and search indexing apply to existing history |
 | [Private delivery](private-delivery.svg) | How devices enroll, members approve the switch and the relay handles new messages |
 
+In ordinary DMs and Dens the sender sees a single check for a sent message, two checks for delivery and two accented checks for read. [Receipt tracking](private-delivery.md#ordinary-message-receipts) uses existing per-member positions, including on reopened conversations.
+
 The [private delivery guide](private-delivery.md) explains which history remains recoverable and how account deletion works.
 
 ## Feed delivery and freshness
