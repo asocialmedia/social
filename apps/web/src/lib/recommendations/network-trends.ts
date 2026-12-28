@@ -1,0 +1,282 @@
+import {
+  filterExternalMediaSafety,
+  hiddenExternalTargets,
+  promotionPolicy,
+  prisma,
+  redis,
+} from "@asm/db";
+import type { ExternalPost } from "@asm/protocols/contracts";
+import { externalPostTopics } from "@asm/protocols/contracts";
+import {
+  abortable,
+  blueskyMediaIsExplicit,
+  externalNetworkPostAllowed,
+  externalTrendingEngagement,
+  filterExternalRecommendations,
+  isFeedPromotion,
+  networkInterestScore,
+} from "@asm/protocols/discovery";
+import { after } from "next/server";
+
+import type {
+  CoverageTopic,
+  NetworkTopic,
+} from "@/components/home/sidebars/right/trending-actions";
+import { safeTrendLabel } from "@/components/home/sidebars/right/trending-utils";
+import { getWebLogger } from "@/lib/otel";
+import { readExternalFeedback } from "@/lib/protocols/feedback";
+import { readMastodonCandidates } from "@/lib/protocols/mastodon-candidates";
+import { recentCoverage } from "@/lib/world/coverage";
+import { currentWorldStories, worldFeed } from "@/lib/world/feed";
+import { worldPromotionPost } from "@/lib/world/promotion";
+import { scoreArticles } from "@/lib/world/ranking";
+
+import type { NetworkFeedContext } from "./network-context";
+
+const hour = 3_600_000;
+
+// Within a source, evidence from one author counts once. Prefer actual tags
+// over inferred labels and retain the strongest safe example for navigation.
+export function mastodonTopics(
+  posts: ExternalPost[],
+  context: NetworkFeedContext,
+  interests: readonly string[],
+  now = Date.now()
+): CoverageTopic[] {
+  const groups = new Map<
+    string,
+    Map<string, { post: ExternalPost; score: number }>
+  >();
+  for (const post of posts) {
+    const age = (now - Date.parse(post.createdAt)) / hour;
+    if (
+      post.source !== "mastodon" ||
+      !(age >= -1 / 60 && age <= 48) ||
+      blueskyMediaIsExplicit(post) ||
+      isFeedPromotion(post) ||
+      !externalNetworkPostAllowed(post, context.preferences, context.topicScope)
+    ) {
+      continue;
+    }
+    const tags = externalPostTopics(post);
+    const text = post.text.replaceAll(/https?:\/\/\S+|@\S+/giu, " ");
+    const roots = interests.filter(
+      (interest) =>
+        networkInterestScore(text, tags, [interest], context.topicScope) > 0
+    );
+    if (interests.length && !roots.length) {
+      continue;
+    }
+    const engagement = externalTrendingEngagement(post);
+    const score = (1 + Math.log1p(engagement)) / (1 + age / 6);
+    for (const topic of new Set([
+      ...tags,
+      ...roots.filter((root) => networkInterestScore(text, tags, [root]) > 0),
+    ])) {
+      const key = topic.toLowerCase();
+      if (!safeTrendLabel(key) || key.length < 3) {
+        continue;
+      }
+      const authors =
+        groups.get(key) ??
+        new Map<string, { post: ExternalPost; score: number }>();
+      if ((authors.get(post.author.id)?.score ?? 0) < score) {
+        authors.set(post.author.id, { post, score });
+      }
+      groups.set(key, authors);
+    }
+  }
+  const seen = new Set<string>();
+  return [...groups]
+    .flatMap(([topic, authors]) => {
+      const rows = [...authors.values()].toSorted((a, b) => b.score - a.score);
+      const best = rows[0].post;
+      if (rows.length < 2 && externalTrendingEngagement(best) < 10) {
+        return [];
+      }
+      return [
+        {
+          topic,
+          rows,
+          best,
+          score: rows.reduce((total, row) => total + row.score, 0),
+        },
+      ];
+    })
+    .toSorted((a, b) => b.score - a.score)
+    .filter(({ best }) => {
+      if (seen.has(best.id)) {
+        return false;
+      }
+      seen.add(best.id);
+      return true;
+    })
+    .slice(0, 12)
+    .map(({ topic, rows, best }) => ({
+      type: "coverage_topic",
+      source: "mastodon",
+      topic,
+      displayName: `#${topic}`,
+      link: best.url,
+      description: `Mastodon · ${rows.length} ${rows.length === 1 ? "author" : "authors"}`,
+    }));
+}
+
+async function readMastodon(
+  context: NetworkFeedContext,
+  interests: readonly string[],
+  viewer: string | undefined,
+  signal: AbortSignal
+) {
+  if (process.env.ASM_MASTODON_READS === "0") {
+    return [];
+  }
+  const [rows, excluded] = await Promise.all([
+    readMastodonCandidates(redis, signal),
+    viewer ? readExternalFeedback(viewer, true) : new Set<string>(),
+  ]);
+  const posts = filterExternalRecommendations(rows, excluded);
+  const [hidden, policy, visible] = await Promise.all([
+    hiddenExternalTargets(posts.flatMap((post) => [post.id, post.author.id])),
+    promotionPolicy(posts, viewer),
+    filterExternalMediaSafety(posts, { enqueue: false, feed: true }),
+  ]);
+  return mastodonTopics(
+    visible.filter(
+      (post) =>
+        !hidden.has(post.id) &&
+        !hidden.has(post.author.id) &&
+        !policy.suppressed.has(post.id) &&
+        !policy.demoted.has(post.id)
+    ),
+    context,
+    interests
+  );
+}
+
+async function readRss(
+  context: NetworkFeedContext,
+  viewer?: string
+): Promise<CoverageTopic[]> {
+  const current = currentWorldStories();
+  const { stories } = current.length
+    ? { stories: current }
+    : await worldFeed(after);
+  const now = Date.now();
+  const recent = stories.filter(
+    (story) =>
+      story.published >= now - 48 * hour && story.url.startsWith("https://")
+  );
+  const votes = viewer
+    ? await prisma.orm.public.WorldVote.where({ userId: viewer, value: -1 })
+        .select("storyKey", "value")
+        .all()
+    : [];
+  const samples = scoreArticles(
+    recent,
+    context,
+    {},
+    new Map(votes.map((row) => [row.storyKey, row.value])),
+    now,
+    true,
+    new Set(),
+    "Latest"
+  );
+  const perOutlet = new Map<string, number>();
+  const candidates = samples.flatMap(({ post }) => {
+    const count = perOutlet.get(post.item.source) ?? 0;
+    perOutlet.set(post.item.source, count + 1);
+    return count < 12 ? [post.item] : [];
+  });
+  const policy = await promotionPolicy(
+    candidates.map(worldPromotionPost),
+    viewer
+  );
+  const visible = candidates.filter(
+    (item) =>
+      !policy.suppressed.has(`world:${item.key}`) &&
+      !policy.demoted.has(`world:${item.key}`)
+  );
+  const seen = new Set<string>();
+  return recentCoverage(visible, now)
+    .filter(({ rows }) => {
+      if (seen.has(rows[0].key)) {
+        return false;
+      }
+      seen.add(rows[0].key);
+      return true;
+    })
+    .slice(0, 12)
+    .map(({ topic, rows, publishers }) => ({
+      topic,
+      source: "rss",
+      type: "coverage_topic",
+      displayName: topic,
+      link: rows[0].url,
+      description: `RSS · ${rows.length} stories · ${publishers} ${publishers === 1 ? "publisher" : "publishers"}`,
+    }));
+}
+
+export async function networkCoverage(
+  context: NetworkFeedContext,
+  interests: readonly string[],
+  viewer: string | undefined,
+  request: AbortSignal
+) {
+  const start = Date.now();
+  const signal = AbortSignal.any([request, AbortSignal.timeout(900)]);
+  const results = await Promise.allSettled([
+    abortable(readMastodon(context, interests, viewer, signal), signal),
+    abortable(readRss(context, viewer), signal),
+  ]);
+  const [mastodon, rss] = results.map((result) =>
+    result.status === "fulfilled" ? result.value : []
+  );
+  const unavailable = (["mastodon", "rss"] as const).filter(
+    (_, index) => results[index].status === "rejected"
+  );
+  getWebLogger()?.info(
+    {
+      event: "feed.topics.coverage",
+      mastodon: mastodon.length,
+      rss: rss.length,
+      unavailable,
+      durationMs: Date.now() - start,
+    },
+    "Network topic evidence"
+  );
+  return { mastodon, rss, unavailable };
+}
+
+// Source-local rankings are incomparable. Give each nonempty stream one
+// position per round, skipping repeated labels without consuming that turn.
+export function mixNetworkTopics(...streams: NetworkTopic[][]) {
+  const seen = new Set<string>();
+  const queues = streams.map((stream) => stream.values());
+  const result: NetworkTopic[] = [];
+  while (result.length < 30) {
+    const before = result.length;
+    for (const queue of queues) {
+      for (const row of queue) {
+        const key = row.topic
+          .normalize("NFKC")
+          .trim()
+          .toLowerCase()
+          .replace(/^#+/u, "");
+        if (!key || seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        result.push(row);
+        break;
+      }
+      if (result.length === 30) {
+        break;
+      }
+    }
+    if (before === result.length) {
+      break;
+    }
+  }
+  return result;
+}

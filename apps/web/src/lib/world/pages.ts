@@ -41,6 +41,7 @@ import { eligibleWorldStories } from "./eligibility";
 import { readOpens } from "./opens";
 import {
   articleWindow,
+  editionTrends,
   homeCandidates,
   scoreArticles,
   articleDiversity,
@@ -358,6 +359,24 @@ export async function worldPage(
       : [],
   ]);
   const votes = new Map(signals.map((row) => [row.storyKey, row.value]));
+  const coverage =
+    trending && !search
+      ? editionTrends(
+          previous
+            ? stories.filter(
+                (story) =>
+                  (source === "all"
+                    ? !mutedSet.has(story.source)
+                    : story.source === source) &&
+                  (!categoryAllowed || categoryAllowed.has(story.source))
+              )
+            : filtered,
+          context,
+          votes,
+          now,
+          home
+        )
+      : undefined;
   const rawCandidates = scoreArticles(
     filtered,
     context,
@@ -367,7 +386,8 @@ export async function worldPage(
     home,
     new Set(recent),
     sort,
-    search
+    search,
+    coverage
   );
   // Ensure every outlet (especially weekly magazines and pinned sources) enters
   // the 1200-item mixer head slice instead of being starved by high-volume wires.

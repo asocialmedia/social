@@ -9,7 +9,7 @@ Start with the [system overview](overview.svg) for the application, background w
 | Guide or diagram | What to look for |
 | --- | --- |
 | [Media uploads](uploads.md) | How posts, Gusts and replies reach private storage and become playable |
-| [Feed delivery](feed-delivery.svg) | How native, Bluesky and Mastodon posts reach the home timeline, including hydration retries, media checks, promotion assessment and visibility filtering |
+| [Feed delivery](feed-delivery.svg) | How native, Bluesky, Mastodon and RSS posts reach the home timeline, including hydration retries, media checks, promotion assessment and visibility filtering |
 | [External sources](external-sources.md) | How public reads, linked writes, feed pins, Starter Pack imports and label choices work on web and mobile |
 | [Federated communities](lemmy.md) and [read path](federated-communities.svg) | How web and mobile cache and rank Lemmy directories, share public discussion links and preview comments while preserving ASM membership, moderation and Aura |
 | [Mastodon](mastodon.md) | How WebFinger, live search, OAuth, local actions and withdrawals work across servers |
@@ -25,9 +25,25 @@ The shared web and mobile reader asks for direct matches first, then related sub
 
 The new-post indicator retains a visible web head until the reader accepts an update. Stream hints are backed by a quiet-period probe after 30–35 seconds. A hint alone never increments the count. A reader can exhaust a finite set of eligible items. Home continues through remaining Mastodon references and RSS pages instead of replaying old posts.
 
+## Publishers and trending
+
+Web starts a World refresh at startup and every minute when active feed preparation is enabled. The stream heartbeat shares the same in-flight guard. Each of the 32 main feeds and its sections has an independent lease, conditional headers and failure backoff. Main editions wait at least three minutes, sections ten minutes and Lobsters two hours. Longer publisher cache directives and throttling still apply. Cold requests give shared snapshots 300 ms, then allow up to 1.2 seconds for the first issue when none is available. Late publishers join later reads.
+
+Home reserves a matching lead per outlet in the bounded candidate pool. Policy, language, negative feedback, topic relevance and final ranking decide whether that lead appears. Latest remains chronological. World Trending uses independent opens, Hacker News activity or corroborated recent coverage. The [coverage scorer](../../apps/web/src/lib/world/coverage.ts) deduplicates articles and headlines, compares the most recent twelve hours against the preceding 36, rewards independent publishers and admits at most one representative per outlet per topic. Single-publisher topics need three distinct articles and at least two in the recent interval. Publisher view counters alone cannot qualify a story.
+
+Web and mobile fetch the native sidebar independently from `part=network`. Legacy `part=bluesky` readers retain their old contract. The [network topic engine](../../apps/web/src/lib/recommendations/network-trends.ts) reads validated Mastodon inventory and recent RSS editions without sending profile-specific queries to publishers. A Mastodon topic needs two authors or one post meeting the engagement floor. RSS and Mastodon link to supporting items. Each source gets a turn and repeated labels are skipped. Web applies viewer policy before rendering. The Rust scheduler continues to receive numeric ranking features only.
+
+Check `world.inventory`, `world.publisher.failure`, `world.refresh.failed` and `feed.topics.coverage` in OpenObserve. Compare publisher counts, eligible candidates, delivered source counts and impressions separately. Empty results can indicate unavailable or excluded content. A healthy worker alone does not prove coverage.
+
 ## Media while scrolling
 
 Web primes images, posters, avatars and the video player module up to 2,400 pixels ahead when the connection permits. Mobile keeps a bounded queue after the visible rows, with four concurrent requests and at most sixteen targets. Both paths use the same assets and eligibility checks as visible cards. Neither requires a lower resolution rendition. Mastodon routes expose server timing and the `asm.feed.stage.duration` histogram for image and attachment reads.
+
+## Checking feed cache pressure
+
+Compare successive INFO samples over the same interval for each role. Use the differences in keyspace hits, misses and evicted keys alongside memory, rejected connections and latency. A full disposable cache is expected to evict. Queue and state eviction require separate investigation. Avoid clearing the shared cache to benchmark an individual viewer.
+
+The coordinator compresses large public Bluesky response envelopes with gzip level one only when the encoded representation saves at least 15 percent. The decoder accepts legacy JSON and limits expansion to 512 KiB. Invalid values follow the ordinary miss path. The existing Redis expiry, target invalidation and in-flight request sharing remain in effect. Media pointers and bytes can be evicted independently. A dangling pointer triggers a budgeted refetch, a digest check and the usual safety decision.
 
 ## Update the diagrams
 

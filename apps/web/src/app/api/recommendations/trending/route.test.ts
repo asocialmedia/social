@@ -4,6 +4,10 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 
 import { interestTrendingTopics } from "@/lib/recommendations/interest-trending";
+import {
+  mastodonTopics,
+  mixNetworkTopics,
+} from "@/lib/recommendations/network-trends";
 
 const preferences = defaultNetworkPreferences();
 const context = (interests = ["anime"]) => ({
@@ -207,4 +211,46 @@ test("taxonomy descendants cannot inflate root counts and explicit aliases still
     ["anime", "2 popular posts in recent recommendations"],
     ["cosplay", "2 popular posts in recent recommendations"],
   ]);
+});
+
+test("network topics interleave distinct evidence without giving a repeated author extra votes", () => {
+  const first = {
+    ...post("one"),
+    source: "mastodon" as const,
+    url: "https://mastodon.social/@one/1",
+    upstreamCounts: { likes: 2, replies: 0, quotes: 0, reposts: 0 },
+  };
+  const next = {
+    ...first,
+    id: "two",
+    author: { ...first.author, id: "second" },
+  };
+  expect(
+    mastodonTopics([first, { ...first, id: "copy" }], context(), ["anime"])
+  ).toEqual([]);
+  const topics = mastodonTopics([first, next], context(), ["anime"]);
+  expect(topics[0]?.description).toBe("Mastodon · 2 authors");
+  expect(mastodonTopics([first, next], context(), ["cats"])).toEqual([]);
+  const social = interestTrendingTopics(
+    [post("three", "Comics", ["Comics"])],
+    context(["comics"])
+  );
+  const coverage = {
+    type: "coverage_topic" as const,
+    source: "rss" as const,
+    topic: "Film",
+    description: "RSS",
+    displayName: "Film",
+    link: "https://example.org/film",
+  };
+  const mixed = mixNetworkTopics(social, topics, [
+    { ...coverage, topic: "ANIME" },
+    coverage,
+  ]);
+  expect(mixed.map((row) => row.source)).toEqual([
+    "bluesky",
+    "mastodon",
+    "rss",
+  ]);
+  expect(mixed.at(-1)?.topic).toBe("Film");
 });

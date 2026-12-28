@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Web spaces ranked sources and keeps Latest chronological. Late or invalid worker results use local ranking.",
+      "Web rotates topic sources and scores recent RSS coverage. Latest stays chronological. Late ranks fall back locally.",
     ],
     [
       "purple",
@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Hydration and per-host budgets",
+        "Hydration and rotating public tags",
       ],
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Web checks visibility before serving",
       ],
-      ["feed", "Page assembly", "Check visibility and resume each source"],
+      ["feed", "Page assembly", "Check visibility and add eligible RSS"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],

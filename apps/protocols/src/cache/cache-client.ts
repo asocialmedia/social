@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import type { BlueskyClient } from "@asm/protocols/bluesky";
 import type Redis from "ioredis";
 
+import { decodeEnvelope, encodeEnvelope } from "./envelope";
+
 // Shared read cache for public Bluesky reads.
 // The dominant cold-feed cost is the per-author `contentVisibilityDeclaration`
 // check: one extra HTTP round trip for every author on every cold page, which
@@ -197,7 +199,7 @@ export function createCachedBlueskyClient(
     try {
       const cached = await store.get(key);
       if (cached) {
-        const entry: unknown = JSON.parse(cached);
+        const entry: unknown = JSON.parse(decodeEnvelope(cached));
         const value = isEnvelope(entry) ? options.decode(entry.value) : null;
         if (value !== null && isEnvelope(entry)) {
           // Check both the requested target and any target the value itself
@@ -232,7 +234,7 @@ export function createCachedBlueskyClient(
         try {
           await store.set(
             key,
-            JSON.stringify({ at: startedAt, value }),
+            encodeEnvelope(JSON.stringify({ at: startedAt, value })),
             "EX",
             options.ttlSeconds
           );

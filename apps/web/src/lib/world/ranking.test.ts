@@ -6,10 +6,11 @@ import {
   worldLeadSlot,
   homeSlots,
   uniqueArticles,
+  sources,
 } from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
-import { homeCandidates, rankArticles } from "./ranking";
+import { editionTrends, homeCandidates, rankArticles } from "./ranking";
 
 const now = Date.UTC(2026, 11, 27, 12);
 function article(
@@ -611,4 +612,60 @@ test("a large HN reply count alone cannot outrank sustained endorsements", () =>
       "Trending"
     ).map((story) => story.key)
   ).toEqual(["endorsed", "argument"]);
+});
+
+test("Home reserves a candidate for every matching publisher in a crowded window", () => {
+  const stories = Array.from({ length: 1000 }, (_, index) =>
+    article(String(index), ["anime"])
+  );
+  for (const source of sources) {
+    stories.push({
+      ...article(source, ["anime"], source),
+      published: now - 60_000,
+    });
+  }
+  const pool = homeCandidates(stories, context, now);
+  expect(pool).toHaveLength(512);
+  expect(new Set(pool.map((row) => row.source)).size).toBe(sources.length);
+});
+
+test("coverage needs distinct articles, ages out and reserves one example per outlet", () => {
+  const rows = [
+    article("first", ["anime"]),
+    {
+      ...article("second", ["anime"], "verge"),
+      title: "Anime studio opens in Tokyo",
+    },
+  ];
+  const coverage = editionTrends(rows, context, new Map(), now, true);
+  expect([...coverage.keys()].toSorted()).toEqual(["first", "second"]);
+  expect(
+    editionTrends(rows, context, new Map([["second", -1]]), now, true).size
+  ).toBe(0);
+  expect(
+    editionTrends(rows, context, new Map(), now + 49 * 3_600_000, true).size
+  ).toBe(0);
+  expect(
+    editionTrends(
+      [rows[0], { ...rows[1], title: rows[0].title }],
+      context,
+      new Map(),
+      now,
+      true
+    ).size
+  ).toBe(0);
+  expect(
+    rankArticles(
+      rows,
+      context,
+      {},
+      new Map(),
+      now,
+      true,
+      new Set(),
+      "Trending",
+      false,
+      coverage
+    )
+  ).toHaveLength(2);
 });

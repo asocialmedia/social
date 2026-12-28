@@ -8,7 +8,7 @@ import type { NetworkTopicScope } from "@asm/protocols/discovery";
 import type {
   TrendingAuraUser,
   TrendingFeed,
-  TrendingBlueskyTopic,
+  NetworkTopic,
   TrendingHashtag,
   TrendingItem,
   TrendingMention,
@@ -59,7 +59,7 @@ export function filterTrendingForInterests(
     let text: string;
     if (item.type === "hashtag") {
       text = item.hashtag;
-    } else if (item.type === "bluesky_topic") {
+    } else if ("topic" in item) {
       text = `${item.topic} ${item.displayName} ${item.description ?? ""}`;
     } else {
       text = `${item.displayName} ${item.username}`;
@@ -69,12 +69,7 @@ export function filterTrendingForInterests(
       (!interests.length ||
         networkInterestScore(
           text,
-          [
-            text,
-            ...(item.type === "bluesky_topic"
-              ? (item.matchedInterests ?? [])
-              : []),
-          ],
+          [text, ...("topic" in item ? (item.matchedInterests ?? []) : [])],
           interests,
           scope
         ) > 0)
@@ -95,29 +90,29 @@ export function selectTopAuraUsers(
   return topAura.slice(0, 3);
 }
 
-// Sneaks Bluesky trending topics into the trending list without disturbing
+// Interleaves network topics into the trending list without disturbing
 // the relative order of existing ASM trending items (hashtags and mentions).
-// Places up to 2 ASM items before introducing a Bluesky item, repeating until
+// Places up to 2 ASM items before introducing a network item, repeating until
 // the items limit is satisfied.
 export function weaveTrendingItems(
   asmItems: (TrendingHashtag | TrendingMention)[],
-  blueskyTopics: TrendingBlueskyTopic[],
+  networkTopics: NetworkTopic[],
   maxItems = 7
 ): TrendingItem[] {
-  if (blueskyTopics.length === 0) {
+  if (networkTopics.length === 0) {
     return asmItems.slice(0, maxItems);
   }
   if (asmItems.length === 0) {
-    return blueskyTopics.slice(0, maxItems);
+    return networkTopics.slice(0, maxItems);
   }
 
   const result: TrendingItem[] = [];
   let asmIndex = 0;
-  let bskyIndex = 0;
+  let networkIndex = 0;
 
   while (
     result.length < maxItems &&
-    (asmIndex < asmItems.length || bskyIndex < blueskyTopics.length)
+    (asmIndex < asmItems.length || networkIndex < networkTopics.length)
   ) {
     for (
       let i = 0;
@@ -130,17 +125,17 @@ export function weaveTrendingItems(
         result.push(nextAsm);
       }
     }
-    if (bskyIndex < blueskyTopics.length && result.length < maxItems) {
-      const nextBsky = blueskyTopics[bskyIndex];
-      bskyIndex += 1;
+    if (networkIndex < networkTopics.length && result.length < maxItems) {
+      const nextBsky = networkTopics[networkIndex];
+      networkIndex += 1;
       if (nextBsky) {
         result.push(nextBsky);
       }
     }
     if (asmIndex >= asmItems.length) {
-      while (bskyIndex < blueskyTopics.length && result.length < maxItems) {
-        const remainingBsky = blueskyTopics[bskyIndex];
-        bskyIndex += 1;
+      while (networkIndex < networkTopics.length && result.length < maxItems) {
+        const remainingBsky = networkTopics[networkIndex];
+        networkIndex += 1;
         if (remainingBsky) {
           result.push(remainingBsky);
         }
@@ -156,7 +151,7 @@ function sourceOf(item: TrendingItem) {
   if (item.type === "hashtag") {
     return "hashtags";
   }
-  return item.type === "mention" ? "mentions" : "bluesky";
+  return item.type === "mention" ? "mentions" : item.source;
 }
 
 export function mergeTrendingFeed(
@@ -182,7 +177,7 @@ export function mergeTrendingFeed(
     } else {
       id = item.topic;
     }
-    const key = `${item.type}:${id}`;
+    const key = `${"topic" in item ? item.source : item.type}:${id.toLowerCase()}`;
     if (seen.has(key)) {
       return false;
     }
@@ -192,8 +187,10 @@ export function mergeTrendingFeed(
   return {
     ...fresh,
     items: weaveTrendingItems(
-      items.filter((item) => item.type !== "bluesky_topic"),
-      items.filter((item) => item.type === "bluesky_topic"),
+      items.filter(
+        (item) => item.type === "mention" || item.type === "hashtag"
+      ),
+      items.filter((item) => "topic" in item),
       30
     ),
     topAura: fresh.unavailable.includes("aura")

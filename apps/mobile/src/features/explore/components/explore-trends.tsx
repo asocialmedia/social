@@ -26,7 +26,7 @@ function useTrends(part: "asm" | "bluesky", scope: string) {
     `trends:${scope}:${part}`,
     async (signal, force, previous) => {
       const response = await fetch(
-        `${getApiBaseUrl()}/api/recommendations/trending?part=${part}${force ? "&refresh=1" : ""}`,
+        `${getApiBaseUrl()}/api/recommendations/trending?part=${part === "asm" ? "asm" : "network"}${force ? "&refresh=1" : ""}`,
         { headers: withAuthHeaders({}, await authClient.getCookie()), signal }
       );
       if (!response.ok) {
@@ -45,10 +45,8 @@ export function ExploreTrends({ scope }: { scope: string }) {
   const surface = panel3d(isDark);
   const local = useTrends("asm", scope);
   const remote = useTrends("bluesky", scope);
-  const tags =
-    local.data?.items.filter((item) => item.type !== "bluesky_topic") ?? [];
-  const topics =
-    remote.data?.items.filter((item) => item.type === "bluesky_topic") ?? [];
+  const tags = local.data?.items.filter((item) => !("topic" in item)) ?? [];
+  const topics = remote.data?.items.filter((item) => "topic" in item) ?? [];
   const leaders = local.data?.topAura ?? [];
   const items = Array.from(
     { length: Math.max(tags.length, topics.length) },

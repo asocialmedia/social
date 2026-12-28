@@ -41,6 +41,10 @@ import {
   networkFeedContext,
   networkRegionalLocale,
 } from "@/lib/recommendations/network-context";
+import {
+  mixNetworkTopics,
+  networkCoverage,
+} from "@/lib/recommendations/network-trends";
 
 async function readTrendingGroup(
   terms: string[],
@@ -115,10 +119,11 @@ export async function GET(request: Request) {
   const headers = { "cache-control": "private, no-store", vary: "Cookie" };
   const query = new URL(request.url).searchParams;
   const nativeOnly = query.get("part") === "asm";
-  const blueskyOnly = query.get("part") === "bluesky";
+  const network = query.get("part") === "network";
+  const externalOnly = network || query.get("part") === "bluesky";
   const session = await getSessionFromApi();
   const rate = await consumeRateLimit({
-    bucket: blueskyOnly ? "sidebar-trending-bluesky" : "sidebar-trending",
+    bucket: externalOnly ? "sidebar-trending-bluesky" : "sidebar-trending",
     identifier: session?.user.id ?? `guest:${getClientIpFromRequest(request)}`,
     limit: session ? 30 : 10,
     windowSeconds: 60,
@@ -134,7 +139,7 @@ export async function GET(request: Request) {
   }
   const refresh = query.get("refresh") === "1";
   const loadSharedTrends = async (): Promise<TrendingFeed> => {
-    if (blueskyOnly) {
+    if (externalOnly) {
       const topics = await fetchBlueskyTrendingTopics(refresh);
       return { items: topics, topAura: [], unavailable: [] };
     }
@@ -148,6 +153,9 @@ export async function GET(request: Request) {
   const interests = context.selected.interests.length
     ? context.selected.interests
     : discoveryTopics(context.profile, [], context.topicScope);
+  const coverage = network
+    ? networkCoverage(context, interests, session?.user.id, request.signal)
+    : null;
   const topics = focusedDiscoveryTopics(context);
   const focused = interests.length > 0;
   const neighbors = nativeOnly
@@ -225,7 +233,9 @@ export async function GET(request: Request) {
                   page.items.map((post) => [post.id, post] as const)
                 )
             );
-            const candidates = [...unique.values()];
+            const candidates = [...unique.values()].filter(
+              (post) => post.source === "bluesky"
+            );
             const policy = await promotionPolicy(candidates, session?.user.id);
             return {
               items: interestTrendingTopics(
@@ -244,7 +254,10 @@ export async function GET(request: Request) {
         : Promise.resolve({ items: [], partial: false }),
     ]),
   ]);
+  const extra = await coverage;
   if (
+    !extra?.mastodon.length &&
+    !extra?.rss.length &&
     globalResult.status === "rejected" &&
     (nativeOnly || !focused || personalized.status === "rejected")
   ) {
@@ -259,7 +272,7 @@ export async function GET(request: Request) {
       : {
           items: [],
           topAura: [],
-          unavailable: blueskyOnly
+          unavailable: externalOnly
             ? (["bluesky"] as const)
             : (["hashtags", "mentions", "aura"] as const),
         };
@@ -309,13 +322,18 @@ export async function GET(request: Request) {
   return Response.json(
     {
       items: weaveTrendingItems(
-        items.filter((item) => item.type !== "bluesky_topic"),
-        networkTopics,
+        items.filter(
+          (item) => item.type === "mention" || item.type === "hashtag"
+        ),
+        extra
+          ? mixNetworkTopics(networkTopics, extra.mastodon, extra.rss)
+          : networkTopics,
         30
       ),
       topAura: data.topAura,
       unavailable: [
         ...new Set([
+          ...(extra?.unavailable ?? []),
           ...data.unavailable.filter(
             (source) => source !== "bluesky" || !hasBluesky
           ),

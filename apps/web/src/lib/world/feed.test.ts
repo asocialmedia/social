@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { createReader, sectionReader } from "./feed";
+import { createReader, readMainEditions, sectionReader } from "./feed";
 import { parseFeed } from "./parser";
-import { mixStories } from "./stories";
+import { mixStories, sources } from "./stories";
 
 const xml = `<rss><channel><item><title>First &amp; best</title>
 <link>https://example.org/story?utm_source=rss</link>
@@ -398,4 +398,89 @@ test("multi-size media:content entries pick the widest image instead of the firs
 </item></channel></rss>`
   );
   expect(story.image).toBe("https://i.guim.co.uk/img/700.jpg?width=700");
+});
+
+test("publisher requests identify the reader, negotiate feeds and retain redirect protection", async () => {
+  const calls: RequestInit[] = [];
+  const reader = createReader((_url, options) => {
+    calls.push(options);
+    return new Response(xml);
+  });
+  const [main, section, lobsters] = await Promise.all([
+    reader("bandcamp"),
+    reader("nasa", undefined, "https://science.nasa.gov/feed/"),
+    reader("lobsters"),
+  ]);
+  expect(main.refresh - main.checked).toBe(180_000);
+  expect(section.refresh - section.checked).toBe(600_000);
+  expect(lobsters.refresh - lobsters.checked).toBe(7_200_000);
+  for (const options of calls) {
+    const headers = new Headers(options.headers);
+    expect(headers.get("user-agent")).toContain("Asocialmedia/");
+    expect(headers.get("accept")).toContain("application/rss+xml");
+    expect(headers.get("accept")).toContain("application/atom+xml");
+    expect(options.redirect).toBe("error");
+  }
+});
+
+test("NASA article HTML declarations inside CDATA cannot hide an XML DTD or entity", () => {
+  const declaration =
+    '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">';
+  const issue = xml.replace("<p>Read", `${declaration}<p>Read`);
+  expect(parseFeed("nasa", issue)[0].summary).toBe("Read & enjoy");
+  expect(() => parseFeed("nasa", declaration + issue)).toThrow();
+  expect(() => parseFeed("nasa", `${issue}<!ENTITY attack "bad">`)).toThrow();
+  expect(() =>
+    parseFeed(
+      "nasa",
+      issue.replace(declaration, '<!DOCTYPE html [<!ENTITY attack "bad">]>')
+    )
+  ).toThrow();
+  expect(() => parseFeed("nasa", issue.replace("]]>", ""))).toThrow();
+});
+
+test("slow publishers cannot hold back healthy editions and finish after the response", async () => {
+  const slow = Promise.withResolvers<Response>();
+  const issue = xml.replace(
+    "<description>",
+    "<comments>https://news.ycombinator.com/item?id=42</comments><description>"
+  );
+  const read = createReader((url) =>
+    url.includes("lithub") ? slow.promise : new Response(issue)
+  );
+  const tasks: (() => Promise<void>)[] = [];
+  const snapshots = await readMainEditions(read, (task) => tasks.push(task));
+  expect(snapshots.filter((entry) => entry.stories.length)).toHaveLength(
+    sources.length - 1
+  );
+  expect(tasks).toHaveLength(1);
+  slow.resolve(new Response(issue));
+  await Promise.all(tasks.map((task) => task()));
+  const complete = await readMainEditions(read);
+  expect(complete.filter((entry) => entry.stories.length)).toHaveLength(
+    sources.length
+  );
+});
+
+test("a stale shared issue remains readable while the first revalidation is in flight", async () => {
+  const previous = await createReader(() => new Response(xml))("nasa");
+  previous.refresh = Date.now() - 100;
+  const slow = Promise.withResolvers<Response>();
+  const store = {
+    claim: () => Promise.resolve(true),
+    commit: () => Promise.resolve(true),
+    get: (key: string) =>
+      Promise.resolve(key.includes("{nasa}") ? JSON.stringify(previous) : null),
+    release: () => Promise.resolve(),
+  };
+  const read = createReader(
+    (url) => (url.includes("nasa") ? slow.promise : new Response(xml)),
+    store
+  );
+  const tasks: (() => Promise<void>)[] = [];
+  const snapshots = await readMainEditions(read, (task) => tasks.push(task));
+  expect(snapshots[sources.indexOf("nasa")].stories).toEqual(previous.stories);
+  slow.resolve(new Response(xml.replace("First", "Updated")));
+  await Promise.all(tasks.map((task) => task()));
+  expect(read.current("nasa")?.stories[0].title).toBe("Updated & best");
 });

@@ -48,6 +48,18 @@ export interface TrendingBlueskyTopic {
   matchedInterests?: string[];
 }
 
+export interface CoverageTopic {
+  type: "coverage_topic";
+  source: "mastodon" | "rss";
+  topic: string;
+  displayName: string;
+  description: string;
+  link: string;
+  matchedInterests?: string[];
+}
+
+export type NetworkTopic = TrendingBlueskyTopic | CoverageTopic;
+
 export interface TrendingAuraUser {
   aura: number;
   avatarUrl: string | null;
@@ -60,15 +72,19 @@ export interface TrendingAuraUser {
   username: string;
 }
 
-export type TrendingItem =
-  | TrendingHashtag
-  | TrendingMention
-  | TrendingBlueskyTopic;
+export type TrendingItem = TrendingHashtag | TrendingMention | NetworkTopic;
 
 export interface TrendingFeed {
   items: TrendingItem[];
   topAura: TrendingAuraUser[];
-  unavailable: ("hashtags" | "mentions" | "bluesky" | "aura")[];
+  unavailable: (
+    | "hashtags"
+    | "mentions"
+    | "bluesky"
+    | "aura"
+    | "mastodon"
+    | "rss"
+  )[];
 }
 
 const BLUESKY_TRENDING_KEY = "trending:bluesky:topics:v3";

@@ -16,6 +16,7 @@ import type { WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
 
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
+import { coverageScores, recentCoverage } from "./coverage";
 import { isWorldPromotion } from "./promotion";
 import { boundedStories } from "./stories";
 
@@ -231,15 +232,26 @@ export function homeCandidates(
     item.published >= notBefore && item.published <= now + 300_000;
   const eligible = (item: WorldStory) =>
     inRange(item) && !isWorldPromotion(item);
+  // Reserve each matching publisher's newest article before filling a
+  // bounded head from high-volume feeds. Ranking still owns display order.
+  const reserveOutlets = (pool: WorldStory[]) => {
+    const leads = new Map<string, WorldStory>();
+    for (const item of pool) {
+      if (!leads.has(item.source) && eligible(item)) {
+        leads.set(item.source, item);
+      }
+    }
+    return [...leads.values()];
+  };
   if (!terms.size) {
     if (sort === "Trending") {
       return items.filter(inRange);
     }
-    return boundedStories(
-      items.toSorted((a, b) => b.published - a.published),
-      limit,
-      now,
-      eligible
+    const ordered = items.toSorted((a, b) => b.published - a.published);
+    const sampled = boundedStories(ordered, limit, now, eligible);
+    return [...new Set([...reserveOutlets(ordered), ...sampled])].slice(
+      0,
+      limit
     );
   }
   const { labels, titles } = inventory(items);
@@ -262,7 +274,9 @@ export function homeCandidates(
   const samples = groups.map((group) =>
     boundedStories(group, quota, now, eligible)
   );
-  const chosen = new Set<WorldStory>();
+  const chosen = new Set<WorldStory>(
+    reserveOutlets(groups.flat().toSorted((a, b) => b.published - a.published))
+  );
   for (const lists of [samples, groups]) {
     for (let i = 0; lists.length && chosen.size < limit; i += 1) {
       for (let j = lists.length - 1; j >= 0; j -= 1) {
@@ -290,7 +304,8 @@ export function scoreArticles(
   home: boolean,
   recent: ReadonlySet<string> = new Set(),
   sort: WorldSort = "Mixed",
-  search = false
+  search = false,
+  editionCoverage?: ReadonlyMap<string, number>
 ) {
   const notBefore = homeHistoryStart(sort, now);
   const topicScope = context?.topicScope;
@@ -320,11 +335,12 @@ export function scoreArticles(
     const points = hn ? (item.points ?? 0) : 0;
     const comments = hn ? (item.comments ?? 0) : 0;
     const engagement = Math.max(opened, points + comments);
+    const coverage = editionCoverage?.get(item.key) ?? 0;
     if (
       !search &&
       sort === "Trending" &&
       (!Number.isFinite(engagement) ||
-        engagement < MIN_BLUESKY_TRENDING_ENGAGEMENT)
+        (engagement < MIN_BLUESKY_TRENDING_ENGAGEMENT && !coverage))
     ) {
       continue;
     }
@@ -386,7 +402,7 @@ export function scoreArticles(
         age
       );
       score =
-        Math.max(trendingStrength(opened, age), discussion) *
+        Math.max(trendingStrength(opened, age), discussion, coverage) *
         (1 + Math.min(2, affinity) * 0.15);
     } else {
       score =
@@ -420,6 +436,36 @@ export function scoreArticles(
       item,
     },
   }));
+}
+
+// Compute coverage from the eligible recent edition, never from a partial
+// continuation. Rebuild it on resume so withdrawals cannot sustain a trend.
+export function editionTrends(
+  stories: WorldStory[],
+  context: NetworkFeedContext | undefined,
+  votes: Map<string, number>,
+  now: number,
+  home: boolean
+) {
+  const recent = stories.filter(
+    (item) => item.published >= now - 48 * 3_600_000
+  );
+  const rows = scoreArticles(
+    recent,
+    context,
+    {},
+    votes,
+    now,
+    home,
+    new Set(),
+    "Latest"
+  );
+  return coverageScores(
+    recentCoverage(
+      rows.map(({ post }) => post.item),
+      now
+    )
+  );
 }
 
 export const articleDiversity = (home: boolean) => ({

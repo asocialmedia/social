@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { redis } from "@asm/db";
 import { abortable, FEED_EVENTS_CHANNEL } from "@asm/protocols/discovery";
 
+import { getWebLogger } from "@/lib/otel";
+
 import { worldFeed } from "./feed";
 
 // Redis serializes the comparison and publication. Only a change to article
@@ -50,6 +52,10 @@ export function createWorldWatcher(run: () => Promise<unknown>) {
     next = Date.now() + 60_000;
     void run()
       .catch(() => {
+        getWebLogger()?.warn(
+          { event: "world.refresh.failed" },
+          "World refresh deferred"
+        );
         next = Date.now() + 10_000;
       })
       .finally(() => {
@@ -58,9 +64,11 @@ export function createWorldWatcher(run: () => Promise<unknown>) {
   };
 }
 
-// The existing stream heartbeat keeps feeds warm while someone is reading.
-// One worker runs per minute across replicas. Publisher TTLs and leases still apply.
+// Each process restores its own public inventory. Per-publisher leases guard
+// upstream requests. Only one process announces changes and warms images.
 export const watchWorld = createWorldWatcher(async () => {
+  const started = Date.now();
+  const feed = await worldFeed(undefined, true);
   const acquired = await abortable(
     redis.set("asm:world:watch:v1", "1", "EX", 60, "NX"),
     AbortSignal.timeout(750)
@@ -68,8 +76,29 @@ export const watchWorld = createWorldWatcher(async () => {
   if (!acquired) {
     return;
   }
-  const feed = await worldFeed(undefined, true);
-  await announceInventory(feed.stories.map((item) => item.key));
+  const changed = await announceInventory(feed.stories.map((item) => item.key));
+  getWebLogger()?.info(
+    {
+      event: "world.inventory",
+      publishers: new Set(feed.stories.map((story) => story.source)).size,
+      stories: feed.stories.length,
+      delayed: feed.delayed,
+      changed,
+      durationMs: Date.now() - started,
+    },
+    "World inventory refreshed"
+  );
   const { warmWorldThumbnails } = await import("./thumbnails");
   await warmWorldThumbnails(feed.stories);
 });
+
+// Stream heartbeats and the timer share the same local in-flight guard.
+let refreshTimer: ReturnType<typeof setInterval> | undefined;
+export function startWorldRefresh() {
+  if (refreshTimer) {
+    return;
+  }
+  watchWorld();
+  refreshTimer = setInterval(watchWorld, 60_000);
+  refreshTimer.unref();
+}

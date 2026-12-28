@@ -250,6 +250,15 @@ test("private directory, signed navigation, partial discussion and withdrawal th
     expect(safe.headers.get("cache-control")).toBe("private, no-store");
     expect(Buffer.from(await safe.arrayBuffer())).toEqual(normalized);
     expect(download).toHaveBeenCalledWith(community.icon, 0);
+    // Simulate independent eviction after the download lock expires.
+    const pointer = createHash("sha256")
+      .update(JSON.stringify([community.icon, false, false]))
+      .digest("hex");
+    await redis.del(`asm:lemmy:asset:${pointer}:lock`);
+    await cacheRedis.del(`asm:thumbnail:${reference}`);
+    const restored = await loadImage(new Request(icon));
+    expect(restored.status).toBe(200);
+    expect(download).toHaveBeenCalledTimes(2);
     await cacheRedis.set(key, "explicit", "EX", 60);
     const unsafe = await loadImage(new Request(icon));
     expect(unsafe.status).toBe(404);
@@ -263,7 +272,7 @@ test("private directory, signed navigation, partial discussion and withdrawal th
     const stale = await loadImage(new Request(icon));
     expect(stale.status).toBe(404);
     expect(await status(path)).toBe(404);
-    expect(download).toHaveBeenCalledTimes(1);
+    expect(download).toHaveBeenCalledTimes(2);
   } finally {
     await cacheRedis.del(key, `asm:thumbnail:${reference}`);
   }

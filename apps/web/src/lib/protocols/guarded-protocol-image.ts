@@ -39,7 +39,24 @@ async function load(
       : url;
   const pointer = `asm:${source}:asset:${digest(inputKey)}`;
   let reference = await cacheRedis.get(pointer);
-  if (!reference) {
+  // The disposable cache can evict bytes independently of the pointer.
+  // Treat that pair as a miss so expiry never strands a directory icon.
+  if (
+    reference &&
+    (!reference.startsWith(`${source}:`) ||
+      !/^(?:mastodon|lemmy):[a-f0-9]{64}$/u.test(reference))
+  ) {
+    return unavailable("invalid_reference");
+  }
+  let cachedBytes = reference
+    ? await cacheRedis.getBuffer(`asm:thumbnail:${reference}`)
+    : null;
+  if (
+    !reference ||
+    !cachedBytes ||
+    cachedBytes.length > 196_608 ||
+    digest(cachedBytes) !== reference.slice(source.length + 1)
+  ) {
     if (
       source === "lemmy" &&
       (await consumeSourceBudget(
@@ -91,6 +108,7 @@ return 1`,
     if (bytes.length > 196_608) {
       return unavailable("size");
     }
+    cachedBytes = bytes;
     reference = `${source}:${digest(bytes)}`;
     // Keep reusable public bytes beyond a full directory scroll. Viewer
     // checks and the safety verdict are still required on every delivery.
@@ -98,12 +116,6 @@ return 1`,
     const ttl = source === "lemmy" ? 900 : mastodonTtl;
     await cacheRedis.set(`asm:thumbnail:${reference}`, bytes, "EX", ttl + 30);
     await cacheRedis.set(pointer, reference, "EX", ttl);
-  }
-  if (
-    !reference.startsWith(`${source}:`) ||
-    !/^(?:mastodon|lemmy):[a-f0-9]{64}$/u.test(reference)
-  ) {
-    return unavailable("invalid_reference");
   }
   const input = mediaSafetyInput([reference], text?.slice(0, 8000) ?? "");
   const verdicts = await externalMediaVerdicts([input], { enqueueLimit: 1 });
@@ -124,12 +136,7 @@ return 1`,
   if (verdict !== "safe") {
     return unavailable(verdict ? "withheld" : "classification_pending");
   }
-  const bytes = await cacheRedis.getBuffer(`asm:thumbnail:${reference}`);
-  return bytes &&
-    bytes.length <= 196_608 &&
-    digest(bytes) === reference.slice(source.length + 1)
-    ? bytes
-    : unavailable("missing_or_stale_bytes");
+  return cachedBytes;
 }
 export async function guardedProtocolImage(
   source: ImageSource,
