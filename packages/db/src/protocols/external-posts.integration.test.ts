@@ -5,6 +5,7 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import prisma, { toPrismaDateTime } from "../prisma";
 import {
   externalComments,
+  savedMastodonReferences,
   externalLibrary,
   externalPostId,
   externalPostStates,
@@ -295,18 +296,24 @@ test("forged source identity and banned accounts cannot retain records", async (
   await prisma.orm.public.Users.where({ id: otherId }).updateFirst({
     banned: true,
   });
-  await expect(
-    mutateExternalPost({
-      action: "bookmark",
-      active: true,
-      post: original,
-      uri: original.id,
-      userId: otherId,
-    })
-  ).rejects.toMatchObject({ status: 403 });
-  await expect(
-    prisma.transaction((tx) => retainExternalResponse(tx, original, otherId))
-  ).rejects.toMatchObject({ status: 403 });
+  try {
+    await expect(
+      mutateExternalPost({
+        action: "bookmark",
+        active: true,
+        post: original,
+        uri: original.id,
+        userId: otherId,
+      })
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      prisma.transaction((tx) => retainExternalResponse(tx, original, otherId))
+    ).rejects.toMatchObject({ status: 403 });
+  } finally {
+    await prisma.orm.public.Users.where({ id: otherId }).updateFirst({
+      banned: false,
+    });
+  }
   expect(await findExternalPost(original.id)).toBeNull();
 });
 
@@ -364,4 +371,163 @@ test("visits, bookmarks, and idempotent retries preserve amplification time; rea
     userId,
   });
   expect(await time()).not.toBe(before);
+});
+
+const mastodonFixture = (
+  instance: "mastodon.social" | "mastodon.online"
+): ExternalPost => {
+  const actor = `https://${instance}/users/artist`;
+  const id = `${actor}/statuses/42`;
+  uris.push(id);
+  const stamp = new Date().toISOString();
+  return {
+    labels: [],
+    tags: [],
+    languages: [],
+    text: "Original",
+    segments: [{ text: "Original" }],
+    media: [],
+    upstreamCounts: { likes: 0, quotes: 0, reposts: 0, replies: 0 },
+    source: "mastodon",
+    id,
+    revision: stamp,
+    createdAt: stamp,
+    indexedAt: stamp,
+    countersObservedAt: Date.now(),
+    visibility: "public",
+    reading: { instance, accountId: "10", statusId: "42" },
+    url: `https://${instance}/@artist/42`,
+    author: {
+      id: actor,
+      source: "mastodon",
+      displayName: "Artist",
+      handle: `artist@${instance}`,
+      url: `https://${instance}/@artist`,
+      labels: [],
+      upstreamCounts: {},
+    },
+  };
+};
+
+test("scoped status 42 on two origins yields two saved references and Eddie roots across a third server", async () => {
+  const first = mastodonFixture("mastodon.social");
+  const second = mastodonFixture("mastodon.online");
+  const copy: ExternalPost = {
+    ...first,
+    reading: {
+      instance: "fosstodon.org",
+      accountId: "99",
+      statusId: "9007199254740993",
+    },
+  };
+  const bookmark = (item: ExternalPost) =>
+    mutateExternalPost({
+      action: "bookmark",
+      active: true,
+      post: item,
+      uri: item.id,
+      userId,
+    });
+  await Promise.all([first, second, copy].map(bookmark));
+  const registry = await savedMastodonReferences("mastodon.social");
+  expect(registry.refs).toContain(first.id);
+  expect(registry.refs).not.toContain(second.id);
+  const later = await savedMastodonReferences("mastodon.social", first.id);
+  expect(later.refs).not.toContain(first.id);
+  await expect(
+    savedMastodonReferences("mastodon.social", second.id)
+  ).rejects.toThrow();
+  const mixedLibrary = await externalLibrary(
+    userId,
+    "bookmarks",
+    undefined,
+    true
+  );
+  const items = mixedLibrary.items.filter((item) =>
+    item.uri.startsWith("https://")
+  );
+  expect(items.map((item) => item.uri).toSorted()).toEqual(
+    [first.id, second.id].toSorted()
+  );
+  expect(items.every((item) => item.snapshot === null)).toBe(true);
+  const legacyLibrary = await externalLibrary(userId, "bookmarks");
+  expect(
+    legacyLibrary.items.every((item) => item.uri.startsWith("at://"))
+  ).toBe(true);
+  const requestId = crypto.randomUUID();
+  const reply = (item: ExternalPost, key = requestId) =>
+    mutateExternalPost({
+      action: "comment",
+      content: "Local only",
+      requestId: key,
+      post: item,
+      uri: item.id,
+      userId,
+    });
+  await Promise.all([
+    reply(first),
+    reply(copy),
+    reply(second, crypto.randomUUID()),
+  ]);
+  const a = await externalComments(first.id);
+  const b = await externalComments(second.id);
+  expect(a.items).toHaveLength(1);
+  expect(b.items).toHaveLength(1);
+  expect(a.items[0]?.id).not.toBe(b.items[0]?.id);
+  await expect(reply(second)).rejects.toMatchObject({ status: 409 });
+  const child = {
+    action: "comment" as const,
+    content: "Nested",
+    uri: first.id,
+    post: first,
+    requestId: crypto.randomUUID(),
+    userId: otherId,
+    parentId: a.items[0]?.id,
+  };
+  await expect(
+    mutateExternalPost({ ...child, parentId: b.items[0]?.id })
+  ).rejects.toMatchObject({ status: 404 });
+  await Promise.all([mutateExternalPost(child), mutateExternalPost(child)]);
+  await expect(
+    mutateExternalPost({ ...child, parentId: undefined })
+  ).rejects.toMatchObject({ status: 409 });
+  const nested = await externalComments(first.id);
+  expect(nested.items).toHaveLength(2);
+  expect(nested.items[1]?.parentId).toBe(child.parentId);
+  const remove = {
+    action: "delete_comment" as const,
+    uri: first.id,
+    commentId: nested.items[1]?.id,
+    userId,
+  };
+  await mutateExternalPost(remove);
+  const afterUnauthorizedDelete = await externalComments(first.id);
+  expect(afterUnauthorizedDelete.items[1]?.deleted).toBe(false);
+  await mutateExternalPost({ ...remove, userId: otherId });
+  await expect(
+    mutateExternalPost({
+      ...child,
+      requestId: crypto.randomUUID(),
+      parentId: remove.commentId,
+    })
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    bookmark({ ...first, author: second.author })
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
+    bookmark({
+      ...first,
+      reading: { instance: "mastodon.social", accountId: "10", statusId: "43" },
+    })
+  ).rejects.toMatchObject({ status: 400 });
+  await refreshExternalPost(first.id, null);
+  expect(await findExternalPost(first.id)).toMatchObject({
+    source: "mastodon",
+    available: false,
+    snapshot: null,
+  });
+  const states = await externalPostStates([first.id], userId);
+  expect(states.get(first.id)).toMatchObject({ bookmarked: true, comments: 1 });
+  const remaining = await findExternalPost(second.id);
+  expect(remaining?.available).toBe(true);
 });

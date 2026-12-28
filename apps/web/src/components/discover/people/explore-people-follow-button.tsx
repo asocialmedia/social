@@ -32,16 +32,16 @@ interface PeopleFollowButtonProps {
 function getExternalFollowErrorMessage(body: unknown): string {
   if (body && typeof body === "object" && "error" in body) {
     if (body.error === "follow_limit") {
-      return "You can follow up to 100 Bluesky accounts.";
+      return "You can follow up to 100 external accounts.";
     }
     if (body.error === "author_inactive") {
-      return "This Bluesky account is no longer active.";
+      return "This external account is no longer active.";
     }
     if (body.error === "author_blocked") {
       return "You can't follow this account.";
     }
     if (body.error === "tracking_capacity") {
-      return "Bluesky following is temporarily at capacity.";
+      return "External following is temporarily at capacity.";
     }
   }
   return "Couldn't update follow. Please try again.";
@@ -73,20 +73,20 @@ export function PeopleFollowButton({
         person.source === "asm" && mutation.state.variables === person.id,
     }) > 0;
 
-  const blueskyMutationKey = [
+  const externalMutationKey = [
     "external-follow-write",
     user?.id ?? "guest",
     person.id,
   ];
-  const blueskySharedPending =
+  const externalSharedPending =
     useIsMutating({
-      mutationKey: blueskyMutationKey,
-      predicate: () => person.source === "bluesky",
+      mutationKey: externalMutationKey,
+      predicate: () => person.source !== "asm",
     }) > 0;
 
-  const blueskyMutation = useMutation({
+  const externalMutation = useMutation({
     mutationFn: async (active: boolean) => {
-      const response = await fetch("/api/protocols/bluesky/follows", {
+      const response = await fetch(`/api/protocols/${person.source}/follows`, {
         body: JSON.stringify({ active, actor: person.id }),
         headers: { "content-type": "application/json" },
         method: "POST",
@@ -98,11 +98,11 @@ export function PeopleFollowButton({
       }
       return externalFollowResponseSchema.parse(await response.json());
     },
-    mutationKey: blueskyMutationKey,
+    mutationKey: externalMutationKey,
     onSuccess: async (next) => {
       toast({
         description: next.following
-          ? "Posts from this Bluesky account can appear in Following."
+          ? "Posts from this account can appear in Following."
           : "Removed from your asocialmedia follows.",
         title: next.following ? "Following in asocialmedia" : "Unfollowed",
       });
@@ -128,10 +128,10 @@ export function PeopleFollowButton({
 
   const isPending =
     asmSharedPending ||
-    blueskySharedPending ||
+    externalSharedPending ||
     followAsmMutation.isPending ||
     unfollowAsmMutation.isPending ||
-    blueskyMutation.isPending;
+    externalMutation.isPending;
 
   const showUnfollow = isFollowing && revealUnfollow && !isPending;
   let label = "Follow";
@@ -161,17 +161,17 @@ export function PeopleFollowButton({
     const previous = { followers, isFollowing };
     const nextFollowing = !isFollowing;
     const optimisticFollowers =
-      person.source === "bluesky"
-        ? followers
-        : Math.max(0, followers + (nextFollowing ? 1 : -1));
+      person.source === "asm"
+        ? Math.max(0, followers + (nextFollowing ? 1 : -1))
+        : followers;
     onStateChange?.({
       followers: optimisticFollowers,
       isFollowing: nextFollowing,
     });
 
-    if (person.source === "bluesky") {
+    if (person.source !== "asm") {
       try {
-        const result = await blueskyMutation.mutateAsync(nextFollowing);
+        const result = await externalMutation.mutateAsync(nextFollowing);
         onStateChange?.({
           followers: previous.followers,
           isFollowing: result.following,

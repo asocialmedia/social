@@ -10,9 +10,11 @@ import {
 import { context, metrics, propagation } from "@opentelemetry/api";
 
 import type { ProtocolLogger } from "../runtime/observability";
+import { fetchMastodon } from "./mastodon-read";
 import type { ReadWorkerNode } from "./read-worker-config";
 import {
   createGeneratorBackoff,
+  publicReadOperation,
   publicReadHeaders,
   publicReadRateLimitScope,
   publicReadTarget,
@@ -46,6 +48,7 @@ function readResourceKey(target: URL, operation: string, search: boolean) {
 const createNode = (node: ReadWorkerNode, now: () => number) => ({
   ...node,
   active: 0,
+  activeMastodon: 0,
   blocked: new Map<string, number>(),
   busy: new Map<string, number>(),
   blockedSearches: new Map<string, number>(),
@@ -130,7 +133,19 @@ export function createReadWorkerPool(options: {
     const search =
       target.pathname === "/xrpc/app.bsky.feed.searchPosts" ||
       target.pathname === "/xrpc/app.bsky.feed.searchPostsV2";
-    const operationKey = `${target.origin}${target.pathname}`;
+    const mastodon = target.pathname.startsWith("/api/v1/");
+    const operation = publicReadOperation(target);
+    const interactiveMastodon =
+      operation === "mastodon.status" ||
+      operation === "mastodon.context" ||
+      operation === "mastodon.posts" ||
+      operation === "mastodon.account" ||
+      operation === "mastodon.accountById";
+    // Keep two local reads for profiles and threads, even with all origins refreshing.
+    const localMastodonLimit = interactiveMastodon ? 8 : 6;
+    const operationKey = mastodon
+      ? `${target.origin}/${operation}`
+      : `${target.origin}${target.pathname}`;
     const resource = readResourceKey(target, operationKey, search);
     const rateLimitScope = publicReadRateLimitScope(target);
     let pauseMs = 1000;
@@ -142,8 +157,13 @@ export function createReadWorkerPool(options: {
     }[] = [];
     const reportFailures = (recovered: boolean) => {
       for (const failure of attemptFailures) {
-        const { node, operation, status, reason } = failure.fields;
-        const key = JSON.stringify([node, operation, status, reason]);
+        const {
+          node,
+          operation: failedOperation,
+          status,
+          reason,
+        } = failure.fields;
+        const key = JSON.stringify([node, failedOperation, status, reason]);
         const previous = reportedFailures.get(key);
         if (recovered || (previous && now() - previous.at < 30_000)) {
           if (!recovered && previous) {
@@ -171,6 +191,10 @@ export function createReadWorkerPool(options: {
     };
     const available = (candidate: (typeof readNodes)[number]) =>
       !attempted.has(candidate.id) &&
+      (!mastodon ||
+        (candidate.url
+          ? candidate.active < Math.max(1, (candidate.capacity ?? 8) - 2)
+          : candidate.activeMastodon < localMastodonLimit)) &&
       candidate.active < (candidate.url ? (candidate.capacity ?? 8) : 256) &&
       candidate.generatorBackoff.remaining(target) === 0 &&
       (candidate.blocked.get(target.origin) ?? 0) <= now() &&
@@ -222,6 +246,9 @@ export function createReadWorkerPool(options: {
       next = (readNodes.indexOf(node) + 1) % readNodes.length;
       attempted.add(node.id);
       node.active += 1;
+      if (mastodon) {
+        node.activeMastodon += 1;
+      }
       if (node.operationFailures.has(operationKey)) {
         node.recovering.add(operationKey);
       }
@@ -235,22 +262,27 @@ export function createReadWorkerPool(options: {
       ]);
       const attributes = {
         node: node.id,
-        operation: target.pathname.slice(6),
+        operation,
         upstream: target.hostname,
       };
       try {
-        const headers = publicReadHeaders(init.headers);
+        const headers = publicReadHeaders(mastodon ? undefined : init.headers);
         let url = raw;
         if (node.url) {
           url = `${node.url}/v1/worker/read?${new URLSearchParams({ url: raw })}`;
           headers.set("authorization", `Bearer ${node.token}`);
           headers.set("x-asm-worker-envelope", "1");
+          if (mastodon) {
+            headers.set("x-asm-workload", "backfill");
+          }
           propagation.inject(context.active(), headers, {
             set: (carrier, key, value) => carrier.set(key, value),
           });
         }
+        const dispatch =
+          mastodon && !node.url && !options.fetch ? fetchMastodon : fetcher;
         const response = await abortable(
-          fetcher(url, {
+          dispatch(url, {
             cache: "no-store",
             headers,
             method: "GET",
@@ -289,7 +321,7 @@ export function createReadWorkerPool(options: {
           if (upstreamStatus === 403) {
             defaultPauseMs = 300_000;
           } else if (upstreamStatus === 429) {
-            defaultPauseMs = 30_000;
+            defaultPauseMs = mastodon ? 300_000 : 30_000;
           }
           pauseMs =
             retryAfterMs(response.headers.get("retry-after"), now()) ??
@@ -365,6 +397,14 @@ export function createReadWorkerPool(options: {
           } else {
             await response.body?.cancel();
           }
+          // An origin throttle applies across all replicas, including the local fallback.
+          if (mastodon && trusted && upstreamStatus === 429 && lastFailure) {
+            for (const peer of readNodes) {
+              block(peer.rateLimited, target.origin, pauseMs);
+              block(peer.blocked, target.origin, pauseMs);
+            }
+            return lastFailure;
+          }
           const failure = {
             fields: {
               ...attributes,
@@ -431,6 +471,9 @@ export function createReadWorkerPool(options: {
         });
       } finally {
         node.active -= 1;
+        if (mastodon) {
+          node.activeMastodon -= 1;
+        }
         node.recovering.delete(operationKey);
         node.recovering.delete(resource);
         duration.record(now() - startedAt, attributes);

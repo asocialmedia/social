@@ -6,6 +6,11 @@ import type {
   SearchPostResult,
   SearchUserResult,
 } from "@asm/db";
+import {
+  externalProfilePath,
+  externalDetailPath,
+  externalProvider,
+} from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import { Card } from "@asm/ui/shadui/card";
 import {
@@ -44,6 +49,7 @@ import CommunityAvatar from "@/components/communities/card/community-avatar";
 import { ROW_HOVER_CLASS } from "@/components/home/sidebars/right/sidebar-styles";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { MastodonIcon } from "@/components/protocols/mastodon-icon";
 import { SuggestedFollowButton } from "@/components/recommendations/suggested-follow-button";
 import {
   normalizeHistoryItem,
@@ -55,7 +61,6 @@ import {
   useSearchLearning,
 } from "@/hooks/use-discovery-suggestions";
 import { useHorizontalDragScroll } from "@/hooks/use-horizontal-drag-scroll";
-import { blueskyProfilePath } from "@/lib/protocols/paths";
 import type { RecommendedAccount } from "@/lib/recommendations/suggestion-types";
 import { getPostPath } from "@/lib/seo/seo";
 import { profilePath } from "@/lib/users/profile-path";
@@ -80,7 +85,7 @@ import { useSpotlightSearch } from "./use-spotlight-search";
 export interface SpotlightResultItem {
   id: string;
   type: "user" | "post" | "community" | "history";
-  source?: "asm" | "bluesky";
+  source?: "asm" | "bluesky" | "mastodon";
   displayName: string;
   href: string;
   avatarUrl?: string | null;
@@ -105,9 +110,10 @@ interface SpotlightProps {
 }
 
 const sourceOptions = [
-  { compactLabel: "Both", label: "Both networks", value: "all" },
+  { compactLabel: "All", label: "All networks", value: "all" },
   { compactLabel: "ASM", label: "asocialmedia", value: "asm" },
   { compactLabel: "Bluesky", label: "Bluesky", value: "bluesky" },
+  { compactLabel: "Mastodon", label: "Mastodon", value: "mastodon" },
 ] as const;
 const kindOptions = [
   { label: "Everything", value: "all" },
@@ -140,7 +146,7 @@ const blueskyTheme = {
 function sourceLabel(source: SearchSource) {
   return (
     sourceOptions.find((option) => option.value === source)?.label ??
-    "Both networks"
+    "All networks"
   );
 }
 
@@ -179,6 +185,8 @@ function sourceSegmentSkin(
   }
   if (source === "bluesky") {
     return "segment-3d-bluesky";
+  } else if (source === "mastodon") {
+    return "segment-3d-on-brand";
   }
   return blue ? "segment-3d-on-brand" : "segment-3d";
 }
@@ -266,9 +274,9 @@ function resultItems(
     ...(external?.profiles ?? []).map((author): SpotlightResultItem => ({
       avatarUrl: author.avatarUrl,
       displayName: author.displayName || author.handle,
-      href: blueskyProfilePath(author.id),
-      id: `bluesky-user-${author.id}`,
-      source: "bluesky",
+      href: externalProfilePath(author.id),
+      id: `${externalProvider(author.id)}-user-${author.id}`,
+      source: externalProvider(author.id),
       subtitle: `@${author.handle}`,
       type: "user",
     })),
@@ -276,9 +284,9 @@ function resultItems(
     ...(external?.posts ?? []).map((post): SpotlightResultItem => ({
       avatarUrl: post.author.avatarUrl,
       displayName: post.text || "Media post",
-      href: `/network/bluesky?uri=${encodeURIComponent(post.id)}`,
-      id: `bluesky-post-${post.id}`,
-      source: "bluesky",
+      href: externalDetailPath(post.id),
+      id: `${externalProvider(post.id)}-post-${post.id}`,
+      source: externalProvider(post.id),
       subtitle: `@${post.author.handle}`,
       type: "post",
     })),
@@ -296,16 +304,22 @@ function resultItems(
 }
 
 function getDialogSubtitle(source: SearchSource) {
+  if (source === "mastodon") {
+    return "Public profiles and posts from the Fediverse";
+  }
   if (source === "bluesky") {
     return "Profiles and posts from the public network";
   }
   if (source === "asm") {
     return "People, posts, and communities on asocialmedia";
   }
-  return "asocialmedia and Bluesky in one place";
+  return "asocialmedia, Bluesky and Mastodon in one place";
 }
 
 function getDialogTitle(source: SearchSource, isBlue: boolean) {
+  if (source === "mastodon") {
+    return "Search Mastodon";
+  }
   if (isBlue) {
     return "Search Bluesky";
   }
@@ -316,6 +330,9 @@ function getDialogTitle(source: SearchSource, isBlue: boolean) {
 }
 
 function getSearchPlaceholder(source: SearchSource, isBlue: boolean) {
+  if (source === "mastodon") {
+    return "Search Mastodon accounts and posts";
+  }
   if (isBlue) {
     return "Search Bluesky accounts and posts";
   }
@@ -360,7 +377,7 @@ export default function Spotlight({
     network.scope
   );
   const trimmed = query.trim();
-  const blue = source === "bluesky";
+  const blue = source === "bluesky" || source === "mastodon";
   const includesBluesky = source !== "asm" && kind !== "community";
   const native = blue ? undefined : search.asm.data;
   const external = includesBluesky ? search.bluesky.data : undefined;
@@ -380,7 +397,7 @@ export default function Spotlight({
       ? [{ error: search.asm.error, label: "asocialmedia" }]
       : []),
     ...(includesBluesky && search.bluesky.error
-      ? [{ error: search.bluesky.error, label: "Bluesky" }]
+      ? [{ error: search.bluesky.error, label: "External search" }]
       : []),
   ];
 
@@ -428,7 +445,7 @@ export default function Spotlight({
     collect(
       results.flatMap((item) => {
         const target = toTarget(item);
-        return target ? [target] : [];
+        return target && target.source !== "mastodon" ? [target] : [];
       }),
       trimmed
     );
@@ -586,7 +603,7 @@ export default function Spotlight({
       return;
     }
     const target = toTarget(item);
-    if (target) {
+    if (target && target.source !== "mastodon") {
       recent.rememberResult(target, trimmed);
     }
     if (user && item.source) {
@@ -615,7 +632,7 @@ export default function Spotlight({
     if (item.localHistoryKey) {
       recent.remove(item.localHistoryKey);
     }
-    if (user && item.source !== "bluesky") {
+    if (user && item.source !== "bluesky" && item.source !== "mastodon") {
       const serverEntry = saved.history.find((raw) => {
         const entry = normalizeHistoryItem(raw);
         return (
@@ -670,7 +687,7 @@ export default function Spotlight({
     const next = sourceOptions.find((option) => option.value === value)?.value;
     if (next) {
       setSource(next);
-      if (next === "bluesky" && kind === "community") {
+      if ((next === "bluesky" || next === "mastodon") && kind === "community") {
         setKind("all");
       }
       setActiveIndex(-1);
@@ -696,7 +713,8 @@ export default function Spotlight({
         showCloseButton={false}
         className={cn(
           "top-[min(6vh,3.5rem)] flex max-h-[88dvh] max-w-4xl translate-y-0 flex-col gap-0 overflow-hidden p-0 lg:max-w-5xl",
-          blue && "bluesky-3d-surface border-white/60"
+          source === "mastodon" && "mastodon-3d-surface border-white/60",
+          source === "bluesky" && "bluesky-3d-surface border-white/60"
         )}
         data-search-source={source}
         style={blue ? blueskyTheme : undefined}
@@ -706,8 +724,8 @@ export default function Spotlight({
         }}
       >
         <DialogDescription className="sr-only">
-          Find accounts, posts, and communities across asocialmedia and Bluesky.
-          Your recent searches and interests shape your suggestions.
+          Find accounts, posts, and communities across asocialmedia, Bluesky and
+          Mastodon. Your recent searches and interests shape your suggestions.
         </DialogDescription>
         <div className="shrink-0 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <div className="mb-3 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
@@ -761,12 +779,15 @@ export default function Spotlight({
                           width={14}
                         />
                       ) : null}
+                      {option.value === "mastodon" ? (
+                        <MastodonIcon reversed={blue && !active} />
+                      ) : null}
                       {option.value === "bluesky" ? (
                         <BlueskyIcon className="size-3.5" tooltip={false} />
                       ) : null}
                       <span className="sm:hidden">{option.compactLabel}</span>
                       <span className="hidden sm:inline">
-                        {option.value === "all" ? "Both" : option.label}
+                        {option.value === "all" ? "All" : option.label}
                       </span>
                     </button>
                   );
@@ -808,7 +829,10 @@ export default function Spotlight({
                     sideOffset={8}
                     className={cn(
                       "z-80 w-60 max-w-[calc(100vw-2rem)] p-2.5",
-                      blue && "bluesky-3d-surface border-white/60"
+                      source === "mastodon" &&
+                        "mastodon-3d-surface border-white/60",
+                      source === "bluesky" &&
+                        "bluesky-3d-surface border-white/60"
                     )}
                     style={blue ? blueskyTheme : undefined}
                     onCloseAutoFocus={(event) => {
@@ -1386,6 +1410,7 @@ function SuggestedAccountCard({
           <span className="line-clamp-1 text-[13px] leading-4 font-semibold [overflow-wrap:anywhere]">
             {item.displayName}
           </span>
+          {item.source === "mastodon" ? <MastodonIcon /> : null}
           {item.source === "bluesky" ? (
             <BlueskyIcon
               tooltip={false}
@@ -1575,6 +1600,7 @@ function SearchRow({
             >
               {item.displayName}
             </span>
+            {item.source === "mastodon" ? <MastodonIcon /> : null}
             {item.source === "bluesky" ? (
               <BlueskyIcon
                 tooltip={false}

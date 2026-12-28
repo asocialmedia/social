@@ -1,10 +1,10 @@
 import {
   isFeedPromotion,
   matchesAvoidedTopic,
-  networkPostRecommended,
+  explorePostVisible,
 } from "@asm/protocols/discovery";
 import type { RecommendedAccount } from "@asm/protocols/discovery";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, useRecyclingState } from "@shopify/flash-list";
 import type { FlashListRef, ViewToken } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -57,8 +57,10 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
+import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { FeedPager } from "@/features/feed/components/feed-pager";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { NewContentPill } from "@/features/feed/components/new-content-pill";
 import type { PillAuthor } from "@/features/feed/components/new-content-pill";
 import { FeedMediaScope } from "@/features/feed/components/post-media";
@@ -73,6 +75,7 @@ import {
   setFeedMediaActive,
   setVisiblePostIds,
 } from "@/features/feed/lib/visible-posts";
+import { useExternalExclusions } from "@/features/feed/state/feed-source-store";
 import {
   EXPLORE_TABS,
   resolveExploreTab,
@@ -130,7 +133,10 @@ import {
   exploreDisplayStatus,
   peopleDiscoveryStatus,
 } from "../lib/explore-display-status";
-import { interleaveExploreStream } from "../lib/explore-interleave";
+import {
+  interleaveExploreStream,
+  exploreItemSpan,
+} from "../lib/explore-interleave";
 import { exploreFeedTabs, explorePageIndex } from "../lib/explore-navigation";
 import { ExploreBadge } from "./explore-badge";
 import { ExploreFeedControls } from "./explore-feed-controls";
@@ -409,16 +415,21 @@ const ExploreTabContent = memo(
     }, [search]);
     const remoteSearch = useNetworkSearch(
       deferredSearch,
-      "bluesky",
+      "all",
       activeTab === "people" ? "user" : "post",
-      isActive
+      isActive,
+      true
     );
     const remote = useBlueskyFeed(
       activeTab === "for-you" ? "personalized" : "trending",
       enabled && isActive && !deferredSearch && activeTab !== "people",
       viewerId,
       false,
-      { content: activeTab === "gusts" ? "video" : "all", surface: "explore" }
+      {
+        mixed: true,
+        content: activeTab === "gusts" ? "video" : "all",
+        surface: "explore",
+      }
     );
     const remoteClips = useBlueskyFeed(
       "trending",
@@ -429,7 +440,7 @@ const ExploreTabContent = memo(
         activeTab !== "people",
       viewerId,
       false,
-      { content: "video", surface: "explore" }
+      { content: "video", surface: "explore", mixed: true }
     );
     // Web's useDiscoverySuggestions feeds the account cards in the stream,
     // for guests too, and it is the
@@ -499,23 +510,18 @@ const ExploreTabContent = memo(
       (post: FeedPost) =>
         network.ready &&
         (Boolean(deferredSearch) || !isFeedPromotion(post)) &&
-        !exposures.has(post.id) &&
-        networkPostRecommended(
-          post,
-          network.settings.preferences,
-          network.settings.topicScope
-        ),
-      [
-        network.ready,
-        network.settings.preferences,
-        network.settings.topicScope,
-        exposures,
-        deferredSearch,
-      ]
+        explorePostVisible(post, network.settings, exposures, deferredSearch),
+      [network.ready, network.settings, exposures, deferredSearch]
     );
+    const excluded = useExternalExclusions(viewerId ?? "guest");
     const externalPosts = (
       deferredSearch ? remoteSearch.bluesky.posts : remote.posts
     )
+      .filter(
+        (post) =>
+          !excluded.has(`post:${post.id}`) &&
+          !excluded.has(`author:${post.author.id}`)
+      )
       .map(externalPostView)
       .map((post) =>
         activeTab === "gusts" ? { ...post, isGust: true } : post
@@ -971,6 +977,9 @@ const ExploreTabContent = memo(
           );
         }
         if (item.kind === "post") {
+          if (item.post.external) {
+            return <BlueskyPostCard post={item.post.external} />;
+          }
           return (
             <ExplorePostCard
               onPress={() =>
@@ -1053,12 +1062,12 @@ const ExploreTabContent = memo(
           <View className="gap-2 p-3">
             <Text style={{ color: theme.dividerText }}>
               {activeTab === "people"
-                ? "Bluesky search is temporarily unavailable."
-                : "Bluesky is temporarily unavailable. Available results are shown."}
+                ? "Network search is temporarily unavailable."
+                : "Some networks are unavailable. Showing available results."}
             </Text>
             <SettingsButton
               tone="gray"
-              label="Retry Bluesky"
+              label="Retry networks"
               onPress={() => {
                 void remote.refresh();
                 remoteSearch.retry();
@@ -1290,6 +1299,13 @@ const ExploreTabContent = memo(
                 data={empty ? [] : items}
                 masonry={activeTab !== "people"}
                 numColumns={activeTab === "people" ? 1 : 2}
+                overrideItemLayout={(layout, item, _index, columns) => {
+                  layout.span = exploreItemSpan(
+                    item,
+                    activeTab === "gusts",
+                    columns
+                  );
+                }}
                 optimizeItemArrangement={false}
                 getItemType={itemType}
                 keyExtractor={itemKey}
@@ -1359,7 +1375,10 @@ function ExploreGustTile({
   post: FeedPost;
 }) {
   const { isDark, theme } = useAppTheme();
-  const [posterReady, setPosterReady] = useState(false);
+  const [posterReady, setPosterReady] = useRecyclingState(false, [
+    post.id,
+    post.external?.revision,
+  ]);
   const media = post.attachments?.find(
     (attachment) => attachment.type === "VIDEO"
   );
@@ -1396,7 +1415,9 @@ function ExploreGustTile({
         <>
           {!posterReady && <LoadingGustTile overlay />}
           <Image
-            cachePolicy="memory-disk"
+            cachePolicy={
+              post.external?.source === "mastodon" ? "none" : "memory-disk"
+            }
             contentFit="cover"
             source={{ uri: imageUrl }}
             style={styles.gustImage}
@@ -1435,7 +1456,12 @@ function ExploreGustTile({
         ) : null}
         <View style={styles.gustMetrics}>
           {post.external ? (
-            <Text style={styles.gustMetricText}>Bluesky</Text>
+            <View style={styles.gustMetric}>
+              <ExternalSourceIcon source={post.external.source} reversed />
+              <Text style={styles.gustMetricText}>
+                {post.external.source === "mastodon" ? "Mastodon" : "Bluesky"}
+              </Text>
+            </View>
           ) : (
             <View style={styles.gustMetric}>
               <Eye color="rgba(255,255,255,0.7)" size={12} />

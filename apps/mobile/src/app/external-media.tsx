@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -16,6 +16,7 @@ import {
 import { readExternalDetail } from "@/features/feed/lib/external-interactions";
 import { getExternalPostView } from "@/features/feed/lib/external-post-view";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
+import { useExternalRevalidation } from "@/features/feed/state/use-external-revalidation";
 import { PostMediaScreen } from "@/features/post/components/post-media-screen";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useConnectivity } from "@/lib/network/connectivity";
@@ -32,7 +33,12 @@ export default function ExternalMediaRoute() {
   const [attempt, setAttempt] = useState(0);
   return (
     <ExternalMedia
-      key={JSON.stringify([uri, viewer, attempt])}
+      key={JSON.stringify([
+        uri,
+        viewer,
+        attempt,
+        uri.startsWith("https://") && offline,
+      ])}
       viewer={viewer}
       uri={uri}
       index={Number(index)}
@@ -91,6 +97,33 @@ function ExternalMedia({
     })();
     return () => controller.abort();
   }, [uri, viewer, offline, post, missing]);
+  const revision = post?.external?.revision;
+  const recheck = useCallback(
+    async (signal: AbortSignal) => {
+      let allowed = false;
+      try {
+        const { post: current } = await readExternalDetail(uri, signal);
+        allowed = Boolean(
+          current &&
+          current.id === uri &&
+          current.revision === revision &&
+          current.media.length
+        );
+      } catch {
+        // Loaded media must be removed when its current visibility is unknown.
+      }
+      if (!signal.aborted && !allowed) {
+        forgetExternalPost(uri, viewer);
+        setPost(undefined);
+        setFailure("missing");
+      }
+    },
+    [uri, viewer, revision]
+  );
+  useExternalRevalidation(
+    !offline && post?.external?.source === "mastodon",
+    recheck
+  );
   if (post) {
     return (
       <PostMediaScreen

@@ -459,7 +459,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             incoming,
             [
               threadGroups.map((group) => `asm:${group.id}`),
-              externalPosts.map((post) => `bluesky:${post.id}`),
+              externalPosts.map((post) => `${post.source}:${post.id}`),
             ],
             sortBy === "server" && source === "all"
               ? (item) => item.kind
@@ -493,12 +493,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
         worldStories,
         (entry) => entry.id,
         (entry) =>
-          entry.kind === "bluesky"
-            ? [
+          entry.kind === "asm"
+            ? entry.value.posts.flatMap((post) => articleLinks(post.content))
+            : [
                 ...articleLinks(entry.value.text),
                 entry.value.externalLink?.url ?? "",
-              ]
-            : entry.value.posts.flatMap((post) => articleLinks(post.content)),
+              ],
         () => true,
         sortBy === "newest" ? (entry) => entry.createdAt : undefined
       ),
@@ -558,7 +558,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
               : `Show ${updates.count} more updates`}
           </button>
         ) : null;
-        if (entry.kind === "bluesky") {
+        if (entry.kind !== "asm") {
           return (
             <div
               className="flex flex-col [contain-intrinsic-block-size:auto_400px] [content-visibility:auto]"

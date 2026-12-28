@@ -170,6 +170,8 @@ test("batch decisions are revision-specific, stable across attachment ordering a
 });
 
 test("public story batches coalesce revisions and recover from an expired lease", async () => {
+  // The full runner shares disposable Redis with earlier World feed fixtures.
+  await cacheRedis.del("promotion:v2:world");
   const story = {
     id: `world:${crypto.randomUUID()}`,
     userId: "world:news",

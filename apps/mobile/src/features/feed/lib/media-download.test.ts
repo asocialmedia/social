@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
+import { imageCachePolicy } from "@/lib/cache/image-cache";
+
 import {
   DownloadRateLimitedError,
   isRateLimitedDownload,
   mediaDownloadDescriptor,
 } from "./media-download";
 import { mediaPreviewLayout } from "./media-preview-layout";
+import { mediaGridImageUrl, mediaImageUrl } from "./media-url";
 
 describe("original media actions", () => {
   test("GIF save and share preserve animation instead of downloading a WebP preview", () => {
@@ -126,4 +129,14 @@ test("unbound remote media never receives authenticated downloads", () => {
       type: "IMAGE",
     })
   ).toThrow();
+});
+
+test("Android displays Mastodon images through the app without a persistent cache", () => {
+  const id =
+    "/api/protocols/mastodon/attachment?uri=fixture&revision=edit&index=0";
+  const media = { id, type: "IMAGE" as const };
+  const base = "https://social.test";
+  expect(mediaImageUrl(base, media)).toBe(base + id);
+  expect(mediaGridImageUrl(base, media)).toBe(base + id);
+  expect(imageCachePolicy(base + id)).toBe("none");
 });

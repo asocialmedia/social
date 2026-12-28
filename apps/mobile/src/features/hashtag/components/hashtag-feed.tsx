@@ -193,9 +193,9 @@ export function HashtagFeed({ tag }: { tag: string }) {
       let autoplay: string | null = null;
       for (const token of orderByIndex(viewableItems)) {
         const post =
-          token.item.kind === "bluesky"
-            ? externalPostView(token.item.value)
-            : nativePostForRow(token.item);
+          token.item.kind === "asm"
+            ? nativePostForRow(token.item)
+            : externalPostView(token.item.value);
         if (post) {
           ids.add(post.id);
           if (!autoplay && hasVideoAttachment(post)) {
@@ -226,12 +226,12 @@ export function HashtagFeed({ tag }: { tag: string }) {
   }, [loadMore, waitingForContent]);
 
   const visibleRows = rows.filter(
-    (row) => row.kind === "bluesky" || !hiddenIds.has(row.value.post.id)
+    (row) => row.kind !== "asm" || !hiddenIds.has(row.value.post.id)
   );
 
   const renderRow = useCallback(
     ({ item }: { item: TimelineRow }) => {
-      if (item.kind === "bluesky") {
+      if (item.kind !== "asm") {
         return <BlueskyPostCard post={item.value} />;
       }
       const row = item.value;

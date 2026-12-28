@@ -5,8 +5,13 @@ import { expect, test } from "bun:test";
 import { normalizePost } from "./bluesky/normalize";
 import { postViewSchema } from "./bluesky/schemas";
 import {
+  authorFeedDisplay,
+  defaultNetworkPreferences,
+  explorePostVisible,
   discoveryPageSchema,
   mixFeedItems,
+  readDiscoveryPage,
+  externalSelection,
   externalFeedbackSchema,
   externalFeedbackKey,
   filterExternalRecommendations,
@@ -15,6 +20,56 @@ import {
 import { postFixture } from "./testing/fixtures";
 
 const external = normalizePost(postViewSchema.parse(postFixture));
+
+test("Explore search revisits seen posts while enforcing moderation and avoided topics", () => {
+  const preferences = defaultNetworkPreferences();
+  const settings = { preferences };
+  const id = "https://mastodon.social/users/reader/statuses/42";
+  const post = {
+    id,
+    external: {
+      ...external,
+      id,
+      source: "mastodon" as const,
+      text: "Software compiler benchmark",
+      media: [],
+      labels: [],
+      author: {
+        ...external.author,
+        labels: [],
+        source: "mastodon" as const,
+        id: "https://mastodon.social/users/reader",
+        handle: "reader@mastodon.social",
+        url: "https://mastodon.social/@reader",
+      },
+    },
+  };
+  const seen = new Set([id]);
+  expect(explorePostVisible(post, settings, seen, "")).toBe(false);
+  expect(explorePostVisible(post, settings, seen, "  ")).toBe(false);
+  preferences.profiles = [
+    {
+      id: preferences.activeProfileId,
+      name: "Garden",
+      interests: ["gardening"],
+    },
+  ];
+  expect(explorePostVisible(post, settings, new Set(), "")).toBe(false);
+  expect(explorePostVisible(post, settings, seen, "compiler")).toBe(true);
+  expect(
+    explorePostVisible({ ...post, moderated: true }, settings, seen, "compiler")
+  ).toBe(false);
+  expect(
+    explorePostVisible(
+      { ...post, explicitContent: true },
+      settings,
+      seen,
+      "compiler"
+    )
+  ).toBe(false);
+  preferences.avoidedTopics = ["software"];
+  expect(explorePostVisible(post, settings, seen, "compiler")).toBe(false);
+});
 
 test("responding keeps the canonical external parent and original author preview", () => {
   const target = externalReplyTarget(external);
@@ -187,4 +242,75 @@ test("stale upstream posts also yield to fresh native posts without being lost",
     { ...options, latest: false }
   );
   expect(rows.map((row) => row.kind)).toEqual(["asm", "asm", "bluesky"]);
+});
+
+test.each(["posts", "replies", "media"] as const)(
+  "web and native %s tabs choose a single state on empty pages, retries and completion",
+  (tab) => {
+    const empty = { count: 0, tab, loading: false, failed: false, more: false };
+    expect(authorFeedDisplay(empty)).toMatchObject({
+      kind: "empty",
+      action: null,
+    });
+    expect(authorFeedDisplay({ ...empty, more: true })).toMatchObject({
+      kind: "empty",
+      action: `Check older ${tab}`,
+    });
+    for (const count of [0, 2]) {
+      const page = { ...empty, count, more: true };
+      expect(
+        authorFeedDisplay({ ...page, failed: true, loading: true }).kind
+      ).toBe("error");
+      expect(authorFeedDisplay({ ...page, failed: true }).kind).toBe("error");
+      expect(authorFeedDisplay({ ...page, loading: true }).kind).toBe(
+        "loading"
+      );
+    }
+    expect(authorFeedDisplay({ ...empty, count: 1, more: true }).kind).toBe(
+      "more"
+    );
+    expect(authorFeedDisplay({ ...empty, count: 1 }).kind).toBe("done");
+  }
+);
+
+test("All networks includes both external sources and each network can be read alone", () => {
+  const federated = {
+    ...external,
+    id: "https://mastodon.social/users/reader/statuses/42",
+    source: "mastodon" as const,
+  };
+  const native = [{ id: "local", createdAt: external.createdAt }];
+  const rows = [external, federated];
+  expect(externalSelection("all")).toBe(true);
+  expect(mixFeedItems(native, rows, options).map((item) => item.kind)).toEqual([
+    "asm",
+    "bluesky",
+    "mastodon",
+  ]);
+  for (const source of ["asm", "bluesky", "mastodon"] as const) {
+    expect(
+      mixFeedItems(native, rows, { ...options, source }).map(
+        (item) => item.kind
+      )
+    ).toEqual([source]);
+  }
+});
+
+test("A Mastodon selection sends capabilities and rejects AT results from older servers", async () => {
+  const page = await readDiscoveryPage({
+    mastodonOnly: true,
+    cursor: null,
+    mode: "latest",
+    signal: new AbortController().signal,
+    fetch(url) {
+      const query = new URL(url, "https://example.org").searchParams;
+      expect(query.get("source")).toBe("mastodon");
+      expect(query.get("mixed")).toBe("1");
+      expect(query.get("federated")).toBe("1");
+      return Promise.resolve(
+        Response.json({ items: [external], cursor: null, partial: false })
+      );
+    },
+  });
+  expect(page.items).toEqual([]);
 });

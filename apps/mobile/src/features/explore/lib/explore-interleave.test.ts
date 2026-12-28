@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { interleaveExploreStream } from "./explore-interleave";
+import { interleaveExploreStream, exploreItemSpan } from "./explore-interleave";
+
+test("external feed cards span the row and recycled Gusts and people stay in one cell", () => {
+  for (const source of ["mastodon", "bluesky"]) {
+    const item = { kind: "post" as const, post: { external: { source } } };
+    expect(exploreItemSpan(item, false, 2)).toBe(2);
+    expect(exploreItemSpan(item, true, 2)).toBe(1);
+  }
+  expect(exploreItemSpan({ kind: "post", post: {} }, false, 2)).toBe(1);
+  expect(exploreItemSpan({ kind: "user", user: {} }, false, 2)).toBe(1);
+});
 
 function kinds(items: { kind: string }[]): string {
   return items.map((item) => item.kind[0]).join("");

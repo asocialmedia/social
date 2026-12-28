@@ -43,7 +43,11 @@ export function ExternalPostActions({
       <CountButton
         count={externalCommentCount(post, interaction.state.comments)}
         icon={<MessageSquare color={theme.dividerText} size={16} />}
-        label="Comments and Bluesky replies"
+        label={
+          post.source === "mastodon"
+            ? "ASM Eddies and Mastodon replies"
+            : "Comments and Bluesky replies"
+        }
         onPress={onDiscussion}
       />
       <CountButton

@@ -10,6 +10,57 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Run following feed tests with bun run test --integration.");
 }
 
+const mastodonActor = "https://mastodon.social/users/team";
+const requests: string[] = [];
+let withdrawn = "";
+function mastodonStatus(second: number) {
+  const time = new Date(Date.UTC(2026, 9, 17, 0, 0, second)).toISOString();
+  const base = post(mastodonActor, second);
+  return {
+    ...base,
+    source: "mastodon" as const,
+    id: `${mastodonActor}/statuses/${second}`,
+    url: `https://mastodon.social/@team/${second}`,
+    revision: time,
+    indexedAt: time,
+    countersObservedAt: Date.now(),
+    reading: {
+      instance: "mastodon.social" as const,
+      accountId: "12",
+      statusId: String(second),
+    },
+    text: "Mastodon content must stay out of Redis continuations",
+    author: {
+      ...base.author,
+      source: "mastodon" as const,
+      handle: "team@mastodon.social",
+      displayName: "Team",
+      url: "https://mastodon.social/@team",
+    },
+  };
+}
+mock.module("./mastodon-service", () => ({
+  readMastodonResource: ({
+    actor,
+    cursor,
+  }: {
+    actor: string;
+    cursor?: string;
+  }) => {
+    if (actor !== mastodonActor) {
+      throw new Error("Unexpected actor");
+    }
+    requests.push(cursor ?? "head");
+    const before = Number(cursor ?? "41");
+    const items = Array.from({ length: Math.min(20, before - 1) }, (_, index) =>
+      mastodonStatus(before - index - 1)
+    ).filter((item) => item.id !== withdrawn);
+    return Promise.resolve({
+      items,
+      cursor: before > 21 ? String(before - 20) : null,
+    });
+  },
+}));
 const authors = ["did:web:following-a.test", "did:web:following-b.test"];
 const viewers = new Set<string>();
 let unavailable = false;
@@ -44,6 +95,8 @@ async function createViewer(follows = authors) {
 }
 
 beforeEach(() => {
+  requests.length = 0;
+  withdrawn = "";
   requested.length = 0;
   unavailable = false;
 });
@@ -57,7 +110,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   await prisma.orm.public.ExternalAuthors.where((row) =>
-    row.did.in(authors)
+    row.did.in([...authors, mastodonActor])
   ).deleteAndCount();
   redis.disconnect();
   await closePrisma();
@@ -70,6 +123,7 @@ function read(
     policy?: string;
     refresh?: boolean;
     cachedOnly?: boolean;
+    federated?: boolean;
   } = {}
 ) {
   return readFollowingFeed(
@@ -80,7 +134,8 @@ function read(
     options.policy ?? "default",
     options.refresh,
     false,
-    options.cachedOnly
+    options.cachedOnly,
+    options.federated
   );
 }
 
@@ -129,6 +184,8 @@ test("refresh bypasses the cached head and a competing Redis lease blocks upstre
     "following_unavailable"
   );
   unavailable = false;
+  requests.length = 0;
+  withdrawn = "";
   requested.length = 0;
   const leaseKey = `build:${createHash("sha256").update(viewer).digest("hex")}`;
   const competingOwner = crypto.randomUUID();
@@ -153,4 +210,41 @@ test("Home's cached-only read never fans out on a cold miss", async () => {
   expect(page.items).toEqual([]);
   expect(page.partial).toBe(true);
   expect(requested).toHaveLength(0);
+});
+
+test("Following reads opted-in Mastodon authors beyond trends and rechecks the unconsumed tail after withdrawal", async () => {
+  const viewer = await createViewer([]);
+  await setExternalFollow(
+    viewer,
+    mastodonActor,
+    true,
+    mastodonStatus(1).author
+  );
+  const legacy = await read(viewer);
+  expect(legacy.items).toHaveLength(0);
+  expect(requests).toHaveLength(0);
+  const first = await read(viewer, { federated: true });
+  expect(first.items).toHaveLength(25);
+  expect(first.items.at(-1)?.id).toBe(mastodonStatus(16).id);
+  expect(requests).toEqual(["head", "21"]);
+  expect(requested).toHaveLength(0);
+  const owner = createHash("sha256").update(viewer).digest("hex");
+  const continuation = await followingStore.get(
+    `asm:protocols:following:${owner}:${first.cursor}`
+  );
+  expect(continuation).toBeString();
+  expect(continuation).not.toContain("Mastodon content");
+  await expect(read(viewer, { cursor: first.cursor })).rejects.toThrow(
+    "expired_cursor"
+  );
+  withdrawn = mastodonStatus(15).id;
+  const next = await read(viewer, { federated: true, cursor: first.cursor });
+  expect(requests.at(-1)).toBe("16");
+  expect(next.items).toHaveLength(14);
+  expect(next.items[0]?.id).toBe(mastodonStatus(14).id);
+  expect(next.cursor).toBeNull();
+  await setExternalFollow(viewer, mastodonActor, false);
+  await expect(
+    read(viewer, { federated: true, cursor: first.cursor })
+  ).rejects.toThrow("expired_cursor");
 });

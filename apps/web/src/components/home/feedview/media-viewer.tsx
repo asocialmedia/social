@@ -49,13 +49,13 @@ import PostMoreButton from "@/components/posts/actions/post-more-button";
 import ExplicitContentGate from "@/components/posts/content/explicit-content-gate";
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { ExternalDiscussion } from "@/components/protocols/external-discussion";
 import {
   ExternalBookmarkButton,
   ExternalShareButton,
   ExternalVoteButton,
 } from "@/components/protocols/external-post-controls";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { PostMeta } from "@/components/tags/post-meta";
 import { formatFileName } from "@/lib/format-file-name";
 import { useToast } from "@/lib/gooey-toast";
@@ -91,7 +91,8 @@ import ShareButton from "./share-button";
 import { SVGViewer } from "./svg-viewer";
 
 const getMediaUrl = (mediaId: string, download = false) =>
-  mediaId.startsWith("https://")
+  mediaId.startsWith("https://") ||
+  mediaId.startsWith("/api/protocols/mastodon/attachment?")
     ? mediaId
     : `/api/media/${mediaId}${download ? "?download=true" : ""}`;
 
@@ -1039,7 +1040,7 @@ const MediaViewer = ({
                         "Anonymous"}
                     </Link>
                     {post.external ? (
-                      <BlueskyIcon />
+                      <ExternalSourceIcon source={post.external?.source} />
                     ) : (
                       <UserBadge
                         badge={post.user?.badge}
@@ -1068,6 +1069,7 @@ const MediaViewer = ({
             {post?.content ? (
               <div className="pointer-events-auto mt-2.5">
                 <PostLinkedContent
+                  source={post.external?.source}
                   sourceSegments={post.external?.segments}
                   className="text-[15px] text-white/90"
                   content={post.content}
@@ -1550,7 +1552,7 @@ const MediaViewer = ({
                         "Anonymous"}
                     </Link>
                     {post.external ? (
-                      <BlueskyIcon />
+                      <ExternalSourceIcon source={post.external?.source} />
                     ) : (
                       <UserBadge
                         badge={post.user?.badge}
@@ -1582,6 +1584,7 @@ const MediaViewer = ({
 
               <div className="mt-2.5">
                 <PostLinkedContent
+                  source={post.external?.source}
                   sourceSegments={post.external?.segments}
                   content={post.content}
                 />

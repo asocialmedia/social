@@ -19,6 +19,7 @@ import {
   isNewJoinerDate,
   matchesAvoidedTopic,
   NEW_JOINER_MS,
+  externalProfilePath,
 } from "@asm/protocols/discovery";
 import type {
   ExplorePeopleCursor,
@@ -27,7 +28,9 @@ import type {
   ExplorePerson,
 } from "@asm/protocols/discovery";
 
-import { blueskyProfilePath } from "@/lib/protocols/paths";
+import { readExternalFeedback } from "@/lib/protocols/feedback";
+import { eligibleMastodonInventory } from "@/lib/protocols/mastodon-search";
+import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import {
   readBlueskyDiscovery,
   readBlueskyProfileResource,
@@ -45,7 +48,7 @@ import {
 import { profilePath } from "@/lib/users/profile-path";
 
 import { readPeoplePage } from "./explore-people-page";
-import type { AsmPageResult, BlueskyPageResult } from "./explore-people-page";
+import type { AsmPageResult, ExternalPageResult } from "./explore-people-page";
 
 const ASM_QUERY_TIMEOUT_MS = 5000;
 const BLUESKY_READ_TIMEOUT_MS = 4500;
@@ -118,7 +121,7 @@ async function batchExplicitProfileUserIds(
   );
 }
 
-async function batchBlueskyFollowState(
+async function batchExternalFollowState(
   viewerId: string,
   dids: readonly string[]
 ): Promise<Set<string>> {
@@ -165,7 +168,7 @@ function mapAsmUserToExplorePerson(
   };
 }
 
-function mapBlueskyAuthorToExplorePerson(
+function mapExternalAuthorToExplorePerson(
   author: ExternalAuthor,
   following: boolean,
   nowMs: number,
@@ -180,7 +183,7 @@ function mapBlueskyAuthorToExplorePerson(
     followers: author.upstreamCounts.followers ?? 0,
     following,
     handle: author.handle,
-    href: blueskyProfilePath(author.id),
+    href: externalProfilePath(author.id),
     id: author.id,
     isNew: isNewJoinerDate(joinedAt, nowMs),
     joinedAt,
@@ -188,7 +191,7 @@ function mapBlueskyAuthorToExplorePerson(
       ? {}
       : { posts: author.upstreamCounts.posts }),
     ...(reason ? { reason } : {}),
-    source: "bluesky",
+    source: author.source,
   };
 }
 
@@ -401,7 +404,7 @@ async function loadBlueskyPeoplePage(options: {
   showExplicit: boolean;
   signal: AbortSignal;
   viewerId: string;
-}): Promise<BlueskyPageResult> {
+}): Promise<ExternalPageResult> {
   const {
     avoidedTopics,
     followingOnly,
@@ -464,7 +467,7 @@ async function loadBlueskyPeoplePage(options: {
             ) {
               return null;
             }
-            return mapBlueskyAuthorToExplorePerson(result, true, nowMs);
+            return mapExternalAuthorToExplorePerson(result, true, nowMs);
           }
         } catch (error) {
           if (
@@ -492,7 +495,7 @@ async function loadBlueskyPeoplePage(options: {
         ) {
           return null;
         }
-        return mapBlueskyAuthorToExplorePerson(fallback, true, nowMs);
+        return mapExternalAuthorToExplorePerson(fallback, true, nowMs);
       }
     );
     const hidden = await hiddenExternalTargets(slice.map((row) => row.did));
@@ -620,12 +623,12 @@ async function loadBlueskyPeoplePage(options: {
   const nextPage = advance
     ? { cursor: upstreamCursor, suggestionsDone: true }
     : { cursor: page?.cursor, seen: selection.seen, suggestionsDone };
-  const followedDids = await batchBlueskyFollowState(
+  const followedDids = await batchExternalFollowState(
     viewerId,
     slice.map((entry) => entry.author.id)
   );
   const items = slice.map((entry) =>
-    mapBlueskyAuthorToExplorePerson(
+    mapExternalAuthorToExplorePerson(
       entry.author,
       followedDids.has(entry.author.id),
       nowMs,
@@ -636,7 +639,102 @@ async function loadBlueskyPeoplePage(options: {
   return { done, items, nextOffset: 0, nextPage, unavailable };
 }
 
+async function loadMastodonPeoplePage(options: {
+  avoidedTopics: string[];
+  followingOnly: boolean;
+  limit: number;
+  newOnly: boolean;
+  nowMs: number;
+  offset: number;
+  query: string;
+  signal: AbortSignal;
+  viewerId: string;
+}): Promise<ExternalPageResult> {
+  const { viewerId, signal, offset, limit, nowMs } = options;
+  const terms = options.query
+    .trim()
+    .toLowerCase()
+    .replace(/^@/u, "")
+    .split(/\s+/u);
+  const matches = (author: Pick<ExternalAuthor, "handle" | "displayName">) =>
+    terms.every((term) =>
+      `${author.handle} ${author.displayName}`.toLowerCase().includes(term)
+    );
+  const eligible = (author: ExternalAuthor) =>
+    author.source === "mastodon" &&
+    matches(author) &&
+    (!options.newOnly || isNewJoinerDate(author.createdAt, nowMs)) &&
+    !isExplicitBlueskyAuthor(author) &&
+    !matchesAvoidedTopic(
+      `${author.displayName} ${author.description ?? ""}`,
+      author.labels,
+      options.avoidedTopics
+    );
+  if (options.followingOnly) {
+    const [rows, feedback] = await Promise.all([
+      externalFollowAuthors(viewerId, "mastodon"),
+      readExternalFeedback(viewerId),
+    ]);
+    const hidden = await hiddenExternalTargets(rows.map((row) => row.did));
+    const visible = rows.filter(
+      (row) =>
+        row.status === "active" &&
+        !hidden.has(row.did) &&
+        !feedback.has(`author:${row.did}`)
+    );
+    const slice = visible.slice(offset, offset + Math.min(limit, 6));
+    let unavailable = false;
+    const items = await mapWithConcurrency(slice, 2, async (row) => {
+      try {
+        const { author } = await readMastodonResource(
+          { kind: "profile", actor: row.did },
+          signal
+        );
+        return author && eligible(author)
+          ? mapExternalAuthorToExplorePerson(author, true, nowMs)
+          : null;
+      } catch {
+        unavailable = true;
+        return null;
+      }
+    });
+    const nextOffset = offset + slice.length;
+    return {
+      done: nextOffset >= visible.length,
+      nextOffset,
+      items: items.filter((item) => item !== null),
+      unavailable,
+    };
+  }
+
+  const inventory = await eligibleMastodonInventory(
+    viewerId || undefined,
+    signal
+  );
+  const authors = [
+    ...new Map(inventory.map(({ author }) => [author.id, author])).values(),
+  ]
+    .filter(eligible)
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+  const slice = authors.slice(offset, offset + limit);
+  const followed = await batchExternalFollowState(
+    viewerId,
+    slice.map((row) => row.id)
+  );
+  const nextOffset = offset + slice.length;
+  return {
+    items: slice.map((author) =>
+      mapExternalAuthorToExplorePerson(author, followed.has(author.id), nowMs)
+    ),
+    done: nextOffset >= authors.length,
+    pending: inventory.length === 0,
+    nextOffset,
+    unavailable: false,
+  };
+}
+
 export interface ReadExplorePeopleOptions {
+  federated?: boolean;
   cursor: string | null;
   followingOnly: boolean;
   includeNewJoins: boolean;
@@ -697,6 +795,17 @@ export async function readExplorePeople(
           signal: blueskySignal,
         }),
         blueskySignal
+      ),
+    mastodon: (limit, offset) =>
+      abortable(
+        loadMastodonPeoplePage({
+          ...common,
+          avoidedTopics,
+          limit,
+          offset,
+          signal: dbSignal,
+        }),
+        dbSignal
       ),
     newJoins: () =>
       abortable(

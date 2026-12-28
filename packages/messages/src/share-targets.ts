@@ -7,7 +7,7 @@ export interface ShareAuthor {
   name: string;
   handle: string;
   avatarUrl?: string | null;
-  network: "Bluesky" | "ASM";
+  network: "Bluesky" | "Mastodon" | "ASM";
 }
 
 export function shareExcerpt(text: string) {

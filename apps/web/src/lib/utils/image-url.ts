@@ -122,7 +122,16 @@ export function getMediaProxyUrl(media: {
   mimeType?: string;
   thumbnailKey?: string | null;
 }): string {
-  if (media.id.startsWith("https://")) {
+  if (
+    media.id.startsWith("https://") ||
+    media.id.startsWith("/api/protocols/mastodon/attachment?")
+  ) {
+    if (
+      media.type === "VIDEO" &&
+      media.id.startsWith("/api/protocols/mastodon/attachment?")
+    ) {
+      return `${media.id}&poster=1`;
+    }
     return media.thumbnailKey ?? media.id;
   }
   if (media.type === "VIDEO") {
@@ -140,7 +149,10 @@ export function getMediaImageUrl(
   media: { id: string; mimeType?: string | null; thumbnailKey?: string | null },
   variant: string
 ): string {
-  if (media.id.startsWith("https://")) {
+  if (
+    media.id.startsWith("https://") ||
+    media.id.startsWith("/api/protocols/mastodon/attachment?")
+  ) {
     if (!variant.startsWith("orig") && media.thumbnailKey) {
       return media.thumbnailKey;
     }
@@ -155,7 +167,10 @@ export function getMediaImageUrl(
 // Optimized derivative URL. The serving route falls back to the published
 // original when the derivative does not exist, so this is always safe.
 export function getMediaVariantUrl(mediaId: string, variant: string): string {
-  if (mediaId.startsWith("https://")) {
+  if (
+    mediaId.startsWith("https://") ||
+    mediaId.startsWith("/api/protocols/mastodon/attachment?")
+  ) {
     return mediaId;
   }
   return `/api/media/${mediaId}/v/${variant}?d=4`;
@@ -185,7 +200,10 @@ export function getMediaImageSrcSet(media: {
   id: string;
   mimeType?: string | null;
 }): string | undefined {
-  if (media.id.startsWith("https://")) {
+  if (
+    media.id.startsWith("https://") ||
+    media.id.startsWith("/api/protocols/mastodon/attachment?")
+  ) {
     return undefined;
   }
   if (media.mimeType === "image/gif") {

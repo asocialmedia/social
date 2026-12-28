@@ -7,6 +7,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { CommunityAvatar } from "@/features/communities/components/community-avatar";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 
 import { formatSearchTime } from "../lib/search-history";
 import { sourceLabel } from "../lib/spotlight-items";
@@ -152,6 +153,7 @@ export function SearchRow({
             >
               {item.displayName}
             </Text>
+            {item.source === "mastodon" ? <MastodonIcon /> : null}
             {item.source === "bluesky" ? (
               <BlueskyIcon
                 color={palette.blue ? "#ffffff" : BLUESKY_MARK}

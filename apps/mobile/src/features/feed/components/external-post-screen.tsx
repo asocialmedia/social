@@ -1,3 +1,4 @@
+import { externalProvider } from "@asm/protocols/discovery";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance, TextInputInstance } from "react-native";
@@ -26,6 +27,8 @@ import { externalPostView } from "../lib/external-post-view";
 import type { FeedPost } from "../lib/feed-types";
 import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalDiscussion } from "../state/use-external-discussion";
+import { useExternalFollowRevision } from "../state/use-external-follow";
+import { useExternalRevalidation } from "../state/use-external-revalidation";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { BlueskyUnavailable } from "./bluesky-unavailable";
 import { ExternalDiscussion } from "./external-discussion";
@@ -38,8 +41,14 @@ export function ExternalPostScreen() {
   const { uri: param } = useLocalSearchParams<{ uri: string }>();
   const uri = typeof param === "string" ? param : "";
   const { user } = useSessionContext();
+  const unavailable = useConnectivity(
+    (state) => state.offline && uri.startsWith("https://")
+  );
   return (
-    <ExternalPostContent key={JSON.stringify([user?.id, uri])} uri={uri} />
+    <ExternalPostContent
+      key={JSON.stringify([user?.id, uri, unavailable])}
+      uri={uri}
+    />
   );
 }
 
@@ -53,13 +62,19 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const retryRelated = useRef<(() => void) | null>(null);
   const loadMoreRelated = useRef<(() => void) | null>(null);
   const [showDiscussion, setShowDiscussion] = useState(true);
-  const discussion = useExternalDiscussion(uri, !offline);
+  const revision = useExternalFollowRevision((state) =>
+    uri.startsWith("https://") ? (state.remote[user?.id ?? "guest"] ?? 0) : 0
+  );
+  const discussion = useExternalDiscussion(uri, !offline, revision);
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const [data, setData] = useState<Awaited<
     ReturnType<typeof readExternalDetail>
   > | null>(() => {
+    if (uri.startsWith("https://")) {
+      return null;
+    }
     const cached = cachedExternalPost(uri, user?.id ?? "guest");
     return cached ? { post: cached } : null;
   });
@@ -67,25 +82,38 @@ function ExternalPostContent({ uri }: { uri: string }) {
 
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
   const profile = useBlueskyProfile(
-    data?.post?.author.id ?? externalUriActor(uri)
+    data?.post?.author.id ?? externalUriActor(uri),
+    uri.startsWith("at://") || (!offline && Boolean(data?.post))
   );
-  const header = externalPostHeader(data?.post?.author ?? null, profile.data);
+  const header = externalPostHeader(
+    data?.post?.author ?? null,
+    uri.startsWith("https://") && !data?.post ? undefined : profile.data,
+    uri.startsWith("https://") ? "Mastodon" : "Bluesky"
+  );
 
   const viewer = user?.id ?? "guest";
+  const sequence = useRef(0);
   const load = useCallback(
     async (signal?: AbortSignal) => {
+      sequence.current += 1;
+      const own = sequence.current;
       try {
         const next = await readExternalDetail(uri, signal);
-        if (!signal?.aborted) {
+        if (!signal?.aborted && own === sequence.current) {
           if (!next.post) {
             forgetExternalPost(uri, viewer);
+            setSharePost(null);
           }
           setData(next);
 
           setError(false);
         }
       } catch {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && own === sequence.current) {
+          if (uri.startsWith("https://")) {
+            setSharePost(null);
+            setData(null);
+          }
           setError(true);
         }
       }
@@ -105,15 +133,24 @@ function ExternalPostContent({ uri }: { uri: string }) {
     });
     return () => controller.abort();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Session changes refresh viewer-specific engagement state.
-  }, [load, composerOpen, user?.id, offline]);
+  }, [load, composerOpen, user?.id, offline, revision]);
 
+  useExternalRevalidation(
+    !offline && !composerOpen && Boolean(data?.post?.source === "mastodon"),
+    load
+  );
   // Web client-post records one history visit per open for signed-in
   // viewers. The ref keeps refetches (composer close, session refresh) from
   // recording the same open again.
   const loadedPost = data?.post ?? null;
   const visitedUri = useRef<string | null>(null);
   useEffect(() => {
-    if (!user?.id || !loadedPost || visitedUri.current === loadedPost.id) {
+    if (
+      !user?.id ||
+      !loadedPost ||
+      loadedPost.source === "mastodon" ||
+      visitedUri.current === loadedPost.id
+    ) {
       return;
     }
     visitedUri.current = loadedPost.id;
@@ -175,6 +212,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
         {!offline && !data?.post && (error || data) ? (
           <View style={{ margin: 16 }}>
             <BlueskyUnavailable
+              source={externalProvider(uri)}
               onRetry={
                 error
                   ? () => {
@@ -204,7 +242,9 @@ function ExternalPostContent({ uri }: { uri: string }) {
             }
           />
         ) : null}
-        {showDiscussion && !offline ? (
+        {showDiscussion &&
+        !offline &&
+        (!uri.startsWith("https://") || data?.post) ? (
           <View>
             <ExternalDiscussion
               asm={data?.post?.asm}
@@ -233,8 +273,10 @@ function ExternalPostContent({ uri }: { uri: string }) {
             />
           </View>
         ) : null}
-        {!offline && uri ? <ExternalResponses uri={uri} hideWhenEmpty /> : null}
-        {data && !offline ? (
+        {!offline && (data?.post || uri.startsWith("at://")) ? (
+          <ExternalResponses uri={uri} hideWhenEmpty />
+        ) : null}
+        {data && !offline && (data.post || uri.startsWith("at://")) ? (
           <ExternalRelatedFeed
             excludeUri={uri}
             retryRef={retryRelated}

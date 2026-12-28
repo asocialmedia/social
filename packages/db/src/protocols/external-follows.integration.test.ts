@@ -202,3 +202,33 @@ test("a local block serializes with follows and leaves other viewers alone", asy
   expect(await externalFollowState(userId, target.id)).toBe(false);
   await setExternalFollow(otherId, target.id, false);
 });
+
+const mastodonFixture = (instance: string): ExternalAuthor => {
+  const id = `https://${instance}/users/artist`;
+  dids.push(id);
+  return {
+    id,
+    source: "mastodon",
+    displayName: "Artist",
+    handle: `artist@${instance}`,
+    url: `https://${instance}/@artist`,
+    labels: [],
+    upstreamCounts: {},
+  };
+};
+
+test("Mastodon follows stay out of AT reconciliation and blocks are origin-specific", async () => {
+  const a = mastodonFixture("mastodon.social");
+  const b = mastodonFixture("mastodon.online");
+  await setExternalFollow(otherId, a.id, true, a);
+  await setExternalFollow(otherId, b.id, true, b);
+  expect(await externalFollowAuthors(otherId, "mastodon")).toHaveLength(2);
+  const atAuthors = await externalFollowAuthors(otherId);
+  expect(atAuthors.some((row) => row.did === a.id)).toBe(false);
+  const registry = await externalFollowRegistry();
+  expect(registry.dids).not.toContain(a.id);
+  expect(registry.reconcile).not.toContain(b.id);
+  await setExternalBlock(otherId, a.id, true);
+  expect(await externalFollowState(otherId, a.id)).toBe(false);
+  expect(await externalFollowState(otherId, b.id)).toBe(true);
+});

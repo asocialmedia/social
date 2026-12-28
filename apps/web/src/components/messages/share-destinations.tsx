@@ -11,7 +11,7 @@ import { useEffect, useReducer, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import UserAvatar from "@/components/layouts/user/user-avatar";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { communityChatUiEnabled } from "@/lib/communities/chat-features";
 import { toast } from "@/lib/gooey-toast";
 
@@ -138,14 +138,16 @@ function Destinations({
               </p>
             ) : null}
           </div>
-          {author.network === "Bluesky" ? (
-            <span className="inline-flex">
-              <BlueskyIcon tooltip={false} className="size-5" />
-              <span className="sr-only">Bluesky</span>
-            </span>
-          ) : (
+          {author.network === "ASM" ? (
             <span className="chip-3d px-2 py-1 text-xs font-semibold">
               {author.network}
+            </span>
+          ) : (
+            <span className="inline-flex">
+              <ExternalSourceIcon
+                source={author.network === "Mastodon" ? "mastodon" : "bluesky"}
+              />
+              <span className="sr-only">{author.network}</span>
             </span>
           )}
         </div>

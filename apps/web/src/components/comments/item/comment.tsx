@@ -3,14 +3,14 @@
 import type { CommentData, PostData } from "@asm/db";
 import { CornerDownRight } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import UserBadge from "@/components/layouts/user/user-badge";
 import UserTooltip from "@/components/layouts/user/user-tooltip";
 import AuraVoteButton from "@/components/posts/actions/aura-vote-button";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
-import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { blueskyProfilePath } from "@/lib/protocols/paths";
 import type { Media } from "@/lib/types";
@@ -49,7 +49,7 @@ type CommentWithExtras = CommentData & {
     mimeType?: string;
     thumbnailKey?: string | null;
   }[];
-  source?: "asm" | "bluesky";
+  source?: "asm" | "bluesky" | "mastodon";
   userVote?: number;
   votes?: { userId: string; value: number }[];
 };
@@ -58,6 +58,11 @@ interface CommentItemProps {
   localActions?: {
     pending: boolean;
     delete: (commentId?: string) => Promise<boolean>;
+    reply?: (
+      parentId: string,
+      content: string,
+      requestId: string
+    ) => Promise<boolean>;
   };
   applyCreated: (comment: CommentData) => void;
   applyDeleted: (comment: CommentData) => void;
@@ -81,9 +86,28 @@ export default function CommentItem({
   const { goToLogin, isLoggedIn } = useRequireAuth();
   const shared = useCommentsRealtimeValue();
   const [showReply, setShowReply] = useState(false);
+  const attempt = useRef<{ content: string; key: string } | null>(null);
+  const reply = localActions?.reply;
+  const replyController = reply
+    ? {
+        maxLength: 1500,
+        pending: localActions.pending,
+        submit: async (content: string) => {
+          if (attempt.current?.content !== content) {
+            attempt.current = { content, key: crypto.randomUUID() };
+          }
+          const ok = await reply(comment.id, content, attempt.current.key);
+          if (ok) {
+            attempt.current = null;
+          }
+          return ok;
+        },
+      }
+    : undefined;
 
   const commentWithExtras = comment as CommentWithExtras;
-  const isBluesky =
+  const isUpstream =
+    commentWithExtras.source === "mastodon" ||
     commentWithExtras.source === "bluesky" ||
     comment.id.startsWith("at://") ||
     Boolean(comment.user?.id.startsWith("did:"));
@@ -96,7 +120,8 @@ export default function CommentItem({
   const clampedDepth = Math.min(depth, MAX_COMMENT_DEPTH);
   const hasRail = clampedDepth > 0;
 
-  const hasFloatingComposer = Boolean(shared?.hasFloatingComposer);
+  const hasFloatingComposer =
+    !externalThread && Boolean(shared?.hasFloatingComposer);
 
   // When a floating mobile composer is present (on the post detail page), route
   // mobile replies directly to it. Otherwise (home feed, explore, profile),
@@ -158,7 +183,7 @@ export default function CommentItem({
         }
       />
     );
-    avatarNode = isBluesky ? (
+    avatarNode = isUpstream ? (
       <Link
         aria-label={`View @${username}'s profile`}
         className="relative z-10 shrink-0"
@@ -256,7 +281,7 @@ export default function CommentItem({
                 </span>
               ) : (
                 <>
-                  {isBluesky ? (
+                  {isUpstream ? (
                     <Link
                       className="text-foreground truncate font-semibold hover:underline"
                       href={blueskyProfilePath(commentUser.id)}
@@ -273,8 +298,8 @@ export default function CommentItem({
                       </Link>
                     </UserTooltip>
                   )}
-                  {isBluesky ? (
-                    <BlueskyIcon className="inline size-3.5 shrink-0 text-sky-500" />
+                  {isUpstream ? (
+                    <ExternalSourceIcon source={commentWithExtras.source} />
                   ) : (
                     <UserBadge
                       badge={commentUser.badge}
@@ -285,7 +310,7 @@ export default function CommentItem({
                   <Link
                     className="text-muted-foreground truncate hover:underline"
                     href={
-                      isBluesky
+                      isUpstream
                         ? blueskyProfilePath(commentUser.id)
                         : profilePath(username)
                     }
@@ -303,7 +328,7 @@ export default function CommentItem({
               </span>
               {!isDeleted && (
                 <div className="ml-auto flex shrink-0 items-center opacity-0 transition-opacity group-hover/eddie:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
-                  {!externalThread && !isBluesky && (
+                  {(!externalThread || localActions?.reply) && !isUpstream && (
                     <button
                       aria-label="Reply to eddie"
                       className="pill-3d-hover text-muted-foreground inline-flex size-7 items-center justify-center rounded-full"
@@ -341,15 +366,20 @@ export default function CommentItem({
               </p>
             ) : (
               <>
-                <PostLinkedContent content={comment.content} />
+                <PostLinkedContent
+                  content={comment.content}
+                  source={commentWithExtras.source}
+                />
                 <CommentAttachments
                   attachments={commentWithExtras.attachments ?? []}
                 />
-                <CommentLinkEmbeds content={comment.content} />
+                {commentWithExtras.source === "mastodon" ? null : (
+                  <CommentLinkEmbeds content={comment.content} />
+                )}
               </>
             )}
 
-            {!isDeleted && !isBluesky && (
+            {!isDeleted && !isUpstream && (
               <div className="mt-1 flex items-center">
                 <AuraVoteButton
                   authorName={displayName}
@@ -419,6 +449,7 @@ export default function CommentItem({
             autoFocus
             className="my-0"
             key={`reply-${comment.id}`}
+            controller={replyController}
             onCancel={() => {
               setShowReply(false);
               shared?.setReplyOpen(false);

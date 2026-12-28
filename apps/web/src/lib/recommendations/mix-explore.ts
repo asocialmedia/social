@@ -1,11 +1,13 @@
+import type { ExternalPost } from "@asm/protocols/contracts";
+
 export type ExploreEntry<Native, External> =
   | { source: "asm"; post: Native }
-  | { source: "bluesky"; post: External };
+  | { source: ExternalPost["source"]; post: External };
 
 // Preserve each provider's ranking and continue with either provider during an outage.
 export function mixExplorePosts<
   Native extends { id: string },
-  External extends { id: string },
+  External extends { id: string; source?: ExternalPost["source"] },
 >(native: Native[], external: External[]): ExploreEntry<Native, External>[] {
   const result: ExploreEntry<Native, External>[] = [];
   const seen = new Set<string>();
@@ -20,9 +22,13 @@ export function mixExplorePosts<
       result.push({ post: local, source: "asm" });
       seen.add(`asm:${local.id}`);
     }
-    if (remote && !seen.has(`bluesky:${remote.id}`)) {
-      result.push({ post: remote, source: "bluesky" });
-      seen.add(`bluesky:${remote.id}`);
+    if (remote) {
+      const source = remote.source ?? "bluesky";
+      const key = `${source}:${remote.id}`;
+      if (!seen.has(key)) {
+        result.push({ post: remote, source });
+        seen.add(key);
+      }
     }
   }
   return result;

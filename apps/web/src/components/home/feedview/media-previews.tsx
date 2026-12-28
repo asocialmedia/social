@@ -148,7 +148,7 @@ const BentoImagePreview = ({ media }: { media: Media }) => {
       ) : null}
       {/* eslint-disable-next-line @next/next/no-img-element -- bento tiles use direct proxy URL with srcSet */}
       <img
-        alt="Attachment"
+        alt={media.altText || "Attachment"}
         className={cn(
           "h-full w-full object-cover",
           isLoading ? "opacity-0" : "asm-media-reveal"
@@ -231,7 +231,7 @@ const GridImagePreview = ({
       ) : null}
       {/* eslint-disable-next-line @next/next/no-img-element -- srcSet is required for responsive delivery; Next Image does not expose it with unoptimized proxy URLs */}
       <img
-        alt="Attachment"
+        alt={media.altText || "Attachment"}
         className={cn(
           getCommonClasses(isSmall, isMobile),
           "absolute inset-0 h-full w-full object-cover",
@@ -885,7 +885,7 @@ const SingleImagePreview = ({
       ) : null}
       {/* eslint-disable-next-line @next/next/no-img-element -- srcSet responsive delivery requires a plain img; Next Image does not expose it with unoptimized proxy URLs */}
       <img
-        alt="Attachment"
+        alt={media.altText || "Attachment"}
         className={cn(
           "block h-full w-full rounded-xl object-contain",
           isLoading ? "opacity-0" : "asm-media-reveal"

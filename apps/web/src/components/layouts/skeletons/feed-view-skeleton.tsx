@@ -25,6 +25,7 @@ export default function FeedViewSkeleton({
       {items.map((post, index) => {
         const isBluesky =
           source === "bluesky" ||
+          source === "mastodon" ||
           (source === "all" && index % 2 === 1) ||
           Boolean(post && "external" in post && post.external);
         return (

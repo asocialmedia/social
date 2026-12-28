@@ -17,6 +17,7 @@ import {
 import { Heart } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { useInView } from "react-intersection-observer";
 import { z } from "zod";
 
@@ -26,6 +27,7 @@ import { useToast } from "@/lib/gooey-toast";
 import { cn, formatNumber } from "@/lib/utils";
 
 import { BlueskyIcon } from "./bluesky-icon";
+import { MastodonIcon } from "./mastodon-icon";
 
 const settingsHref = "/settings?tab=account#settings-bluesky-connection";
 const connectionSchema = z.object({
@@ -39,7 +41,65 @@ const likeSchema = z.object({
   likes: z.number().nonnegative().nullable(),
 });
 
-export function ExternalLikeButton({
+export function ExternalLikeButton(
+  props: Parameters<typeof BlueskyLikeButton>[0]
+) {
+  if (props.post.source === "mastodon") {
+    return <MastodonLikeNotice {...props} />;
+  }
+  return <BlueskyLikeButton {...props} />;
+}
+function MastodonLikeNotice({
+  post,
+  className,
+  iconClassName,
+}: Parameters<typeof BlueskyLikeButton>[0]) {
+  const count = post.upstreamCounts.likes ?? null;
+  const [open, setOpen] = useState(false);
+  return (
+    <TooltipProvider delayDuration={250}>
+      <Tooltip open={open} onOpenChange={setOpen}>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-disabled="true"
+            aria-label={`Likes on Mastodon: ${count ?? "unavailable"}. Read only.`}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setOpen(true);
+            }}
+            className={cn(
+              "text-muted-foreground focus-visible:ring-ring inline-flex cursor-help items-center justify-center gap-1 rounded-full px-1.5 py-1 text-xs font-semibold tabular-nums outline-none focus-visible:ring-2",
+              className
+            )}
+          >
+            <Heart
+              aria-hidden
+              className={cn("size-4 opacity-50 sm:size-4.5", iconClassName)}
+            />
+            <span>{count === null ? "—" : formatNumber(count)}</span>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent
+          className="mastodon-3d-surface max-w-64 space-y-2 border-0 p-4 text-white"
+          sideOffset={6}
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <MastodonIcon reversed />
+            Likes on Mastodon
+          </div>
+          <p className="text-sm leading-relaxed">
+            Likes are read-only here. Open the original post to favourite it on
+            Mastodon.
+          </p>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+function BlueskyLikeButton({
   post,
   className,
   iconClassName,

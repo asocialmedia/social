@@ -1,5 +1,6 @@
 import { afterAll, expect, mock, test } from "bun:test";
 
+import { unavailablePostNotice } from "@asm/protocols/discovery";
 import { Window } from "happy-dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -35,15 +36,22 @@ test("Retry reloads once, Dismiss hides the notice and a changed count is announ
   const host = dom.document.createElement("div");
   const root = createRoot(host as unknown as HTMLElement);
   const retry = mock(() => null);
-  const render = (count: number, retrying = false) =>
+  const render = (count: number, retrying = false, mastodon = 0) =>
     act(() =>
       root.render(
-        <UnavailablePosts count={count} retrying={retrying} onRetry={retry} />
+        <UnavailablePosts
+          message={unavailablePostNotice({
+            unavailableBluesky: count,
+            unavailableMastodon: mastodon,
+          })}
+          retrying={retrying}
+          onRetry={retry}
+        />
       )
     );
   try {
     await render(2);
-    expect(host.textContent).toContain("2 posts are unavailable.");
+    expect(host.textContent).toContain("2 Bluesky posts are unavailable.");
     const button = (name: string) =>
       [...host.querySelectorAll("button")].find(
         (item) => item.textContent === name
@@ -57,7 +65,13 @@ test("Retry reloads once, Dismiss hides the notice and a changed count is announ
     expect(host.textContent).toBe("");
     expect(retry).toHaveBeenCalledTimes(1);
     await render(1);
-    expect(host.textContent).toContain("1 post is unavailable.");
+    expect(host.textContent).toContain("1 Bluesky post is unavailable.");
+    await render(0, false, 1);
+    expect(host.textContent).toContain("1 Mastodon post is unavailable.");
+    await render(1, false, 2);
+    expect(host.textContent).toContain(
+      "1 Bluesky post is unavailable. 2 Mastodon posts are unavailable."
+    );
     await render(0);
     expect(host.textContent).toBe("");
   } finally {

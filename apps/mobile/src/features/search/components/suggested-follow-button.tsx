@@ -156,7 +156,7 @@ export function SuggestedFollowButton({
   if (!user) {
     return null;
   }
-  if (account.source === "bluesky") {
+  if (account.source !== "asm") {
     return <BlueskyFollow account={account} blue={blue} />;
   }
   if (account.id === user.id) {

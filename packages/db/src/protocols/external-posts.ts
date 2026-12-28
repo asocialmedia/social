@@ -3,7 +3,12 @@
 import { createHash } from "node:crypto";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { externalPostSchema } from "@asm/protocols/discovery";
+import {
+  externalObjectIdentity,
+  mastodonInstance,
+  mastodonPostId,
+  mixedExternalPostSchema,
+} from "@asm/protocols/discovery";
 import { and } from "@prisma/orm-postgres/orm-client";
 import { z } from "zod";
 
@@ -21,7 +26,13 @@ const { interaction: interactionSql } = readSqlBundle(externalInteractionsSql, {
 });
 
 export function externalPostId(uri: string): string {
-  return createHash("sha256").update(`bluesky:${uri}`).digest("hex");
+  const source = uri.startsWith("at://")
+    ? "bluesky"
+    : externalObjectIdentity(uri)?.source;
+  if (!source) {
+    throw new ExternalInteractionError(400, "invalid_external_uri");
+  }
+  return createHash("sha256").update(`${source}:${uri}`).digest("hex");
 }
 
 export class ExternalInteractionError extends Error {
@@ -35,7 +46,26 @@ export class ExternalInteractionError extends Error {
   }
 }
 
+function validatedPost(post: ExternalPost, uri = post.id) {
+  const parsed = mixedExternalPostSchema.safeParse(post);
+  const identity = externalObjectIdentity(uri);
+  if (
+    !parsed.success ||
+    !identity ||
+    parsed.data.id !== uri ||
+    parsed.data.source !== identity.source ||
+    parsed.data.author.id !== identity.actor
+  ) {
+    throw new ExternalInteractionError(400, "identity_mismatch");
+  }
+  return parsed.data;
+}
+
 function durableSnapshot(post: ExternalPost) {
+  // Mastodon interactions retain the reference only. Readers must revalidate with the origin.
+  if (post.source === "mastodon") {
+    return null;
+  }
   const serialized = JSON.stringify({ ...post, asm: undefined });
   return z.json().parse(JSON.parse(serialized));
 }
@@ -106,12 +136,7 @@ export async function retainExternalResponse(
   ) {
     throw new ExternalInteractionError(403, "account_restricted");
   }
-  const snapshot = externalPostSchema.parse(post);
-  if (
-    !snapshot.id.startsWith(`at://${snapshot.author.id}/app.bsky.feed.post/`)
-  ) {
-    throw new ExternalInteractionError(400, "identity_mismatch");
-  }
+  const snapshot = validatedPost(post);
   const id = externalPostId(snapshot.id);
   const data = {
     available: true,
@@ -127,7 +152,7 @@ export async function retainExternalResponse(
       ...data,
       authorId: snapshot.author.id,
       id,
-      source: "bluesky",
+      source: snapshot.source,
       uri: snapshot.id,
     },
     update: data,
@@ -162,6 +187,35 @@ export async function externalResponses(
   };
 }
 
+// The (source, uri) unique index also supplies a stable keyset cursor. No
+// snapshots, engagement records or reader identities enter the registry.
+export async function savedMastodonReferences(
+  instance: string,
+  after?: string
+) {
+  const origin = mastodonInstance.parse(instance);
+  const prefix = `https://${origin}/`;
+  const lower = after ? mastodonPostId.parse(after) : prefix;
+  if (!lower.startsWith(prefix)) {
+    throw new Error("Invalid reference cursor");
+  }
+  const rows = await prisma.orm.public.ExternalPosts.select("uri")
+    .where((row) =>
+      and(
+        row.source.eq("mastodon"),
+        row.uri.like(`${prefix}%`),
+        row.uri.gt(lower)
+      )
+    )
+    .orderBy((row) => row.uri.asc())
+    .limit(13)
+    .all();
+  return {
+    refs: rows.slice(0, 12).map((row) => row.uri),
+    more: rows.length > 12,
+  };
+}
+
 export async function refreshExternalPost(
   uri: string,
   post: ExternalPost | null
@@ -171,7 +225,7 @@ export async function refreshExternalPost(
   }).updateFirst({
     available: post !== null,
     checkedAt: toPrismaDateTime(new Date()),
-    snapshot: post ? durableSnapshot(post) : null,
+    snapshot: post ? durableSnapshot(validatedPost(post, uri)) : null,
   });
 }
 
@@ -183,18 +237,19 @@ export async function mutateExternalPost(input: {
   active?: boolean;
   content?: string;
   requestId?: string;
+  parentId?: string;
   commentId?: string;
 }) {
   const id = externalPostId(input.uri);
   const snapshot = input.post
-    ? externalPostSchema.parse(input.post)
+    ? validatedPost(input.post, input.uri)
     : undefined;
   if (
-    snapshot &&
-    (snapshot.id !== input.uri ||
-      !input.uri.startsWith(`at://${snapshot.author.id}/app.bsky.feed.post/`))
+    !snapshot &&
+    !input.uri.startsWith("at://") &&
+    (input.active || input.action === "comment")
   ) {
-    throw new ExternalInteractionError(400, "identity_mismatch");
+    throw new ExternalInteractionError(410, "source_unavailable");
   }
   if (snapshot && Buffer.byteLength(JSON.stringify(snapshot)) > 65_536) {
     throw new ExternalInteractionError(413, "post_too_large");
@@ -233,7 +288,7 @@ export async function mutateExternalPost(input: {
           ...data,
           authorId: snapshot.author.id,
           id,
-          source: "bluesky",
+          source: snapshot.source,
           uri: input.uri,
         },
         update: data,
@@ -285,9 +340,26 @@ export async function mutateExternalPost(input: {
       if (
         existing &&
         (existing.externalPostId !== id ||
+          existing.parentId !== (input.parentId ?? null) ||
           existing.content !== input.content.trim())
       ) {
         throw new ExternalInteractionError(409, "idempotency_conflict");
+      }
+      if (input.parentId && !existing) {
+        if (snapshot?.source !== "mastodon") {
+          throw new ExternalInteractionError(400, "invalid_parent");
+        }
+        const parent = await tx.orm.public.ExternalComments.where({
+          id: input.parentId,
+          externalPostId: id,
+          deleted: false,
+        })
+          .where((row) => row.user.some(visibleAccount(input.userId)))
+          .select("id")
+          .first();
+        if (!parent) {
+          throw new ExternalInteractionError(404, "parent_unavailable");
+        }
       }
       const saved = await tx.orm.public.ExternalComments.upsert({
         conflictOn: ["requestId", "userId"],
@@ -295,12 +367,14 @@ export async function mutateExternalPost(input: {
           content: input.content.trim(),
           externalPostId: id,
           requestId: input.requestId,
+          parentId: input.parentId ?? null,
           userId: input.userId,
         },
         update: {},
       });
       if (
         saved.externalPostId !== id ||
+        saved.parentId !== (input.parentId ?? null) ||
         saved.content !== input.content.trim()
       ) {
         throw new ExternalInteractionError(409, "idempotency_conflict");
@@ -358,7 +432,7 @@ export async function externalComments(
   let query = prisma.orm.public.ExternalComments.where({
     externalPostId: externalPostId(uri),
   })
-    .select("id", "content", "userId", "createdAt", "deleted")
+    .select("id", "content", "userId", "createdAt", "deleted", "parentId")
     .include("votes", (votes) =>
       votes.combine({
         up: votes.where({ value: 1 }).count(),
@@ -409,7 +483,8 @@ export async function externalComments(
 export async function externalLibrary(
   userId: string,
   kind: "bookmarks" | "amplified",
-  after?: { updatedAt: string; externalPostId: string }
+  after?: { updatedAt: string; externalPostId: string },
+  federated = false
 ) {
   let query = prisma.orm.public.ExternalEngagements.where((entry) =>
     and(
@@ -431,6 +506,11 @@ export async function externalLibrary(
       (entry) => entry.externalPostId.desc(),
     ])
     .limit(21);
+  if (!federated) {
+    query = query.where((entry) =>
+      entry.externalPost.some((post) => post.source.eq("bluesky"))
+    );
+  }
   if (after) {
     query = query.cursor({
       externalPostId: after.externalPostId,
@@ -470,7 +550,7 @@ export async function externalLibrary(
 export async function upsertExternalPostSnapshot(
   post: ExternalPost
 ): Promise<string> {
-  const snapshot = externalPostSchema.parse(post);
+  const snapshot = validatedPost(post);
   const id = externalPostId(snapshot.id);
   const data = {
     available: true,
@@ -483,7 +563,7 @@ export async function upsertExternalPostSnapshot(
       ...data,
       authorId: snapshot.author.id,
       id,
-      source: "bluesky",
+      source: snapshot.source,
       uri: snapshot.id,
     },
     update: data,

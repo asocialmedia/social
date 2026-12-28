@@ -1,12 +1,15 @@
 import type { ExternalAuthor, ExternalPost } from "@asm/protocols/contracts";
 import {
+  authorFeedDisplay,
+  mastodonAuthorSchema,
+  externalProvider,
   externalAuthorSchema,
-  externalPostSchema,
+  mixedExternalPostSchema,
 } from "@asm/protocols/discovery";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft, Share2 } from "lucide-react-native";
 import { useState } from "react";
-import { FlatList, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { z } from "zod";
 
@@ -23,16 +26,20 @@ import {
   seedProtocolResource,
   useProtocolResource,
 } from "@/features/network/state/use-protocol-resource";
+import { ProfileEmptyState } from "@/features/profile/components/profile-empty-state";
 import { ProfileHeader } from "@/features/profile/components/profile-header";
 import { externalProfileLayout } from "@/features/profile/lib/external-profile-layout";
 import type { ProfileHeaderProfile } from "@/features/profile/lib/profile-view-model";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { openExternalUrl } from "@/lib/interaction/open-url";
+import { useConnectivity } from "@/lib/network/connectivity";
 import { useAppTheme } from "@/theme";
 
 import { readVisibleAuthorPage } from "../lib/author-page";
 import { cachedExternalAuthor } from "../lib/external-cache";
 import type { FeedPost } from "../lib/feed-types";
+import { useExternalExclusions } from "../state/feed-source-store";
+import { externalProfileKey } from "../state/use-bluesky-profile";
 import { useExternalFollow } from "../state/use-external-follow";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { FeedErrorState } from "./feed-error-state";
@@ -42,7 +49,7 @@ import { ProfileShareSheet, ShareSheet } from "./share-sheet";
 
 const pageSchema = z.object({
   cursor: z.string().nullable(),
-  items: z.array(externalPostSchema).max(50),
+  items: z.array(mixedExternalPostSchema).max(50),
 });
 const TABS = [
   { label: "Posts", value: "posts" },
@@ -86,9 +93,25 @@ function authorProfile(
 export function ExternalProfileScreen() {
   const params = useLocalSearchParams<{ actor?: string }>();
   const actor = params.actor ?? "";
-  return <ExternalProfileContent key={actor} actor={actor} />;
+  const { user } = useSessionContext();
+  const offline = useConnectivity(
+    (state) => state.offline && externalProvider(actor) === "mastodon"
+  );
+  return (
+    <ExternalProfileContent
+      key={JSON.stringify([actor, user?.id, offline])}
+      actor={actor}
+      offline={offline}
+    />
+  );
 }
-function ExternalProfileContent({ actor }: { actor: string }) {
+function ExternalProfileContent({
+  actor,
+  offline,
+}: {
+  actor: string;
+  offline: boolean;
+}) {
   const router = useRouter();
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -99,25 +122,31 @@ function ExternalProfileContent({ actor }: { actor: string }) {
   const [sharingProfile, setSharingProfile] = useState(false);
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
   const cached = cachedExternalAuthor(actor);
-  const profileKey = `bluesky-profile:${actor}`;
+  const profileKey = externalProfileKey(actor, user?.id);
   if (cached) {
     seedProtocolResource(profileKey, cached);
   }
   const profile = useProtocolResource(
     profileKey,
     async (signal) =>
-      externalAuthorSchema.parse(
+      (externalProvider(actor) === "mastodon"
+        ? mastodonAuthorSchema
+        : externalAuthorSchema
+      ).parse(
         await networkRequest(
-          `/api/protocols/bluesky/profile?${new URLSearchParams({ actor })}`,
+          `/api/protocols/${externalProvider(actor)}/profile?${new URLSearchParams({ actor })}`,
           { signal }
         )
       ),
-    Boolean(actor)
+    Boolean(actor) && !offline
   );
-  const author = profile.data;
+  const author =
+    profile.error && externalProvider(actor) === "mastodon"
+      ? undefined
+      : profile.data;
   const follow = useExternalFollow(author?.id ?? actor, Boolean(author));
   const feed = useProtocolPages<ExternalPost, string>(
-    `bluesky-author-feed:${network.viewer}:${actor}:${tab}:${network.scope}`,
+    `${externalProvider(actor)}-author-feed:${network.viewer}:${actor}:${tab}:${network.scope}`,
     (start, signal, previous) =>
       readVisibleAuthorPage(
         async (cursor) => {
@@ -126,27 +155,44 @@ function ExternalProfileContent({ actor }: { actor: string }) {
             params.set("cursor", cursor);
           }
           return pageSchema.parse(
-            await networkRequest(`/api/protocols/bluesky/profile?${params}`, {
-              signal,
-            })
+            await networkRequest(
+              `/api/protocols/${externalProvider(actor)}/profile?${params}`,
+              {
+                signal,
+              }
+            )
           );
         },
         start,
-        previous
+        previous,
+        externalProvider(actor) === "mastodon" ? 1 : 3
       ),
     Boolean(author && network.ready)
   );
+  const excluded = useExternalExclusions(network.viewer);
   const posts = [
     ...new Map(feed.items.map((post) => [post.id, post])).values(),
-  ];
+  ].filter(
+    (post) =>
+      !excluded.has(`post:${post.id}`) &&
+      !excluded.has(`author:${post.author.id}`) &&
+      (!post.boostedBy || !excluded.has(`author:${post.boostedBy.id}`))
+  );
   const { scrollTabs } = externalProfileLayout(width, fontScale, Boolean(user));
   const loading = network.ready ? feed.loading : !network.error;
   const error = network.ready ? feed.error : network.error;
+  const display = authorFeedDisplay({
+    tab,
+    count: posts.length,
+    failed: Boolean(error),
+    loading: loading || feed.loadingMore,
+    more: feed.hasMore,
+  });
   return (
     <View style={{ backgroundColor: theme.containerBg, flex: 1 }}>
       <FlatList
         showsVerticalScrollIndicator={false}
-        data={posts}
+        data={author ? posts : []}
         keyExtractor={(post) => post.id}
         contentInsetAdjustmentBehavior="never"
         contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
@@ -189,10 +235,17 @@ function ExternalProfileContent({ actor }: { actor: string }) {
               </View>
             )}
             {profile.loading && !author ? <Spinner3D size={24} /> : null}
-            {profile.error || !actor ? (
+            {offline ? (
+              <ProfileEmptyState
+                media={false}
+                title="Profile unavailable offline"
+                description="Reconnect to load this Mastodon profile."
+              />
+            ) : null}
+            {!offline && (profile.error || !actor) ? (
               <FeedErrorState
                 compact={Boolean(author)}
-                message="Couldn't load this Bluesky profile."
+                message="Couldn't load this profile."
                 retryLabel={actor ? "Retry profile" : "Go home"}
                 onRetry={() => {
                   if (actor) {
@@ -216,6 +269,11 @@ function ExternalProfileContent({ actor }: { actor: string }) {
               <FeedTabs
                 tabs={TABS}
                 active={tab}
+                indicatorColors={
+                  author.source === "mastodon"
+                    ? ["#6364ff", "#563acc"]
+                    : undefined
+                }
                 fill={!scrollTabs}
                 scrollable={scrollTabs}
                 onChange={setTab}
@@ -257,28 +315,16 @@ function ExternalProfileContent({ actor }: { actor: string }) {
           <BlueskyPostCard onShare={setSharePost} post={item} />
         )}
         ListEmptyComponent={
-          <>
-            {author && !error && loading ? (
-              <FeedSkeleton count={2} source="bluesky" />
-            ) : null}
-            {author && !error && !loading && !feed.hasMore ? (
-              <Text
-                className="p-6 text-center"
-                style={{ color: theme.dividerText, fontFamily: "SofiaProMed" }}
-              >
-                No {tab} to show.
-              </Text>
-            ) : null}
-          </>
+          author && display.kind === "loading" ? (
+            <FeedSkeleton count={2} source={externalProvider(actor)} />
+          ) : undefined
         }
         onEndReachedThreshold={0.5}
         onEndReached={() => {
           if (
             posts.length &&
-            feed.hasMore &&
-            !loading &&
-            !feed.loadingMore &&
-            !error
+            display.kind === "more" &&
+            feed.lastPageHasItems
           ) {
             void feed.fetchNext();
           }
@@ -286,12 +332,30 @@ function ExternalProfileContent({ actor }: { actor: string }) {
         ListFooterComponent={
           author ? (
             <View className="p-4">
-              {error ? (
+              {display.kind === "empty" ? (
+                <View>
+                  <ProfileEmptyState
+                    media={tab === "media"}
+                    title={display.title}
+                    description={display.description}
+                  />
+                  {display.action ? (
+                    <SettingsButton
+                      label={display.action}
+                      tone="gray"
+                      onPress={() => {
+                        void feed.fetchNext();
+                      }}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+              {display.kind === "error" ? (
                 <FeedErrorState
                   compact={posts.length > 0}
                   message={
                     network.ready
-                      ? `Couldn't load ${tab}.`
+                      ? display.message
                       : "Couldn't load network preferences."
                   }
                   onRetry={() => {
@@ -303,10 +367,14 @@ function ExternalProfileContent({ actor }: { actor: string }) {
                   }}
                 />
               ) : null}
-              {!error && feed.loadingMore ? <Spinner3D size={24} /> : null}
-              {!error && !feed.loadingMore && feed.hasMore ? (
+              {display.kind === "loading" &&
+              posts.length > 0 &&
+              feed.loadingMore ? (
+                <Spinner3D size={24} />
+              ) : null}
+              {display.kind === "more" ? (
                 <SettingsButton
-                  label={posts.length ? "Load more" : `Check older ${tab}`}
+                  label={`Load more ${tab}`}
                   tone="gray"
                   onPress={() => {
                     void feed.fetchNext();

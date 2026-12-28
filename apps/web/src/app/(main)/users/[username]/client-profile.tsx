@@ -57,6 +57,11 @@ const LOGGED_IN_TAB_ORDER: ProfileTab[] = [
 ];
 const GUEST_TAB_ORDER: ProfileTab[] = ["posts", "gusts", "media"];
 
+const mastodonTab = {
+  className:
+    "w-24 rounded-full data-[state=active]:px-3 focus-visible:ring-[#7778ff] focus-visible:ring-inset focus-visible:ring-offset-0",
+  indicatorClassName: "from-[#6364ff] to-[#563acc]",
+};
 const ClientProfile: React.FC<ProfilePageProps> = ({
   initialGuestPosts,
   userData,
@@ -64,6 +69,7 @@ const ClientProfile: React.FC<ProfilePageProps> = ({
   communityRoles,
   external,
 }) => {
+  const sourceTab = external?.source === "mastodon" ? mastodonTab : undefined;
   const [activeTab, setActiveTab] = useState<ProfileTab>("posts");
   const feedScrollRef = useRef<HTMLDivElement>(null);
   const isXl = useMediaQuery("(min-width: 1280px)");
@@ -251,6 +257,7 @@ const ClientProfile: React.FC<ProfilePageProps> = ({
                     className="mx-auto flex w-max min-w-full items-center justify-center gap-0 bg-transparent p-0 *:shrink-0"
                   >
                     <AnimatedTabTrigger
+                      {...sourceTab}
                       active={activeTab === "posts"}
                       layoutId="profile-tab-indicator"
                       value="posts"
@@ -259,6 +266,7 @@ const ClientProfile: React.FC<ProfilePageProps> = ({
                     </AnimatedTabTrigger>
                     {external ? (
                       <AnimatedTabTrigger
+                        {...sourceTab}
                         active={activeTab === "replies"}
                         layoutId="profile-tab-indicator"
                         value="replies"
@@ -299,7 +307,8 @@ const ClientProfile: React.FC<ProfilePageProps> = ({
                     )}
                     <AnimatedTabTrigger
                       active={activeTab === "media"}
-                      className={external ? undefined : "xl:hidden"}
+                      indicatorClassName={sourceTab?.indicatorClassName}
+                      className={external ? sourceTab?.className : "xl:hidden"}
                       layoutId="profile-tab-indicator"
                       value="media"
                     >

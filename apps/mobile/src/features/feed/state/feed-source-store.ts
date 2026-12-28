@@ -1,3 +1,4 @@
+import { includesNativeSource } from "@asm/protocols/discovery";
 import type { FeedSource } from "@asm/protocols/discovery";
 import * as SecureStore from "expo-secure-store";
 import { useMemo } from "react";
@@ -29,7 +30,7 @@ export const useFeedSourceStore = create<{
   setSource: (source) => {
     void persistence.select(source);
     set({ source });
-    if (source === "bluesky") {
+    if (!includesNativeSource(source)) {
       selectBackgroundFeed(null);
     }
   },
@@ -48,7 +49,7 @@ const persistence = createSourcePersistence(
   (source) => SecureStore.setItemAsync("feed-source-v1", source),
   (source) => {
     useFeedSourceStore.setState({ source });
-    if (source === "bluesky") {
+    if (!includesNativeSource(source)) {
       selectBackgroundFeed(null);
     }
   }

@@ -5,7 +5,7 @@ import type {
 } from "@asm/db";
 import type { ExternalAuthor, ExternalPost } from "@asm/protocols/contracts";
 
-export type SearchSource = "all" | "asm" | "bluesky";
+export type SearchSource = "all" | "asm" | "bluesky" | "mastodon";
 export type SearchKind = "all" | "user" | "post" | "community";
 
 export interface SpotlightResponse {
@@ -30,7 +30,7 @@ export interface RecentSearch {
 export interface SearchTarget {
   id: string;
   type: "user" | "post" | "community";
-  source: "asm" | "bluesky";
+  source: "asm" | "bluesky" | "mastodon";
   displayName: string;
   href: string;
   avatarUrl?: string | null;
@@ -57,12 +57,14 @@ function readTarget(value: unknown): SearchTarget | undefined {
     (value.type !== "user" &&
       value.type !== "post" &&
       value.type !== "community") ||
-    (value.source !== "asm" && value.source !== "bluesky") ||
+    (value.source !== "asm" &&
+      value.source !== "bluesky" &&
+      value.source !== "mastodon") ||
     typeof value.displayName !== "string" ||
     !value.displayName ||
     typeof value.href !== "string" ||
     value.href.length > 2048 ||
-    (!/^\/(?:users\/|posts\/|a\/|gusts\?|network\/bluesky(?:\?|\/))/.test(
+    (!/^\/(?:users\/|posts\/|a\/|gusts\?|network\/(?:bluesky|mastodon)(?:\?|\/))/.test(
       value.href
     ) &&
       !(
@@ -121,7 +123,8 @@ export function readRecentSearches(value: string | null): RecentSearch[] {
           !("source" in entry) ||
           (entry.source !== "all" &&
             entry.source !== "asm" &&
-            entry.source !== "bluesky") ||
+            entry.source !== "bluesky" &&
+            entry.source !== "mastodon") ||
           !("searchedAt" in entry) ||
           typeof entry.searchedAt !== "number" ||
           !Number.isFinite(entry.searchedAt)

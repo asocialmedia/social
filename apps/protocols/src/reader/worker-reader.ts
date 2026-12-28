@@ -8,8 +8,10 @@ import {
   retryAfterMs,
 } from "@asm/protocols/discovery";
 
+import { fetchMastodon } from "./mastodon-read";
 import {
   createGeneratorBackoff,
+  publicReadOperation,
   publicReadHeaders,
   publicReadRateLimitScope,
   publicReadTarget,
@@ -46,7 +48,12 @@ export function createWorkerReader(options: {
           { headers, status: 400 }
         );
       }
-      if (draining || active >= (options.concurrency ?? 8)) {
+      const mastodon = target.pathname.startsWith("/api/v1/");
+      const capacity = options.concurrency ?? 8;
+      if (
+        draining ||
+        active >= (mastodon ? Math.max(1, capacity - 2) : capacity)
+      ) {
         return Response.json(
           { error: "worker_busy" },
           {
@@ -79,7 +86,7 @@ export function createWorkerReader(options: {
       }
       active += 1;
       const startedAt = now();
-      const operation = `worker.transport.${target.pathname.slice(6)}`;
+      const operation = `worker.transport.${publicReadOperation(target)}`;
       try {
         const signal = AbortSignal.any([
           abort.signal,
@@ -87,18 +94,22 @@ export function createWorkerReader(options: {
           AbortSignal.timeout(2500),
         ]);
         const response = await abortable(
-          (options.fetch ?? globalThis.fetch)(target.href, {
-            headers: publicReadHeaders(init.headers),
-            method: "GET",
-            redirect: "error",
-            signal,
-          }),
+          (options.fetch ?? (mastodon ? fetchMastodon : globalThis.fetch))(
+            target.href,
+            {
+              headers: publicReadHeaders(mastodon ? undefined : init.headers),
+              method: "GET",
+              redirect: "error",
+              signal,
+            }
+          ),
           signal
         );
         let retryAfter: string | undefined;
         if (response.status === 429) {
           const delay =
-            retryAfterMs(response.headers.get("retry-after"), now()) ?? 30_000;
+            retryAfterMs(response.headers.get("retry-after"), now()) ??
+            (mastodon ? 300_000 : 30_000);
           generatorBackoff.record(target, delay);
           for (const [key, until] of blocked) {
             if (until <= now()) {

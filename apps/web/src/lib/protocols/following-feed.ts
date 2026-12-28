@@ -5,12 +5,15 @@ import { externalFollowAuthors, filterExternalMediaSafety } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   externalPostSchema,
+  mastodonAuthorId,
+  mastodonLocalId,
   discoveryPageSchema,
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
 import { followingStore } from "./following-store";
 import { ProtocolGatewayError } from "./gateway";
+import { readMastodonResource } from "./mastodon-service";
 import { readBlueskyProfileResource } from "./service";
 
 const sourceSchema = z.object({
@@ -117,6 +120,16 @@ export async function mergeFollowingPage(
   };
 }
 
+async function activeAuthors(userId: string, federated: boolean | "mastodon") {
+  const [primary, additional] = await Promise.all([
+    federated === "mastodon" ? [] : externalFollowAuthors(userId),
+    federated ? externalFollowAuthors(userId, "mastodon") : [],
+  ]);
+  return [...primary, ...additional].filter(
+    (author) => author.status === "active"
+  );
+}
+
 export async function readFollowingFeed(
   userId: string,
   cursor: string | undefined,
@@ -125,11 +138,12 @@ export async function readFollowingFeed(
   policy = "default",
   refresh = false,
   includeExplicit = false,
-  cachedOnly = false
+  cachedOnly = false,
+  federated: boolean | "mastodon" = false
 ) {
-  const followedAuthors = await externalFollowAuthors(userId);
-  const authors = followedAuthors.filter(
-    (author) => author.status === "active"
+  const authors = await activeAuthors(userId, federated);
+  const mixed = authors.some(
+    (author) => mastodonAuthorId.safeParse(author.did).success
   );
   const membership = createHash("sha256")
     .update(
@@ -142,7 +156,7 @@ export async function readFollowingFeed(
     .digest("hex");
   const owner = createHash("sha256").update(userId).digest("hex");
   const headKey = `asm:protocols:following:${owner}:head:${membership}`;
-  if (!cursor && !refresh) {
+  if (!mixed && !cursor && !refresh) {
     const rawHead = await followingStore.get(headKey);
     const cached = rawHead
       ? discoveryPageSchema.safeParse(JSON.parse(rawHead))
@@ -192,9 +206,41 @@ export async function readFollowingFeed(
       };
     }
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(14_000)]);
+    const previous = new Map(
+      state.sources.map((source) => [source.did, source.cursor])
+    );
+    const authorized = new Set(authors.map((author) => author.did));
+    const publicDeadline = AbortSignal.any([
+      bounded,
+      AbortSignal.timeout(3000),
+    ]);
+    let remaining = 8;
+    const attempted = new Set<string>();
     const result = await mergeFollowingPage(
       state,
       async (did, sourceCursor) => {
+        if (!authorized.has(did)) {
+          throw new ProtocolGatewayError(410, "expired_cursor");
+        }
+        if (mastodonAuthorId.safeParse(did).success) {
+          if (!mixed || remaining <= 0 || publicDeadline.aborted) {
+            throw new ProtocolGatewayError(503, "following_busy");
+          }
+          remaining -= 1;
+          attempted.add(did);
+          const page = await readMastodonResource(
+            {
+              kind: "feed",
+              actor: did,
+              tab: "posts",
+              cursor: sourceCursor
+                ? mastodonLocalId.parse(sourceCursor)
+                : undefined,
+            },
+            publicDeadline
+          );
+          return { items: page.items, cursor: page.cursor ?? null };
+        }
         const params = new URLSearchParams({
           actor: did,
           limit: "5",
@@ -219,6 +265,30 @@ export async function readFollowingFeed(
     );
     const next = result.hasMore ? crypto.randomUUID() : null;
     if (next) {
+      // Keep only the original server's pagination position. Re-read any
+      // pending Mastodon objects so a later withdrawal wins over this page.
+      if (mixed) {
+        for (const source of state.sources) {
+          if (
+            !mastodonAuthorId.safeParse(source.did).success ||
+            !source.pending.length
+          ) {
+            continue;
+          }
+          const last = result.items.findLast(
+            (item) => item.author.id === source.did
+          );
+          source.cursor = last
+            ? mastodonLocalId.parse(last.reading?.statusId)
+            : (previous.get(source.did) ?? null);
+          source.pending = [];
+          source.exhausted = false;
+        }
+        // Give deferred authors the next turn in the bounded read window.
+        state.sources.sort(
+          (a, b) => Number(attempted.has(a.did)) - Number(attempted.has(b.did))
+        );
+      }
       const serialized = JSON.stringify(state);
       if (Buffer.byteLength(serialized) > 8 * 1024 * 1024) {
         throw new ProtocolGatewayError(503, "following_page_too_large");
@@ -234,18 +304,14 @@ export async function readFollowingFeed(
       }
     }
     // A concurrent unfollow, deletion, or suspension must not leak a saved continuation.
-    const currentAuthors = await externalFollowAuthors(userId);
-    const current = new Set(
-      currentAuthors
-        .filter((author) => author.status === "active")
-        .map((author) => author.did)
-    );
+    const currentAuthors = await activeAuthors(userId, federated);
+    const current = new Set(currentAuthors.map((author) => author.did));
     const page = {
       cursor: next,
       items: result.items.filter((post) => current.has(post.author.id)),
       partial: result.partial,
     };
-    if (!cursor) {
+    if (!mixed && !cursor) {
       await followingStore.set(
         headKey,
         JSON.stringify(page),

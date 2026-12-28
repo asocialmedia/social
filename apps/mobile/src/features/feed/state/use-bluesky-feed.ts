@@ -1,4 +1,5 @@
 import {
+  externalSubscription,
   externalNetworkPostAllowed,
   externalNetworkPostRecommended,
 } from "@asm/protocols/discovery";
@@ -23,11 +24,14 @@ export function useBlueskyFeed(
   enabled: boolean,
   viewer?: string,
   following = false,
-  context: Pick<BlueskyReadContext, "content" | "surface" | "mixed"> = {}
+  context: Pick<
+    BlueskyReadContext,
+    "content" | "surface" | "mixed" | "mastodonOnly"
+  > = {}
 ) {
   const network = useNetworkSettings();
   const active = enabled && network.ready;
-  const { content, mixed, surface } = context;
+  const { content, mixed, surface, mastodonOnly } = context;
   const profile = network.settings.preferences.activeProfileId;
   const revision = useExternalFollowRevision(
     (state) => state.revisions[viewer ?? "guest"] ?? 0
@@ -55,6 +59,7 @@ export function useBlueskyFeed(
           content,
           locale: network.locale,
           mixed,
+          mastodonOnly,
           profile,
           scope: network.scope,
           surface,
@@ -68,6 +73,7 @@ export function useBlueskyFeed(
       network.locale,
       content,
       mixed,
+      mastodonOnly,
       surface,
       profile,
     ]
@@ -94,7 +100,7 @@ export function useBlueskyFeed(
     }
     return subscribeFeedReads(
       viewer,
-      following ? "bluesky-following" : "bluesky",
+      externalSubscription(following, Boolean(mixed), Boolean(mastodonOnly)),
       async () => {
         await store.recover();
         await store.probe();
@@ -102,7 +108,16 @@ export function useBlueskyFeed(
       network.locale,
       following ? undefined : mode
     );
-  }, [active, mode, store, viewer, following, network.locale]);
+  }, [
+    active,
+    mode,
+    store,
+    viewer,
+    following,
+    network.locale,
+    mixed,
+    mastodonOnly,
+  ]);
   useEffect(() => {
     if (active && revision > 0) {
       void store.refresh();

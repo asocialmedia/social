@@ -16,10 +16,13 @@ import {
   networkLanguageMatches,
   SYSTEM_MODERATION_USER_ID,
 } from "@asm/db";
-import type { ExternalAuthor } from "@asm/protocols/contracts";
+import type { ExternalAuthor, ExternalPost } from "@asm/protocols/contracts";
 import { externalPostTopics } from "@asm/protocols/contracts";
 import {
   abortable,
+  externalDetailPath,
+  mastodonAuthorId,
+  isExternalTrendingPost,
   BoundedReadQueue,
   SharedReadCache,
   createRedisReadStore,
@@ -33,6 +36,7 @@ import {
   isExplicitTagOrTopic,
   postHasExplicitMedia,
 } from "@/lib/protocols/content-labels";
+import { eligibleMastodonInventory } from "@/lib/protocols/mastodon-search";
 import { blueskyProfilePath } from "@/lib/protocols/paths";
 import { discoveryTopics } from "@/lib/protocols/recommendations";
 import {
@@ -75,9 +79,13 @@ const cache = new SharedReadCache({
 export async function readDiscoverySuggestions(
   viewerId: string,
   signal: AbortSignal,
-  profileId?: string
+  profileId?: string,
+  mixed = false
 ): Promise<DiscoverySuggestions> {
-  const [visibilityVersion, version] = await Promise.all([
+  const [mastodon, visibilityVersion, version] = await Promise.all([
+    mixed
+      ? eligibleMastodonInventory(viewerId || undefined, signal).catch(() => [])
+      : [],
     platformVisibilityVersion(),
     viewerId
       ? abortable(
@@ -86,23 +94,120 @@ export async function readDiscoverySuggestions(
         ).catch(() => null)
       : "guest",
   ]);
-  const key = `rec:suggestions:v5:{${createHash("sha256")
+  const revisions = JSON.stringify(
+    mastodon.map((post) => [post.id, post.revision])
+  );
+  const key = `rec:suggestions:v6:{${createHash("sha256")
+    .update(revisions)
     .update(
       `${visibilityVersion}:${viewerId}:${profileId ?? "active"}:${version ?? "0"}`
     )
     .digest("hex")}}`;
-  return cache.read(
+  // The suggestion cache retains only the identity and score explanation for federated rows.
+  const page = await cache.read(
     key,
-    () =>
-      buildDiscoverySuggestions(viewerId, AbortSignal.timeout(6500), profileId),
+    async () => {
+      const result = await buildDiscoverySuggestions(
+        viewerId,
+        AbortSignal.timeout(6500),
+        profileId,
+        mastodon
+      );
+      if (!mastodon.length) {
+        return result;
+      }
+      return {
+        ...result,
+        posts: result.posts.map((post) =>
+          post.source === "mastodon"
+            ? {
+                ...post,
+                displayName: "",
+                href: "",
+                avatarUrl: null,
+                subtitle: "",
+              }
+            : post
+        ),
+        accounts: result.accounts.map((account) =>
+          account.source === "mastodon"
+            ? {
+                ...account,
+                displayName: "",
+                handle: "",
+                avatarUrl: null,
+                bannerUrl: null,
+                bio: null,
+                href: "",
+              }
+            : account
+        ),
+      };
+    },
     signal
   );
+  if (!mastodon.length) {
+    return page;
+  }
+  const latest = await eligibleMastodonInventory(
+    viewerId || undefined,
+    signal,
+    false
+  ).catch(() => []);
+  const original = new Map(mastodon.map((post) => [post.id, post.revision]));
+  const current = latest.filter(
+    (post) => original.get(post.id) === post.revision
+  );
+  const posts = new Map(current.map((post) => [post.id, post]));
+  const accounts = new Map(
+    current.map((post) => [post.author.id, post.author])
+  );
+  return {
+    ...page,
+    posts: page.posts.flatMap((row) => {
+      if (row.source !== "mastodon") {
+        return [row];
+      }
+      const post = posts.get(row.id);
+      return post
+        ? [
+            {
+              ...row,
+              displayName: post.text.slice(0, 280) || "Media post",
+              href: externalDetailPath(post.id),
+              avatarUrl: post.author.avatarUrl ?? null,
+              subtitle: `@${post.author.handle}`,
+            },
+          ]
+        : [];
+    }),
+    accounts: page.accounts.flatMap((row) => {
+      if (row.source !== "mastodon") {
+        return [row];
+      }
+      const author = accounts.get(row.id);
+      return author
+        ? [
+            {
+              ...row,
+              displayName: author.displayName,
+              handle: author.handle,
+              avatarUrl: author.avatarUrl ?? null,
+              bannerUrl: author.bannerUrl ?? null,
+              bio: author.description ?? null,
+              href: blueskyProfilePath(author.id),
+            },
+          ]
+        : [];
+    }),
+  };
 }
 
 export async function buildDiscoverySuggestions(
   viewerId: string,
   signal: AbortSignal,
-  profileId?: string
+  profileId?: string,
+  mastodon: ExternalPost[] = []
 ): Promise<DiscoverySuggestions> {
   const context = await networkFeedContext(viewerId || undefined, profileId);
   const policy = scopedNetworkPreferences(
@@ -205,6 +310,7 @@ export async function buildDiscoverySuggestions(
     nativeEdges,
     externalEdges,
     externalFollowing,
+    mastodonFollowing,
     relevant,
     hiddenPosts,
   ] = await Promise.all([
@@ -229,6 +335,9 @@ export async function buildDiscoverySuggestions(
           .all()
       : [],
     viewerId ? externalFollowAuthors(viewerId) : [],
+    viewerId && mastodon.length
+      ? externalFollowAuthors(viewerId, "mastodon")
+      : [],
     rawQuery<{ id: string }>(
       networkSql.candidates,
       [terms, policy.showExplicitContent, "personalized", false],
@@ -251,7 +360,9 @@ export async function buildDiscoverySuggestions(
       .catch(() => [])
   );
   const followed = new Set(social.followedIds);
-  const followedExternal = new Set(externalFollowing.map((entry) => entry.did));
+  const followedExternal = new Set(
+    [...externalFollowing, ...mastodonFollowing].map((entry) => entry.did)
+  );
   const nativeMutual = new Map<string, Set<string>>();
   for (const edge of nativeEdges) {
     const sources = nativeMutual.get(edge.followingId) ?? new Set<string>();
@@ -497,11 +608,13 @@ export async function buildDiscoverySuggestions(
   const externalSocial = new Map(
     social.external.map((entry) => [entry.id, entry.weight])
   );
-  for (const post of externalPosts) {
+  for (const post of [...externalPosts, ...mastodon]) {
     if (
       !externalNetworkPostAllowed(post, policy) ||
       !networkLanguageMatches(post.text, post.languages, policy.language) ||
-      !post.author.id.startsWith("did:")
+      (post.source === "mastodon"
+        ? !isExternalTrendingPost(post)
+        : !post.author.id.startsWith("did:"))
     ) {
       continue;
     }
@@ -509,7 +622,7 @@ export async function buildDiscoverySuggestions(
     const affinity = affinityFor(
       post.text,
       topics,
-      `bluesky:${post.author.id}`
+      `${post.source}:${post.author.id}`
     );
     if (affinity < -1) {
       continue;
@@ -523,7 +636,7 @@ export async function buildDiscoverySuggestions(
       continue;
     }
     profiles.push(post.author);
-    const evidenceKey = `bluesky:${post.author.id}`;
+    const evidenceKey = `${post.source}:${post.author.id}`;
     const score =
       affinity * 5 +
       (externalSocial.get(post.id) ?? 0) * 3 +
@@ -540,21 +653,24 @@ export async function buildDiscoverySuggestions(
       authorId: post.author.id,
       avatarUrl: post.author.avatarUrl ?? null,
       displayName: post.text.slice(0, 280) || "Media post",
-      href: `/network/bluesky?uri=${encodeURIComponent(post.id)}`,
+      href: externalDetailPath(post.id),
       id: post.id,
       reason: externalSocial.has(post.id)
         ? "Amplified by people you follow"
-        : (reasonFor(post.text, topics, `bluesky:${post.author.id}`) ??
+        : (reasonFor(post.text, topics, `${post.source}:${post.author.id}`) ??
           (context.selected.interests.length
             ? "Popular with readers like you"
             : "Popular on asocialmedia")),
       score,
-      source: "bluesky",
+      source: post.source,
       subtitle: `@${post.author.handle}`,
     });
   }
   for (const edge of externalEdges) {
-    if (edge.author.status === "active") {
+    if (
+      edge.author.status === "active" &&
+      !mastodonAuthorId.safeParse(edge.authorDid).success
+    ) {
       profiles.push({
         displayName: edge.author.displayName,
         handle: edge.author.handle,
@@ -568,7 +684,7 @@ export async function buildDiscoverySuggestions(
   }
   for (const author of profiles) {
     if (
-      dismissed.has(`bluesky:${author.id}`) ||
+      dismissed.has(`${author.source}:${author.id}`) ||
       followedExternal.has(author.id) ||
       matchesAvoidedTopic(
         `${author.displayName} ${author.description ?? ""}`,
@@ -583,11 +699,11 @@ export async function buildDiscoverySuggestions(
     ) {
       continue;
     }
-    const evidence = accountEvidence.get(`bluesky:${author.id}`);
+    const evidence = accountEvidence.get(`${author.source}:${author.id}`);
     const affinity = affinityFor(
       `${author.displayName} ${author.description ?? ""}`,
       evidence?.topics ?? [],
-      `bluesky:${author.id}`
+      `${author.source}:${author.id}`
     );
     if (affinity < -1) {
       continue;
@@ -598,7 +714,7 @@ export async function buildDiscoverySuggestions(
       reasonFor(
         `${author.displayName} ${author.description ?? ""}`,
         evidence?.topics ?? [],
-        `bluesky:${author.id}`
+        `${author.source}:${author.id}`
       );
     if (!reason && !mutual) {
       continue;
@@ -618,7 +734,7 @@ export async function buildDiscoverySuggestions(
         ? `Followed by ${mutual} ${mutual === 1 ? "person" : "people"} you follow`
         : (reason ?? "From your network"),
       score: affinity * 5 + (evidence?.score ?? 0) + Math.log1p(mutual) * 5,
-      source: "bluesky",
+      source: author.source,
     });
   }
   return {

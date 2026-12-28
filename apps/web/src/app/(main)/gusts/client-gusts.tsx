@@ -1,6 +1,11 @@
 "use client";
 import type { GustsPage, PostData } from "@asm/db";
-import { filterExternalRecommendations } from "@asm/protocols/discovery";
+import {
+  includesNativeSource,
+  externalSelection,
+  mastodonPostId,
+  filterExternalRecommendations,
+} from "@asm/protocols/discovery";
 import {
   advanceGustHeader,
   followingGustAvatars,
@@ -184,7 +189,12 @@ const GustStream = ({
   const pathname = usePathname();
   const router = useRouter();
   const initialPostId = searchParams.get("id");
-  const externalId = initialPostId?.startsWith("at://") ? initialPostId : "";
+  const externalId =
+    initialPostId &&
+    (initialPostId.startsWith("at://") ||
+      mastodonPostId.safeParse(initialPostId).success)
+      ? initialPostId
+      : "";
   const deepLink = useExternalPost(externalId);
   const { user } = useSession();
   const oppositeSeen = useFeedExposures(user?.id ?? "guest", "gusts", gustTab);
@@ -306,11 +316,10 @@ const GustStream = ({
   const excluded = useExternalExclusions(user?.id ?? "guest");
   const respectNativeInterests = isPersonalized && source !== "asm";
   const includeNative =
-    !externalId &&
-    (Boolean(initialPostId) || source !== "bluesky" || gustTab === "following");
+    !externalId && (Boolean(initialPostId) || includesNativeSource(source));
   const includeExternal =
     !gatedPersonalized &&
-    gustTab !== "following" &&
+    (gustTab !== "following" || Boolean(user)) &&
     !initialPostId &&
     source !== "asm";
   useEffect(() => {
@@ -325,7 +334,10 @@ const GustStream = ({
     gustTab === "personalized" ? "personalized" : "latest",
     includeExternal,
     user?.id ?? "guest",
-    "video"
+    "video",
+    gustTab === "following",
+    "home",
+    externalSelection(source)
   );
 
   const queryKey = useMemo(
@@ -1113,7 +1125,14 @@ const GustStream = ({
       },
       hasError: includeExternal && externalFeed.isError,
       isFetching: externalFeed.isFetching,
-      label: "Bluesky",
+      label: (
+        {
+          asm: "ASM",
+          all: "External",
+          bluesky: "Bluesky",
+          mastodon: "Mastodon",
+        } as const
+      )[source],
     },
   ];
   const renderContent = () => {

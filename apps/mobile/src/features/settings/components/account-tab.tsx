@@ -36,6 +36,7 @@ import { useSessionContext } from "@/features/auth/state/session";
 import { sleep } from "@/features/media-upload/lib/retry";
 import { secureMessageKeyStore } from "@/features/messages/lib/secure-key-store";
 import { BlueskyConnectCard } from "@/features/network/components/bluesky-connect-card";
+import { ExternalFollowingCard } from "@/features/network/components/external-following-card";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -792,6 +793,7 @@ export function AccountTab({
         onChanged={onChanged}
       />
 
+      {user ? <ExternalFollowingCard source="mastodon" /> : null}
       <SectionAnchor id="settings-linked-accounts" tab="account">
         <View style={styles.section}>
           <SettingsCardHeading

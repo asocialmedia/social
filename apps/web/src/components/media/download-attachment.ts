@@ -16,10 +16,19 @@ export async function downloadAttachment(
       if (index === -1) {
         throw new Error("Attachment unavailable");
       }
-      path = `/api/media/download/bluesky?${new URLSearchParams({
-        uri: external.id,
-        index: String(index),
-      })}`;
+      if (
+        external.source === "mastodon" &&
+        !id.startsWith("/api/protocols/mastodon/attachment?")
+      ) {
+        throw new Error("Attachment unavailable");
+      }
+      path =
+        external.source === "mastodon"
+          ? id
+          : `/api/media/download/bluesky?${new URLSearchParams({
+              uri: external.id,
+              index: String(index),
+            })}`;
     }
     const response = await fetch(path, {
       redirect: "error",

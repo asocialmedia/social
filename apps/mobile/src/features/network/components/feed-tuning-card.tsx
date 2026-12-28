@@ -1,5 +1,5 @@
 // Native port of web's `network-panels/feed-tuning-card.tsx`: shows the
-// synced FeedSource selector (All networks / asocialmedia / Bluesky) with
+// synced FeedSource selector (All networks / asocialmedia / Bluesky / Mastodon) with
 // custom brand 3D cards plus the active recommendation profile pills and a
 // Manage shortcut straight to the profiles subpage.
 import type {
@@ -28,6 +28,7 @@ import {
   themeText,
 } from "@/components/surface/recipes";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 import {
   hydrateFeedSource,
   useFeedSourceStore,
@@ -45,6 +46,7 @@ import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 const ALL_GRADIENT = ["#3f3f46", "#18181b"] as const;
 const ALL_SHADOWS =
   "inset 0 0 0 1px rgba(255,255,255,0.22), inset 0 1.5px 2px rgba(255,255,255,0.3), 0 1px 2px rgba(0,0,0,0.22), 0 4px 10px -2px rgba(0,0,0,0.3)";
+const MASTODON_GRADIENT = ["#6364ff", "#563acc"] as const;
 const BLUESKY_GRADIENT = ["#159dff", "#0866df"] as const;
 const ON_BRAND_TILE_STYLE = {
   backgroundColor: "rgba(255,255,255,0.16)",
@@ -76,7 +78,7 @@ const SOURCE_OPTIONS: readonly {
   value: FeedSource;
 }[] = [
   {
-    description: "asocialmedia and Bluesky together",
+    description: "asocialmedia, Bluesky and Mastodon",
     label: "All networks",
     value: "all",
   },
@@ -89,6 +91,11 @@ const SOURCE_OPTIONS: readonly {
     description: "Public AT Protocol discovery",
     label: "Bluesky",
     value: "bluesky",
+  },
+  {
+    description: "Public posts from the Fediverse",
+    label: "Mastodon",
+    value: "mastodon",
   },
 ];
 
@@ -118,6 +125,9 @@ function SourceOptionCard({
   } else if (value === "bluesky") {
     tileColors = BLUESKY_GRADIENT;
     tileShadows = blueskySurfaceShadows(isDark);
+  } else if (value === "mastodon") {
+    tileColors = MASTODON_GRADIENT;
+    tileShadows = blueskySurfaceShadows(isDark);
   }
 
   let mark: ReactNode = <AllNetworksMark color="#ffffff" />;
@@ -132,6 +142,8 @@ function SourceOptionCard({
     );
   } else if (value === "bluesky") {
     mark = <BlueskyIcon color="#ffffff" />;
+  } else if (value === "mastodon") {
+    mark = <MastodonIcon reversed />;
   }
 
   const iconTile = selected ? (

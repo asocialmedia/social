@@ -45,17 +45,42 @@ const posts = Array.from({ length: 200 }, (_, i): ExternalPost => ({
   url: `https://bsky.app/profile/fixture.test/post/${i}`,
 }));
 
-async function verify(mode: "personalized" | "trending") {
+const mixed = posts.map((post, index): ExternalPost => {
+  if (index % 5 !== 0) {
+    return post;
+  }
+  const instance = index % 2 ? "mastodon.social" : "mastodon.online";
+  const name = `fixture${index % 19}`;
+  const actor = `https://${instance}/users/${name}`;
+  const url = `https://${instance}/@${name}`;
+  return {
+    ...post,
+    source: "mastodon",
+    author: {
+      ...post.author,
+      id: actor,
+      handle: `${name}@${instance}`,
+      source: "mastodon",
+      url,
+    },
+    url: `${url}/${index}`,
+    id: `${actor}/statuses/${index}`,
+    revision: instant,
+  };
+});
+async function verify(mode: "personalized" | "trending", pool: ExternalPost[]) {
   const options = { mode, now: Date.parse(instant) };
-  const expected = rankExternalForViewer(posts, profile, options);
+  const expected = rankExternalForViewer(pool, profile, options);
   let dispatched = false;
   const result = await scheduleExternalForViewer(
-    posts,
+    pool,
     profile,
     options,
     async (body, size) => {
-      assert.equal(size, posts.length);
+      assert.equal(size, pool.length);
       assert.ok(!body.includes("private:"));
+      assert.ok(!body.includes("mastodon."));
+      assert.ok(!body.includes("fixture"));
       const envelope = JSON.parse(body);
       assert.equal(
         envelope.external.evidence?.length,
@@ -82,10 +107,12 @@ async function verify(mode: "personalized" | "trending") {
   assert.deepEqual(result, expected);
 }
 
-await verify("personalized");
-await verify("trending");
+await verify("personalized", posts);
+await verify("trending", posts);
+await verify("personalized", mixed);
+await verify("trending", mixed);
 console.log(
-  "Verified Rust and web order for personalized and Trending Bluesky pools"
+  "Verified Rust and web order for personalized and Trending Bluesky and mixed Mastodon pools"
 );
 
 const articles = Array.from({ length: 300 }, (_, index) => ({

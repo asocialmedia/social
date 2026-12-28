@@ -3,18 +3,20 @@ import { useRouter } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { SettingsCard } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
 export function ExternalFollowingCard({
   embedded = false,
+  source = "bluesky",
 }: {
   embedded?: boolean;
+  source?: "bluesky" | "mastodon";
 }) {
   const router = useRouter();
   const { theme } = useAppTheme();
-  if (embedded) {
+  if (embedded && source === "bluesky") {
     return (
       <Pressable
         accessibilityRole="link"
@@ -40,12 +42,14 @@ export function ExternalFollowingCard({
   return (
     <Pressable
       accessibilityRole="link"
-      onPress={() => router.push("/external-following")}
+      onPress={() =>
+        router.push({ pathname: "/external-following", params: { source } })
+      }
     >
       <SettingsCard
         style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
       >
-        <BlueskyIcon size={24} />
+        <ExternalSourceIcon source={source} size={24} />
         <View className="flex-1 gap-1">
           <Text
             style={{
@@ -54,7 +58,7 @@ export function ExternalFollowingCard({
               fontSize: 16,
             }}
           >
-            Bluesky follows
+            {source === "mastodon" ? "Mastodon" : "Bluesky"} follows
           </Text>
           <Text
             style={{

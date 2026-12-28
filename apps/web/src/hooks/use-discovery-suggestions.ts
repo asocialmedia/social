@@ -27,6 +27,7 @@ export function useDiscoverySuggestions(
           ? "http://localhost"
           : window.location.origin
       );
+      url.searchParams.set("federated", "1");
       if (activeProfile) {
         url.searchParams.set("profile", activeProfile);
       }
@@ -57,7 +58,7 @@ export function useSearchLearning() {
   return useCallback(
     async (
       query: string,
-      author?: { id: string; source: "asm" | "bluesky" }
+      author?: { id: string; source: "asm" | "bluesky" | "mastodon" }
     ) => {
       if (!user || query.trim().length < 2) {
         return;

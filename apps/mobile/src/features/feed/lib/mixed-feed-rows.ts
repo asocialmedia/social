@@ -67,9 +67,7 @@ export function mixedFeedRows(
   });
   const result: TimelineRow[] = [];
   for (const row of mixed) {
-    if (row.kind === "bluesky") {
-      result.push(row);
-    } else {
+    if (row.kind === "asm") {
       for (const value of row.value) {
         result.push({
           createdAt: value.post.createdAt,
@@ -78,6 +76,8 @@ export function mixedFeedRows(
           value,
         });
       }
+    } else {
+      result.push(row);
     }
   }
   return result;
@@ -190,7 +190,7 @@ export function staleLatestHead(rows: TimelineRow[], now: number) {
     if (Date.parse(row.createdAt) >= now - feedHeadFreshMs) {
       return false;
     }
-    if (row.kind === "bluesky" || !row.value.hasThreadChild) {
+    if (row.kind !== "asm" || !row.value.hasThreadChild) {
       break;
     }
   }

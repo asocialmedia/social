@@ -51,7 +51,7 @@ export function findUnseenRankedItems<T extends NewContentItem>(
 
 interface UseNewContentProbeOptions<T extends NewContentItem> {
   feedQueryKey?: QueryKey;
-  eventSource?: "asm" | "bluesky" | "bluesky-following";
+  eventSource?: Parameters<typeof shouldReadFeed>[1];
   eventMode?: DiscoveryMode;
   // Skip probing entirely (e.g. a deep-linked detail feed that is not the
   // active timeline).
@@ -244,7 +244,11 @@ export function useNewContentProbe<T extends NewContentItem>({
         scheduler.schedule();
         return;
       }
-      if (eventSource === "bluesky") {
+      if (
+        eventSource === "bluesky" ||
+        eventSource === "mastodon" ||
+        eventSource === "external"
+      ) {
         nextEventAt = Date.now() + (ranked ? 15_000 : 6000);
       }
       await probe();

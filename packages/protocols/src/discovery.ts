@@ -3,13 +3,18 @@
 import { z } from "zod";
 
 import { isAuthenticationNotice } from "./bluesky/auth-feeds";
-import type { ExternalPost } from "./contracts";
+import type { ExternalAuthor, ExternalPost } from "./contracts";
 import {
   feedSourceStatusSchema,
   mixRankedNetworks,
   isFreshDiscoveryTimestamp,
 } from "./feed-authority";
 import { isFeedPromotion } from "./feed-promotion";
+import {
+  mastodonPostSchema,
+  mastodonAuthorId,
+  mastodonPostId,
+} from "./mastodon";
 import {
   abortable,
   canRetryRead,
@@ -19,6 +24,38 @@ import {
   waitForReadRetry,
 } from "./transport";
 
+export {
+  mastodonPostSchema,
+  mastodonInventoryKey,
+  mastodonLink,
+  mastodonAttachmentSource,
+  mastodonAttachmentPath,
+  mastodonImageSource,
+  mastodonMediaHost,
+  mastodonImagePath,
+  mastodonMutationSchema,
+  mastodonAuthorSchema,
+  externalProvider,
+  externalDetailPath,
+  externalProfilePath,
+  mastodonBatchIds,
+  mastodonResourceQuery,
+  mastodonResourceSchema,
+  mastodonThreadSchema,
+  type MastodonResourceQuery,
+  mastodonInventoryFor,
+  externalObjectIdentity,
+  mastodonActorForPost,
+  mastodonDiscoveryInstances,
+  mastodonInstance,
+  mastodonLocalId,
+  mastodonAuthorId,
+  mastodonPostId,
+} from "./mastodon";
+export { createMastodonSync } from "./mastodon-sync";
+export { concurrentPublicRead } from "./public-read";
+export { watchMastodonClip } from "./mastodon-playback";
+export type { MastodonInstance } from "./mastodon";
 export { normalizeHashtag, hasHashtag } from "./hashtags";
 
 export {
@@ -114,6 +151,7 @@ export {
   PROTOCOL_INVALIDATIONS_CHANNEL,
   feedChangeSchema,
   shouldReadFeed,
+  externalSubscription,
   createFeedWatchdog,
   createFeedReadScheduler,
 } from "./feed-events";
@@ -157,7 +195,27 @@ export const discoveryTopicsSchema = z
       .regex(/^[\p{L}\p{M}\p{N} _-]+$/u)
   )
   .max(5);
-export type FeedSource = "all" | "asm" | "bluesky";
+export type FeedSource = "all" | "asm" | "bluesky" | "mastodon";
+
+export function includesNativeSource(
+  source: FeedSource
+): source is "asm" | "all" {
+  return source === "asm" || source === "all";
+}
+
+export function externalSearchParams(
+  source: FeedSource
+): Record<string, string> {
+  if (source === "asm" || source === "bluesky") {
+    return {};
+  }
+  const mixed = { mixed: "1", federated: "1" };
+  return source === "mastodon" ? { ...mixed, source } : mixed;
+}
+
+export function externalSelection(source: FeedSource) {
+  return source === "mastodon" ? "mastodon" : source === "all";
+}
 
 export function externalReplyTarget(post: ExternalPost) {
   return {
@@ -172,7 +230,7 @@ export function externalReplyTarget(post: ExternalPost) {
   };
 }
 
-export const externalFeedbackSchema = z.object({
+const blueskyFeedbackSchema = z.object({
   authorId: z
     .string()
     .regex(/^did:[a-z]+:[A-Za-z0-9._:%-]+$/)
@@ -183,10 +241,48 @@ export const externalFeedbackSchema = z.object({
     .max(512),
   scope: z.enum(["post", "author"]),
 });
+export const externalFeedbackSchema = z.union([
+  blueskyFeedbackSchema,
+  z
+    .object({
+      authorId: mastodonAuthorId,
+      postId: mastodonPostId,
+      scope: z.enum(["post", "author"]),
+    })
+    .refine((x) => x.postId.startsWith(`${x.authorId}/statuses/`)),
+]);
 export type ExternalFeedback = z.infer<typeof externalFeedbackSchema>;
 
 export function externalFeedbackKey(feedback: ExternalFeedback): string {
   return `${feedback.scope}:${feedback.scope === "author" ? feedback.authorId : feedback.postId}`;
+}
+
+export function mastodonExclusion(key: string) {
+  return (
+    (key.startsWith("post:") &&
+      mastodonPostId.safeParse(key.slice(5)).success) ||
+    (key.startsWith("author:") &&
+      mastodonAuthorId.safeParse(key.slice(7)).success)
+  );
+}
+
+export function mergeMastodonExclusions(
+  viewer: string,
+  current: ReadonlySet<string> | undefined,
+  raw: unknown
+) {
+  const state = z
+    .object({
+      viewer: z.literal(viewer),
+      excluded: z
+        .array(z.string().max(200).refine(mastodonExclusion))
+        .max(5000),
+    })
+    .parse(raw);
+  return new Set([
+    ...[...(current ?? [])].filter((key) => !mastodonExclusion(key)),
+    ...state.excluded,
+  ]);
 }
 
 export function filterExternalRecommendations(
@@ -205,7 +301,7 @@ const link = z
   .url()
   .refine((value) => ["https:", "http:"].includes(new URL(value).protocol));
 const count = z.number().int().nonnegative();
-export const externalAuthorSchema = z.object({
+export const externalAuthorSchema: z.ZodType<ExternalAuthor> = z.object({
   avatarUrl: link.optional(),
   bannerUrl: link.optional(),
   createdAt: z.iso.datetime({ offset: true }).optional(),
@@ -313,11 +409,23 @@ export const discoveryPageSchema = z.object({
   partial: z.boolean(),
   sourceStatus: feedSourceStatusSchema.optional(),
 });
+export const mixedExternalPostSchema = z.union([
+  mastodonPostSchema,
+  externalPostSchema,
+]);
+const mixedDiscoveryPageSchema = discoveryPageSchema.extend({
+  items: z.array(mixedExternalPostSchema).max(50),
+});
 export type DiscoveryPage = z.infer<typeof discoveryPageSchema>;
 
 export type MixedFeedItem<T> =
   | { kind: "asm"; id: string; value: T; createdAt: string }
-  | { kind: "bluesky"; id: string; value: ExternalPost; createdAt: string };
+  | {
+      kind: ExternalPost["source"];
+      id: string;
+      value: ExternalPost;
+      createdAt: string;
+    };
 
 export function mixFeedItems<T>(
   native: T[],
@@ -329,26 +437,32 @@ export function mixFeedItems<T>(
     source: FeedSource;
   }
 ): MixedFeedItem<T>[] {
-  const local: MixedFeedItem<T>[] =
-    options.source === "bluesky"
-      ? []
-      : native.map((value) => ({
-          createdAt: options.createdAt(value),
-          id: `asm:${options.id(value)}`,
-          kind: "asm",
-          value,
-        }));
+  const local: MixedFeedItem<T>[] = includesNativeSource(options.source)
+    ? native.map((value) => ({
+        createdAt: options.createdAt(value),
+        id: `asm:${options.id(value)}`,
+        kind: "asm",
+        value,
+      }))
+    : [];
   const remote: MixedFeedItem<T>[] =
     options.source === "asm"
       ? []
-      : [...new Map(external.map((post) => [post.id, post])).values()].map(
-          (value) => ({
-            createdAt: value.createdAt,
-            id: `bluesky:${value.id}`,
-            kind: "bluesky",
-            value,
-          })
-        );
+      : [
+          ...new Map(
+            external
+              .filter(
+                (post) =>
+                  options.source === "all" || post.source === options.source
+              )
+              .map((post) => [post.id, post])
+          ).values(),
+        ].map((value) => ({
+          createdAt: value.createdAt,
+          id: `${value.source}:${value.id}`,
+          kind: value.source,
+          value,
+        }));
   if (options.latest) {
     // Parse dates once, including for deep feeds with many interleaved pages.
     const now = Date.now();
@@ -392,7 +506,8 @@ export function mixFeedItems<T>(
 }
 
 export const feedSourceLabels: Record<FeedSource, string> = {
-  all: "All sources",
+  all: "All networks",
+  mastodon: "Mastodon",
   asm: "ASM",
   bluesky: "Bluesky",
 };
@@ -426,6 +541,8 @@ export async function readDiscoveryPage(options: {
   topicPage?: number;
   following?: boolean;
   mixed?: boolean;
+  federated?: boolean;
+  mastodonOnly?: boolean;
   refresh?: boolean;
   content?: DiscoveryContent;
   profile?: string;
@@ -458,8 +575,18 @@ export async function readDiscoveryPage(options: {
       if (options.refresh) {
         query.set("refresh", "1");
       }
-      if (options.mixed && !options.following) {
+      if (
+        options.mastodonOnly ||
+        (options.mixed && (!options.following || options.federated))
+      ) {
         query.set("mixed", "1");
+        if (options.mastodonOnly) {
+          query.set("source", "mastodon");
+        }
+        if (options.federated || options.mastodonOnly) {
+          query.set("federated", "1");
+          query.set("clips", "1");
+        }
       }
       if (options.content) {
         query.set("content", options.content);
@@ -494,14 +621,21 @@ export async function readDiscoveryPage(options: {
           retryAfterMs(response.headers.get("retry-after"))
         );
       }
-      const page = discoveryPageSchema.parse(
+      const schema = query.has("federated")
+        ? mixedDiscoveryPageSchema
+        : discoveryPageSchema;
+      const page: DiscoveryPage = schema.parse(
         await readJsonBounded(response, 2 * 1024 * 1024, controller.signal)
       );
       const seen = new Set<string>();
       return {
         ...page,
         items: page.items.filter((item) => {
-          if (seen.has(item.id) || isFeedPromotion(item)) {
+          if (
+            (options.mastodonOnly && item.source !== "mastodon") ||
+            seen.has(item.id) ||
+            isFeedPromotion(item)
+          ) {
             return false;
           }
           seen.add(item.id);
@@ -582,6 +716,7 @@ export {
   activeNetworkInterests,
   networkPostAllowed,
   networkPostRecommended,
+  explorePostVisible,
   externalNetworkPostAllowed,
   externalNetworkPostRecommended,
   externalNetworkInterestScore,
@@ -635,6 +770,38 @@ export type {
   RankablePost,
 } from "./rank-feed";
 
+export function authorFeedDisplay(input: {
+  tab: "posts" | "replies" | "media";
+  count: number;
+  loading: boolean;
+  failed: boolean;
+  more: boolean;
+}) {
+  const { tab, count: visibleCount, loading, failed, more } = input;
+  if (failed) {
+    return {
+      kind: "error" as const,
+      message: visibleCount
+        ? `Couldn’t load more ${tab}.`
+        : `Couldn’t load this profile’s ${tab}.`,
+    };
+  }
+  if (loading) {
+    return { kind: "loading" as const };
+  }
+  if (!visibleCount) {
+    return {
+      kind: "empty" as const,
+      title: more ? `No recent ${tab}` : `No ${tab} to show`,
+      description: more
+        ? `You can check older ${tab} from this profile.`
+        : `Public ${tab} from this profile will appear here.`,
+      action: more ? `Check older ${tab}` : null,
+    };
+  }
+  return { kind: more ? ("more" as const) : ("done" as const) };
+}
+
 export {
   encodeWorldMixTask,
   findWorldClusters,
@@ -673,3 +840,22 @@ export type {
   ExplorePerson,
   ExplorePersonSource,
 } from "./people";
+
+export interface LibraryAvailability {
+  unavailableBluesky?: number;
+  unavailableMastodon?: number;
+}
+
+function unavailableByProvider(amount: number | undefined, provider: string) {
+  return amount && Number.isSafeInteger(amount) && amount > 0
+    ? `${amount} ${provider} ${amount === 1 ? "post is" : "posts are"} unavailable.`
+    : "";
+}
+export function unavailablePostNotice(page?: LibraryAvailability) {
+  return [
+    unavailableByProvider(page?.unavailableBluesky, "Bluesky"),
+    unavailableByProvider(page?.unavailableMastodon, "Mastodon"),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

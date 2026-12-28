@@ -40,7 +40,7 @@ export function rememberViewed(scope: string, posts: ExternalPost[]) {
   histories.set(variant, seen);
   for (const post of posts) {
     const fetchedAt = receivedAt.get(post);
-    if (!fetchedAt) {
+    if (!fetchedAt || post.source === "mastodon") {
       continue;
     }
     const key = `${scope}|${post.id}`;

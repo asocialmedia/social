@@ -137,6 +137,9 @@ namespace public {
     userId String?
     externalPostId String
     votes ExternalCommentVotes[]
+    parentId String?
+    parent ExternalComments? @relation(name: "external_comments_parent", fields: [parentId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "external_comments_parentId_fkey", index: false)
+    replies ExternalComments[] @relation(name: "external_comments_parent")
     requestId String
     content String
     deleted Boolean @default(false)

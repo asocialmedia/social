@@ -1,4 +1,5 @@
 import type { ExternalAuthor } from "@asm/protocols/contracts";
+import { externalProfilePath } from "@asm/protocols/discovery";
 import type { RecommendedAccount } from "@asm/protocols/discovery";
 
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
@@ -319,10 +320,10 @@ export function blueskyAuthorToPeopleAccount(
     followers: author.upstreamCounts.followers ?? 0,
     following: false,
     handle: author.handle,
-    href: `/network/bluesky/profile?actor=${encodeURIComponent(author.id)}`,
+    href: externalProfilePath(author.id),
     id: author.id,
     reason: "Search match",
-    source: "bluesky",
+    source: author.source,
   };
 }
 

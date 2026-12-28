@@ -4,6 +4,7 @@ import {
   DEFAULT_AVATARS,
   getDefaultAvatar,
   getMediaImageUrl,
+  getMediaImageSrcSet,
   getMediaProxyUrl,
   getMediaVariantUrl,
   getMediaVideoUrl,
@@ -226,4 +227,12 @@ describe("getSecureImageUrl & toAppProxyUrl", () => {
       )
     ).toBe("/api/media/m3");
   });
+});
+
+test("Mastodon media keeps its private revision-bound URL in grids and the viewer", () => {
+  const id =
+    "/api/protocols/mastodon/attachment?uri=fixture&revision=edit&index=0";
+  expect(getMediaImageUrl({ id }, "lg-webp.webp")).toBe(id);
+  expect(getMediaProxyUrl({ id })).toBe(id);
+  expect(getMediaImageSrcSet({ id })).toBeUndefined();
 });

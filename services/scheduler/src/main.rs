@@ -430,9 +430,22 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
         }
         if let Ok(response) = telemetry::remote(builder).send().await {
             let status = response.status();
-            if !status.is_server_error()
-                && status != Code::TOO_MANY_REQUESTS
-                && status != Code::UNAUTHORIZED
+            // A reader can be healthy while its public origin throttles or requires login.
+            // Preserve that response so the coordinator can pause the origin across replicas.
+            let upstream_rejection = is_read
+                && (status == Code::TOO_MANY_REQUESTS || status == Code::UNAUTHORIZED)
+                && response
+                    .headers()
+                    .get("x-asm-read-worker")
+                    .is_some_and(|v| v == "1")
+                && response
+                    .headers()
+                    .get("x-asm-upstream-status")
+                    .is_some_and(|v| v == status.as_str());
+            if upstream_rejection
+                || !status.is_server_error()
+                    && status != Code::TOO_MANY_REQUESTS
+                    && status != Code::UNAUTHORIZED
             {
                 let mut headers = HeaderMap::new();
                 for key in [
@@ -782,6 +795,51 @@ mod tests {
         assert_eq!(headers["x-asm-worker-busy"], "1");
         assert_eq!(headers["retry-after"], "1");
         assert!(!headers.contains_key("set-cookie"));
+    }
+    #[tokio::test]
+    async fn forwards_origin_throttling_without_penalizing_the_reader() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut readers = pool();
+        readers.nodes.truncate(1);
+        readers.nodes[0].url = format!("http://{}", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        readers.nodes[0].secret = "reader-test".into();
+        let upstream = Router::new().route(
+            "/v1/worker/read",
+            get(|request: Request| async move {
+                assert_eq!(request.headers()["authorization"], "Bearer reader-test");
+                assert!(!request.headers().contains_key("cookie"));
+                assert_eq!(
+                    request.uri().query(),
+                    Some("url=https%3A%2F%2Fmastodon.social%2Fapi%2Fv1%2Fstatuses%2F42")
+                );
+                (
+                    Code::TOO_MANY_REQUESTS,
+                    [
+                        ("x-asm-upstream-status", "429"),
+                        ("x-asm-read-worker", "1"),
+                        ("retry-after", "300"),
+                        ("set-cookie", "private=1"),
+                    ],
+                )
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+        let request = Request::get(
+            "/reader/v1/worker/read?url=https%3A%2F%2Fmastodon.social%2Fapi%2Fv1%2Fstatuses%2F42",
+        )
+        .header("x-asm-workload", "backfill")
+        .header("cookie", "viewer=test")
+        .body(axum::body::Body::empty())
+        .unwrap();
+        let readers = Arc::new(readers);
+        let response = proxy(State(readers.clone()), request).await.unwrap();
+        server.abort();
+        assert_eq!(response.status(), Code::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()["retry-after"], "300");
+        assert!(!response.headers().contains_key("set-cookie"));
+        assert!(readers.pick(None).is_some());
     }
     #[test]
     fn shared_preparation_preserves_interactive_headroom() {

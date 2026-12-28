@@ -21,20 +21,40 @@ const likeSchema = z.object({
   liked: z.boolean(),
   likes: z.number().nullable(),
 });
-export function ExternalLikeAction({
-  post,
-  size = 16,
-  color,
-  labelStyle,
-}: {
+export function ExternalLikeAction(props: LikeProps) {
+  if (props.post.source === "mastodon") {
+    return <MastodonLikeNotice {...props} />;
+  }
+  return <BlueskyLikeAction {...props} />;
+}
+interface LikeProps {
   post: ExternalPost;
   size?: number;
   color?: string;
   labelStyle?: StyleProp<TextStyle>;
-}) {
+}
+function MastodonLikeNotice(props: LikeProps) {
+  const count = props.post.upstreamCounts.likes ?? null;
+  return (
+    <LikeButton
+      {...props}
+      label={`Likes on Mastodon: ${count ?? "unavailable"}. Read only.`}
+      count={count}
+      readOnly
+      onPress={() =>
+        toast({
+          title: "Likes on Mastodon",
+          description:
+            "Likes are read-only here. Open the original post to favourite it on Mastodon.",
+        })
+      }
+    />
+  );
+}
+function BlueskyLikeAction(props: LikeProps) {
+  const { post } = props;
   const { user } = useSessionContext();
   const router = useRouter();
-  const { theme } = useAppTheme();
   const [pending, setPending] = useState(false);
   const [optimistic, setOptimistic] = useState<z.infer<
     typeof likeSchema
@@ -118,18 +138,58 @@ export function ExternalLikeAction({
     label = "Retry Bluesky like";
   }
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ checked: liked, disabled: pending }}
-      accessibilityLabel={label}
-      disabled={pending}
+    <LikeButton
+      {...props}
+      count={count}
+      label={label}
+      liked={liked}
+      pending={pending}
       onPress={() => {
         void toggle();
+      }}
+    />
+  );
+}
+function LikeButton({
+  count,
+  label,
+  liked = false,
+  pending = false,
+  readOnly = false,
+  size = 16,
+  color,
+  labelStyle,
+  onPress,
+}: LikeProps & {
+  count: number | null;
+  label: string;
+  liked?: boolean;
+  pending?: boolean;
+  readOnly?: boolean;
+  onPress: () => void;
+}) {
+  const { theme } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{
+        checked: readOnly ? undefined : liked,
+        disabled: pending,
+      }}
+      accessibilityHint={
+        readOnly ? "Show why likes are unavailable" : undefined
+      }
+      accessibilityLabel={label}
+      disabled={pending}
+      onPress={(event) => {
+        event.stopPropagation();
+        onPress();
       }}
       hitSlop={6}
     >
       <View className="flex-row items-center gap-1">
         <Heart
+          opacity={readOnly ? 0.5 : 1}
           color={liked ? "#f43f5e" : (color ?? theme.dividerText)}
           fill={liked ? "#f43f5e" : "none"}
           size={size}

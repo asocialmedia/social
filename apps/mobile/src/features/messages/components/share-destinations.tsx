@@ -26,13 +26,14 @@ import {
   sendCommunityChatMessage,
 } from "@/features/communities/lib/community-chat-api";
 import { communityChatUiEnabled } from "@/features/communities/lib/community-chat-features";
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import {
   SettingsButton,
   SettingsCard,
   SettingsInput,
 } from "@/features/settings/components/settings-ui";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -156,9 +157,7 @@ function Destinations({
               </Text>
             ) : null}
           </View>
-          {author.network === "Bluesky" ? (
-            <BlueskyIcon size={21} />
-          ) : (
+          {author.network === "ASM" ? (
             <Gradient3D
               radius={10}
               colors={chip.colors}
@@ -172,6 +171,10 @@ function Destinations({
                 {author.network}
               </Text>
             </Gradient3D>
+          ) : (
+            <ExternalSourceIcon
+              source={author.network === "Mastodon" ? "mastodon" : "bluesky"}
+            />
           )}
         </View>
       ) : null}
@@ -185,6 +188,7 @@ function Destinations({
         </Text>
         {thumbnail ? (
           <Image
+            cachePolicy={imageCachePolicy(thumbnail)}
             source={{ uri: thumbnail }}
             style={{ width: "100%", height: 160, borderRadius: 12 }}
             contentFit="cover"

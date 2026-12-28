@@ -17,6 +17,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { iconButton } from "@/components/surface/recipes";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 
 import type { SpotlightResultItem } from "../lib/spotlight-items";
@@ -162,6 +163,7 @@ function SuggestedAccountCard({
           >
             {item.displayName}
           </Text>
+          {item.source === "mastodon" ? <MastodonIcon /> : null}
           {item.source === "bluesky" ? (
             <BlueskyIcon
               color={palette.blue ? "#ffffff" : BLUESKY_MARK}

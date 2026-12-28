@@ -24,7 +24,11 @@ import {
   caseActions,
   validReason,
 } from "@asm/messages";
-import { externalUriSchema } from "@asm/protocols/discovery";
+import {
+  mastodonAuthorId,
+  mastodonPostId,
+  externalUriSchema,
+} from "@asm/protocols/discovery";
 import { revalidateTag } from "next/cache";
 import { z } from "zod";
 
@@ -383,6 +387,18 @@ async function resolveTarget(
       break;
     }
     case "did": {
+      if (mastodonAuthorId.safeParse(key).success) {
+        await consumeProtocolBudget(viewer, "feedback", true);
+        const { readMastodonResource } =
+          await import("@/lib/protocols/mastodon-service");
+        const profile = await readMastodonResource(
+          { kind: "profile", actor: key },
+          AbortSignal.timeout(8000)
+        );
+        return profile.author?.id === key
+          ? { target: key, subjectId: null }
+          : null;
+      }
       if (!/^did:(?:plc|web):[A-Za-z0-9._:%-]{1,248}$/u.test(key)) {
         return null;
       }
@@ -408,6 +424,18 @@ async function resolveTarget(
         : null;
     }
     case "external": {
+      if (mastodonPostId.safeParse(key).success) {
+        await consumeProtocolBudget(viewer, "feedback", true);
+        const { readMastodonResource } =
+          await import("@/lib/protocols/mastodon-service");
+        const status = await readMastodonResource(
+          { kind: "status", uri: key },
+          AbortSignal.timeout(8000)
+        );
+        return status.post?.id === key
+          ? { target: key, subjectId: null }
+          : null;
+      }
       if (!externalUriSchema.safeParse(key).success) {
         return null;
       }
@@ -1164,6 +1192,7 @@ export async function GET(request: Request) {
               row.target.like("community:%"),
               row.target.like("communityPost:%"),
               row.target.like("chat:%"),
+              row.target.like("https://%"),
               row.target.like("at://%"),
               row.target.like("did:%")
             ),
@@ -1220,7 +1249,13 @@ export async function GET(request: Request) {
           ]
         : []),
       ...(bucket === "External networks"
-        ? [or(row.target.like("at://%"), row.target.like("did:%"))]
+        ? [
+            or(
+              row.target.like("https://%"),
+              row.target.like("at://%"),
+              row.target.like("did:%")
+            ),
+          ]
         : []),
       ...(category ? [row.category.eq(category)] : []),
       ...(kind ? [row.target.like(`${kind}:%`)] : []),

@@ -4,10 +4,12 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 // the Network settings, and filtered the way web's FeedView filters them.
 import {
   externalNetworkPostAllowed,
+  includesNativeSource,
   isFeedPromotion,
   filterExternalRecommendations,
   networkPostAllowed,
 } from "@asm/protocols/discovery";
+import type { FeedSource } from "@asm/protocols/discovery";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useSessionContext } from "@/features/auth/state/session";
@@ -177,10 +179,10 @@ function readNativePage(tag: string) {
     );
 }
 
-function readBlueskyPage(tag: string) {
+function readBlueskyPage(tag: string, source: FeedSource) {
   return async (cursor: string | null, signal: AbortSignal) =>
     parseBlueskyHashtagPage(
-      await networkRequest(blueskyHashtagPath(tag, cursor), { signal })
+      await networkRequest(blueskyHashtagPath(tag, cursor, source), { signal })
     );
 }
 
@@ -189,20 +191,20 @@ export function useHashtagFeed(tag: string) {
   const viewer = user?.id ?? "guest";
   const network = useNetworkSettings();
   const source = useFeedSourceStore((state) => state.source);
-  const showNative = source !== "bluesky";
+  const showNative = includesNativeSource(source);
   const showRemote = source !== "asm";
   const excluded = useExternalExclusions(viewer);
   const scope = `${tag}:${viewer}:${network.scope}`;
 
   const readNative = useMemo(() => readNativePage(tag), [tag]);
-  const readRemote = useMemo(() => readBlueskyPage(tag), [tag]);
+  const readRemote = useMemo(() => readBlueskyPage(tag, source), [tag, source]);
   const native = usePagedSource<FeedPost>(
     scope,
     network.ready && showNative,
     readNative
   );
   const remote = usePagedSource<ExternalPost>(
-    scope,
+    `${scope}:${source}`,
     network.ready && showRemote,
     readRemote
   );

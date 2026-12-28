@@ -259,7 +259,7 @@ function parseVoteInfo(payload: unknown): VoteInfo | null {
 // /api/comments/:id/vote, exactly like web's AuraVoteButton with commentId.
 function voteEndpoint(postId: string, commentId?: string): string {
   if (commentId) {
-    return `/api/comments/${encodeURIComponent(commentId)}/vote${postId.startsWith("at://") ? "?external=1" : ""}${postId.startsWith("world:") ? "?world=1" : ""}`;
+    return `/api/comments/${encodeURIComponent(commentId)}/vote${postId.includes("://") ? "?external=1" : ""}${postId.startsWith("world:") ? "?world=1" : ""}`;
   }
   return `/api/posts/${encodeURIComponent(postId)}/votes`;
 }
@@ -394,9 +394,9 @@ export async function fetchCommentsPage(
   cursor: string | null,
   options: ApiCallOptions
 ): Promise<CommentsPage> {
-  const isExternal = postId.startsWith("at://") || postId.startsWith("at%3A");
+  const isExternal = postId.includes("://") || /^(?:at|https)%3A/u.test(postId);
   if (isExternal) {
-    const rawUri = postId.startsWith("at%3A")
+    const rawUri = /^(?:at|https)%3A/u.test(postId)
       ? decodeURIComponent(postId)
       : postId;
     let parsedCursor: { createdAt: string; id: string } | undefined;
@@ -451,9 +451,9 @@ export async function createComment(
   options: ApiCallOptions,
   parentId?: string
 ): Promise<void> {
-  const isExternal = postId.startsWith("at://") || postId.startsWith("at%3A");
+  const isExternal = postId.includes("://") || /^(?:at|https)%3A/u.test(postId);
   if (isExternal) {
-    const rawUri = postId.startsWith("at%3A")
+    const rawUri = /^(?:at|https)%3A/u.test(postId)
       ? decodeURIComponent(postId)
       : postId;
     const { mutateExternal } = await import("./external-interactions");
@@ -461,6 +461,7 @@ export async function createComment(
       action: "comment",
       content,
       requestId: crypto.randomUUID(),
+      ...(parentId && rawUri.startsWith("https://") ? { parentId } : {}),
       uri: rawUri,
     });
     return;

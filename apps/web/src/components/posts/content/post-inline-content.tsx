@@ -1,5 +1,6 @@
 "use client";
 
+import { expandMastodonLinks } from "@asm/protocols/contracts";
 import type { TextSegment } from "@asm/protocols/contracts";
 import { LinkifyIt } from "linkify-it";
 import { Hash } from "lucide-react";
@@ -148,7 +149,7 @@ export function PostInlineContent({
   source,
 }: {
   sourceSegments?: TextSegment[];
-  source?: "asm" | "bluesky";
+  source?: "asm" | "bluesky" | "mastodon";
   className?: string;
   compactBlankLines?: boolean;
   content: string;
@@ -160,12 +161,25 @@ export function PostInlineContent({
   // username and returns the node to render in its place.
   renderMention?: (username: string) => ReactNode;
 }) {
-  const segments = sourceSegments
-    ? sourceSegments.flatMap((segment) =>
-        segment.href
-          ? [{ text: segment.text, url: segment.href }]
-          : segmentContent(segment.text)
-      )
+  const externalMention =
+    source === "mastodon"
+      ? (username: string) => <span>@{username}</span>
+      : (username: string) => (
+          <BlueskyMention actor={username} username={username} />
+        );
+  const parts =
+    source === "mastodon" && sourceSegments
+      ? expandMastodonLinks(sourceSegments)
+      : sourceSegments;
+  const segments = parts
+    ? parts.flatMap((segment): ContentSegment[] => {
+        if (segment.href) {
+          return [{ text: segment.text, url: segment.href }];
+        }
+        return source === "mastodon"
+          ? [{ text: segment.text }]
+          : segmentContent(segment.text);
+      })
     : segmentContent(content);
   if (segments.length === 0) {
     segments.push({ text: content });
@@ -186,19 +200,25 @@ export function PostInlineContent({
             <InlineRichText
               key={`text-${index}`}
               compactBlankLines={compactBlankLines}
-              external={Boolean(sourceSegments) || source === "bluesky"}
+              external={
+                Boolean(sourceSegments) ||
+                source === "bluesky" ||
+                source === "mastodon"
+              }
               renderMention={
-                sourceSegments || source === "bluesky"
-                  ? (username) => (
-                      <BlueskyMention actor={username} username={username} />
-                    )
+                sourceSegments || source === "bluesky" || source === "mastodon"
+                  ? externalMention
                   : renderMention
               }
               text={segment.text ?? ""}
             />
           );
         }
-        if (sourceSegments && segment.text?.startsWith("@")) {
+        if (
+          source !== "mastodon" &&
+          sourceSegments &&
+          segment.text?.startsWith("@")
+        ) {
           const destination = new URL(segment.url);
           if (
             destination.hostname === "bsky.app" &&
@@ -217,7 +237,7 @@ export function PostInlineContent({
           }
         }
         let title = findEmbedForUrl(segment.url, embeds)?.title;
-        if (linkBadge === "chip") {
+        if (source === "mastodon" || linkBadge === "chip") {
           title = hostLabel(segment.url);
         }
         const linkIndex = segments

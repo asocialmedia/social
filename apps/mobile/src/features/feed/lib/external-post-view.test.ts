@@ -5,7 +5,9 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import { resetViewerCaches } from "@/lib/offline/logout";
 
 import {
+  cachedExternalAuthor,
   cachedExternalMedia,
+  cachedExternalPost,
   forgetExternalPost,
   rememberExternalPost,
 } from "./external-cache";
@@ -14,6 +16,7 @@ import {
   externalPostView,
   getExternalPostView,
 } from "./external-post-view";
+import { feedPrefetchUrls } from "./feed-prefetch";
 import { normalizePostData } from "./feed-types";
 import { mediaDownloadDescriptor } from "./media-download";
 import {
@@ -316,4 +319,47 @@ test("cached Android feed and fullscreen video rows recover the declaration sour
     fresh.attachments
   );
   forgetExternalPost(external.id, "badge-viewer");
+});
+
+test("a Mastodon card cannot become an offline profile, post or media preview", () => {
+  const actor = "https://mastodon.social/users/team";
+  const original = {
+    ...post,
+    id: `${actor}/statuses/42`,
+    source: "mastodon" as const,
+    author: {
+      ...post.author,
+      id: actor,
+      avatarUrl: "/api/protocols/mastodon/image?kind=avatar&actor=fixture",
+      handle: "team@mastodon.social",
+      source: "mastodon" as const,
+    },
+    media: [
+      {
+        type: "image" as const,
+        url: "/api/protocols/mastodon/attachment?uri=fixture",
+        alt: "Photo",
+      },
+    ],
+  };
+  const view = externalPostView(original);
+  expect(feedPrefetchUrls([view], "https://asm.test")).toEqual([]);
+  expect(
+    feedPrefetchUrls(
+      [
+        externalPostView({
+          ...original,
+          media: original.media.map((media) => ({
+            ...media,
+            type: "video" as const,
+          })),
+        }),
+      ],
+      "https://asm.test"
+    )
+  ).toEqual([]);
+  rememberExternalPost(original, "fixture");
+  expect(cachedExternalPost(original.id, "fixture")).toBeUndefined();
+  expect(cachedExternalMedia(original.id, "fixture")).toBeUndefined();
+  expect(cachedExternalAuthor(actor)).toBeUndefined();
 });

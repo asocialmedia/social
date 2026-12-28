@@ -27,6 +27,17 @@ let actor: string | null = null;
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (actor ? { user: { id: actor } } : null),
 }));
+const mastodonActor = "https://mastodon.social/users/public_artist";
+mock.module("@/lib/protocols/mastodon-service", () => ({
+  readMastodonResource: (query: {
+    kind: string;
+    uri?: string;
+    actor?: string;
+  }) =>
+    query.kind === "profile"
+      ? { author: { id: mastodonActor } }
+      : { post: { id: query.uri } },
+}));
 const { POST, GET } = await import("./route");
 const url = "http://localhost/api/safety";
 function send(body: object) {
@@ -1079,5 +1090,68 @@ test("World replies resolve the local author, reject missing targets and support
   } finally {
     await db.SafetyCases.where({ reporterId: reader }).deleteAndCount();
     await db.Users.where({ id: reader }).deleteAndCount();
+  }
+});
+
+test("the moderation queue keeps Mastodon posts, actors and replies separate from local Eddies", async () => {
+  const post = `${mastodonActor}/statuses/42`;
+  const reply = `${mastodonActor}/statuses/43`;
+  const uuid = crypto.randomUUID();
+  const reader = crypto.randomUUID();
+  await db.Users.create({
+    id: reader,
+    username: reader,
+    displayName: "Fixture reporter",
+  });
+  await db.ExternalPosts.create({
+    id: uuid,
+    authorId: mastodonActor,
+    source: "mastodon",
+    uri: post,
+  });
+  try {
+    const comment = await db.ExternalComments.select("id").create({
+      userId: subject,
+      externalPostId: uuid,
+      requestId: crypto.randomUUID(),
+      content: "An ASM Eddie",
+    });
+    actor = reader;
+    const targets = [
+      ["external", post, post],
+      [replyReportKind(reply, post), reply, reply],
+      ["did", mastodonActor, mastodonActor],
+      [
+        replyReportKind(comment.id, post),
+        comment.id,
+        `externalReply:${comment.id}`,
+      ],
+    ];
+    const results = await Promise.all(
+      targets.map(async ([kind, key, target]) => {
+        const report = await send({
+          kind,
+          id: key,
+          category: "Spam",
+          detail: "Other spam",
+          explanation: "",
+        });
+        expect(report.status).toBe(201);
+        const { id } = await report.json();
+        const row = await db.SafetyCases.select("target", "subjectId")
+          .where({ id })
+          .first();
+        expect(row).toEqual({
+          target,
+          subjectId: key === comment.id ? subject : null,
+        });
+        return id;
+      })
+    );
+    expect(new Set(results).size).toBe(4);
+  } finally {
+    await db.SafetyCases.where({ reporterId: reader }).deleteAndCount();
+    await db.Users.where({ id: reader }).deleteAndCount();
+    await db.ExternalPosts.where({ id: uuid }).deleteAndCount();
   }
 });

@@ -1,6 +1,7 @@
 import { Text, View } from "react-native";
 
-import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { ExternalAddress } from "@/features/feed/components/external-address";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import type { FeedComment } from "@/features/feed/lib/feed-api";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { useAppTheme } from "@/theme";
@@ -11,6 +12,7 @@ export function EddieAuthorLine({
   username,
   date,
   bluesky,
+  mastodon,
   deleted,
   user,
   onOpenAuthor,
@@ -20,6 +22,7 @@ export function EddieAuthorLine({
   username: string;
   date: string;
   bluesky: boolean;
+  mastodon?: boolean;
   deleted: boolean;
   user: FeedComment["user"];
   onOpenAuthor: () => void;
@@ -32,52 +35,62 @@ export function EddieAuthorLine({
     lineHeight: 20,
   };
   return (
-    <View className="min-w-0 flex-1 flex-row items-center gap-2">
-      {deleted ? (
-        <Text style={metadata}>
-          {accountDeleted ? "Deleted user" : "[deleted]"}
-        </Text>
-      ) : (
-        <>
-          <Text
-            accessibilityRole="link"
-            onPress={onOpenAuthor}
-            numberOfLines={1}
-            style={{
-              color: theme.inputText,
-              flexShrink: 0,
-              fontFamily: "SofiaProBold",
-              fontSize: 14,
-              lineHeight: 20,
-              maxWidth: "55%",
-            }}
-          >
-            {name}
+    <View className="min-w-0 flex-1">
+      <View className="min-w-0 flex-row items-center gap-2">
+        {deleted ? (
+          <Text style={metadata}>
+            {accountDeleted ? "Deleted user" : "[deleted]"}
           </Text>
-          {bluesky ? (
-            <View className="shrink-0">
-              <BlueskyIcon size={14} />
-            </View>
-          ) : (
-            <UserBadge
-              badge={user?.badge}
-              badges={user?.badges}
-              communityRoles={user?.communityMemberships}
-            />
-          )}
-          <Text
-            accessibilityRole="link"
-            accessibilityLabel={`Open @${username}'s profile`}
-            onPress={onOpenAuthor}
-            numberOfLines={1}
-            style={[metadata, { flexShrink: 1, minWidth: 0 }]}
-          >
-            @{username}
-          </Text>
-        </>
-      )}
-      <Text style={[metadata, { flexShrink: 0 }]}>·</Text>
-      <Text style={[metadata, { flexShrink: 0 }]}>{date}</Text>
+        ) : (
+          <>
+            <Text
+              accessibilityRole="link"
+              onPress={onOpenAuthor}
+              numberOfLines={1}
+              style={{
+                color: theme.inputText,
+                flexShrink: 0,
+                fontFamily: "SofiaProBold",
+                fontSize: 14,
+                lineHeight: 20,
+                maxWidth: "55%",
+              }}
+            >
+              {name}
+            </Text>
+            {bluesky || mastodon ? (
+              <View className="shrink-0">
+                <ExternalSourceIcon
+                  source={mastodon ? "mastodon" : "bluesky"}
+                  size={14}
+                />
+              </View>
+            ) : (
+              <UserBadge
+                badge={user?.badge}
+                badges={user?.badges}
+                communityRoles={user?.communityMemberships}
+              />
+            )}
+            {mastodon ? null : (
+              <Text
+                accessibilityRole="link"
+                accessibilityLabel={`Open @${username}'s profile`}
+                onPress={onOpenAuthor}
+                numberOfLines={1}
+                style={[metadata, { flexShrink: 1, minWidth: 0 }]}
+              >
+                @{username}
+              </Text>
+            )}
+          </>
+        )}
+        <Text style={[metadata, { flexShrink: 0 }]}>·</Text>
+        <Text style={[metadata, { flexShrink: 0 }]}>{date}</Text>
+      </View>
+      {mastodon && !deleted ? (
+        <ExternalAddress handle={username} onPress={onOpenAuthor} />
+      ) : null}
     </View>
   );
 }

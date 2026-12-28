@@ -403,7 +403,15 @@ export function themeText(isDark: boolean) {
 }
 
 // `.bluesky-3d-surface`, light + dark.
-export function blueskySurfaceShadows(isDark: boolean): string {
+export function blueskySurfaceShadows(
+  isDark: boolean,
+  source: "mastodon" | "bluesky" = "bluesky"
+): string {
+  if (source === "mastodon") {
+    return isDark
+      ? "inset 0 0 0 1px rgba(255,255,255,0.28), inset 0 1.5px 2px rgba(255,255,255,0.5), 0 0 0 1px #4932b9, 0 3px 5px rgba(72,50,185,0.2)"
+      : "inset 0 0 0 1px rgba(255,255,255,0.5), inset 0 1.5px 2px rgba(255,255,255,0.65), 0 0 0 1px rgba(86,58,204,0.4), 0 1px 2px rgba(72,50,185,0.25), 0 3px 7px -2px rgba(72,50,185,0.3)";
+  }
   return isDark
     ? "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px #0758bf, 0 1px 1px rgba(255, 255, 255, 0.4), 0 3px 5px rgba(0, 70, 180, 0.2)"
     : "inset 0 0 0 1px rgba(255, 255, 255, 0.5), inset 0 1.5px 2px rgba(255, 255, 255, 0.65), 0 0 0 1px rgba(8, 102, 223, 0.4), 0 1px 2px rgba(0, 70, 180, 0.25), 0 3px 7px -2px rgba(0, 70, 180, 0.3)";

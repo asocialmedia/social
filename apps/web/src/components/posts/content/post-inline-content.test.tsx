@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import type { TextSegment } from "@asm/protocols/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Window } from "happy-dom";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,9 +9,9 @@ import { PostInlineContent } from "./post-inline-content";
 
 function render(
   content: string,
-  sourceSegments?: { text: string; href?: string }[],
+  sourceSegments?: TextSegment[],
   compactBlankLines = true,
-  source?: "asm" | "bluesky"
+  source?: "asm" | "bluesky" | "mastodon"
 ) {
   const client = new QueryClient();
   const html = renderToStaticMarkup(
@@ -171,4 +172,19 @@ test("a Bluesky URL in an unfaceted text segment still becomes a link pill", () 
   ]);
   expect(html).toContain('href="https://ko-fi.com/s/8b62fc25c7"');
   expect(html).toContain("meta-chip");
+});
+
+test("Mastodon inline labels cannot start a Bluesky profile lookup", () => {
+  const text = "@author #art http://localhost";
+  const href = "https://bsky.app/profile/artist.test";
+  const html = render(
+    text,
+    [{ text, links: [{ href, start: 0, end: 7 }] }],
+    true,
+    "mastodon"
+  );
+  expect(html).toContain('href="https://bsky.app/profile/artist.test"');
+  expect(html).toContain("/hashtag/art");
+  expect(html).not.toContain("/network/bluesky");
+  expect(html).not.toContain('href="http://localhost');
 });

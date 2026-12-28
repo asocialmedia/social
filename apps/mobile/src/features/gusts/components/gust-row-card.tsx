@@ -10,6 +10,7 @@ import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { mediaImageUrl, mediaPosterUrl } from "@/features/feed/lib/media-url";
 import { getAuraFlameStyle } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { formatNumber } from "@/lib/format/format-number";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -47,6 +48,7 @@ export function GustRowCard({
     preview = (
       <Image
         contentFit="cover"
+        cachePolicy={imageCachePolicy(posterUri)}
         source={{ uri: posterUri }}
         style={styles.thumbnail}
       />

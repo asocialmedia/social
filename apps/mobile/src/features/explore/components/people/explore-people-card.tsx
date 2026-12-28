@@ -1,4 +1,4 @@
-import { joinedAgoLabel } from "@asm/protocols/discovery";
+import { joinedAgoLabel, personKey } from "@asm/protocols/discovery";
 import type { ExplorePerson } from "@asm/protocols/discovery";
 import { useRecyclingState } from "@shopify/flash-list";
 import { Image } from "expo-image";
@@ -15,6 +15,7 @@ import {
   ORANGE_PRESSED_GRADIENT,
 } from "@/components/surface/recipes";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
+import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 import { getAuraFlameStyle } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { formatNumber } from "@/lib/format/format-number";
@@ -30,6 +31,9 @@ function resolveMediaUrl(url: string | null | undefined): string | null {
 
 function NetworkMark({ source }: { source: ExplorePerson["source"] }) {
   // asocialmedia is the home network, so its accounts carry no badge.
+  if (source === "mastodon") {
+    return <MastodonIcon />;
+  }
   if (source !== "bluesky") {
     return null;
   }
@@ -65,7 +69,7 @@ function PersonStats({
           </Text>
         </View>
       ) : null}
-      {person.source === "bluesky" && person.posts !== undefined ? (
+      {person.source !== "asm" && person.posts !== undefined ? (
         <View style={styles.stat}>
           <MessageCircle color={theme.dividerText} size={12} />
           <Text style={[styles.statValue, { color: theme.inputText }]}>
@@ -290,7 +294,8 @@ export const ExploreDirectoryPersonCard = memo(
           ]}
         >
           <Image
-            cachePolicy="memory-disk"
+            cachePolicy={person.source === "mastodon" ? "none" : "memory-disk"}
+            recyclingKey={personKey(person)}
             contentFit="cover"
             onError={() => setBannerFailed(true)}
             source={{ uri: bannerUrl }}

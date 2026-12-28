@@ -14,6 +14,7 @@ import {
 import { getSessionFromApi } from "@/lib/auth/session";
 import { externalNetworkPostAllowed } from "@/lib/posts/network-content-policy";
 import { ProtocolGatewayError, protocolRoute } from "@/lib/protocols/gateway";
+import { mastodonMatches } from "@/lib/protocols/mastodon-search";
 import { readBlueskyProfileResource } from "@/lib/protocols/service";
 import { guestSearchBudget } from "@/lib/search/guest-budget";
 
@@ -37,27 +38,49 @@ export function GET(request: Request) {
     if (query.get("cursor")) {
       upstream.set("cursor", query.get("cursor") ?? "");
     }
-    const result = await readBlueskyProfileResource(
-      "hashtag",
-      upstream,
-      request.signal,
-      id,
-      preferences.showExplicitContent
-    );
+    const only = query.get("source") === "mastodon";
+    const include =
+      query.get("mixed") === "1" &&
+      query.get("federated") === "1" &&
+      !query.get("cursor");
+    const [matches, result] = await Promise.all([
+      include
+        ? mastodonMatches(tag, "tag", session?.user.id, request.signal)
+        : { posts: [] },
+      only
+        ? { items: [], cursor: null }
+        : readBlueskyProfileResource(
+            "hashtag",
+            upstream,
+            request.signal,
+            id,
+            preferences.showExplicitContent
+          ).catch((error: unknown) => {
+            if (!include || request.signal.aborted) {
+              throw error;
+            }
+            return { items: [], cursor: null };
+          }),
+    ]);
     if (!("items" in result)) {
       throw new ProtocolGatewayError(503, "invalid_response");
     }
+    const items = [
+      ...result.items,
+      ...matches.posts.slice(0, Math.max(0, 50 - result.items.length)),
+    ];
     const blocked = await externalBlockIds(session?.user.id);
     const hidden = await hiddenExternalTargets(
-      result.items.map((post) => post.id)
+      items.flatMap((post) => [post.id, post.author.id])
     );
-    const policy = await promotionPolicy(result.items, session?.user.id);
+    const policy = await promotionPolicy(items, session?.user.id);
     return Response.json(
       {
         ...result,
-        items: result.items.filter(
+        items: items.filter(
           (post) =>
             !hidden.has(post.id) &&
+            !hidden.has(post.author.id) &&
             !blocked.has(post.author.id) &&
             !policy.suppressed.has(post.id) &&
             !isFeedPromotion(post) &&

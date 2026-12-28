@@ -1,6 +1,10 @@
 "use client";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
+import {
+  externalDetailPath,
+  externalProfilePath,
+} from "@asm/protocols/discovery";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
 import noMediaImage from "@assets/general/nomedia.png";
 import { Play } from "lucide-react";
@@ -12,6 +16,10 @@ import UserAvatar from "@/components/layouts/user/user-avatar";
 import { BlueskyAiBadge } from "@/components/media/ai-generated-badge";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
 import { ExternalLikeButton } from "@/components/protocols/external-like-button";
+import {
+  ExternalSourceIcon,
+  MastodonIcon,
+} from "@/components/protocols/mastodon-icon";
 import { RecommendationTracker } from "@/components/recommendations/recommendation-tracker";
 import { SuggestedFollowButton } from "@/components/recommendations/suggested-follow-button";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
@@ -42,6 +50,7 @@ export function ExploreNetworkAccount({
         />
         <span className="flex max-w-full items-center gap-1 text-sm font-semibold">
           <span className="truncate">{account.displayName}</span>
+          {account.source === "mastodon" ? <MastodonIcon /> : null}
           {account.source === "bluesky" ? (
             <BlueskyIcon className="size-3.5 shrink-0" />
           ) : null}
@@ -72,14 +81,18 @@ export function ExploreNetworkPost({
     "loading"
   );
   const [media] = post.media;
+  const poster =
+    media?.type === "video" && post.source === "mastodon"
+      ? `${media.url}&poster=1`
+      : media?.thumbnailUrl;
   const thumbnail =
     media?.type === "image"
       ? (media.thumbnailUrl ?? media.url)
-      : (media?.thumbnailUrl ?? post.externalLink?.thumbnailUrl);
+      : (poster ?? post.externalLink?.thumbnailUrl);
   const explicit = blueskyMediaIsExplicit(post);
   const href = gust
     ? `/gusts?id=${encodeURIComponent(post.id)}`
-    : `/network/bluesky?uri=${encodeURIComponent(post.id)}`;
+    : externalDetailPath(post.id);
   let aspectRatio = "4 / 5";
   if (gust) {
     aspectRatio = "9 / 16";
@@ -95,6 +108,7 @@ export function ExploreNetworkPost({
   ) {
     return null;
   }
+  const sourceName = post.source === "mastodon" ? "Mastodon" : "Bluesky";
   return (
     <RecommendationTracker
       exposureFeed={exposureFeed}
@@ -107,7 +121,7 @@ export function ExploreNetworkPost({
           "surface-3d group break-inside-avoid overflow-hidden rounded-2xl!",
           !gust && "mb-4"
         )}
-        data-source="bluesky"
+        data-source={post.source}
         data-post-id={post.id}
       >
         <Link className="block" href={href}>
@@ -152,37 +166,47 @@ export function ExploreNetworkPost({
                 />
               ) : null}
               <span className="chip-3d absolute top-2 left-2 flex items-center gap-1 rounded-full! px-2 py-1 text-[10px] font-semibold">
-                <BlueskyIcon className="size-3" />
-                {gust ? "Gust" : "Bluesky"}
+                <ExternalSourceIcon source={post.source} tooltip={false} />
+                {gust ? "Gust" : sourceName}
               </span>
             </div>
           ) : null}
           <div className="space-y-3 p-3">
             <BlueskyAiBadge post={post} />
-            <p className="line-clamp-4 text-sm leading-snug">
+            <p className="line-clamp-4 text-sm leading-snug wrap-anywhere">
               {post.text || post.externalLink?.title || "Media post"}
             </p>
-            <div className="flex items-center gap-2">
-              <UserAvatar
-                avatarUrl={post.author.avatarUrl}
-                seed={post.author.id}
-                className="size-8"
-                size={32}
-              />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1 text-xs font-medium">
-                  <span className="truncate">
-                    {post.author.displayName || post.author.handle}
-                  </span>
-                  <BlueskyIcon className="size-3 shrink-0" />
-                </span>
-                <span className="text-muted-foreground block truncate text-[11px]">
-                  @{post.author.handle}
-                </span>
-              </span>
-            </div>
           </div>
         </Link>
+        <div className="flex items-center gap-2 px-3 pb-3">
+          <Link
+            className="flex min-w-0 flex-1 items-center gap-2"
+            href={externalProfilePath(post.author.id)}
+          >
+            <UserAvatar
+              avatarUrl={post.author.avatarUrl}
+              seed={post.author.id}
+              className="size-8"
+              size={32}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1 text-xs font-medium">
+                <span className="truncate">
+                  {post.author.displayName || post.author.handle}
+                </span>
+              </span>
+              <span
+                className={cn(
+                  "text-muted-foreground block text-[11px]",
+                  post.source === "mastodon" ? "wrap-anywhere" : "truncate"
+                )}
+              >
+                @{post.author.handle}
+              </span>
+            </span>
+          </Link>
+          <ExternalSourceIcon source={post.source} />
+        </div>
         <div className="px-3 pb-3">
           <ExternalLikeButton post={post} />
         </div>

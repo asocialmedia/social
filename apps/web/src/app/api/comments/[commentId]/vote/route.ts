@@ -21,6 +21,7 @@ import {
   newNotificationEvents,
   resetNotificationEvents,
 } from "@/lib/notifications/deferred-events";
+import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import { worldEddieVote } from "@/lib/world/eddie-votes";
 
 const VALID_VOTE_VALUES = new Set([-1, 0, 1]);
@@ -52,7 +53,57 @@ async function updateCommentAuraWithCas(
 
 // ASM eddies on an external post have no native post or comment foreign key.
 // Keep their score scoped to the eddie, with one position per viewer.
-async function externalVote(commentId: string, userId: string, value?: number) {
+async function externalVote(
+  commentId: string,
+  userId: string,
+  value?: number,
+  signal?: AbortSignal
+) {
+  // Check the origin outside the transaction. The vote stays local and undo
+  // still works during an outage or after a source has withdrawn the post.
+  let verifiedUri: string | undefined;
+  if (value === 1 || value === -1) {
+    const target = await prisma.orm.public.ExternalComments.where({
+      id: commentId,
+      deleted: false,
+    })
+      .where((row) => row.user.some(visibleAccount(userId)))
+      .select("id")
+      .include("externalPost", (post) =>
+        post.select("source", "uri", "authorId", "available")
+      )
+      .first();
+    const root = target?.externalPost;
+    if (root?.source === "mastodon") {
+      if (
+        !root.available ||
+        (await externalTargetHidden(root.uri)) ||
+        (await prisma.orm.public.ExternalBlocks.where({
+          userId,
+          authorDid: root.authorId,
+        }).first())
+      ) {
+        return Response.json({ error: "Comment not found" }, { status: 404 });
+      }
+      const current = await readMastodonResource(
+        { kind: "status", uri: root.uri },
+        signal ?? AbortSignal.timeout(9000)
+      ).catch(() => null);
+      if (!current) {
+        return Response.json(
+          { error: "Mastodon is temporarily unavailable" },
+          { status: 503 }
+        );
+      }
+      if (
+        current.post?.id !== root.uri ||
+        current.post.author.id !== root.authorId
+      ) {
+        return Response.json({ error: "Comment not found" }, { status: 404 });
+      }
+      verifiedUri = root.uri;
+    }
+  }
   const result = await runSerializableTransaction(async (tx) => {
     const comment = await tx.orm.public.ExternalComments.where((c) =>
       c.user.some(visibleAccount(userId))
@@ -63,14 +114,18 @@ async function externalVote(commentId: string, userId: string, value?: number) {
       })
       .select("userId")
       .include("externalPost", (post) =>
-        post.select("uri", "authorId", "available")
+        post.select("uri", "authorId", "available", "source")
       )
       .first();
     const source = comment?.externalPost;
 
     if (
       !comment?.userId ||
-      !source?.available ||
+      !source ||
+      (!source.available && (source.source !== "mastodon" || value !== 0)) ||
+      (source.source === "mastodon" &&
+        (value === 1 || value === -1) &&
+        source.uri !== verifiedUri) ||
       (await externalTargetHidden(source.uri)) ||
       (await tx.orm.public.ExternalBlocks.where({
         userId,
@@ -167,7 +222,7 @@ export async function POST(
     return worldEddieVote(commentId, user.id, value);
   }
   if (new URL(request.url).searchParams.get("external") === "1") {
-    return externalVote(commentId, user.id, value);
+    return externalVote(commentId, user.id, value, request.signal);
   }
   // Voting is a state change on the comment's post (aura plus a notification to
   // its author), so the post must be readable before anything is written. A

@@ -2,7 +2,7 @@
 // retrySources and gustPagingState (lib/posts/gust-feed.ts). The reel blends
 // ASM and Bluesky gusts, and one failing source must not hide the other, so
 // each keeps its own error and its own retry.
-export type GustSourceLabel = "ASM" | "Bluesky";
+export type GustSourceLabel = "ASM" | "Bluesky" | "Mastodon" | "External";
 
 export interface GustSourceState {
   enabled: boolean;

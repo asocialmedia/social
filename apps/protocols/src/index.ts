@@ -454,8 +454,53 @@ export async function startProtocols() {
       await import("./discovery/discovery-live");
     const { warmDiscoveryInventory, createDiscoveryWarmupRunner } =
       await import("./discovery/discovery-warmup");
-    const { DISCOVERY_WATCH_CHANNEL } =
-      await import("@asm/protocols/discovery");
+    const {
+      DISCOVERY_WATCH_CHANNEL,
+      mastodonDiscoveryInstances,
+      mastodonInstance,
+    } = await import("@asm/protocols/discovery");
+    const { createMastodonRefresh, mastodonCandidates } =
+      await import("./discovery/mastodon-inventory");
+    const { mastodonReconciliation } =
+      await import("./discovery/mastodon-resource");
+    const { savedMastodonSweep } = await import("./discovery/mastodon-saved");
+    const savedSweeps = mastodonInstance.options.flatMap((instance) =>
+      pool && config.asmUrl && config.token
+        ? [
+            savedMastodonSweep(redis, pool.fetch, instance, {
+              asmUrl: config.asmUrl,
+              token: config.token,
+            }),
+          ]
+        : []
+    );
+    let nextSavedCheck = 0;
+    let mastodonActiveUntil = 0;
+    let mastodonVideoUntil = 0;
+    const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) =>
+      createMastodonRefresh(
+        redis,
+        abort.signal,
+        (accepted, failed) => {
+          logger.info(
+            { event: "discovery.mastodon", instance, accepted, failed },
+            "Mastodon inventory refresh"
+          );
+        },
+        (signal, since) =>
+          mastodonCandidates(
+            signal,
+            pool?.fetch,
+            instance,
+            since,
+            Date.now() < mastodonVideoUntil
+          ),
+        instance,
+        pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
+      )
+    );
+    const refreshMastodon = () =>
+      Promise.allSettled(mastodonRefreshers.map((refresh) => refresh()));
     const publisher = redis;
     const reportWarmupFailure = createDiscoveryWarmupFailureReporter(logger);
     const runWarmup = createDiscoveryWarmupRunner();
@@ -551,9 +596,33 @@ export async function startProtocols() {
       } else {
         try {
           const watch: unknown = JSON.parse(raw);
-          live.watch(watch);
           const parsed = discoveryWatchSchema.safeParse(watch);
-          if (parsed.success && parsed.data.content === "all") {
+          if (parsed.success) {
+            if (
+              watch &&
+              typeof watch === "object" &&
+              process.env.ASM_MASTODON_READS !== "0" &&
+              "federated" in watch &&
+              watch.federated === true
+            ) {
+              mastodonActiveUntil = Date.now() + 180_000;
+              if (parsed.data.content === "video") {
+                mastodonVideoUntil = mastodonActiveUntil;
+              }
+              void refreshMastodon();
+            }
+            if (
+              watch &&
+              typeof watch === "object" &&
+              "mastodonOnly" in watch &&
+              watch.mastodonOnly === true
+            ) {
+              return;
+            }
+            live.watch(watch);
+            if (parsed.data.content !== "all") {
+              return;
+            }
             live.watch({ ...parsed.data, content: "video" });
             if (parsed.data.mode === "personalized") {
               // Mix fresh arrivals into the same temporary inventory without delaying the ranked reader.
@@ -672,6 +741,20 @@ export async function startProtocols() {
         live.watch({ locale: "all", mode: "latest", topics: [] });
         renewPublicWatchAt = Date.now() + 60_000;
       }
+      if (Date.now() >= nextSavedCheck) {
+        nextSavedCheck = Date.now() + 60_000;
+        for (const sweep of savedSweeps) {
+          void sweep(abort.signal).catch(() => {
+            logger.warn(
+              { event: "mastodon.reference_check_failed" },
+              "Reference check deferred"
+            );
+          });
+        }
+      }
+      if (Date.now() < mastodonActiveUntil) {
+        void refreshMastodon();
+      }
       void live.tick().catch(() => {
         // A failed reconciliation is retried by the next tick.
       });
@@ -687,7 +770,13 @@ export async function startProtocols() {
       workerRoster?.disconnect();
     };
   }
+  const { createMastodonResource } =
+    await import("./discovery/mastodon-resource");
   const app = createProtocolsApp({
+    mastodon:
+      process.env.ASM_MASTODON_READS !== "0" && redis && pool
+        ? createMastodonResource(redis, pool.fetch)
+        : undefined,
     client: effectiveClient,
     discover,
     explicitClient: effectiveExplicitClient,

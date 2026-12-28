@@ -1,4 +1,5 @@
 import {
+  includesNativeSource,
   isFeedPromotion,
   networkPostAllowed,
   networkPostRecommended,
@@ -348,12 +349,14 @@ export function useGustsFeed(options: {
   const selectedSource = useFeedSourceStore((state) => state.source);
   const source = gustFeedSource(selectedSource, options.initialId);
   const exclusions = useExternalExclusions(network.viewer);
-  const externalId = options.initialId?.startsWith("at://")
-    ? options.initialId
-    : null;
+  const externalId =
+    options.initialId &&
+    (source === "mastodon" || options.initialId.startsWith("at://"))
+      ? options.initialId
+      : null;
   const asm = useAsmGustsFeed({
     ...options,
-    enabled: options.enabled && !externalId && source !== "bluesky",
+    enabled: options.enabled && !externalId && includesNativeSource(source),
     initialId: externalId ? null : options.initialId,
   });
   const remote = useBlueskyFeed(
@@ -361,7 +364,11 @@ export function useGustsFeed(options: {
     options.enabled && !options.initialId && source !== "asm",
     options.userId ?? undefined,
     options.tab === "following",
-    { content: "video" }
+    {
+      content: "video",
+      mixed: source === "all",
+      mastodonOnly: source === "mastodon",
+    }
   );
   const detail = useProtocolResource(
     `gust-detail:${network.viewer}:${externalId}`,
@@ -374,7 +381,7 @@ export function useGustsFeed(options: {
     key: "",
   });
   let candidates = [
-    ...(source === "bluesky" ? [] : asm.posts),
+    ...(includesNativeSource(source) ? asm.posts : []),
     ...(source === "asm" ? [] : remote.posts.map(externalPostView)),
   ];
   if (externalId) {
@@ -424,7 +431,7 @@ export function useGustsFeed(options: {
     setOrder({ key, ids: posts.map((post) => post.id) });
   }
   const bothFailed =
-    (source === "bluesky" || asm.status === "error") &&
+    (!includesNativeSource(source) || asm.status === "error") &&
     (source === "asm" || remote.status === "error");
   let status: Status = "loading";
   if (externalId) {
@@ -435,7 +442,7 @@ export function useGustsFeed(options: {
     }
   } else if (
     posts.length ||
-    ((source === "bluesky" || asm.status !== "loading") &&
+    ((!includesNativeSource(source) || asm.status !== "loading") &&
       (source === "asm" || remote.status !== "loading"))
   ) {
     status = "ready";
@@ -449,7 +456,7 @@ export function useGustsFeed(options: {
   // Web's retrySources: each source's failure and retry stand alone, so a
   // Bluesky outage leaves ASM gusts playing and vice versa. A failed later
   // page retries its own cursor; a failed first load starts that source over.
-  const asmEnabled = !externalId && source !== "bluesky";
+  const asmEnabled = !externalId && includesNativeSource(source);
   const remoteEnabled = !options.initialId && source !== "asm";
   const remotePageError = remote.status === "error" && remote.pages.length > 0;
   const sources: GustRetrySource[] = [
@@ -478,7 +485,14 @@ export function useGustsFeed(options: {
       hasNextPage: remote.hasMore,
       isFetching: remote.status === "loading" || remote.loadingMore,
       isFetchingNextPage: remote.loadingMore,
-      label: "Bluesky",
+      label: (
+        {
+          asm: "ASM",
+          all: "External",
+          bluesky: "Bluesky",
+          mastodon: "Mastodon",
+        } as const
+      )[source],
       pageError: remotePageError,
     },
   ];
@@ -502,14 +516,14 @@ export function useGustsFeed(options: {
     fetchingNext: asm.fetchingNext || remote.loadingMore,
     hasNextPage:
       !externalId &&
-      ((source !== "bluesky" && asm.hasNextPage) ||
+      ((includesNativeSource(source) && asm.hasNextPage) ||
         (source !== "asm" && remote.hasMore)),
     // Web surfaces new gusts only on Following: its own clips pass the
     // Following filter, Bluesky heads pass the recommendation filter.
     newItems:
       options.tab === "following" && !options.initialId
         ? [
-            ...(source === "bluesky" ? [] : asm.newItems).filter(
+            ...(includesNativeSource(source) ? asm.newItems : []).filter(
               (post) =>
                 !isFeedPromotion(post) &&
                 networkPostAllowed(
@@ -543,7 +557,7 @@ export function useGustsFeed(options: {
         return;
       }
       await Promise.all([
-        source === "bluesky" ? undefined : asm.refresh(),
+        includesNativeSource(source) ? asm.refresh() : undefined,
         source === "asm" ? undefined : remote.refresh(),
       ]);
       // Reset after both sources settle so stale pages cannot reclaim the head.
@@ -557,7 +571,7 @@ export function useGustsFeed(options: {
       if (externalId) {
         void detail.refetch();
       } else {
-        if (source !== "bluesky") {
+        if (includesNativeSource(source)) {
           asm.retry();
         }
         if (source !== "asm") {

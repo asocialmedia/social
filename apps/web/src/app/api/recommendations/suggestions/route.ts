@@ -4,6 +4,7 @@ import {
   readNetworkPreferences,
   redis,
 } from "@asm/db";
+import { mastodonAuthorId } from "@asm/protocols/discovery";
 import { connection } from "next/server";
 import { z } from "zod";
 
@@ -41,7 +42,8 @@ export async function GET(request: Request) {
     const result = await readDiscoverySuggestions(
       userId,
       request.signal,
-      profileId
+      profileId,
+      new URL(request.url).searchParams.get("federated") === "1"
     );
     reportRecommendationHealth("suggestions", true);
     return Response.json(result, { headers });
@@ -84,10 +86,14 @@ export async function POST(request: Request) {
   const parsed = z
     .object({
       id: z.string().min(1).max(2048),
-      source: z.enum(["asm", "bluesky"]),
+      source: z.enum(["asm", "bluesky", "mastodon"]),
     })
     .safeParse(body);
-  if (!parsed.success) {
+  if (
+    !parsed.success ||
+    (parsed.data.source === "mastodon" &&
+      !mastodonAuthorId.safeParse(parsed.data.id).success)
+  ) {
     return new Response(null, { status: 400 });
   }
   const { preferences } = await readNetworkPreferences(session.user.id);

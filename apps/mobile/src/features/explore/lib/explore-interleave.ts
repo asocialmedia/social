@@ -9,6 +9,15 @@ export type ExploreStreamItem<Post, User, Account> =
   | { kind: "user"; user: User }
   | { kind: "account"; account: Account };
 
+// The shared feed card needs a full row for the avatar rail, actions and address.
+export function exploreItemSpan(
+  item: ExploreStreamItem<{ external?: unknown }, unknown, unknown>,
+  gusts: boolean,
+  columns: number
+) {
+  return !gusts && item.kind === "post" && item.post.external ? columns : 1;
+}
+
 export function interleaveExploreStream<Post, User, Account>(
   posts: readonly Post[],
   users: readonly User[],

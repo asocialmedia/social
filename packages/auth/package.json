@@ -1,6 +1,6 @@
 {
   "name": "@asm/auth",
-  "version": "1.2.73",
+  "version": "1.2.76",
   "private": true,
   "description": "asocialmedia authentication & email service package",
   "license": "AGPL-3.0",
@@ -26,6 +26,7 @@
   "dependencies": {
     "@asm/db": "workspace:*",
     "@asm/logger": "workspace:*",
+    "@asm/protocols": "workspace:*",
     "@better-auth/expo": "^1.7.30",
     "@better-auth/passkey": "^1.7.30",
     "@prisma/orm-family-sql": "8.0.1",

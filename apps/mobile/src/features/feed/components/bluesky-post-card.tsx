@@ -146,7 +146,10 @@ export const BlueskyPostCard = memo(
               {
                 action: { type: "open" },
                 icon: ArrowUpRight,
-                label: "Open on Bluesky",
+                label:
+                  menuPost.source === "mastodon"
+                    ? "Open original"
+                    : "Open on Bluesky",
               },
             ]}
             onAction={({ type }) => {

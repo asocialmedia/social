@@ -88,7 +88,12 @@ const ExplorePeople: React.FC = () => {
     queryFn: ({ signal }) =>
       kyInstance
         .get("/api/protocols/bluesky/search", {
-          searchParams: { kind: "user", q: debouncedSearch.trim() },
+          searchParams: {
+            mixed: "1",
+            federated: "1",
+            kind: "user",
+            q: debouncedSearch.trim(),
+          },
           signal,
         })
         .json<{ profiles: ExternalAuthor[] }>(),
@@ -120,7 +125,7 @@ const ExplorePeople: React.FC = () => {
       href: blueskyProfilePath(author.id),
       id: author.id,
       reason: "Search match",
-      source: "bluesky" as const,
+      source: author.source,
     }));
   const handleRefreshPeople = useCallback(() => {
     void suggestions.refetch();

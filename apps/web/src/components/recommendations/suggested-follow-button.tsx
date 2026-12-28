@@ -47,7 +47,7 @@ export function SuggestedFollowButton({
   if (!auth.isLoggedIn) {
     return null;
   }
-  if (account.source === "bluesky") {
+  if (account.source !== "asm") {
     return (
       <ExternalFollowButton
         did={account.id}
