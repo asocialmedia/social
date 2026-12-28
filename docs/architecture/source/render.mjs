@@ -638,7 +638,7 @@ flow(
     [
       "green",
       "Media safety",
-      "Media checks final JPEGs and sampled clips. Mastodon checks revisions. Lemmy shares image checks outside Home.",
+      "Media checks JPEGs and clips. Clients prime nearby media. Mastodon rechecks revisions. Lemmy uses the same checks.",
     ],
     [
       "blue",

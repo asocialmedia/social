@@ -424,3 +424,25 @@ test("Home keeps every bulletin accessible when a page continuation completes a 
   await render(updates, false);
   expect(feed.ids()).toEqual(ids);
 });
+
+test("each independent mixed row owns its bottom border and joined replies share one", async () => {
+  const feed = createFeed();
+  const first = post("first");
+  const reply = { ...post("reply"), parentPostId: first.id };
+  await feed.render(
+    [first, reply, post("standalone")],
+    ["post-feed", "latest"],
+    false,
+    {
+      source: "all",
+      external: [source, { ...source, id: `${source.id}-other` }],
+    }
+  );
+  expect(feed.ids()).toHaveLength(5);
+  expect(feed.host.querySelectorAll(".border-b")).toHaveLength(4);
+  const row = (id: string) =>
+    feed.host.querySelector(`[data-post-id="${id}"]`)?.closest(".border-b");
+  expect(row(first.id)).toBeTruthy();
+  expect(row(reply.id)).toBe(row(first.id));
+  expect(row(source.id)).not.toBe(row(`${source.id}-other`));
+});

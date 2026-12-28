@@ -19,6 +19,10 @@ Start with the [system overview](overview.svg) for the application, background w
 
 The [private delivery guide](private-delivery.md) explains which history remains recoverable and how account deletion works.
 
+## Media while scrolling
+
+Web primes images, posters, avatars and the video player module up to 2,400 pixels ahead when the connection permits. Mobile keeps a bounded queue after the visible rows, with four concurrent requests and at most sixteen targets. Both paths use the same assets and eligibility checks as visible cards. Neither requires a lower resolution rendition. Mastodon routes expose server timing and the `asm.feed.stage.duration` histogram for image and attachment reads.
+
 ## Update the diagrams
 
 Edit [the overview](overview.svg) and [core topology](cloud-topology.svg) directly. For the five request flows, edit [the renderer](source/render.mjs) or its [icons](source/icons.json). Run these commands from the repository root to regenerate and verify the SVG and Excalidraw files.
