@@ -43,7 +43,11 @@ export function ExplorePeopleDialog({
       ? getSecureImageUrl(person.bannerUrl)
       : null;
   const joinedLabel = joinedAgoLabel(person.joinedAt);
-  const networkName = person.source === "asm" ? "asocialmedia" : "Bluesky";
+  const networkName = {
+    asm: "asocialmedia",
+    bluesky: "Bluesky",
+    mastodon: "Mastodon",
+  }[person.source];
 
   return (
     <DialogContent className="max-w-sm gap-0 overflow-hidden p-0">

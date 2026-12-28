@@ -928,6 +928,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
               <PeopleSourceSplitPanel
                 asmCount={peopleController.asmCount}
                 blueskyCount={peopleController.blueskyCount}
+                mastodonCount={peopleController.mastodonCount}
                 error={
                   (peopleController.isError ||
                     peopleController.unavailableSources.length > 0) &&

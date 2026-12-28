@@ -1,4 +1,8 @@
-import { personKey, updatePeopleFollow } from "@asm/protocols/discovery";
+import {
+  externalProfilePath,
+  personKey,
+  updatePeopleFollow,
+} from "@asm/protocols/discovery";
 import type {
   ExplorePeopleSourceFilter,
   ExplorePerson,
@@ -40,7 +44,7 @@ import {
   ExplorePeopleApiError,
   fetchExplorePeoplePage,
   mergePeoplePages,
-  mutateBlueskyFollow,
+  mutateExternalFollow,
 } from "../../lib/explore-people-api";
 import { ExploreDirectoryPersonCard } from "./explore-people-card";
 import {
@@ -60,15 +64,18 @@ interface FollowOverride {
 function sourceUnavailableText(
   sources: readonly ExplorePersonSource[]
 ): string {
-  const hasAsm = sources.includes("asm");
-  const hasBluesky = sources.includes("bluesky");
-  if (hasAsm && hasBluesky) {
+  const names = {
+    asm: "asocialmedia",
+    bluesky: "Bluesky",
+    mastodon: "Mastodon",
+  };
+  const affected = sources.map((source) => names[source]).join(" and ");
+  if (sources.length === 3) {
     return "People directory is temporarily unavailable.";
   }
-  if (hasBluesky) {
-    return "Bluesky is temporarily unavailable. Showing available results.";
-  }
-  return "asocialmedia people are temporarily unavailable. Showing available results.";
+  return `${
+    affected + (sources.length === 1 ? " is" : " are")
+  } temporarily unavailable. Showing available results.`;
 }
 
 function itemKey(item: ExplorePerson): string {
@@ -298,11 +305,8 @@ export const ExplorePeopleScreen = memo(
 
     const handleOpenPerson = useCallback(
       (person: ExplorePerson) => {
-        if (person.source === "bluesky") {
-          router.push({
-            params: { actor: person.id },
-            pathname: "/network/bluesky/profile",
-          } as Href);
+        if (person.source !== "asm") {
+          router.push(externalProfilePath(person.id) as Href);
           return;
         }
         router.push({
@@ -334,33 +338,16 @@ export const ExplorePeopleScreen = memo(
         };
         const optimistic: FollowOverride = {
           followers:
-            person.source === "bluesky"
-              ? person.followers
-              : Math.max(0, person.followers + (next ? 1 : -1)),
+            person.source === "asm"
+              ? Math.max(0, person.followers + (next ? 1 : -1))
+              : person.followers,
           isFollowing: next,
         };
         applyFollowState(optimistic);
 
         try {
           const cookie = await authClient.getCookie();
-          if (person.source === "bluesky") {
-            const result = await mutateBlueskyFollow(person.id, next, {
-              apiBase: getApiBaseUrl(),
-              cookie,
-            });
-            applyFollowState({
-              followers: person.followers,
-              isFollowing: result.following,
-            });
-            useExternalFollowRevision.getState().changed(viewerId);
-            invalidateProtocolResources("discovery-suggestions:");
-            toast({
-              description: result.following
-                ? "Posts from this Bluesky account can appear in Following."
-                : "Removed from your asocialmedia follows.",
-              title: result.following ? "Following in ASM" : "Unfollowed",
-            });
-          } else {
+          if (person.source === "asm") {
             const result = await runWithInstallToken(
               () =>
                 mutateExploreFollow(person.id, next, {
@@ -378,6 +365,23 @@ export const ExplorePeopleScreen = memo(
               followers: result.followers,
               isFollowing: result.isFollowedByUser,
             });
+          } else {
+            const result = await mutateExternalFollow(person, next, {
+              apiBase: getApiBaseUrl(),
+              cookie,
+            });
+            applyFollowState({
+              followers: person.followers,
+              isFollowing: result.following,
+            });
+            useExternalFollowRevision.getState().changed(viewerId);
+            invalidateProtocolResources("discovery-suggestions:");
+            toast({
+              description: result.following
+                ? "Posts from this account can appear in Following."
+                : "Removed from your asocialmedia follows.",
+              title: result.following ? "Following in ASM" : "Unfollowed",
+            });
           }
           activeWrites.delete(key);
           if (
@@ -385,7 +389,7 @@ export const ExplorePeopleScreen = memo(
             !next &&
             generation === requestGenerationRef.current
           ) {
-            // The membership change also shifts the Bluesky offset.
+            // The membership change also shifts the external offsets.
             void fetchPage(null, "refresh");
           }
         } catch (error) {

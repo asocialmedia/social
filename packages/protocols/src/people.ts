@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  externalProfilePath,
+  matchesMastodonIdentity,
+  mastodonAuthorId,
+} from "./mastodon";
+
 export const NEW_JOINER_DAYS = 7;
 export const NEW_JOINER_MS = NEW_JOINER_DAYS * 24 * 60 * 60 * 1000;
 export const MAX_EXPLORE_PEOPLE_LIMIT = 40;
@@ -29,26 +35,39 @@ export const explorePersonCommunityRoleSchema = z.object({
   role: z.enum(["MEMBER", "MODERATOR", "OWNER", "PARTICIPANT"]),
 });
 
-export const explorePersonSchema = z.object({
-  aura: z.number().finite().optional(),
-  avatarUrl: z.string().nullable(),
-  badge: z.string().nullable().optional(),
-  badges: z.array(z.string()).optional(),
-  bannerUrl: z.string().nullable(),
-  bio: z.string().nullable(),
-  communityMemberships: z.array(explorePersonCommunityRoleSchema).optional(),
-  displayName: z.string(),
-  followers: z.number().int().min(0),
-  following: z.boolean(),
-  handle: z.string(),
-  href: z.string(),
-  id: z.string(),
-  isNew: z.boolean(),
-  joinedAt: z.string().nullable(),
-  posts: z.number().int().min(0).optional(),
-  reason: z.string().nullable().optional(),
-  source: explorePersonSourceSchema,
-});
+export const explorePersonSchema = z
+  .object({
+    aura: z.number().finite().optional(),
+    avatarUrl: z.string().nullable(),
+    badge: z.string().nullable().optional(),
+    badges: z.array(z.string()).optional(),
+    bannerUrl: z.string().nullable(),
+    bio: z.string().nullable(),
+    communityMemberships: z.array(explorePersonCommunityRoleSchema).optional(),
+    displayName: z.string(),
+    followers: z.number().int().min(0),
+    following: z.boolean(),
+    handle: z.string(),
+    href: z.string(),
+    id: z.string(),
+    isNew: z.boolean(),
+    joinedAt: z.string().nullable(),
+    posts: z.number().int().min(0).optional(),
+    reason: z.string().nullable().optional(),
+    source: explorePersonSourceSchema,
+  })
+  .refine((person) => {
+    if (person.source !== "mastodon") {
+      return !mastodonAuthorId.safeParse(person.id).success;
+    }
+    if (!mastodonAuthorId.safeParse(person.id).success) {
+      return false;
+    }
+    return (
+      person.href === externalProfilePath(person.id) &&
+      matchesMastodonIdentity(person)
+    );
+  });
 export type ExplorePerson = z.infer<typeof explorePersonSchema>;
 
 export const explorePeopleResponseSchema = z.object({

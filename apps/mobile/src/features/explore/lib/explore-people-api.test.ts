@@ -8,7 +8,7 @@ import {
   externalFollowErrorMessage,
   fetchExplorePeoplePage,
   mergePeoplePages,
-  mutateBlueskyFollow,
+  mutateExternalFollow,
 } from "./explore-people-api";
 
 function makePerson(
@@ -47,7 +47,7 @@ describe("explore people native api", () => {
         query: "   ",
         source: "all",
       })
-    ).toBe("/api/explore/people?limit=24&source=all");
+    ).toBe("/api/explore/people?federated=1&limit=24&source=all");
 
     const path = buildExplorePeoplePath({
       cursor: "abc123",
@@ -59,7 +59,7 @@ describe("explore people native api", () => {
       source: "bluesky",
     });
     expect(path).toBe(
-      "/api/explore/people?limit=12&source=bluesky&q=hana&newOnly=1&followingOnly=1&includeNewJoins=1&cursor=abc123"
+      "/api/explore/people?federated=1&limit=12&source=bluesky&q=hana&newOnly=1&followingOnly=1&includeNewJoins=1&cursor=abc123"
     );
   });
 
@@ -117,10 +117,12 @@ describe("explore people native api", () => {
     });
   });
 
-  test("mutateBlueskyFollow maps known server error codes", async () => {
-    expect(externalFollowErrorMessage("follow_limit")).toContain("100 Bluesky");
+  test("mutateExternalFollow maps known server error codes", async () => {
+    expect(externalFollowErrorMessage("follow_limit")).toContain(
+      "100 external"
+    );
     await expect(
-      mutateBlueskyFollow("did:plc:abc", true, {
+      mutateExternalFollow({ id: "did:plc:abc", source: "bluesky" }, true, {
         apiBase: "https://example.test",
         baseFetch: mockFetch(() =>
           Promise.resolve(
@@ -130,4 +132,30 @@ describe("explore people native api", () => {
       })
     ).rejects.toBeInstanceOf(ExplorePeopleApiError);
   });
+});
+
+test("Mastodon follows use only the local Mastodon endpoint with a canonical actor", async () => {
+  const actor = "https://mastodon.social/users/team";
+  const result = await mutateExternalFollow(
+    { id: actor, source: "mastodon" },
+    true,
+    {
+      apiBase: "https://example.test",
+      baseFetch: Object.assign(
+        (
+          url: Parameters<typeof fetch>[0],
+          init?: Parameters<typeof fetch>[1]
+        ) => {
+          expect(String(url)).toBe(
+            "https://example.test/api/protocols/mastodon/follows"
+          );
+          expect(init?.method).toBe("POST");
+          expect(init?.body).toBe(JSON.stringify({ active: true, actor }));
+          return Promise.resolve(Response.json({ following: true }));
+        },
+        { preconnect: fetch.preconnect }
+      ),
+    }
+  );
+  expect(result.following).toBe(true);
 });

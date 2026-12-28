@@ -106,25 +106,32 @@ export const mastodonAuthorSchema = z
       posts: counter.optional(),
     }),
   })
-  .refine((author) => {
-    const host = actorPattern.exec(author.id)?.groups?.host;
-    const [name = ""] = author.handle.split("@");
-    if (
-      !/^[A-Za-z0-9_]{1,64}$/.test(name) ||
-      (!author.id.includes("/ap/users/") &&
-        !author.id.endsWith(`/users/${name}`))
-    ) {
-      return false;
-    }
-    return (
-      (!author.avatarUrl ||
-        author.avatarUrl === mastodonImagePath(author.id, "avatar")) &&
-      (!author.bannerUrl ||
-        author.bannerUrl === mastodonImagePath(author.id, "banner")) &&
-      author.url === `https://${host}/@${name}` &&
-      author.handle === `${name}@${host}`
-    );
-  });
+  .refine(matchesMastodonIdentity);
+
+export function matchesMastodonIdentity(author: {
+  id: string;
+  handle: string;
+  url?: string;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+}) {
+  const host = actorPattern.exec(author.id)?.groups?.host;
+  const [name = ""] = author.handle.split("@");
+  if (
+    !/^[A-Za-z0-9_]{1,64}$/.test(name) ||
+    (!author.id.includes("/ap/users/") && !author.id.endsWith(`/users/${name}`))
+  ) {
+    return false;
+  }
+  return (
+    (!author.avatarUrl ||
+      author.avatarUrl === mastodonImagePath(author.id, "avatar")) &&
+    (!author.bannerUrl ||
+      author.bannerUrl === mastodonImagePath(author.id, "banner")) &&
+    (author.url === undefined || author.url === `https://${host}/@${name}`) &&
+    author.handle === `${name}@${host}`
+  );
+}
 
 export function externalProvider(id: string) {
   return mastodonAuthorId.safeParse(id).success ||

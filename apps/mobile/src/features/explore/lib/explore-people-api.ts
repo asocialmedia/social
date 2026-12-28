@@ -48,6 +48,7 @@ const externalFollowSchema = z.object({ following: z.boolean() });
 
 export function buildExplorePeoplePath(params: ExplorePeopleQuery): string {
   const search = new URLSearchParams({
+    federated: "1",
     limit: String(params.limit ?? DEFAULT_EXPLORE_PEOPLE_LIMIT),
     source: params.source,
   });
@@ -89,16 +90,16 @@ export function mergePeoplePages(
 
 export function externalFollowErrorMessage(code: string): string {
   if (code === "follow_limit") {
-    return "You can follow up to 100 Bluesky accounts.";
+    return "You can follow up to 100 external accounts.";
   }
   if (code === "author_inactive") {
-    return "This Bluesky account is no longer active.";
+    return "This external account is no longer active.";
   }
   if (code === "author_blocked") {
     return "You can't follow this account.";
   }
   if (code === "tracking_capacity") {
-    return "Bluesky following is temporarily at capacity.";
+    return "External following is temporarily at capacity.";
   }
   return "Couldn't update follow. Please try again.";
 }
@@ -132,15 +133,18 @@ export async function fetchExplorePeoplePage(
   return explorePeopleResponseSchema.parse(payload);
 }
 
-export async function mutateBlueskyFollow(
-  did: string,
+export async function mutateExternalFollow(
+  person: Pick<ExplorePerson, "id" | "source">,
   active: boolean,
   options: ExplorePeopleRequestOptions
 ): Promise<{ following: boolean }> {
+  if (person.source === "asm") {
+    throw new Error("External account required");
+  }
   const response = await (options.baseFetch ?? fetch)(
-    `${options.apiBase}/api/protocols/bluesky/follows`,
+    `${options.apiBase}/api/protocols/${person.source}/follows`,
     {
-      body: JSON.stringify({ active, actor: did }),
+      body: JSON.stringify({ active, actor: person.id }),
       headers: withAuthHeaders(
         { "content-type": "application/json" },
         options.cookie ?? null

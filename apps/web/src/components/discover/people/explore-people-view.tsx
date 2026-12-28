@@ -40,6 +40,7 @@ const SOURCE_OPTIONS: { label: string; value: ExplorePeopleSourceFilter }[] = [
   { label: "All", value: "all" },
   { label: "asocialmedia", value: "asm" },
   { label: "Bluesky", value: "bluesky" },
+  { label: "Mastodon", value: "mastodon" },
 ];
 
 interface FollowOverride {
@@ -48,15 +49,18 @@ interface FollowOverride {
 }
 
 function sourceUnavailableLabel(sources: readonly ExplorePersonSource[]) {
-  const hasAsm = sources.includes("asm");
-  const hasBluesky = sources.includes("bluesky");
-  if (hasAsm && hasBluesky) {
+  const names = {
+    asm: "asocialmedia",
+    bluesky: "Bluesky",
+    mastodon: "Mastodon",
+  };
+  const affected = sources.map((source) => names[source]).join(" and ");
+  if (sources.length === 3) {
     return "People directory is temporarily unavailable.";
   }
-  if (hasBluesky) {
-    return "Bluesky is temporarily unavailable. Showing available results.";
-  }
-  return "asocialmedia people are temporarily unavailable. Showing available results.";
+  return `${
+    affected + (sources.length === 1 ? " is" : " are")
+  } temporarily unavailable. Showing available results.`;
 }
 
 export function useExplorePeople(enabled: boolean) {
@@ -102,6 +106,7 @@ export function useExplorePeople(enabled: boolean) {
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
       const params = new URLSearchParams({
+        federated: "1",
         limit: String(DEFAULT_EXPLORE_PEOPLE_LIMIT),
         source: sourceFilter,
       });
@@ -186,7 +191,10 @@ export function useExplorePeople(enabled: boolean) {
   const newJoins = firstPage?.newJoins ?? [];
   const newJoinsTotal = firstPage?.newJoinsTotal ?? newJoins.length;
   const asmCount = people.filter((person) => person.source === "asm").length;
-  const blueskyCount = people.length - asmCount;
+  const mastodonCount = people.filter(
+    (person) => person.source === "mastodon"
+  ).length;
+  const blueskyCount = people.length - asmCount - mastodonCount;
 
   const hasActiveFilters =
     query.trim().length > 0 ||
@@ -261,6 +269,7 @@ export function useExplorePeople(enabled: boolean) {
   return {
     asmCount,
     blueskyCount,
+    mastodonCount,
     clearFilters,
     debouncedQuery,
     followingOnly,
@@ -443,14 +452,14 @@ export function ExplorePeopleBoard({
 
         <div
           aria-label="Directory controls"
-          className="flex flex-col gap-2.5 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:justify-between"
+          className="flex flex-col gap-2.5 @min-[690px]:flex-row @min-[690px]:items-center @min-[690px]:justify-between"
           role="toolbar"
         >
           <output aria-live="polite" className="sr-only">
             {people.length} {people.length === 1 ? "person" : "people"} shown
           </output>
 
-          <fieldset className="segmented-3d m-0 flex w-full items-center gap-0.5 rounded-full! border-0 p-1 @min-[560px]:inline-flex @min-[560px]:w-auto">
+          <fieldset className="segmented-3d m-0 grid w-full grid-cols-2 items-center gap-0.5 rounded-2xl! border-0 p-1 @min-[440px]:flex @min-[440px]:rounded-full! @min-[690px]:inline-flex @min-[690px]:w-auto">
             <legend className="sr-only">Filter by network</legend>
             {SOURCE_OPTIONS.map((option) => {
               const active = sourceFilter === option.value;
@@ -458,11 +467,16 @@ export function ExplorePeopleBoard({
                 <button
                   aria-pressed={active}
                   className={cn(
-                    "focus-visible:ring-ring inline-flex h-8 flex-auto cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-xs leading-none font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none @min-[560px]:flex-none @min-[560px]:px-3",
+                    "focus-visible:ring-ring inline-flex h-8 flex-auto cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-xs leading-none font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none @min-[690px]:flex-none @min-[690px]:px-3",
                     !active && "pill-3d-hover text-muted-foreground",
                     active && option.value === "all" && "segment-3d",
                     active && option.value === "asm" && "segment-3d-orange",
-                    active && option.value === "bluesky" && "segment-3d-bluesky"
+                    active &&
+                      option.value === "bluesky" &&
+                      "segment-3d-bluesky",
+                    active &&
+                      option.value === "mastodon" &&
+                      "mastodon-3d-surface text-white"
                   )}
                   key={option.value}
                   onClick={() => setSourceFilter(option.value)}
@@ -475,7 +489,7 @@ export function ExplorePeopleBoard({
             })}
           </fieldset>
 
-          <div className="flex flex-wrap items-center gap-1.5 @min-[560px]:shrink-0 @min-[560px]:justify-end">
+          <div className="flex flex-wrap items-center gap-1.5 @min-[690px]:shrink-0 @min-[690px]:justify-end">
             <button
               aria-pressed={newOnly}
               className={cn(
