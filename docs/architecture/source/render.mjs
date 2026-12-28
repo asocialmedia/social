@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Web weighs local endorsements, spaces RSS updates and discounts tag lists. Latest stays chronological.",
+      "Web reserves topic leads per source, weighs local endorsements and spaces RSS updates. Latest stays chronological.",
     ],
     [
       "purple",
@@ -638,7 +638,7 @@ flow(
     [
       "green",
       "Media safety",
-      "Media checks photos and clips. Clients prime nearby media. Video ranges reach Web. Mastodon rechecks revisions.",
+      "Web queues fresh media for review and serves video ranges. Clients prime nearby media. Mastodon checks revisions.",
     ],
     [
       "blue",

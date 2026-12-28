@@ -286,21 +286,58 @@ export async function networkCoverage(
   return { mastodon, rss, unavailable };
 }
 
-// Source-local rankings are incomparable. Give each nonempty stream one
-// position per round, skipping repeated labels without consuming that turn.
+const label = (row: NetworkTopic) =>
+  row.topic.normalize("NFKC").trim().toLowerCase().replace(/^#+/u, "");
+
+// Give each stream one lead. Move an earlier choice to its next available
+// label when that is the only way to represent a smaller stream.
 export function mixNetworkTopics(...streams: NetworkTopic[][]) {
-  const seen = new Set<string>();
+  const owners = new Map<string, number>();
+  const leads = new Map<number, NetworkTopic>();
+  const assign = (index: number, tried: Set<string>): boolean => {
+    const options = (streams[index] ?? []).filter(
+      (row) => label(row) && !tried.has(label(row))
+    );
+    const free = options.find((row) => !owners.has(label(row)));
+    if (free) {
+      owners.set(label(free), index);
+      leads.set(index, free);
+      return true;
+    }
+    for (const row of options) {
+      const key = label(row);
+      const owner = owners.get(key);
+      if (owner === undefined || tried.has(key)) {
+        continue;
+      }
+      tried.add(key);
+      if (assign(owner, tried)) {
+        owners.set(key, index);
+        leads.set(index, row);
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const [index, stream] of streams.entries()) {
+    if (!assign(index, new Set())) {
+      // A single shared subject can still offer different reporting and links.
+      const first = stream.find((row) => label(row));
+      if (first) {
+        leads.set(index, first);
+      }
+    }
+  }
+  const result = streams
+    .flatMap((_, index) => leads.get(index) ?? [])
+    .slice(0, 30);
+  const seen = new Set(result.map(label));
   const queues = streams.map((stream) => stream.values());
-  const result: NetworkTopic[] = [];
   while (result.length < 30) {
     const before = result.length;
     for (const queue of queues) {
       for (const row of queue) {
-        const key = row.topic
-          .normalize("NFKC")
-          .trim()
-          .toLowerCase()
-          .replace(/^#+/u, "");
+        const key = label(row);
         if (!key || seen.has(key)) {
           continue;
         }

@@ -276,3 +276,33 @@ test("local topic companions need real support, cannot leak unrelated co-tags or
     )
   ).toEqual([]);
 });
+
+test("a broad source cannot consume the only topic reported by a narrow publisher", () => {
+  const network = interestTrendingTopics(
+    [post("a"), post("b", "Animation", ["animation"])],
+    context(["anime", "animation"])
+  );
+  const article = {
+    type: "coverage_topic" as const,
+    source: "rss" as const,
+    topic: "ANIME",
+    displayName: "Anime",
+    description: "RSS",
+    link: "https://example.org/story",
+  };
+  const local = {
+    ...article,
+    source: "mastodon" as const,
+    topic: "animation",
+    link: "https://mastodon.social/@a/1",
+  };
+  expect(mixNetworkTopics(network, [article]).map((row) => row.source)).toEqual(
+    ["bluesky", "rss"]
+  );
+  expect(
+    mixNetworkTopics(network, [article]).map((row) => row.topic.toLowerCase())
+  ).toEqual(["animation", "anime"]);
+  expect(
+    mixNetworkTopics(network, [local], [article]).map((row) => row.source)
+  ).toEqual(["bluesky", "mastodon", "rss"]);
+});

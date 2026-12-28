@@ -53,6 +53,8 @@ The [write service](../../apps/web/src/lib/protocols/mastodon-write.ts) checks t
 
 ### Gallery and clip safety
 
+With background feed refresh and Mastodon reads enabled, one web replica checks recently verified public candidates every 30 seconds under a Redis lease. Each pass can submit up to two clips and two single photos to the existing review queue before a viewer arrives. Endorsed posts take priority. Review preserves the queue limits and viewer eligibility checks. The `feed.mastodon.review` event reports candidate, clip and ready counts.
+
 Inventory refreshes and direct reads retain verified attachment locations for up to 90 seconds. The media worker reads a complete set from one source, checks the revision, withdrawal and account restrictions, and repeats these checks before publication. Expired jobs release their queue claim without publishing a verdict. A new read can submit a fresh job.
 
 Photos above the 192 KiB delivery limit get one smaller JPEG rendition before assessment. Web serves only verified bytes matching the assessed digest. A missing attachment or an oversized result keeps the gallery withheld.
