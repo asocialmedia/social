@@ -110,6 +110,7 @@ export function externalPostView(post: ExternalPost): PresentedPost {
       : null,
     explicitContent: blueskyMediaIsExplicit(post),
     external: post,
+    externalParent: post.quotedUri ? { uri: post.quotedUri } : null,
     id: post.id,
     networkRecommendationToken: post.networkRecommendationToken,
     recommendationSources: post.recommendationSources,

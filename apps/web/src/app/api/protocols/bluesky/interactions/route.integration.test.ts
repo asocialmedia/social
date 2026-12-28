@@ -62,8 +62,12 @@ mock.module("@/lib/protocols/service", () => ({
   readBlueskyPosts: lookup,
   readBlueskyThread: thread,
 }));
-const mastodonRead = mock((_input: { uri: string }) =>
-  Promise.resolve({ post: providerPosts.get(_input.uri) ?? null, items: [] })
+const mastodonRead = mock((_input: { uri: string; kind?: string }) =>
+  Promise.resolve({
+    post: providerPosts.get(_input.uri) ?? null,
+    items: [],
+    revealedText: _input.kind === "reveal" ? "Only on request" : undefined,
+  })
 );
 mock.module("@/lib/protocols/mastodon-service", () => ({
   readMastodonResource: mastodonRead,
@@ -474,6 +478,35 @@ test("Mastodon writes use the authoritative post, retry once, stay local and sur
   fixtures.add(uri);
   providerPosts.set(uri, source);
   const base = "http://localhost/api/protocols/mastodon/interactions";
+  const readContext = (params: Record<string, string>) =>
+    mastodon.GET(
+      new Request(`${base}?${new URLSearchParams({ uri, ...params })}`, {
+        headers: protocolRequestHeaders(),
+      })
+    );
+  const quotedBy = `${actor}/statuses/43`;
+  providerPosts.set(quotedBy, { ...source, id: quotedBy, quotedUri: uri });
+  const quote = await readContext({ kind: "post", quotedBy });
+  expect(await quote.json()).toMatchObject({ post: { id: uri } });
+  providerPosts.delete(quotedBy);
+  const revoked = await readContext({ kind: "post", quotedBy });
+  expect(await revoked.json()).toMatchObject({ post: null });
+  providerPosts.set(uri, {
+    ...source,
+    warning: { sensitive: false, hasText: true },
+  });
+  const denied = await readContext({ kind: "reveal", revision: "stale" });
+  expect(denied.status).toBe(404);
+  const revealed = await readContext({ kind: "reveal", revision: now });
+  expect(revealed.headers.get("cache-control")).toContain("no-store");
+  expect(await revealed.json()).toEqual({ text: "Only on request" });
+  providerPosts.set(uri, {
+    ...source,
+    warning: { sensitive: true, hasText: true },
+  });
+  const sensitive = await readContext({ kind: "reveal", revision: now });
+  expect(sensitive.status).toBe(403);
+  providerPosts.set(uri, source);
   const write = (data: object) => {
     const headers = protocolRequestHeaders();
     headers.set("content-type", "application/json");

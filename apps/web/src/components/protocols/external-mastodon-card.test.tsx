@@ -42,6 +42,10 @@ test("the shared card presents a Mastodon address, mark and internal destination
     segments: [{ text }],
     upstreamCounts: { likes: 0, replies: 0, quotes: 0, reposts: 0 },
   });
+  const quote = "https://mastodon.online/users/example/statuses/42";
+  expect(present({ ...post, quotedUri: quote }).externalParent).toEqual({
+    uri: quote,
+  });
   const view = present(post);
   expect(view.external?.id).toBe(post.id);
   const html = renderToStaticMarkup(

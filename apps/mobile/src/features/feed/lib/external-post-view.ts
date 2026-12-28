@@ -180,6 +180,7 @@ export function externalPostView(post: ExternalPost): FeedPost {
       ) ||
       Boolean(post.text && EXPLICIT_HASHTAG_REGEX.test(post.text)),
     external: post,
+    externalParent: post.quotedUri ? { uri: post.quotedUri } : null,
     id: post.id,
     networkRecommendationToken: post.networkRecommendationToken,
     recommendationSources: post.recommendationSources,

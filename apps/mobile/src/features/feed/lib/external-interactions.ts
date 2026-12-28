@@ -102,9 +102,17 @@ export async function readExternalDetail(uri: string, signal?: AbortSignal) {
     .parse(await externalRequest(query, { signal }));
 }
 
-export async function readExternalParent(uri: string, signal: AbortSignal) {
+export async function readExternalParent(
+  uri: string,
+  signal: AbortSignal,
+  quotedBy?: string
+) {
   const response = await externalRequest(
-    new URLSearchParams({ kind: "post", uri }),
+    new URLSearchParams({
+      kind: "post",
+      uri,
+      ...(quotedBy ? { quotedBy } : {}),
+    }),
     { signal }
   );
   return z.object({ post: mixedExternalPostSchema.nullable() }).parse(response)

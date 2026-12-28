@@ -1,13 +1,3 @@
-// Feed post card: 1:1 native port of web's feed PostCard
-// (home/feedview/post-card.tsx). Same rows in the same order: community
-// attribution, avatar rail with thread connector, header (name + badge +
-// handle + relative date + more), clamped content with show more/less,
-// meta chips for non-inline tags/mentions, media gallery, and the mobile
-// action bar (vote | eddies | respond | views | share + bookmark).
-//
-// Card taps open the post detail screen (/posts/[postId]), mirroring web's
-// card-wide navigation. Profile identity controls explicitly stop the press
-// event before routing to /users/[username], so they never open the post.
 import { mediaReshareLabel } from "@asm/media";
 import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
@@ -21,6 +11,17 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { BlueskyAiBadge } from "@/features/feed/components/ai-generated-badge";
 import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
 import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
+// Feed post card: 1:1 native port of web's feed PostCard
+// (home/feedview/post-card.tsx). Same rows in the same order: community
+// attribution, avatar rail with thread connector, header (name + badge +
+// handle + relative date + more), clamped content with show more/less,
+// meta chips for non-inline tags/mentions, media gallery, and the mobile
+// action bar (vote | eddies | respond | views | share + bookmark).
+//
+// Card taps open the post detail screen (/posts/[postId]), mirroring web's
+// card-wide navigation. Profile identity controls explicitly stop the press
+// event before routing to /users/[username], so they never open the post.
+import { MastodonWarning } from "@/features/feed/components/mastodon-warning";
 import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { postDetailCache, postDetailKey } from "@/features/post/lib/post-cache";
@@ -56,6 +57,7 @@ import { useMediaPreviewStore } from "../state/media-preview-store";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { CommunityAttribution } from "./community-attribution";
 import { useExternalAuthorPreview } from "./external-author-preview";
+import { MastodonIcon } from "./mastodon-icon";
 import type { MenuAnchor } from "./more-menu";
 import {
   BookmarkToggle,
@@ -374,6 +376,33 @@ export const PostCard = memo(
             <ResponseParentRow post={post} />
           ) : null}
 
+          {post.external?.boostedBy ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={(event) => {
+                event.stopPropagation();
+                const actor = post.external?.boostedBy?.id;
+                if (actor) {
+                  router.push({
+                    pathname: "/external-profile",
+                    params: { actor },
+                  });
+                }
+              }}
+              style={styles.recommendationRow}
+            >
+              <MastodonIcon />
+              <Text
+                style={[
+                  styles.recommendationText,
+                  { color: theme.dividerText },
+                ]}
+              >
+                {" "}
+                Boosted by @{post.external.boostedBy.handle}
+              </Text>
+            </Pressable>
+          ) : null}
           {post.recommendationSources?.length ? (
             <View style={styles.recommendationRow}>
               <Text
@@ -702,6 +731,16 @@ export const PostCard = memo(
                     </View>
                   ) : null}
 
+                  {post.external?.warning?.hasText ? (
+                    <MastodonWarning
+                      key={JSON.stringify([
+                        viewerId,
+                        post.external.id,
+                        post.external.revision,
+                      ])}
+                      post={post.external}
+                    />
+                  ) : null}
                   {post.external?.unavailableQuote ? (
                     <Text style={{ color: theme.dividerText }}>
                       Quoted post unavailable

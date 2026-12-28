@@ -2,6 +2,7 @@
 
 import type { UserData } from "@asm/db";
 import { mediaReshareLabel } from "@asm/media";
+import { externalProfilePath } from "@asm/protocols/discovery";
 import { outletThemes } from "@asm/ui/lib/world-stories";
 import { Button } from "@asm/ui/shadui/button";
 import { Eye, MessageSquare } from "lucide-react";
@@ -52,7 +53,11 @@ import {
   ExternalResponseParent,
   ExternalResponseParentRow,
 } from "@/components/protocols/external-response-parent";
-import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
+import {
+  MastodonIcon,
+  ExternalSourceIcon,
+} from "@/components/protocols/mastodon-icon";
+import { MastodonWarning } from "@/components/protocols/mastodon-warning";
 import { ResponseParentRow } from "@/components/responses/response-parent-card";
 import { PostMeta } from "@/components/tags/post-meta";
 import { RssIndicator } from "@/components/world/rss-indicator";
@@ -543,7 +548,10 @@ const PostContent: React.FC<PostContentProps> = ({
         />
       ) : null}
       {showParentRow && !post.external?.quote && post.externalParent ? (
-        <ExternalResponseParent uri={post.externalParent.uri} />
+        <ExternalResponseParent
+          uri={post.externalParent.uri}
+          quotedBy={post.external?.quotedUri ? post.external.id : undefined}
+        />
       ) : null}
       {showParentRow && !post.external?.quote && !post.externalParent ? (
         <ResponseParentRow
@@ -555,6 +563,15 @@ const PostContent: React.FC<PostContentProps> = ({
           set above the avatar so the space it belongs to reads first, before
           the author. Suppressed inside that community's own feed, where the
           attribution is redundant; ranked feeds add the reason line. */}
+      {post.external?.boostedBy ? (
+        <Link
+          href={externalProfilePath(post.external.boostedBy.id)}
+          onClick={(event) => event.stopPropagation()}
+          className="text-muted-foreground mb-2 inline-flex items-center gap-1.5 text-xs hover:underline"
+        >
+          <MastodonIcon /> Boosted by @{post.external.boostedBy.handle}
+        </Link>
+      ) : null}
       {post.recommendationSources?.length ? (
         <div className="text-muted-foreground mb-2 flex flex-wrap items-center gap-1 text-xs">
           <span>
@@ -732,6 +749,16 @@ const PostContent: React.FC<PostContentProps> = ({
                 </div>
               ) : null}
 
+              {post.external?.warning?.hasText ? (
+                <MastodonWarning
+                  key={JSON.stringify([
+                    currentUserId,
+                    post.external.id,
+                    post.external.revision,
+                  ])}
+                  post={post.external}
+                />
+              ) : null}
               {post.external?.unavailableQuote ? (
                 <p className="text-muted-foreground mt-3 text-sm">
                   Quoted post unavailable

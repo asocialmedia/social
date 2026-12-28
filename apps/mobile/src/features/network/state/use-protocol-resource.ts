@@ -55,6 +55,7 @@ export function useProtocolResource<T>(
 ) {
   const ephemeral =
     key.startsWith("mastodon-profile:") ||
+    key.startsWith("mastodon-parent:") ||
     key.startsWith("mastodon-author-feed:");
   const loader = useRef(read);
   loader.current = read;

@@ -19,7 +19,8 @@ import { readProtocolResource } from "@/lib/protocols/read-resource";
 export function useExternalPost(
   uri: string,
   initialPost?: ExternalPost,
-  includeDiscussion = true
+  includeDiscussion = true,
+  quotedBy?: string
 ) {
   const { user } = useSession();
   const viewer = user?.id ?? "guest";
@@ -46,6 +47,9 @@ export function useExternalPost(
       if (!includeDiscussion) {
         params.set("kind", "post");
         params.set("detail", "1");
+        if (quotedBy) {
+          params.set("quotedBy", quotedBy);
+        }
       }
       const data = z
         .object({
@@ -77,8 +81,10 @@ export function useExternalPost(
       uri,
       viewer,
       ...(includeDiscussion ? [] : ["parent"]),
+      ...(quotedBy ? [quotedBy] : []),
     ],
     retry: false,
-    staleTime: 30_000,
+    staleTime: quotedBy ? 0 : 30_000,
+    ...(quotedBy ? { gcTime: 0, refetchInterval: 60_000 } : {}),
   });
 }

@@ -10,11 +10,13 @@ import { mastodonPostId, mastodonActorForPost } from "@asm/protocols/discovery";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import {
   mapExternalReplies,
   mapLocalComments,
 } from "@/lib/protocols/external-comments";
 import { externalInteraction } from "@/lib/protocols/external-interaction";
+import { readExternalFeedback } from "@/lib/protocols/feedback";
 import {
   protocolRoute,
   ProtocolGatewayError,
@@ -36,7 +38,13 @@ export function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const uri = mastodonPostId.safeParse(params.get("uri")).data;
     const kind = params.get("kind");
-    if (!uri || ![null, "post", "comments"].includes(kind)) {
+    const quotedBy = mastodonPostId.safeParse(params.get("quotedBy")).data;
+    if (
+      !uri ||
+      ![null, "post", "comments", "reveal"].includes(kind) ||
+      (params.has("quotedBy") &&
+        (!quotedBy || quotedBy === uri || kind !== "post"))
+    ) {
       throw new ProtocolGatewayError(400, "invalid_query");
     }
     let cursor;
@@ -61,6 +69,53 @@ export function GET(request: Request) {
       (await externalTargetHidden(uri))
     ) {
       throw new ProtocolGatewayError(404, "unavailable");
+    }
+    if (kind === "reveal" || quotedBy) {
+      const excluded = viewer
+        ? await readExternalFeedback(viewer, true)
+        : new Set<string>();
+      for (const target of quotedBy ? [uri, quotedBy] : [uri]) {
+        if (
+          excluded.has(`post:${target}`) ||
+          excluded.has(`author:${mastodonActorForPost(target)}`)
+        ) {
+          throw new ProtocolGatewayError(404, "unavailable");
+        }
+      }
+      if (quotedBy) {
+        if (await externalTargetHidden(quotedBy)) {
+          return unavailable();
+        }
+        const parent = await readMastodonResource(
+          { kind: "status", uri: quotedBy },
+          request.signal
+        );
+        if (parent.post?.quotedUri !== uri) {
+          return unavailable();
+        }
+      } else {
+        const result = await readMastodonResource(
+          { kind: "reveal", uri },
+          request.signal
+        );
+        if (
+          !result.post?.warning?.hasText ||
+          !result.revealedText ||
+          result.post.revision !== params.get("revision")
+        ) {
+          throw new ProtocolGatewayError(404, "unavailable");
+        }
+        if (
+          result.post.warning.sensitive &&
+          !(await explicitContentEnabled(viewer))
+        ) {
+          throw new ProtocolGatewayError(403, "sensitive_content");
+        }
+        return Response.json(
+          { text: result.revealedText },
+          { headers: { "Cache-Control": "private, no-store" } }
+        );
+      }
     }
     const detail = await readMastodonResource(
       { kind: kind === "post" || cursor ? "status" : "thread", uri },

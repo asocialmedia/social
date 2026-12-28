@@ -9,8 +9,14 @@ import { externalPostView } from "@/lib/posts/presentation";
 import { BlueskyUnavailable } from "./bluesky-unavailable";
 import { useExternalPost } from "./use-external-post";
 
-export function ExternalResponseParent({ uri }: { uri: string }) {
-  const query = useExternalPost(uri, undefined, false);
+export function ExternalResponseParent({
+  uri,
+  quotedBy,
+}: {
+  uri: string;
+  quotedBy?: string;
+}) {
+  const query = useExternalPost(uri, undefined, false, quotedBy);
   if (query.isPending) {
     return (
       <div

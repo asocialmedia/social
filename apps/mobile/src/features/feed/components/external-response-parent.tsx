@@ -43,13 +43,16 @@ export function ExternalResponseParent({
   const { user } = useSessionContext();
   const router = useRouter();
   const uri = post.externalParent?.uri ?? "";
+  const quotedBy = post.external?.quotedUri ? post.external.id : undefined;
   const viewer = user?.id ?? "guest";
   const query = useProtocolResource(
-    `external-parent:${viewer}:${uri}`,
-    (signal) => readExternalParent(uri, signal)
+    `${uri.startsWith("https://") ? "mastodon-parent" : "external-parent"}:${viewer}:${uri}:${quotedBy ?? ""}`,
+    (signal) => readExternalParent(uri, signal, quotedBy)
   );
   const source =
-    query.data === undefined ? cachedExternalPost(uri, viewer) : query.data;
+    query.data === undefined && uri.startsWith("at://")
+      ? cachedExternalPost(uri, viewer)
+      : query.data;
 
   if (source === undefined && query.loading) {
     return <ParentSkeleton />;
