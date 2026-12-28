@@ -676,6 +676,23 @@ export function getCommentDataQuery(orm: PrismaOrm, loggedInUserId: string) {
   const query = orm.public.Comments.where((comment) =>
     comment.user.none((author) => author.banned.eq(true))
   )
+    .include("postMedias", (media) =>
+      media
+        .where((item) =>
+          item.status.in(["QUARANTINED", "SCANNING", "PROCESSING", "READY"])
+        )
+        .select(
+          "id",
+          "_type",
+          "mimeType",
+          "width",
+          "height",
+          "status",
+          "aiGenerated",
+          "altText",
+          "transcript"
+        )
+    )
     .include("commentVotes", (commentVotes) =>
       commentVotes.where({ userId: loggedInUserId }).select("userId", "value")
     )
@@ -703,8 +720,11 @@ export type CommentQueryData = ResultType<
 
 export interface CommentData extends Omit<
   CommentQueryData,
-  "commentVotes" | "createdAt" | "user"
+  "commentVotes" | "createdAt" | "postMedias" | "user"
 > {
+  attachments?: (Omit<CommentQueryData["postMedias"][number], "_type"> & {
+    type: CommentQueryData["postMedias"][number]["_type"];
+  })[];
   accountDeleted?: boolean;
   createdAt: Date;
   user: UserData | null;
@@ -712,11 +732,12 @@ export interface CommentData extends Omit<
 }
 
 export function mapCommentData(comment: CommentQueryData): CommentData {
-  const { commentVotes, createdAt, user, ...rest } = comment;
+  const { commentVotes, createdAt, user, postMedias, ...rest } = comment;
   if (comment.userId === null || !user) {
     return {
       ...rest,
       accountDeleted: true,
+      attachments: [],
       aura: 0,
       content: "",
       createdAt: fromPrismaDateTime(createdAt),
@@ -731,6 +752,14 @@ export function mapCommentData(comment: CommentQueryData): CommentData {
   }
   return {
     ...rest,
+    attachments: comment.deleted
+      ? []
+      : postMedias.map(({ _type, ...media }) => ({
+          ...media,
+          type: _type,
+          altText: media.status === "READY" ? media.altText : null,
+          transcript: media.status === "READY" ? media.transcript : null,
+        })),
     createdAt: fromPrismaDateTime(createdAt),
     user: mapUserData(user),
     vote: commentVotes,

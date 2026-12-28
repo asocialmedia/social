@@ -60,13 +60,16 @@ export async function createComment(
   // inside a PRIVATE community they cannot read. findVisiblePost answers null
   // for both "missing" and "not readable", so the error cannot confirm that
   // the post exists.
-  const post = await findVisiblePost(params.postId, params.userId);
+  const [post, restricted] = await Promise.all([
+    findVisiblePost(params.postId, params.userId),
+    hasSafetyRestriction(params.userId, ["restrictComments"]),
+  ]);
 
   if (!post) {
     throw new Error("Post not found");
   }
 
-  if (await hasSafetyRestriction(params.userId, ["restrictComments"])) {
+  if (restricted) {
     throw new Error("Comments are temporarily restricted. See Account status.");
   }
   let parent: {
@@ -171,7 +174,8 @@ export async function createComment(
       }
       const disallowed = attachedMedia.some(
         (media) =>
-          media._type === "VIDEO" ||
+          media._type !== "IMAGE" ||
+          media.status === "UPLOADING" ||
           !media.mimeType.startsWith("image/") ||
           media.mimeType === "image/svg+xml" ||
           media.userId !== params.userId ||
@@ -194,13 +198,21 @@ export async function createComment(
       userId: params.userId,
     });
 
-    await Promise.all(
-      mediaIdsValidated.map((mediaId) =>
-        tx.orm.public.PostMedia.where({ id: mediaId }).updateFirst({
-          commentId: createdBase.id,
-        })
-      )
-    );
+    if (mediaIdsValidated.length) {
+      const claimed = await tx.orm.public.PostMedia.where((media) =>
+        and(
+          media.id.in(mediaIdsValidated),
+          media.userId.eq(params.userId),
+          media.postId.isNull(),
+          media.commentId.isNull(),
+          media.messageConversationId.isNull(),
+          media.status.in(["QUARANTINED", "SCANNING", "PROCESSING", "READY"])
+        )
+      ).updateAndCount({ commentId: createdBase.id });
+      if (claimed !== mediaIdsValidated.length) {
+        throw new Error("Eddie attachment is no longer available");
+      }
+    }
 
     const createdRow = await getCommentDataQuery(tx.orm, params.userId)
       .where({ id: createdBase.id })
@@ -331,36 +343,26 @@ export async function createComment(
   if (postReceivedAmount !== 0) {
     signalUserIds.add(post.userId);
   }
-  try {
-    await invalidateAuraSignals([...signalUserIds]);
-  } catch (error) {
-    console.error("Failed to invalidate aura signals:", error);
+  if (mediaIdsValidated.length) {
+    revalidateTag("media-object", { expire: 0 });
   }
 
-  // The media is now attached to a comment, so the abandoned-upload cleanup
-  // jobs must not delete it.
-  await Promise.allSettled(
-    mediaIdsValidated.map(async (mediaId) => {
+  // Independent post-commit work must not serialize three Redis round trips.
+  await Promise.all([
+    invalidateAuraSignals([...signalUserIds]).catch((error) => {
+      console.error("Failed to invalidate aura signals:", error);
+    }),
+    ...mediaIdsValidated.map(async (mediaId) => {
       try {
         await cancelMediaCleanup(mediaId);
       } catch (error) {
         console.error("Failed to cancel media cleanup", error);
       }
-    })
-  );
-
-  // The media rows' commentId just changed, and /api/media caches the row to
-  // drive its access decision. Drop that cache so the updated ownership is
-  // picked up instead of serving a stale row for up to an hour.
-  if (mediaIdsValidated.length > 0) {
-    revalidateTag("media-object", { expire: 0 });
-  }
-
-  try {
-    await publishCommentCreated(params.postId, comment);
-  } catch (error) {
-    console.error("Failed to publish comment created event:", error);
-  }
+    }),
+    publishCommentCreated(params.postId, comment).catch((error) => {
+      console.error("Failed to publish comment created event:", error);
+    }),
+  ]);
 
   void invalidateFypProfile(params.userId);
   void recordRecommendationInteraction({

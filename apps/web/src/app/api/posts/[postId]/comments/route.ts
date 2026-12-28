@@ -1,7 +1,6 @@
 import {
   and,
   getCommentDataQuery,
-  invalidateFypProfile,
   mapCommentData,
   prisma,
   toPrismaDateTime,
@@ -40,10 +39,6 @@ export async function POST(
       postId,
       userId: user.id,
     });
-    // Best-effort: the commenter's own new engagement should shape their next
-    // For-You load instead of aging out with the 15-minute profile TTL. Never
-    // rejects (internally swallowed), so fire-and-forget is safe.
-    void invalidateFypProfile(user.id);
     return Response.json(comment);
   } catch (error) {
     const message =
@@ -152,7 +147,9 @@ export async function GET(
 
   const response: CommentsPage = {
     comments: await commentsForReader(
-      [...page, ...descendants],
+      [...page, ...descendants].map((comment) =>
+        userId ? comment : { ...comment, attachments: [] }
+      ),
       await explicitContentEnabled(userId)
     ),
     previousCursor:
