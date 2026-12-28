@@ -1437,6 +1437,42 @@ test("Mastodon readers accept only bounded public operations on approved instanc
   }
 });
 
+test("the rollback switch blocks queued worker and direct reads before DNS without stopping AT", async () => {
+  const target = "https://mastodon.social/api/v1/statuses/42";
+  const previous = process.env.ASM_MASTODON_READS;
+  const transport = mock(async () => response([]));
+  const resolver = mock(async () => []);
+  const pool = createReadWorkerPool({
+    nodes: [node],
+    logger: logger(),
+    fetch: transport,
+  });
+  const reader = createWorkerReader({ fetch: transport });
+  try {
+    process.env.ASM_MASTODON_READS = "0";
+    expect(publicReadTarget(target)).toBeUndefined();
+    await expect(pool.fetch(target, {})).rejects.toThrow(
+      "Only unauthenticated public reads"
+    );
+    expect((await reader.fetch(target, {})).status).toBe(400);
+    await expect(fetchMastodon(target, {}, resolver)).rejects.toThrow(
+      "Unsupported Mastodon operation"
+    );
+    expect(resolver).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+    expect((await pool.fetch(profile, {})).ok).toBe(true);
+    expect((await reader.fetch(profile, {})).ok).toBe(true);
+    delete process.env.ASM_MASTODON_READS;
+    expect((await reader.fetch(target, {})).ok).toBe(true);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.ASM_MASTODON_READS;
+    } else {
+      process.env.ASM_MASTODON_READS = previous;
+    }
+  }
+});
+
 test("one Mastodon throttle covers both pool nodes without throttling another instance or Bluesky", async () => {
   const calls: string[] = [];
   const pool = createReadWorkerPool({

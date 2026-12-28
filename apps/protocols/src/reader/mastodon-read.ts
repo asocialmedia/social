@@ -83,6 +83,10 @@ export function mastodonUrl(instance: MastodonInstance, input: MastodonRead) {
 export function mastodonOperation(
   target: URL
 ): MastodonRead["kind"] | undefined {
+  // Enforce rollback at both the coordinator and the reader before DNS or dispatch.
+  if (process.env.ASM_MASTODON_READS === "0") {
+    return;
+  }
   const host = mastodonInstance.safeParse(target.hostname);
   if (!host.success) {
     return;
