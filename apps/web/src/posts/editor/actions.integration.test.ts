@@ -1,7 +1,16 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import {
   MEDIA_ANALYZE_QUEUE,
+  MEDIA_SCAN_QUEUE,
   NOTIFICATIONS_QUEUE,
   SYSTEM_MODERATION_USER_ID,
   closePrisma,
@@ -252,6 +261,37 @@ test("attachment ownership commits before cache expiry and queueing", async () =
   expect(cacheExpirations).toEqual([
     { options: { expire: 0 }, postId: post.id, tag: "media-object" },
   ]);
+});
+
+test("media queue failures after publishing use fixed log messages without attachment IDs", async () => {
+  const [media] = await tables.PostMedia.createAll([mediaFixture()]);
+  const cleanupError = new Error("Cleanup unavailable");
+  const analysisError = new Error("Analysis unavailable");
+  const cleanup = spyOn(
+    getQueue(MEDIA_SCAN_QUEUE),
+    "remove"
+  ).mockRejectedValueOnce(cleanupError);
+  const analysis = spyOn(getQueue(MEDIA_ANALYZE_QUEUE), "getJob")
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(analysisError);
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const post = await publish({ mediaIds: [media.id] });
+    const attached = await tables.PostMedia.where({ id: media.id }).first();
+    expect(attached?.postId).toBe(post.id);
+    expect(log).toHaveBeenCalledWith(
+      "Failed to cancel media cleanup",
+      cleanupError
+    );
+    expect(log).toHaveBeenCalledWith(
+      "Failed to enqueue media analysis",
+      analysisError
+    );
+  } finally {
+    log.mockRestore();
+    analysis.mockRestore();
+    cleanup.mockRestore();
+  }
 });
 
 test("a partial attachment claim rolls back both the post and the eligible attachment", async () => {

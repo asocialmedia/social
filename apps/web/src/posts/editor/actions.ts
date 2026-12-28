@@ -871,11 +871,11 @@ export async function submitPost(input: CreatePostInput) {
     for (const mediaId of validatedInput.mediaIds) {
       // oxlint-disable-next-line promise/prefer-await-to-then, promise/prefer-await-to-callbacks
       void cancelMediaCleanup(mediaId).catch((error: unknown) => {
-        console.error(`Failed to cancel media cleanup for ${mediaId}:`, error);
+        console.error("Failed to cancel media cleanup", error);
       });
       // oxlint-disable-next-line promise/prefer-await-to-then, promise/prefer-await-to-callbacks
       void enqueueMediaAnalyze(mediaId).catch((error: unknown) => {
-        console.error(`Failed to enqueue media analyze for ${mediaId}:`, error);
+        console.error("Failed to enqueue media analysis", error);
       });
     }
 
