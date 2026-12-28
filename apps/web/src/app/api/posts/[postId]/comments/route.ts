@@ -27,12 +27,22 @@ export async function POST(
   const { postId } = await ctx.params;
   const body = (await request.json()) as {
     content?: string;
+    expectedViewerId?: string;
+    submissionId?: string;
     mediaIds?: string[];
     parentId?: string;
   };
 
+  if (
+    body.expectedViewerId !== undefined &&
+    body.expectedViewerId !== user.id
+  ) {
+    return Response.json({ error: "Account changed" }, { status: 409 });
+  }
+
   try {
     const comment = await createComment({
+      submissionId: body.submissionId,
       content: body.content ?? "",
       mediaIds: body.mediaIds,
       parentId: body.parentId,

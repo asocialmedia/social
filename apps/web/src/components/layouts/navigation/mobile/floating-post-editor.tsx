@@ -49,7 +49,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
   const { user } = useSession();
   const { goToLogin } = useRequireAuth();
 
-  const shared = useCommentsRealtimeValue();
+  const shared = useCommentsRealtimeValue(post.id);
   const replyingTo = shared?.replyingTo;
   const ownStoreRef = useRef<LiveCommentStore>(new Map());
   const ownRealtime = useCommentsRealtime(post.id, ownStoreRef, !shared);

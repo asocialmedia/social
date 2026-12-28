@@ -72,7 +72,12 @@ export function useVideoDelivery(
       }
     };
     const recover = (event: Event) => {
-      if (!localId || destroyed || video.error?.code === 1) {
+      if (
+        event.target !== video ||
+        !localId ||
+        destroyed ||
+        video.error?.code === 1
+      ) {
         return;
       }
       const src = video.getAttribute("src");

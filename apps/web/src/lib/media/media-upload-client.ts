@@ -520,6 +520,7 @@ export async function uploadMediaFile(
     /** Media id of an AUDIO upload whose track replaces the video's own
      * audio during pipeline processing (gust "sound"). */
     audioOverlayId?: string | null;
+    expectedViewerId?: string;
     standardVideo?: boolean;
     // Conversation a message attachment belongs to. Required when purpose is
     // "message" so the peer can fetch the bytes back.
@@ -646,6 +647,7 @@ export async function uploadMediaFile(
     body: JSON.stringify({
       audioOverlayId: options.audioOverlayId ?? undefined,
       conversationId: options.messageConversationId ?? undefined,
+      expectedViewerId: options.expectedViewerId,
       height: options.height ?? undefined,
       incognitoSessionId: options.incognitoSessionId,
       name: file.name || "attachment",

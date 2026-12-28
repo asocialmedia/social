@@ -196,6 +196,14 @@ test.each([true, false])(
     const root = createRoot(host as unknown as HTMLElement);
     await act(() => root.render(<Preview enabled />));
     const video = host.querySelector("video");
+    const initialSource = video?.getAttribute("src");
+    const track = video?.querySelector("track");
+    expect(track).toBeTruthy();
+    await act(() => {
+      track?.dispatchEvent(new dom.Event("error"));
+    });
+    expect(video?.getAttribute("src")).toBe(initialSource);
+    expect(play).not.toHaveBeenCalled();
     const fail = () => {
       video?.dispatchEvent(new dom.Event("error"));
     };

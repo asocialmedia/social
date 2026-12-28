@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import type { FeedComment } from "@/features/feed/lib/feed-api";
 
-import { emitEddieCreated, subscribeEddieCreated } from "./eddie-events";
+mock.module("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+const { emitEddieCreated, subscribeEddieCreated } =
+  await import("./eddie-events");
 
 const eddie: FeedComment = { createdAt: "2026-01-01T00:00:00Z", id: "c1" };
 

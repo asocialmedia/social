@@ -25,7 +25,11 @@ In OpenObserve, compare `upload.initiate` and `upload.finalize` using `elapsedMs
 
 For native ASM comments, the web and mobile clients show a local image or GIF before transfer completes. The preview belongs to the viewer, post and reply target. It stays in process memory and out of shared feed caches. A full browser reload requires selecting an unfinished file again.
 
-A second tap cannot send a duplicate while the first submission is pending. The comment service claims the finalized image atomically. A failed submit retains the caption and finalized media ID for retry. A realtime receipt with the matching attachment can confirm the submission if the HTTP response is lost. A local preview can bridge up to 90 seconds of processing after confirmation. Readers get a processing state until publication. The API omits private storage keys, pending descriptions and media from deleted or restricted comments. External discussion APIs still accept text only.
+A second tap cannot send a duplicate while the first submission is pending. The comment service claims the finalized image atomically. A failed submit retains the caption and finalized media ID for retry. As the upload starts and again on submit, new clients supply the expected account ID. The server rejects mismatches against the authenticated session. Older clients can omit this field.
+
+Only the author's stream carries the submission UUID. If the HTTP response is lost, an in-flight write can recover from an observed creation event with that UUID, author, post, parent and attachment. The UUID is transient and does not guarantee idempotency after a reload. Redis delivers a notification. Each subscriber gets a fresh projection for that reader, scoped to the requested post. Blocking in either direction suppresses delivery. Attachment reads check current access even when the viewer already has a URL.
+
+The web thread shares realtime state only with composers on the same post. Mobile revisits older loaded threads with processing media alongside its first-page refresh. A local preview can bridge up to 90 seconds of processing after confirmation. Readers get a processing state until publication. The API omits private storage keys, pending descriptions and media from deleted or restricted comments. External discussion APIs still accept text only.
 
 ## Video quality and background publishing
 

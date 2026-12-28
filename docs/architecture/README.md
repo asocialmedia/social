@@ -59,7 +59,11 @@ The author cannot increment their own count. A signed-in reader can add one view
 
 Web primes images, posters, avatars and the video player module up to 2,400 pixels ahead when the connection permits. Mobile keeps a bounded queue after the visible rows, with four concurrent requests and at most sixteen targets. Both paths use the same assets and eligibility checks as visible cards. Neither requires a lower resolution rendition. Mastodon routes expose server timing and the `asm.feed.stage.duration` histogram for image and attachment reads.
 
-Progressive playback uses extensionless H.264 and AV1 URLs with shared caching disabled so byte ranges reach the media route. A two-byte request should return HTTP 206 and exactly two bytes. Check `asm.media.progressive.requests` alongside client playback errors. Web retries compatible H.264 and then the playable original when a derivative fails. A valid poster stays visible while playback recovers. The [upload guide](uploads.md) covers direct transfer, local Eddie previews and comment receipt recovery.
+Progressive playback uses extensionless H.264 and AV1 URLs with shared caching disabled so byte ranges reach the media route. A two-byte request should return HTTP 206 and exactly two bytes. Check `asm.media.progressive.requests` alongside client playback errors. Web retries compatible H.264 and then the playable original when a derivative fails. A valid poster stays visible while playback recovers. Caption failures leave healthy playback alone. The [upload guide](uploads.md) covers direct transfer, local Eddie previews and comment receipt recovery.
+
+## Comment delivery
+
+Web and mobile bind pending image and GIF replies to the initiating account. A submission UUID lets the author reconcile the correct reply even when several drafts reuse an upload. The server checks the current viewer before accepting a queued upload or publication. A Redis notification prompts the stream handler to load the comment for the subscriber and check access again. The attachment routes also verify the reader’s current access to the comment. See [Eddie previews and delivery](uploads.md#eddie-previews-and-delivery).
 
 ## Checking feed cache pressure
 

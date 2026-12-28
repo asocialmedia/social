@@ -6,6 +6,7 @@ import {
   sendEddieOnce,
   useSendingEddie,
 } from "@asm/ui/lib/eddie-outbox";
+import { eddieSessionSignal } from "@asm/ui/lib/eddie-session";
 import { create } from "zustand";
 
 import { watchPublished } from "@/lib/media/watch-published";
@@ -46,7 +47,7 @@ export function useCommentSender({
     useDrafts((state) => state[scope]) ??
     getCommentDraft(draftId, parentId)?.content ??
     "";
-  const media = useCommentAttachments(scope);
+  const media = useCommentAttachments(scope, viewerId);
   const pending = useSendingEddie(scope);
   const mutation = useSubmitCommentMutation(postId, applyCreated);
   function setInput(content: string) {
@@ -58,13 +59,21 @@ export function useCommentSender({
     clearCommentDraft(draftId, parentId);
   }
   async function send(post: PostData) {
+    const signal = eddieSessionSignal(viewerId);
+    if (signal.aborted) {
+      return null;
+    }
     const content = input.trim();
     try {
       return await sendEddieOnce(
         { ...destination, content, preview: media.attachments[0]?.objectUrl },
         media.prepare,
         async (mediaIds) => {
+          if (signal.aborted) {
+            throw new Error("Account changed");
+          }
           const created = await mutation.mutateAsync({
+            expectedViewerId: viewerId,
             content,
             mediaIds,
             parentId,

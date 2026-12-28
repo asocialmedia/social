@@ -19,6 +19,7 @@ import { getWebLogger } from "@/lib/otel";
 // storage through the returned presigned PUT URL; this endpoint only performs
 // authorization, quota, and policy checks plus the database row creation.
 const initiateSchema = z.object({
+  expectedViewerId: z.string().min(1).optional(),
   // Media id of an AUDIO upload whose track replaces the video's own audio
   // (gust "sound"). Validated server-side in createInitiatedUpload.
   audioOverlayId: z.string().min(1).nullish(),
@@ -79,6 +80,13 @@ export async function POST(request: Request) {
       { error: "Invalid upload request", issues: parsed.error.issues },
       { status: 400 }
     );
+  }
+
+  if (
+    parsed.data.expectedViewerId !== undefined &&
+    parsed.data.expectedViewerId !== user.id
+  ) {
+    return Response.json({ error: "Account changed" }, { status: 409 });
   }
 
   const {

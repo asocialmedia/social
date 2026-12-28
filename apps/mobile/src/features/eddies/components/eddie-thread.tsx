@@ -9,7 +9,13 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { CornerDownRight, MessageCircleX } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -64,6 +70,10 @@ import { createExpoPoller } from "@/lib/network/expo-poller";
 import { LOGIN_BUTTON_SHADOWS, useAppTheme } from "@/theme";
 
 import { eddieReceipts, subscribeEddieCreated } from "../lib/eddie-events";
+import {
+  createEddiePageRefresh,
+  refreshEddieMedia,
+} from "../lib/eddie-page-refresh";
 import {
   AVATAR_CENTER,
   COMMENT_INSET,
@@ -502,6 +512,10 @@ function EddieThreadContent({
   const router = useRouter();
   const setReplyingTo = useEddieComposerStore((state) => state.setReplyingTo);
   const [comments, setComments] = useState<FeedComment[]>([]);
+  const pageRefresh = useRef(createEddiePageRefresh());
+  const nextPendingPage = useEffectEvent(() =>
+    pageRefresh.current.next(comments)
+  );
   const [cursor, setCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -526,6 +540,7 @@ function EddieThreadContent({
       const cookie = await authClient.getCookie();
       const page = await fetchCommentsPage(postId, null, { apiBase, cookie });
       setComments((current) => mergeEddies(current, page.comments));
+      pageRefresh.current.record(null, page);
       setCursor((current) => current ?? page.previousCursor);
       setHasMore((current) => current || page.previousCursor !== null);
       return true;
@@ -546,6 +561,7 @@ function EddieThreadContent({
         if (cancelled) {
           return;
         }
+        pageRefresh.current.record(null, page);
         setComments((current) => mergeEddies(page.comments, current));
         setCursor(page.previousCursor);
         setHasMore(page.previousCursor !== null);
@@ -603,10 +619,12 @@ function EddieThreadContent({
     postId,
   });
 
-  // Web refetches every mounted thread every 8s, card included.
+  // Keep the head current and rotate through at most one older page per tick.
   useEffect(() => {
+    let cancelled = false;
     const poller = createExpoPoller({
       intervalMs: POLL_MS,
+      skipInitialPoll: true,
       onPoll: async () => {
         try {
           const cookie = await authClient.getCookie();
@@ -614,14 +632,34 @@ function EddieThreadContent({
             apiBase,
             cookie,
           });
+          if (cancelled) {
+            return;
+          }
+          pageRefresh.current.record(null, page);
           setComments((current) => mergeEddies(current, page.comments));
+          const pendingCursor = nextPendingPage();
+          if (pendingCursor) {
+            const older = await fetchCommentsPage(postId, pendingCursor, {
+              apiBase,
+              cookie,
+            });
+            if (!cancelled) {
+              pageRefresh.current.record(pendingCursor, older);
+              setComments((current) =>
+                refreshEddieMedia(current, older.comments)
+              );
+            }
+          }
         } catch {
           // Polling is best-effort; the next tick tries again.
         }
       },
     });
     poller.start();
-    return () => poller.stop();
+    return () => {
+      cancelled = true;
+      poller.stop();
+    };
   }, [apiBase, postId]);
 
   const loadMore = async () => {
@@ -632,6 +670,7 @@ function EddieThreadContent({
     try {
       const cookie = await authClient.getCookie();
       const page = await fetchCommentsPage(postId, cursor, { apiBase, cookie });
+      pageRefresh.current.record(cursor, page);
       setComments((current) => mergeEddies(current, page.comments));
       setCursor(page.previousCursor);
       setHasMore(page.previousCursor !== null);

@@ -12,6 +12,10 @@ import {
   sendEddieOnce,
   useSendingEddie,
 } from "@asm/ui/lib/eddie-outbox";
+import {
+  eddieSessionSignal,
+  waitForEddieTask,
+} from "@asm/ui/lib/eddie-session";
 import { create } from "zustand";
 
 import { toast } from "@/components/feedback/toast";
@@ -81,10 +85,11 @@ export function useEddieSender(postId: string, parentId?: string | null) {
     hasContent && !exceeded && !hasError && !download?.failed && !sending;
 
   const addPicked = (picked: PickedMedia[]) => {
-    if (picked.length === 0) {
+    if (!user || picked.length === 0) {
       return;
     }
     const result = attachmentActions.add(scope, picked, {
+      expectedViewerId: user.id,
       max: MAX_COMMENT_ATTACHMENTS,
       purpose: "comment",
       waitForProcessing: false,
@@ -99,9 +104,22 @@ export function useEddieSender(postId: string, parentId?: string | null) {
   };
 
   const pickImage = async () => {
+    const signal = eddieSessionSignal(destination.viewerId);
+    if (signal.aborted) {
+      return;
+    }
     try {
-      addPicked(await pickPhotosAndVideos({ imagesOnly: true, remaining: 1 }));
+      const picked = await pickPhotosAndVideos({
+        imagesOnly: true,
+        remaining: 1,
+      });
+      if (!signal.aborted) {
+        addPicked(picked);
+      }
     } catch {
+      if (signal.aborted) {
+        return;
+      }
       haptic("error");
       toast({
         description: "Couldn't open your photos, check app permissions?",
@@ -112,10 +130,20 @@ export function useEddieSender(postId: string, parentId?: string | null) {
   };
 
   const pickGif = (gif: KlipyGif) => {
-    const result: Download["result"] = downloadGif(gif)
+    const signal = eddieSessionSignal(destination.viewerId);
+    if (signal.aborted) {
+      return;
+    }
+    const result: Download["result"] = waitForEddieTask(
+      downloadGif(gif),
+      signal
+    )
       .then((picked) => {
         if (useDownloads.getState()[scope]?.result !== result) {
           return null;
+        }
+        if (signal.aborted) {
+          throw new Error("Account changed");
         }
         addPicked([picked]);
         const [tile] = getScopeAttachments(scope);
@@ -129,7 +157,9 @@ export function useEddieSender(postId: string, parentId?: string | null) {
       .catch(() => {
         if (useDownloads.getState()[scope]?.result === result) {
           useDownloads.setState({ [scope]: { gif, result, failed: true } });
-          haptic("error");
+          if (!signal.aborted) {
+            haptic("error");
+          }
         }
         return null;
       });
@@ -138,7 +168,8 @@ export function useEddieSender(postId: string, parentId?: string | null) {
 
   const [selected] = attachments;
   const send = async (): Promise<FeedComment | null> => {
-    if (!canSubmit || !user) {
+    const signal = eddieSessionSignal(destination.viewerId);
+    if (!canSubmit || !user || signal.aborted) {
       return null;
     }
     const preview =
@@ -150,15 +181,28 @@ export function useEddieSender(postId: string, parentId?: string | null) {
         { ...destination, content, preview },
         async () => {
           const localId = selected?.localId ?? (await download?.result);
-          return localId ? await awaitEddieUpload(scope, localId) : undefined;
+          return localId
+            ? await awaitEddieUpload(scope, localId, signal)
+            : undefined;
         },
         async (mediaIds) => {
-          const created = await eddieReceipts.publish(mediaIds[0], () =>
-            createEddie(postId, {
-              content,
-              mediaIds,
-              parentId: parentId ?? undefined,
-            })
+          if (signal.aborted) {
+            throw new Error("Account changed");
+          }
+          const created = await eddieReceipts.publish(
+            { ...destination, mediaId: mediaIds[0] },
+            (submissionId) =>
+              createEddie(
+                postId,
+                {
+                  content,
+                  expectedViewerId: user.id,
+                  mediaIds,
+                  parentId: parentId ?? undefined,
+                  submissionId,
+                },
+                signal
+              )
           );
           if (useEddieComposerStore.getState().drafts[key] === text) {
             setDraft(key, "");
@@ -171,6 +215,9 @@ export function useEddieSender(postId: string, parentId?: string | null) {
           ) {
             attachmentActions.clear(scope, { discard: false });
           }
+          if (signal.aborted) {
+            return created;
+          }
           emitEddieCreated(postId, created);
           if (firstEddieChange(created.id, 1)) {
             applyCountDelta({ field: "comments", postId }, 1);
@@ -178,6 +225,9 @@ export function useEddieSender(postId: string, parentId?: string | null) {
           return created;
         }
       );
+      if (signal.aborted) {
+        return null;
+      }
       if (comment) {
         toast({
           description: "Your eddie was posted.",
@@ -186,6 +236,9 @@ export function useEddieSender(postId: string, parentId?: string | null) {
       }
       return comment;
     } catch {
+      if (signal.aborted) {
+        return null;
+      }
       haptic("error");
       toast({
         description:

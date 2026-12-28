@@ -36,12 +36,25 @@ describe("decideMediaAccess", () => {
     expect(decideMediaAccess(media, other).allowed).toBe(true);
   });
 
-  test("comment media requires a session but not ownership", () => {
+  test("comment media requires positive comment visibility and an unambiguous link", () => {
     const media = { commentId: "c1", postId: null, userId: "someone-else" };
     const denied = decideMediaAccess(media, null);
     expect(denied.allowed).toBe(false);
     expect(!denied.allowed && denied.status).toBe(401);
-    expect(decideMediaAccess(media, other).allowed).toBe(true);
+    expect(decideMediaAccess(media, other).allowed).toBe(false);
+    expect(
+      decideMediaAccess(media, other, { canReadComment: true }).allowed
+    ).toBe(true);
+    expect(
+      decideMediaAccess({ ...media, postId: "p" }, other, {
+        canReadComment: true,
+      }).allowed
+    ).toBe(false);
+    expect(
+      decideMediaAccess({ ...media, messageConversationId: "thread" }, other, {
+        canReadComment: true,
+      }).allowed
+    ).toBe(false);
   });
 
   test("unlinked media (abandoned drafts) is owner-only", () => {
@@ -137,7 +150,14 @@ describe("decideMediaAccess", () => {
     expect(nonMember.allowed).toBe(false);
     expect(!nonMember.allowed && nonMember.status).toBe(404);
 
+    expect(
+      decideMediaAccess(media, other, {
+        isCommunityMember: true,
+        canReadComment: false,
+      }).allowed
+    ).toBe(false);
     const member = decideMediaAccess(media, other, {
+      canReadComment: true,
       isCommunityMember: true,
     });
     expect(member.allowed).toBe(true);

@@ -112,7 +112,13 @@ export async function publishPost(
 
 export async function createEddie(
   postId: string,
-  input: { content: string; mediaIds?: string[]; parentId?: string },
+  input: {
+    content: string;
+    expectedViewerId: string;
+    mediaIds?: string[];
+    parentId?: string;
+    submissionId?: string;
+  },
   signal?: AbortSignal
 ): Promise<FeedComment> {
   const isExternal = postId.startsWith("at://") || postId.startsWith("at%3A");
@@ -122,8 +128,12 @@ export async function createEddie(
       : postId;
     const { mutateExternal } =
       await import("@/features/feed/lib/external-interactions");
+    if (signal?.aborted) {
+      throw new Error("Account changed");
+    }
     await mutateExternal({
       action: "comment",
+      expectedViewerId: input.expectedViewerId,
       content: input.content,
       requestId: crypto.randomUUID(),
       uri: rawUri,
@@ -146,7 +156,7 @@ export async function createEddie(
         avatarUrl: session?.user?.avatarUrl ?? null,
         displayName:
           session?.user?.displayName || session?.user?.username || "You",
-        id: session?.user?.id || "viewer",
+        id: input.expectedViewerId,
         username: session?.user?.username || "you",
       },
     };
@@ -154,18 +164,25 @@ export async function createEddie(
 
   const path = `/api/posts/${encodeURIComponent(postId)}/comments`;
   for (let attempt = 1; ; attempt += 1) {
+    if (signal?.aborted) {
+      throw new Error("Account changed");
+    }
     try {
       // eslint-disable-next-line no-await-in-loop -- only a rate-limited attempt is retried, one at a time
       const comment = await apiJson<FeedComment>(path, {
         body: {
           content: input.content,
+          expectedViewerId: input.expectedViewerId,
+          submissionId: input.submissionId,
           ...(input.mediaIds && input.mediaIds.length > 0
             ? { mediaIds: input.mediaIds }
             : {}),
           ...(input.parentId ? { parentId: input.parentId } : {}),
         },
+        // Let an already dispatched request finish. Aborting after commit
+        // would keep a sent draft around for an unintended retry.
+        dispatchSignal: signal,
         method: "POST",
-        signal,
       });
       logInfo("eddie.created", {
         attachments: input.mediaIds?.length ?? 0,

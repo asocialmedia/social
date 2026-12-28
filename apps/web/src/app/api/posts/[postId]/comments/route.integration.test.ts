@@ -94,8 +94,22 @@ test("requires authentication for creates", async () => {
   expect(response.status).toBe(401);
 });
 
+test("a queued native comment cannot publish after switching accounts", async () => {
+  const response = await createCommentRequest({
+    content: "Previous viewer's draft",
+    expectedViewerId: author,
+    submissionId: crypto.randomUUID(),
+  });
+  expect(response.status).toBe(409);
+  expect(await tables.Comments.where({ postId }).all()).toEqual([]);
+});
+
 test("creates and lists a comment via real storage", async () => {
-  const created = await createCommentRequest({ content: "First!" });
+  const created = await createCommentRequest({
+    content: "First!",
+    expectedViewerId: fixtureViewer,
+    submissionId: crypto.randomUUID(),
+  });
   expect(created.status).toBe(200);
   const body = (await created.json()) as { id: string };
   expect(body.id).toBeString();

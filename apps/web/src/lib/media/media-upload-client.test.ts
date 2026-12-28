@@ -95,6 +95,40 @@ test("1 GiB uploads use the initial signatures and retry lost assembly without r
   }
 });
 
+test("comment upload initiation sends the viewer who selected the attachment", async () => {
+  const previousFetch = globalThis.fetch;
+  const requests: unknown[] = [];
+  try {
+    Object.assign(globalThis, {
+      fetch: (url: string, init: RequestInit) => {
+        requests.push({ url, body: JSON.parse(String(init.body)) });
+        return Promise.resolve(
+          Response.json({
+            mediaId: "existing",
+            status: "READY",
+            uploadUrl: null,
+          })
+        );
+      },
+    });
+    await uploadMediaFile(
+      new File(["gif"], "preview.gif", { type: "image/gif" }),
+      {
+        expectedViewerId: "original",
+        purpose: "comment",
+      }
+    );
+    expect(requests).toMatchObject([
+      {
+        url: "/api/upload/initiate",
+        body: { expectedViewerId: "original", purpose: "comment" },
+      },
+    ]);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test("published images can report READY on the first early status check", async () => {
   const previousFetch = globalThis.fetch;
   const requests: string[] = [];

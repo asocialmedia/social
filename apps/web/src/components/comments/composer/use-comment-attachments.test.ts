@@ -7,6 +7,7 @@ import {
   getEddiePreview,
   usePendingEddies,
 } from "@asm/ui/lib/eddie-outbox";
+import { useEddieSession } from "@asm/ui/lib/eddie-session";
 import { Window } from "happy-dom";
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -55,6 +56,7 @@ function Probe({
   parentId?: string;
   receipt?: boolean;
 }) {
+  useEddieSession(viewerId);
   const state = useCommentSender({
     viewerId,
     postId,
@@ -64,7 +66,17 @@ function Probe({
   const pending = usePendingEddies(
     viewerId,
     postId,
-    receipt ? [{ id: "created", attachments: [{ id: "media" }] }] : []
+    receipt
+      ? [
+          {
+            id: "created",
+            postId,
+            parentId,
+            user: { id: viewerId },
+            attachments: [{ id: "media" }],
+          },
+        ]
+      : []
   );
   useLayoutEffect(() => {
     sender = state;
@@ -106,6 +118,8 @@ test("one local preview immediately, one mutation even across double tap and ear
   });
   expect(sender.isUploading).toBe(true);
   expect(upload).toHaveBeenCalledWith(image, {
+    expectedViewerId: "v",
+    signal: expect.any(AbortSignal),
     purpose: "comment",
     waitForProcessing: false,
   });
@@ -117,7 +131,7 @@ test("one local preview immediately, one mutation even across double tap and ear
   });
   expect(dom.document.body.textContent).toBe(preview);
   expect(publish).not.toHaveBeenCalled();
-  await render({ viewerId: "other" });
+  await render({ postId: "elsewhere" });
   expect(dom.document.body.textContent).toBe("");
   expect(sender.attachments).toHaveLength(0);
   expect(sender.input).toBe("");
@@ -130,6 +144,7 @@ test("one local preview immediately, one mutation even across double tap and ear
   expect(publish).toHaveBeenCalledTimes(1);
   expect(publish).toHaveBeenCalledWith({
     content: "Caption",
+    expectedViewerId: "v",
     mediaIds: ["media"],
     parentId: undefined,
     post,
@@ -147,6 +162,75 @@ test("one local preview immediately, one mutation even across double tap and ear
   expect(firstEddieChange("created", 1)).toBe(true);
   expect(firstEddieChange("created", 1)).toBe(false);
   expect(firstEddieChange("created", -1)).toBe(true);
+});
+
+test("switching accounts invalidates a pending send even after switching back", async () => {
+  const uploadDone = Promise.withResolvers<{
+    mediaId: string;
+    status: string;
+  }>();
+  upload.mockImplementationOnce(() => uploadDone.promise);
+  await render({ postId: "switched" });
+  await act(() => {
+    sender.setInput("Unsent");
+    void sender.startUpload([image]);
+  });
+  let queued: ReturnType<typeof sender.send> | undefined;
+  await act(() => {
+    queued = sender.send({ id: "switched" } as PostData);
+  });
+  await render({ viewerId: "other", postId: "switched" });
+  expect(dom.document.body.textContent).toBe("");
+  expect(sender.attachments).toHaveLength(0);
+  expect(sender.input).toBe("");
+  await render({ postId: "switched" });
+  expect(await queued).toBeNull();
+  await act(async () => {
+    uploadDone.resolve({ mediaId: "stale", status: "READY" });
+    await uploadDone.promise;
+  });
+  expect(publish).not.toHaveBeenCalled();
+  expect(sender.input).toBe("Unsent");
+  expect(sender.pending).toBe(false);
+  expect(sender.attachments[0]?.mediaId).toBeUndefined();
+  await act(async () => {
+    await sender.send({ id: "switched" } as PostData);
+  });
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(publish).toHaveBeenCalledTimes(1);
+});
+
+test("switching accounts while a GIF downloads prevents upload and publication", async () => {
+  const original = globalThis.fetch;
+  const file = Promise.withResolvers<Response>();
+  Object.assign(globalThis, { fetch: () => file.promise });
+  try {
+    await render({ postId: "gif-switch" });
+    await act(() =>
+      sender.startGif({
+        id: "old",
+        preview: "https://example.test/g.gif",
+        slug: "g",
+        title: "G",
+        url: "https://example.test/full.gif",
+      })
+    );
+    let queued: ReturnType<typeof sender.send> | undefined;
+    await act(() => {
+      queued = sender.send({ id: "gif-switch" } as PostData);
+    });
+    await render({ postId: "gif-switch", viewerId: "other" });
+    expect(await queued).toBeNull();
+    await act(async () => {
+      file.resolve(new Response("gif"));
+      await file.promise;
+    });
+    expect(upload).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  } finally {
+    Object.assign(globalThis, { fetch: original });
+  }
 });
 
 test("failed upload and failed publish both retain the reply, retry reuses finalized media", async () => {
@@ -219,21 +303,60 @@ test("GIF-only Send can be queued before the download resolves, failed bytes nev
   }
 });
 
-test("a matching stream receipt resolves an ambiguous publish, unrelated attachments do not", async () => {
-  const receipts = createEddieReceipts<{
-    id: string;
-    attachments: { id: string }[];
-  }>();
-  const comment = { id: "committed", attachments: [{ id: "owned" }] };
-  const failAfterStream = () => {
-    receipts.observe(comment);
-    return Promise.reject(new Error("connection reset"));
+const draft = {
+  mediaId: "owned",
+  postId: "post",
+  parentId: "reply",
+  viewerId: "viewer",
+};
+function echo(submissionId?: string) {
+  return {
+    id: "committed",
+    submissionId,
+    postId: draft.postId,
+    parentId: draft.parentId,
+    user: { id: draft.viewerId },
+    attachments: [{ id: draft.mediaId }],
   };
-  expect(await receipts.publish("owned", failAfterStream)).toEqual(comment);
-  await expect(receipts.publish("other", failAfterStream)).rejects.toThrow(
-    "connection reset"
+}
+
+test("two sends sharing one upload cannot acknowledge each other", async () => {
+  const receipts = createEddieReceipts<ReturnType<typeof echo>>();
+  const failed = Promise.withResolvers<never>();
+  const confirmed = Promise.withResolvers<never>();
+  let sent: string | undefined;
+  const first = receipts.publish(draft, (submissionId) => {
+    sent = submissionId;
+    return confirmed.promise;
+  });
+  const other = receipts.publish(
+    { ...draft, parentId: "other" },
+    (submissionId) => {
+      expect(submissionId).toBeDefined();
+      expect(submissionId).not.toBe(sent);
+      return failed.promise;
+    }
   );
-  await expect(receipts.publish(undefined, failAfterStream)).rejects.toThrow(
-    "connection reset"
-  );
+  expect(sent).toBeDefined();
+  receipts.observe(echo(sent));
+  failed.reject(new Error("media unavailable"));
+  await expect(other).rejects.toThrow("media unavailable");
+  confirmed.reject(new Error("lost response"));
+  expect(await first).toEqual(echo(sent));
+});
+
+test("wrong author, post, parent, attachment or submission cannot clear an unsent draft", async () => {
+  const receipts = createEddieReceipts<ReturnType<typeof echo>>();
+  await expect(
+    receipts.publish(draft, (submissionId) => {
+      const comment = echo(submissionId);
+      receipts.observe({ ...comment, user: { id: "other" } });
+      receipts.observe({ ...comment, postId: "other" });
+      receipts.observe({ ...comment, parentId: "other" });
+      receipts.observe({ ...comment, attachments: [{ id: "other" }] });
+      receipts.observe(echo());
+      receipts.observe(echo(crypto.randomUUID()));
+      return Promise.reject(new Error("connection reset"));
+    })
+  ).rejects.toThrow("connection reset");
 });

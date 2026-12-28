@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { usePendingEddies } from "@asm/ui/lib/eddie-outbox";
+import { useEddieSession } from "@asm/ui/lib/eddie-session";
 import { Window } from "happy-dom";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -26,6 +27,8 @@ const upload = mock(() => Promise.resolve({ mediaId: "m", status: "READY" }));
 const download = mock(() =>
   Promise.resolve({ ...image, mimeType: "image/gif" })
 );
+const pick = mock(() => Promise.resolve([image]));
+mock.module("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 const count = mock(() => {});
 let viewer = "viewer";
 mock.module("@/features/media-upload/lib/upload-client", () => ({
@@ -45,7 +48,7 @@ mock.module("@/features/composer/lib/publish-api", () => ({
   createEddie: publish,
 }));
 mock.module("@/features/composer/lib/pick-media", () => ({
-  pickPhotosAndVideos: () => Promise.resolve([image]),
+  pickPhotosAndVideos: pick,
   downloadGif: download,
 }));
 mock.module("@/features/post/lib/comment-count-deltas", () => ({
@@ -68,6 +71,7 @@ Object.assign(globalThis, {
 let root: Root;
 let sender: ReturnType<typeof useEddieSender>;
 function Probe({ postId }: { postId: string }) {
+  useEddieSession(viewer);
   const current = useEddieSender(postId, "reply");
   useLayoutEffect(() => {
     sender = current;
@@ -129,11 +133,21 @@ test("native image send previews immediately, waits for exact upload, and rolls 
     await sender.send();
   });
   expect(publish).toHaveBeenCalledTimes(2);
-  expect(publish).toHaveBeenCalledWith("post", {
-    content: "A photo",
-    mediaIds: ["m"],
-    parentId: "reply",
-  });
+  expect(upload).toHaveBeenCalledWith(
+    expect.objectContaining({ uri: image.uri }),
+    expect.objectContaining({ expectedViewerId: "viewer" })
+  );
+  expect(publish).toHaveBeenCalledWith(
+    "post",
+    {
+      expectedViewerId: "viewer",
+      submissionId: expect.any(String),
+      content: "A photo",
+      mediaIds: ["m"],
+      parentId: "reply",
+    },
+    expect.any(AbortSignal)
+  );
   expect(upload).toHaveBeenCalledTimes(1);
   expect(count).toHaveBeenCalledTimes(1);
   expect(sender.attachments).toHaveLength(0);
@@ -157,14 +171,93 @@ test("GIF send while downloading survives composer unmount and uses finalized id
     deferred.resolve({ ...image, mimeType: "image/gif" });
     await result;
   });
-  expect(publish).toHaveBeenCalledWith("gif", {
-    content: "",
-    mediaIds: ["m"],
-    parentId: "reply",
-  });
+  expect(publish).toHaveBeenCalledWith(
+    "gif",
+    {
+      expectedViewerId: "viewer",
+      submissionId: expect.any(String),
+      content: "",
+      mediaIds: ["m"],
+      parentId: "reply",
+    },
+    expect.any(AbortSignal)
+  );
   await render("gif");
   expect(sender.attachments).toHaveLength(0);
   expect(sender.canSubmit).toBe(false);
+});
+
+test("account changes while the photo picker is open discard its late result", async () => {
+  const pending = Promise.withResolvers<(typeof image)[]>();
+  pick.mockImplementationOnce(() => pending.promise);
+  await render("picker");
+  const picking = sender.pickImage();
+  viewer = "different";
+  await render("picker");
+  await act(async () => {
+    pending.resolve([image]);
+    await picking;
+  });
+  expect(upload).not.toHaveBeenCalled();
+  expect(sender.attachments).toHaveLength(0);
+});
+
+test("account changes during an unmounted GIF send keep only a retryable original draft", async () => {
+  const pending = Promise.withResolvers<typeof image>();
+  download.mockImplementationOnce(() => pending.promise);
+  await render("gif-switch");
+  await act(() => sender.pickGif(gif));
+  let queued: ReturnType<typeof sender.send> | undefined;
+  await act(() => {
+    queued = sender.send();
+  });
+  await act(() => root.render(null));
+  viewer = "different";
+  await render("gif-switch");
+  expect(await queued).toBeNull();
+  expect(sender.attachments).toHaveLength(0);
+  viewer = "viewer";
+  await render("gif-switch");
+  await act(async () => {
+    pending.resolve({ ...image, mimeType: "image/gif" });
+    await pending.promise;
+  });
+  expect(sender.attachments[0]?.status).toBe("error");
+  expect(upload).not.toHaveBeenCalled();
+  expect(publish).not.toHaveBeenCalled();
+  await act(() => sender.retryAttachment("gif-download"));
+  await act(async () => {
+    await sender.send();
+  });
+  expect(publish).toHaveBeenCalledTimes(1);
+});
+
+test("a suspended native upload cannot publish after the viewer changes", async () => {
+  const pending = Promise.withResolvers<{ mediaId: string; status: string }>();
+  upload.mockImplementationOnce(() => pending.promise);
+  await render("upload-switch");
+  await act(async () => {
+    sender.setText("Keep");
+    await sender.pickImage();
+  });
+  let queued: ReturnType<typeof sender.send> | undefined;
+  await act(() => {
+    queued = sender.send();
+  });
+  viewer = "different";
+  await render("upload-switch");
+  expect(await queued).toBeNull();
+  await act(async () => {
+    pending.resolve({ mediaId: "old", status: "READY" });
+    await pending.promise;
+  });
+  expect(publish).not.toHaveBeenCalled();
+  expect(sender.attachments).toHaveLength(0);
+  expect(sender.text).toBe("");
+  viewer = "viewer";
+  await render("upload-switch");
+  expect(sender.text).toBe("Keep");
+  expect(sender.sending).toBe(false);
 });
 
 test("failed upload never posts an unintended text-only reply", async () => {

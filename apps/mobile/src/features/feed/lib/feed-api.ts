@@ -345,6 +345,7 @@ export interface FeedComment {
   attachments?: {
     id: string;
     mimeType?: string | null;
+    status?: string;
     type?: string | null;
   }[];
   aura?: number | null;
@@ -355,6 +356,7 @@ export interface FeedComment {
   parentId?: string | null;
   postId?: string;
   replies?: FeedComment[];
+  rootId?: string | null;
   user?: {
     avatarUrl: string | null;
     badge?: string | null;

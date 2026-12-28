@@ -86,6 +86,7 @@ export interface UploadCallbacks {
 
 export interface UploadOptions extends UploadCallbacks {
   audioOverlayId?: string;
+  expectedViewerId?: string;
   // Required for `purpose: "message"`. See InitiateRequest.conversationId.
   conversationId?: string;
   incognitoSessionId?: string;
@@ -422,6 +423,7 @@ export async function uploadMedia(
         initiateUpload(
           {
             audioOverlayId: options.audioOverlayId,
+            expectedViewerId: options.expectedViewerId,
             conversationId: options.conversationId,
             height: source.height,
             incognitoSessionId: options.incognitoSessionId,

@@ -12,6 +12,10 @@ interface PendingEddie extends Destination {
 }
 interface Receipt {
   id: string;
+  postId?: string;
+  parentId?: string | null;
+  user?: { id: string } | null;
+  submissionId?: string;
   attachments?: readonly { id: string }[] | null;
 }
 export function eddieScope({ viewerId, postId, parentId }: Destination) {
@@ -25,6 +29,18 @@ export function useSendingEddie(scope: string) {
   return useQueue((state) => Boolean(state[scope]));
 }
 
+function matchesDraft(
+  draft: Destination & { mediaId?: string },
+  comment: Receipt
+) {
+  return (
+    comment.postId === draft.postId &&
+    (comment.parentId ?? null) === (draft.parentId ?? null) &&
+    comment.user?.id === draft.viewerId &&
+    comment.attachments?.some((media) => media.id === draft.mediaId)
+  );
+}
+
 export function pendingForThread(
   queue: Pending,
   viewerId: string | undefined,
@@ -36,12 +52,7 @@ export function pendingForThread(
       draft.preview &&
       draft.viewerId === viewerId &&
       draft.postId === postId &&
-      !(
-        draft.mediaId &&
-        comments.some((row) =>
-          row.attachments?.some((media) => media.id === draft.mediaId)
-        )
-      )
+      !(draft.mediaId && comments.some((row) => matchesDraft(draft, row)))
   );
 }
 
@@ -58,7 +69,13 @@ export function usePendingEddies(
 const previews = new Map<string, { viewerId: string; uri: string }>();
 export function getEddiePreview(viewerId: string | undefined, mediaId: string) {
   const item = previews.get(mediaId);
-  return item && item.viewerId === viewerId ? item.uri : undefined;
+  if (item && item.viewerId === viewerId) {
+    return item.uri;
+  }
+  // The author can see the stream echo before the HTTP write resolves.
+  return Object.values(useQueue.getState()).find(
+    (draft) => draft.viewerId === viewerId && draft.mediaId === mediaId
+  )?.preview;
 }
 
 export function isEddieProcessing(status?: string | null) {
@@ -91,22 +108,17 @@ export async function sendEddieOnce<T>(
       return await publish(mediaId ? [mediaId] : []);
     }
     const preview = { viewerId: draft.viewerId, uri: draft.preview };
+    const result = await publish([mediaId]);
     previews.set(mediaId, preview);
-    try {
-      const result = await publish([mediaId]);
-      setTimeout(() => {
-        if (previews.get(mediaId) === preview) {
-          previews.delete(mediaId);
-          if (preview.uri.startsWith("blob:")) {
-            URL.revokeObjectURL(preview.uri);
-          }
+    setTimeout(() => {
+      if (previews.get(mediaId) === preview) {
+        previews.delete(mediaId);
+        if (preview.uri.startsWith("blob:")) {
+          URL.revokeObjectURL(preview.uri);
         }
-      }, 90_000);
-      return result;
-    } catch (error) {
-      previews.delete(mediaId);
-      throw error;
-    }
+      }
+    }, 90_000);
+    return result;
   } finally {
     const { [scope]: _sent, ...remaining } = useQueue.getState();
     useQueue.setState(remaining, true);
@@ -131,34 +143,39 @@ export function firstEddieChange(id: string, delta: 1 | -1) {
   return true;
 }
 
-// A stream receipt can win the race against a dropped HTTP response. Only
-// accept an exact media id while the corresponding write is in flight.
-export function createEddieReceipts<T extends Receipt>() {
-  const inFlight = new Map<string, { comment?: T }>();
+// Upload deduplication can hand two replies the same media ID. Only the
+// author's echo of this specific attempt can recover a lost HTTP response.
+export function createEddieReceipts<T extends Receipt>(
+  nextId: () => string = () => crypto.randomUUID()
+) {
+  type Attempt = Destination & { mediaId?: string };
+  const inFlight = new Map<string, { draft: Attempt; comment?: T }>();
   return {
     observe(comment: T) {
-      for (const media of comment.attachments ?? []) {
-        const slot = inFlight.get(media.id);
-        if (slot) {
-          slot.comment = comment;
-        }
+      const slot = comment.submissionId && inFlight.get(comment.submissionId);
+      if (slot && matchesDraft(slot.draft, comment)) {
+        slot.comment = comment;
       }
     },
-    async publish(mediaId: string | undefined, write: () => Promise<T>) {
-      if (!mediaId) {
+    async publish(
+      draft: Attempt,
+      write: (submissionId?: string) => Promise<T>
+    ) {
+      if (!draft.mediaId) {
         return await write();
       }
-      const slot: { comment?: T } = {};
-      inFlight.set(mediaId, slot);
+      const submissionId = nextId();
+      const slot: { draft: Attempt; comment?: T } = { draft };
+      inFlight.set(submissionId, slot);
       try {
-        return await write();
+        return await write(submissionId);
       } catch (error) {
         if (slot.comment) {
           return slot.comment;
         }
         throw error;
       } finally {
-        inFlight.delete(mediaId);
+        inFlight.delete(submissionId);
       }
     },
   };

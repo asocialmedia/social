@@ -35,6 +35,7 @@ let nativeKey: string;
 let variantKey: string;
 let posterKey: string;
 
+mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () =>
     Promise.resolve(viewerId ? { user: { id: viewerId } } : null),
@@ -336,3 +337,76 @@ test("deleted media rows are refused even when their storage object still exists
   const response = await variant("bytes=0-6");
   expect(response.status).toBe(404);
 });
+
+test.each([true, false])(
+  "comment media access is revoked in every route when viewer blocks author = %s",
+  async (viewerBlocksAuthor) => {
+    const commenter = crypto.randomUUID();
+    await prisma.orm.public.Users.create({
+      displayName: commenter,
+      id: commenter,
+      username: commenter,
+    });
+    const comment = await prisma.orm.public.Comments.create({
+      postId,
+      userId: commenter,
+      content: "Comment on a third party's post",
+    });
+    const { GET: getStatus } = await import("../../status/route");
+    const { GET: download } = await import("../../../download/[mediaId]/route");
+    const readStatus = () =>
+      getStatus(
+        new Request(`https://example.test/api/media/${mediaId}/status`),
+        { params: Promise.resolve({ mediaId }) }
+      );
+    viewerId = stranger;
+    try {
+      await media().updateFirst({
+        commentId: comment.id,
+        postId: null,
+        altText: "Comment metadata",
+      });
+      await Promise.all([put(nativeKey, bytes), put(variantKey, bytes)]);
+      const permitted = await Promise.all([
+        original(),
+        variant(),
+        readStatus(),
+      ]);
+      expect(permitted.map(({ status }) => status)).toEqual([200, 200, 200]);
+      for (const response of permitted) {
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      }
+      await Promise.all(permitted.map((response) => response.arrayBuffer()));
+
+      const block = viewerBlocksAuthor
+        ? { blockerId: stranger, blockedId: commenter }
+        : { blockerId: commenter, blockedId: stranger };
+      await prisma.orm.public.Blocks.create(block);
+      const denied = await Promise.all([
+        original(),
+        original({ poster: true }),
+        variant(),
+        readStatus(),
+        download(
+          new Request(`https://example.test/api/media/download/${mediaId}`),
+          { params: Promise.resolve({ mediaId }) }
+        ),
+      ]);
+      expect(denied.map(({ status }) => status)).toEqual([
+        404, 404, 404, 404, 404,
+      ]);
+
+      await prisma.orm.public.Blocks.where(block).deleteAndCount();
+      const restored = await readStatus();
+      expect(restored.status).toBe(200);
+      await prisma.orm.public.Comments.where({ id: comment.id }).updateFirst({
+        deleted: true,
+      });
+      const deleted = await Promise.all([original(), readStatus()]);
+      expect(deleted.map((response) => response.status)).toEqual([404, 404]);
+    } finally {
+      await media().updateFirst({ commentId: null });
+      await prisma.orm.public.Users.where({ id: commenter }).deleteAndCount();
+    }
+  }
+);

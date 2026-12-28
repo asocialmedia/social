@@ -67,7 +67,7 @@ export async function GET(
             return;
           }
           const event = parseCommentEvent(raw);
-          if (!event) {
+          if (!event || event.postId !== postId) {
             return;
           }
           try {
@@ -75,12 +75,11 @@ export async function GET(
               await close();
               return;
             }
-            const payload = await threadStreamContent(
-              event.comment,
-              user.id,
-              true
-            );
-            if (!payload) {
+            const payload = await threadStreamContent(event.comment, user.id, {
+              kind: event.kind,
+              postId,
+            });
+            if (closed || !payload) {
               return;
             }
             const safeEvent = JSON.stringify({ ...event, comment: payload });
@@ -134,7 +133,7 @@ export async function GET(
 
   return new Response(stream, {
     headers: {
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "private, no-store, no-transform",
       Connection: "keep-alive",
       "Content-Type": "text/event-stream",
       "X-Accel-Buffering": "no",

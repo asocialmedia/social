@@ -75,7 +75,12 @@ test("submits and soft-deletes a comment via real storage", async () => {
   if (!post) {
     throw new Error("post fixture missing");
   }
-  const created = await submitComment({ content: "Hello", post });
+  const created = await submitComment({
+    content: "Hello",
+    post,
+    expectedViewerId: fixtureViewer,
+    submissionId: crypto.randomUUID(),
+  });
   expect(created.id).toBeString();
   const deleted = await deleteComment(created.id);
   expect(deleted.deletedAt).not.toBeNull();
@@ -99,6 +104,19 @@ async function fixturePost() {
   }
   return post;
 }
+
+test("a queued web comment cannot publish after switching accounts", async () => {
+  const post = await fixturePost();
+  await expect(
+    submitComment({
+      content: "Previous viewer's draft",
+      expectedViewerId: author,
+      post,
+      submissionId: crypto.randomUUID(),
+    })
+  ).rejects.toThrow("Account changed");
+  expect(await tables.Comments.where({ postId }).all()).toEqual([]);
+});
 
 test("comment awards are stored on the row and reversed exactly on deletion", async () => {
   const post = await fixturePost();
@@ -248,7 +266,9 @@ test("nested replies credit the correct authors and publish after persistence", 
       delivery.resolve(payload)
     );
     await subscriber.subscribe(channel);
+    const submissionId = crypto.randomUUID();
     const reply = await submitComment({
+      submissionId,
       content: "Nested reply",
       parentId: parent.id,
       post,
@@ -258,7 +278,7 @@ test("nested replies credit the correct authors and publish after persistence", 
       Bun.sleep(2000).then(() => null),
     ]);
     expect(event).toMatchObject({
-      comment: { id: reply.id },
+      comment: { id: reply.id, submissionId },
       kind: "comment.created",
       postId,
     });

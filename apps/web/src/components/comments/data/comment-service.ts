@@ -22,6 +22,7 @@ import {
 import type { CommentData } from "@asm/db";
 import { CLAIMABLE_STATUSES } from "@asm/media";
 import { revalidateTag } from "next/cache";
+import { z } from "zod";
 
 import { requireOpenReplies } from "@/lib/moderation/post-enforcement";
 import { areBlocked } from "@/lib/moderation/relationships";
@@ -36,6 +37,7 @@ import { recordRecommendationInteraction } from "@/lib/recommendations/record-ev
 // and it renders as removed. Hard deletes only happen for comment rows created
 // before nesting existed, which never have children.
 export interface CreateCommentParams {
+  submissionId?: string;
   content: string;
   mediaIds?: string[];
   parentId?: string;
@@ -46,6 +48,7 @@ export interface CreateCommentParams {
 export async function createComment(
   params: CreateCommentParams
 ): Promise<CommentData> {
+  const submissionId = z.uuidv4().optional().parse(params.submissionId);
   const {
     content: contentValidated,
     mediaIds: mediaIdsValidated,
@@ -359,7 +362,10 @@ export async function createComment(
         console.error("Failed to cancel media cleanup", error);
       }
     }),
-    publishCommentCreated(params.postId, comment).catch((error) => {
+    publishCommentCreated(
+      params.postId,
+      submissionId ? { ...comment, submissionId } : comment
+    ).catch((error) => {
       console.error("Failed to publish comment created event:", error);
     }),
   ]);

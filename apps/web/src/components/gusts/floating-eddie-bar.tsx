@@ -23,7 +23,7 @@ export const FloatingEddieBar: React.FC<FloatingEddieBarProps> = ({
   const [input, setInput] = useState("");
 
   const applyCreated = useCallback(() => {
-    /* empty */
+    // The comments drawer receives creations over its own stream.
   }, []);
   const mutation = useSubmitCommentMutation(post.id, applyCreated);
   const canSubmit = input.trim().length > 0;
@@ -31,17 +31,17 @@ export const FloatingEddieBar: React.FC<FloatingEddieBarProps> = ({
   const handleSubmit = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
-      if (!canSubmit || mutation.isPending) {
+      if (!user || !canSubmit || mutation.isPending) {
         return;
       }
       mutation.mutate(
-        { content: input.trim(), post },
+        { content: input.trim(), post, expectedViewerId: user.id },
         {
           onSuccess: () => setInput(""),
         }
       );
     },
-    [canSubmit, mutation, post, input]
+    [canSubmit, mutation, post, input, user]
   );
 
   if (!user) {

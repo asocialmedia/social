@@ -1,5 +1,6 @@
 // oxlint-disable sort-keys -- Action order groups lifecycle operations rather than sorting them alphabetically.
 import { MAX_POST_ATTACHMENTS } from "@asm/media";
+import { eddieSessionSignal } from "@asm/ui/lib/eddie-session";
 // Draft attachments for every native composer, ported from web's
 // components/posts/editor/attachment-store.ts. Each composer owns a scope
 // ("post", "eddie:<postId>:<parentId>") so the post composer and the eddie
@@ -67,6 +68,7 @@ export type AttachmentStatus =
 export interface DraftAttachment {
   standardVideo?: boolean;
   audioOverlayId?: string;
+  expectedViewerId?: string;
   altText: string;
   bytesPercent: number;
   durationMs: number | null;
@@ -243,16 +245,25 @@ async function run(
     stage: step === "full" ? "uploading" : (item.failedStage ?? "queued"),
     status: "uploading",
   });
+  const session =
+    item.expectedViewerId === undefined
+      ? undefined
+      : eddieSessionSignal(item.expectedViewerId);
   const callbacks = {
     onBytes: (bytesPercent: number) => patch(localId, { bytesPercent }),
     onMediaId: (mediaId: string) => patch(localId, { mediaId }),
     onStage: (stage: UploadStage) => patch(localId, { stage }),
-    signal: controller.signal,
+    signal: session
+      ? AbortSignal.any([session, controller.signal])
+      : controller.signal,
   };
   try {
     await withUploadSlot(async () => {
       if (controller.signal.aborted) {
         return;
+      }
+      if (session?.aborted) {
+        throw new Error("Account changed");
       }
       if (step === "watch" && item.mediaId) {
         const status = await watchMediaStatus(item.mediaId, callbacks);
@@ -289,6 +300,7 @@ async function run(
               {
                 ...callbacks,
                 audioOverlayId: item.audioOverlayId,
+                expectedViewerId: item.expectedViewerId,
                 purpose: item.purpose,
                 waitForProcessing: item.waitForProcessing,
               }
@@ -323,7 +335,10 @@ async function run(
       }
     });
   } catch (error) {
-    if (!isAbortError(error)) {
+    if (
+      !controller.signal.aborted &&
+      (session?.aborted || !isAbortError(error))
+    ) {
       fail(localId, error);
     }
   }
@@ -346,6 +361,7 @@ export const attachmentActions = {
     picked: PickedMedia[],
     options: {
       audioOverlayId?: string;
+      expectedViewerId?: string;
       gust?: boolean;
       max: number;
       purpose: UploadPurpose;
@@ -375,6 +391,7 @@ export const attachmentActions = {
       accepted.push({
         altText: "",
         audioOverlayId: options.audioOverlayId,
+        expectedViewerId: options.expectedViewerId,
         bytesPercent: 0,
         standardVideo: file.standardVideo,
         durationMs: file.durationMs ?? null,
@@ -426,6 +443,7 @@ export const attachmentActions = {
     attachmentActions.remove(localId);
     attachmentActions.add(scope, [picked], {
       audioOverlayId: previous.audioOverlayId,
+      expectedViewerId: previous.expectedViewerId,
       gust: previous.gust,
       max: MAX_POST_ATTACHMENTS,
       purpose: previous.purpose,
@@ -594,6 +612,7 @@ export function startAttachmentDraftPersistence(storage: StateStorage): void {
         .map((item) => ({
           altText: item.altText === "" ? undefined : item.altText,
           audioOverlayId: item.audioOverlayId,
+          expectedViewerId: item.expectedViewerId,
           family: item.family,
           gust: item.gust === true ? true : undefined,
           mediaId: item.mediaId as string,
@@ -641,6 +660,7 @@ export function hydrateAttachmentDrafts(
           restored.push({
             altText: item.altText ?? "",
             audioOverlayId: item.audioOverlayId,
+            expectedViewerId: item.expectedViewerId,
             bytesPercent: 100,
             durationMs: null,
             error: null,

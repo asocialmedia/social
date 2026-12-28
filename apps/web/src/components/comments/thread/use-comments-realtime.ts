@@ -159,7 +159,7 @@ export function useCommentsRealtime(
       }
 
       const event = parseCommentEvent(data);
-      if (!event) {
+      if (!event || event.postId !== postId) {
         return;
       }
 

@@ -1,6 +1,10 @@
 "use client";
 
 import { clientLog } from "@asm/config/debug";
+import {
+  eddieSessionSignal,
+  waitForEddieTask,
+} from "@asm/ui/lib/eddie-session";
 import { create } from "zustand";
 
 import { useToast } from "@/lib/gooey-toast";
@@ -23,9 +27,9 @@ export interface CommentAttachmentDraft extends Source {
 // Keep a failed tile and its original File so Send can retry without repicking.
 const useTiles = create<Record<string, CommentAttachmentDraft>>(() => ({}));
 
-async function gifFile(gif: KlipyGif) {
+async function gifFile(gif: KlipyGif, signal: AbortSignal) {
   const response = await fetch(gif.url, {
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
   });
   if (!response.ok) {
     throw new Error("GIF download failed");
@@ -43,29 +47,38 @@ function remove(scope: string, published = false) {
   useTiles.setState(rest, true);
 }
 
-export function useCommentAttachments(scope: string) {
+export function useCommentAttachments(scope: string, viewerId: string) {
   const { toast } = useToast();
   const attachment = useTiles((state) => state[scope]);
   function begin(source: Source) {
+    const signal = eddieSessionSignal(viewerId);
     async function transfer() {
+      const file =
+        source.file ?? (source.gif && (await gifFile(source.gif, signal)));
+      if (!file || signal.aborted) {
+        return;
+      }
+      const result = await uploadMediaFile(file, {
+        expectedViewerId: viewerId,
+        signal,
+        purpose: "comment",
+        waitForProcessing: false,
+      });
+      if (result.status === "REJECTED") {
+        return;
+      }
+      return result.mediaId;
+    }
+    async function uploadInSession(): Promise<string | undefined> {
       try {
-        const file = source.file ?? (source.gif && (await gifFile(source.gif)));
-        if (!file) {
-          return;
-        }
-        const result = await uploadMediaFile(file, {
-          purpose: "comment",
-          waitForProcessing: false,
-        });
-        if (result.status === "REJECTED") {
-          return;
-        }
-        return result.mediaId;
+        return await waitForEddieTask(transfer(), signal);
       } catch (error) {
-        clientLog.error("Eddie attachment failed", error);
+        if (!signal.aborted) {
+          clientLog.error("Eddie attachment failed", error);
+        }
       }
     }
-    const upload: CommentAttachmentDraft["upload"] = transfer().then(
+    const upload: CommentAttachmentDraft["upload"] = uploadInSession().then(
       (mediaId) => {
         if (useTiles.getState()[scope]?.upload !== upload) {
           return;
@@ -73,7 +86,7 @@ export function useCommentAttachments(scope: string) {
         useTiles.setState({
           [scope]: { ...source, upload, isUploading: false, mediaId },
         });
-        if (!mediaId) {
+        if (!mediaId && !signal.aborted) {
           toast({
             title: "Upload failed",
             description: "Send again to retry or remove this attachment.",
@@ -87,6 +100,9 @@ export function useCommentAttachments(scope: string) {
     return upload;
   }
   function hasSpace(count: number) {
+    if (eddieSessionSignal(viewerId).aborted) {
+      return false;
+    }
     if (count > 1 || useTiles.getState()[scope]) {
       toast({
         description: "An eddie can hold only 1 image or GIF.",

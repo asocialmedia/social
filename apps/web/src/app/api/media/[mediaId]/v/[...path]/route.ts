@@ -12,9 +12,9 @@ import { metrics } from "@opentelemetry/api";
 import { NextResponse } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { authorizeMediaAccess } from "@/lib/media/authorize-media";
 import { recordDeliveryPayload } from "@/lib/media/delivery-metrics";
 import {
-  decideMediaAccess,
   isOwnedMediaDraft,
   resolveOwningCommunity,
 } from "@/lib/media/media-access";
@@ -197,7 +197,7 @@ export async function GET(
     isPrivateCommunityPost && owningCommunity
       ? await canViewCommunity(owningCommunity, viewer?.id ?? "")
       : false;
-  const decision = decideMediaAccess(
+  const decision = await authorizeMediaAccess(
     {
       commentId: mappedOwnership.commentId,
       isPrivateCommunityPost,

@@ -52,6 +52,13 @@ export function externalInteraction(
     const input = parsed.data;
     if (
       input.action === "comment" &&
+      input.expectedViewerId !== undefined &&
+      input.expectedViewerId !== session.user.id
+    ) {
+      throw new ProtocolGatewayError(409, "account_changed");
+    }
+    if (
+      input.action === "comment" &&
       (await hasSafetyRestriction(session.user.id, ["restrictComments"]))
     ) {
       throw new ProtocolGatewayError(403, "comments_restricted");

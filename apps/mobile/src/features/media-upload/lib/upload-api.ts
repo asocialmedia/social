@@ -29,6 +29,7 @@ export type UploadPurpose =
 
 export interface InitiateRequest {
   audioOverlayId?: string;
+  expectedViewerId?: string;
   // Binds the row to a DM thread. The server REQUIRES this for
   // `purpose: "message"`: the serving route admits a peer only through this
   // binding, so an attachment uploaded without it 404s for the recipient. Every
@@ -94,6 +95,7 @@ export async function apiJson<T>(
     headers?: Record<string, string>;
     method?: "DELETE" | "GET" | "PATCH" | "POST";
     signal?: AbortSignal;
+    dispatchSignal?: AbortSignal;
   } = {}
 ): Promise<T> {
   if (options.signal?.aborted) {
@@ -103,6 +105,9 @@ export async function apiJson<T>(
     await uploadBudgetFor(path).acquire();
   }
   const cookie = await authClient.getCookie();
+  if (options.signal?.aborted || options.dispatchSignal?.aborted) {
+    throw new AbortError();
+  }
   const headers = withAuthHeaders({ ...options.headers }, cookie);
   if (options.body !== undefined) {
     headers["content-type"] = "application/json";

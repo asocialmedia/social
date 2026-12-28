@@ -3,6 +3,7 @@
 import { clientLog } from "@asm/config/debug";
 import type { CommentData, PostData } from "@asm/db";
 import { firstEddieChange } from "@asm/ui/lib/eddie-outbox";
+import { eddieSessionSignal } from "@asm/ui/lib/eddie-session";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import { MessageCirclePlus, MessageCircleX } from "lucide-react";
@@ -15,6 +16,7 @@ import { eddieReceipts } from "../thread/use-comments-realtime";
 import { deleteComment, submitComment } from "./actions";
 
 interface SubmitCommentInput {
+  expectedViewerId: string;
   content: string;
   mediaIds?: string[];
   parentId?: string;
@@ -41,20 +43,30 @@ export function useSubmitCommentMutation(
   const mutation = useMutation({
     retry: false,
     networkMode: "always",
-    mutationFn: async (input: SubmitCommentInput) => {
-      const { content, mediaIds, parentId, post } = input;
-      return await eddieReceipts.publish(mediaIds?.[0], () =>
-        submitComment({ content, mediaIds, parentId, post })
-      );
-    },
-    onError(error) {
+    mutationFn: async (input: SubmitCommentInput) =>
+      await eddieReceipts.publish(
+        {
+          mediaId: input.mediaIds?.[0],
+          postId,
+          viewerId: input.expectedViewerId,
+          parentId: input.parentId,
+        },
+        (submissionId) => submitComment({ ...input, submissionId })
+      ),
+    onError(error, input) {
+      if (eddieSessionSignal(input.expectedViewerId).aborted) {
+        return;
+      }
       clientLog.error(error);
       toast({
         description: "Couldn't post your eddie, give it another try?",
         variant: "destructive",
       });
     },
-    onSuccess: (newComment) => {
+    onSuccess: (newComment, input) => {
+      if (eddieSessionSignal(input.expectedViewerId).aborted) {
+        return;
+      }
       applyCreated(newComment);
 
       // Reconcile any in-flight server pages with the new comment and drop

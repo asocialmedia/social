@@ -5,7 +5,7 @@ import { usePendingEddies } from "@asm/ui/lib/eddie-outbox";
 import { Button } from "@asm/ui/shadui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import Image from "next/image";
-import { useCallback, useRef } from "react";
+import { useCallback } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import kyInstance from "@/lib/ky";
@@ -13,10 +13,11 @@ import kyInstance from "@/lib/ky";
 import CommentInput from "../composer/comment-input";
 import CommentItem from "../item/comment";
 import { buildCommentTree, mergeCommentsWithLive } from "./comment-tree";
-import { useCommentsRealtimeValue } from "./comments-realtime-context";
+import {
+  useCommentThreadScope,
+  useThreadRealtime,
+} from "./comments-realtime-context";
 import { CommentsThreadView } from "./comments-thread-view";
-import { useCommentsRealtime } from "./use-comments-realtime";
-import type { LiveCommentStore } from "./use-comments-realtime";
 
 interface CommentsProps {
   // Hides the top-level composer on mobile when a floating editor already
@@ -26,24 +27,24 @@ interface CommentsProps {
   reels?: boolean;
 }
 
-export default function Comments({
+export default function Comments(props: CommentsProps) {
+  const scope = useCommentThreadScope(props.post.id);
+  return <PostComments key={scope} {...props} />;
+}
+
+function PostComments({
   hideComposerOnMobile = false,
   post,
   reels = false,
 }: CommentsProps) {
-  const shared = useCommentsRealtimeValue();
+  const {
+    applyCreated,
+    applyDeleted,
+    version: liveVersion,
+    liveStoreRef,
+  } = useThreadRealtime(post.id);
 
-  // Without a provider (e.g. the feed dialog), the list owns its own realtime
-  // store; inside a provider the shared store is used so every composer on the
-  // page folds into the same thread (and only one SSE connection is opened).
-  const ownStoreRef = useRef<LiveCommentStore>(new Map());
-  const ownRealtime = useCommentsRealtime(post.id, ownStoreRef, !shared);
-
-  const applyCreated = shared?.applyCreated ?? ownRealtime.applyCreated;
-  const applyDeleted = shared?.applyDeleted ?? ownRealtime.applyDeleted;
-  const liveVersion = shared?.version ?? ownRealtime.version;
-  const liveStoreRef = shared?.liveStoreRef ?? ownStoreRef;
-
+  const { user } = useSession();
   const { data, fetchNextPage, hasNextPage, isFetching, status, refetch } =
     useInfiniteQuery({
       getNextPageParam: (firstPage) => firstPage.previousCursor,
@@ -55,7 +56,7 @@ export default function Comments({
             pageParam ? { searchParams: { cursor: pageParam } } : {}
           )
           .json<CommentsPage>(),
-      queryKey: ["comments", post.id],
+      queryKey: ["comments", post.id, user?.id],
       refetchInterval: 8000,
       refetchIntervalInBackground: false,
       select: (commentsData) => {
@@ -67,7 +68,6 @@ export default function Comments({
       },
     });
 
-  const { user } = useSession();
   const comments = data ?? [];
   const pending = usePendingEddies(user?.id, post.id, comments);
   const tree = buildCommentTree(comments);
