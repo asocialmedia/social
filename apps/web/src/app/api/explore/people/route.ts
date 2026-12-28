@@ -15,6 +15,7 @@ const logger = createLogger({ serviceName: "api-explore-people" });
 
 const querySchema = z.object({
   cursor: z.string().max(512).optional(),
+  federated: z.enum(["0", "1"]).optional().default("0"),
   followingOnly: z.enum(["0", "1"]).optional().default("0"),
   includeNewJoins: z.enum(["0", "1"]).optional().default("0"),
   limit: z.coerce
@@ -99,6 +100,9 @@ export async function GET(request: Request) {
   try {
     const { response, status } = await readExplorePeople({
       cursor: cursor ?? null,
+      federated:
+        process.env.ASM_MASTODON_READS !== "0" &&
+        (source === "mastodon" || parsed.data.federated === "1"),
       followingOnly: followingOnly === "1",
       includeNewJoins: includeNewJoins === "1",
       limit,

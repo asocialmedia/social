@@ -91,6 +91,7 @@ export function mastodonImagePath(actor: string, kind: "avatar" | "banner") {
 export const mastodonAuthorSchema = z
   .object({
     source: z.literal("mastodon"),
+    createdAt: z.iso.datetime({ offset: true }).optional(),
     id: mastodonAuthorId,
     avatarUrl: z.string().max(512).optional(),
     bannerUrl: z.string().max(512).optional(),

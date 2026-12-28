@@ -624,3 +624,21 @@ test("Mastodon links preserve text, ranges and safe destinations while dropping 
     }).success
   ).toBe(false);
 });
+
+test("the People directory uses the account join date and public counts, never the post date", () => {
+  const account = {
+    ...status.account,
+    created_at: "2024-05-01T00:00:00.000Z",
+    followers_count: 42,
+    statuses_count: 31,
+  };
+  const author = normalizeMastodonStatus(
+    { ...status, account },
+    observedAt
+  )?.author;
+  expect(author?.createdAt).toBe(account.created_at);
+  expect(author?.upstreamCounts).toMatchObject({ followers: 42, posts: 31 });
+  expect(
+    normalizeMastodonStatus(status, observedAt)?.author.createdAt
+  ).toBeUndefined();
+});

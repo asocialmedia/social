@@ -6,13 +6,14 @@ export const MAX_EXPLORE_PEOPLE_LIMIT = 40;
 export const DEFAULT_EXPLORE_PEOPLE_LIMIT = 24;
 export const MAX_PEOPLE_QUERY_LENGTH = 80;
 
-export const explorePersonSourceSchema = z.enum(["asm", "bluesky"]);
+export const explorePersonSourceSchema = z.enum(["asm", "bluesky", "mastodon"]);
 export type ExplorePersonSource = z.infer<typeof explorePersonSourceSchema>;
 
 export const explorePeopleSourceFilterSchema = z.enum([
   "all",
   "asm",
   "bluesky",
+  "mastodon",
 ]);
 export type ExplorePeopleSourceFilter = z.infer<
   typeof explorePeopleSourceFilterSchema
@@ -70,6 +71,8 @@ export const explorePeopleCursorSchema = z.object({
     })
     .optional(),
   asmDone: z.boolean().optional(),
+  mastodonDone: z.boolean().optional(),
+  mastodonOffset: z.number().int().min(0).max(500).optional(),
   bskyDone: z.boolean().optional(),
   bskyOffset: z.number().int().min(0).max(500).optional(),
 });
@@ -187,17 +190,26 @@ export function updatePeopleFollow(
   return updated;
 }
 
-// Alternates asm and Bluesky accounts while strictly deduplicating by source:id.
+// Preserve the per-source order and deduplicate by canonical identity.
 export function interleavePeople(
   asmItems: readonly ExplorePerson[],
   blueskyItems: readonly ExplorePerson[],
-  limit?: number
+  limit?: number,
+  mastodonItems: readonly ExplorePerson[] = []
 ): ExplorePerson[] {
   const result: ExplorePerson[] = [];
   const seen = new Set<string>();
-  const maxLen = Math.max(asmItems.length, blueskyItems.length);
+  const maxLen = Math.max(
+    asmItems.length,
+    blueskyItems.length,
+    mastodonItems.length
+  );
   for (let index = 0; index < maxLen; index += 1) {
-    for (const candidate of [asmItems[index], blueskyItems[index]]) {
+    for (const candidate of [
+      asmItems[index],
+      blueskyItems[index],
+      mastodonItems[index],
+    ]) {
       if (!candidate) {
         continue;
       }

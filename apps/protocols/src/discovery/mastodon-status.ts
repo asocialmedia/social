@@ -18,6 +18,7 @@ import { z } from "zod";
 
 const timestamp = z.iso.datetime({ offset: true });
 const accountSchema = z.object({
+  created_at: timestamp.optional(),
   avatar_static: z.string().optional(),
   header_static: z.string().optional(),
   id: mastodonLocalId,
@@ -218,6 +219,7 @@ export function normalizeMastodonAccount(
     ...paths,
     source: "mastodon",
     id: account.uri,
+    createdAt: account.created_at,
     url: account.url,
     handle: `${account.username}@${instance}`,
     displayName: account.display_name.trim() || account.username,
@@ -289,10 +291,15 @@ export function normalizeMastodonStatus(
       ...profileImages(account, instance).paths,
       source: "mastodon",
       id: account.uri,
+      createdAt: account.created_at,
       url: account.url,
       handle: `${account.username}@${instance}`,
       displayName: account.display_name.trim() || account.username,
-      upstreamCounts: {},
+      upstreamCounts: {
+        followers: account.followers_count,
+        following: account.following_count,
+        posts: account.statuses_count,
+      },
       labels: [],
     },
     text,
