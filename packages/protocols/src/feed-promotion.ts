@@ -173,6 +173,28 @@ export function promotionalImageText(value: unknown): boolean {
   );
 }
 
+function hasSegmentDestination(post: unknown): boolean {
+  const segments = field(post, "segments");
+  if (!Array.isArray(segments)) {
+    return false;
+  }
+  // Mastodon stores up to 16 link ranges on one segment. Bluesky interleaves links and plain text.
+  const ranges = field(segments[0], "links");
+  const links = Array.isArray(ranges)
+    ? ranges.slice(0, 16)
+    : segments.slice(0, 32);
+  return links.some((link) => {
+    const href = field(link, "href");
+    if (typeof href !== "string" || !href || href.length > 2048) {
+      return false;
+    }
+    const destination = promotionDestination("", href);
+    return (
+      destination.storefront || destination.affiliate || destination.domain
+    );
+  });
+}
+
 function score(post: unknown): number {
   if (!post) {
     return 0;
@@ -255,8 +277,11 @@ function score(post: unknown): number {
   // Stock alerts often omit a call to action. Require the seller's own price and a destination.
   if (
     stockAnnouncement.test(message) &&
-    (intent.storefront || intent.affiliate || intent.domain) &&
-    price.test(message.replaceAll(/https?:\/\/\S+/giu, ""))
+    price.test(message.replaceAll(/https?:\/\/\S+/giu, "")) &&
+    (intent.storefront ||
+      intent.affiliate ||
+      intent.domain ||
+      hasSegmentDestination(post))
   ) {
     return -90;
   }

@@ -597,6 +597,31 @@ test.each(["edited", "private", "missing", "throttled", "suspended", "stale"])(
   }
 );
 
+function normalizeLinkedStatus(body: string) {
+  return normalizeMastodonStatus(
+    { ...status, content: `<p>${body}</p>` },
+    observedAt
+  );
+}
+
+test("priced Mastodon stock alerts use labeled destinations without treating every link as a sale", () => {
+  const details = '<a href="https://example.org/products/figure">Details</a>';
+  const alert = "In Stock Now — Figure $74.21";
+  const discussion = '<a href="https://reddit.com/r/figures">Discussion</a>';
+  expect(normalizeLinkedStatus(`${alert} ${details}`)).toBeNull();
+  expect(normalizeLinkedStatus(`${alert} ${discussion} ${details}`)).toBeNull();
+  expect(normalizeLinkedStatus(`${alert} ${discussion}`)).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(`${alert} <a href="javascript:void(0)">Details</a>`)
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(`In Stock Now — Figure ${details}`)
+  ).not.toBeNull();
+  expect(
+    normalizeLinkedStatus(`${alert} ${details} — my review`)
+  ).not.toBeNull();
+});
+
 test("Mastodon links preserve text, ranges and safe destinations while dropping hostile markup", () => {
   const post = normalizeMastodonStatus(
     {

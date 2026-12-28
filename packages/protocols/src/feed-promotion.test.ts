@@ -268,6 +268,12 @@ test("priced stock announcements with a sales link are promotions", () => {
     url: "https://solarisjapan.com/products/usopp",
     title: "One Piece - Usopp - S.H.Figuarts",
   };
+  expect(
+    isFeedPromotion({
+      text: `${text} Details`,
+      segments: [{ text }, { text: " Details", href: externalLink.url }],
+    })
+  ).toBe(true);
   expect(isFeedPromotion({ text, externalLink })).toBe(true);
   expect(isFeedPromotion({ external: { text, externalLink } })).toBe(true);
   expect(
