@@ -82,6 +82,7 @@ import CommunityRoleBadge, {
 } from "../card/community-role-badge";
 import CommunityChannelListHeader from "./community-channel-list-header";
 import CommunityChannelSettings from "./community-channel-settings";
+import { CommunityChatDetails } from "./community-chat-details";
 import { CommunityChatTranscriptSkeleton } from "./community-chat-loading";
 import CommunityChatMessageActions from "./community-chat-message-actions";
 import CommunityConversationHeader from "./community-conversation-header";
@@ -1570,7 +1571,7 @@ function CommunityChatTimeline({
             ) : null}
           </button>
         ))}
-        <div className="mt-3">
+        <div className="border-border/60 mt-3 border-t pt-1">
           <h2 className="text-muted-foreground flex min-h-8 items-center px-3 text-xs font-semibold">
             Threads
           </h2>
@@ -1606,7 +1607,8 @@ function CommunityChatTimeline({
               <button
                 aria-current={threadId === thread.room.id ? "page" : undefined}
                 className={communityNavigationRowClassName(
-                  threadId === thread.room.id
+                  threadId === thread.room.id,
+                  true
                 )}
                 key={thread.room.id}
                 onClick={() => {
@@ -1630,7 +1632,7 @@ function CommunityChatTimeline({
                   />
                 )}
                 <span
-                  className="line-clamp-2 min-w-0 flex-1 break-words"
+                  className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-[1.35] wrap-anywhere"
                   title={thread.room.name}
                 >
                   {thread.room.name}
@@ -2535,110 +2537,78 @@ function CommunityChatTimeline({
           className={`bg-background border-border/60 min-h-0 shrink-0 flex-col border-l ${toolsOpen ? "flex w-full xl:w-84" : "hidden w-64 xl:flex"}`}
         >
           {toolsOpen ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="border-border/60 flex h-16 shrink-0 items-center justify-between gap-2 border-b px-4">
-                <h2 className="truncate font-semibold">
-                  {canManage && room?.kind === "CHANNEL"
-                    ? "Channel settings"
-                    : "Conversation details"}
-                </h2>
+            <CommunityChatDetails
+              key={room?.id}
+              community={community}
+              closeRef={closeDetailsRef}
+              channelName={channelName}
+              thread={Boolean(threadId)}
+              topic={room?.topic}
+              onClose={() => setToolsOpen(false)}
+              onPins={() => {
+                setToolsOpen(false);
+                setPinsOpen(true);
+                void loadPins();
+              }}
+              onPrivateThread={
+                !threadId && canSend
+                  ? () => {
+                      setToolsOpen(false);
+                      setPrivateThreadOpen(true);
+                      setActionError(null);
+                    }
+                  : undefined
+              }
+              management={
+                canManage && room?.kind === "CHANNEL" ? (
+                  <CommunityChannelSettings
+                    key={room.id}
+                    onClose={() => setToolsOpen(false)}
+                    canArchive={channels.length > 1}
+                    onUpdated={async (updated) => {
+                      await updateChannel(updated);
+                      setRoom(updated);
+                      if (updated.archived) {
+                        router.push(`/a/${slug}/chat`);
+                      }
+                    }}
+                    room={room}
+                    slug={slug}
+                  />
+                ) : null
+              }
+            >
+              {ThreadDevices &&
+              !accessRevoked &&
+              user?.id &&
+              room?.kind === "THREAD" &&
+              room.id === threadId &&
+              room.visibility === "PRIVATE" &&
+              permissions?.isMember ? (
+                <PrivateThreadDelivery room={room.id} actor={user.id} />
+              ) : null}
+              {threadId && permissions?.isMember ? (
                 <Button
-                  ref={closeDetailsRef}
-                  aria-label="Close details"
-                  variant="ghost"
-                  size="icon"
-                  className="rounded-full"
-                  onClick={() => setToolsOpen(false)}
+                  className="min-h-10 justify-center rounded-full px-3 text-sm!"
+                  disabled={savingThreadPreference}
+                  onClick={updateThreadFollowing}
+                  variant={followingThread ? "premium-neutral" : "premium"}
                 >
-                  <X className="size-4" />
+                  {followingThread ? "Following" : "Follow thread"}
                 </Button>
-              </div>
-              <div className="hide-native-scrollbar min-h-0 overflow-y-auto overscroll-contain p-3">
-                <div className="surface-3d mb-4 grid gap-1 rounded-2xl! p-3">
-                  <h3 className="font-semibold break-words"># {channelName}</h3>
-                  <p className="text-muted-foreground mb-3 text-sm break-words">
-                    {room?.topic || communityName}
-                  </p>
-                  <div className="grid gap-2">
-                    <Button
-                      className="min-h-12 justify-start rounded-xl px-3"
-                      onClick={() => {
-                        setToolsOpen(false);
-                        setPinsOpen(true);
-                        void loadPins();
-                      }}
-                      variant="ghost"
-                    >
-                      <Pin className="mr-3 size-4" />
-                      Pinned messages
-                    </Button>
-                    {!threadId && canSend ? (
-                      <Button
-                        className="min-h-12 justify-start rounded-xl px-3"
-                        onClick={() => {
-                          setToolsOpen(false);
-                          setPrivateThreadOpen(true);
-                          setActionError(null);
-                        }}
-                        variant="ghost"
-                      >
-                        <LockKeyhole className="mr-3 size-4" />
-                        Start a private thread
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="grid gap-3">
-                  {canManage && room?.kind === "CHANNEL" ? (
-                    <CommunityChannelSettings
-                      key={room.id}
-                      onClose={() => setToolsOpen(false)}
-                      canArchive={channels.length > 1}
-                      onUpdated={async (updated) => {
-                        await updateChannel(updated);
-                        setRoom(updated);
-                        if (updated.archived) {
-                          router.push(`/a/${slug}/chat`);
-                        }
-                      }}
-                      room={room}
-                      slug={slug}
-                    />
-                  ) : null}
-                  {ThreadDevices &&
-                  !accessRevoked &&
-                  user?.id &&
-                  room?.kind === "THREAD" &&
-                  room.id === threadId &&
-                  room.visibility === "PRIVATE" &&
-                  permissions?.isMember ? (
-                    <PrivateThreadDelivery room={room.id} actor={user.id} />
-                  ) : null}
-                  {threadId && permissions?.isMember ? (
-                    <Button
-                      className="min-h-12 justify-start rounded-xl px-3 text-sm"
-                      disabled={savingThreadPreference}
-                      onClick={updateThreadFollowing}
-                      variant={followingThread ? "ghost" : "premium"}
-                    >
-                      {followingThread ? "Following" : "Follow thread"}
-                    </Button>
-                  ) : null}
-                  {room?.channelType === "ANNOUNCEMENT" ? (
-                    <p className="text-muted-foreground px-3 text-sm">
-                      Only community staff can post announcements here.
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-            </div>
+              ) : null}
+              {room?.channelType === "ANNOUNCEMENT" ? (
+                <p className="text-muted-foreground px-3 text-sm">
+                  Only community staff can post announcements here.
+                </p>
+              ) : null}
+            </CommunityChatDetails>
           ) : (
             <div className="min-h-0 overflow-y-auto overscroll-contain">
               <CommunityPeople
                 rail
                 canModerate={canManage}
                 communityId={communityId}
-                communityType={community.type}
                 slug={slug}
               />
             </div>

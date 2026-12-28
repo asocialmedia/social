@@ -668,7 +668,7 @@ test("locking replies blocks actual comments until independent appeal restoratio
   const { requireOpenReplies } =
     await import("@/lib/moderation/post-enforcement");
   await expect(
-    prisma.transaction((tx) => requireOpenReplies(tx, post.id))
+    prisma.transaction((tx) => requireOpenReplies(tx, post.id, post.userId))
   ).resolves.toMatchObject({ moderated: false });
 });
 

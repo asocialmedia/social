@@ -1,5 +1,6 @@
 "use client";
 
+import { replyRestriction } from "@asm/config/post-controls";
 import type { CommentData, PostData } from "@asm/db";
 import { CornerDownRight } from "lucide-react";
 import Link from "next/link";
@@ -98,6 +99,7 @@ export default function CommentItem({
     commentWithExtras.source === "bluesky" ||
     comment.id.startsWith("at://") ||
     Boolean(comment.user?.id.startsWith("did:"));
+  const restricted = "userId" in post && replyRestriction(post, user?.id);
   const externalThread = Boolean(localActions || post.id.startsWith("at://"));
   const commentUser = comment.user;
   const username = commentUser?.username ?? "unknown";
@@ -244,16 +246,18 @@ export default function CommentItem({
       actions={
         !isDeleted && (
           <div className="ml-auto flex shrink-0 items-center opacity-0 transition-opacity group-hover/eddie:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
-            {(!externalThread || localActions?.reply) && !isUpstream && (
-              <button
-                aria-label="Reply to eddie"
-                className="pill-3d-hover text-muted-foreground inline-flex size-7 items-center justify-center rounded-full"
-                onClick={handleReplyOpen}
-                type="button"
-              >
-                <CornerDownRight className="size-4" />
-              </button>
-            )}
+            {!restricted &&
+              (!externalThread || localActions?.reply) &&
+              !isUpstream && (
+                <button
+                  aria-label="Reply to eddie"
+                  className="pill-3d-hover text-muted-foreground inline-flex size-7 items-center justify-center rounded-full"
+                  onClick={handleReplyOpen}
+                  type="button"
+                >
+                  <CornerDownRight className="size-4" />
+                </button>
+              )}
             {user && commentUser && !isDeleted && (
               <CommentMoreButton
                 own={isOwnComment}

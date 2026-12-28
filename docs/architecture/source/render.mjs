@@ -601,7 +601,7 @@ flow(
       [
         "PostgreSQL",
         "Native posts and permissions",
-        "Web checks post and comment access",
+        "Check post access and reply policy",
       ],
       ["feed", "Page assembly", "Check visibility and add eligible RSS"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],

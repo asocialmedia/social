@@ -1,3 +1,4 @@
+import { replyRestriction } from "@asm/config/post-controls";
 // Fullscreen post media screen: native 1:1 of web MediaViewer's MOBILE
 // layout in standalone page mode (media-page.tsx -> MediaViewer standalone).
 //
@@ -1404,6 +1405,7 @@ export function PostMediaScreen({
         // the comments surface here was a flat grey sheet instead of the reels
         // panel with its close row, spring slide-up and keyboard avoidance.
         <GustEddiesSheet
+          restriction={replyRestriction(post, viewerId)}
           onClose={() => {
             setShowEddies(false);
           }}

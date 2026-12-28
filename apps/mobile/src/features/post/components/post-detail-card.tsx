@@ -278,6 +278,7 @@ export function PostDetailCard({
                 </Text>
                 <Text style={[styles.date, { color: theme.dividerText }]}>
                   {formatRelativeDate(post.createdAt)}
+                  {post.editedAt ? " · Edited" : ""}
                 </Text>
               </View>
               <View style={styles.moreFix}>
@@ -352,6 +353,7 @@ export function PostDetailCard({
                   style={[styles.detailDate, { color: theme.dividerText }]}
                 >
                   {formatRelativeDate(post.createdAt)}
+                  {post.editedAt ? " · Edited" : ""}
                 </Text>
               </View>
               <Text

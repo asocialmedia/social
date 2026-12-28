@@ -99,7 +99,7 @@
     },
     "apps/mobile": {
       "name": "@asocialmedia/mobile",
-      "version": "0.5.97",
+      "version": "0.5.98",
       "dependencies": {
         "@asm/auth": "workspace:*",
         "@asm/db": "workspace:*",
@@ -220,7 +220,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.13.63",
+      "version": "1.13.64",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -373,11 +373,11 @@
     },
     "packages/config": {
       "name": "@asm/config",
-      "version": "1.0.15",
+      "version": "1.0.16",
     },
     "packages/db": {
       "name": "@asm/db",
-      "version": "1.4.30",
+      "version": "1.4.31",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/logger": "workspace:*",

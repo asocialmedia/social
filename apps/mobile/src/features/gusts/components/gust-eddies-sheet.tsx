@@ -76,6 +76,7 @@ function ExternalGustDiscussion({
 }
 
 interface SheetProps {
+  restriction?: string | null;
   // Set for an external Gust. the sheet shows its external discussion.
   external?: Pick<ExternalPost, "asm" | "id"> | null;
   onClose: () => void;
@@ -100,6 +101,7 @@ export function GustEddiesSheet(props: SheetProps) {
 // Expo UI's modal detents don't expose the visible RN viewport or keep the upper player interactive.
 // This sheet stays in the Gust viewport so its independent scroll area and system bars stay correct.
 function OpenGustEddiesSheet({
+  restriction,
   external,
   onClose,
   postId,
@@ -337,6 +339,7 @@ function OpenGustEddiesSheet({
               <ExternalGustDiscussion post={external} />
             ) : (
               <EddieThread
+                restriction={restriction}
                 postId={postId}
                 variant="reels"
                 viewerId={viewerId}

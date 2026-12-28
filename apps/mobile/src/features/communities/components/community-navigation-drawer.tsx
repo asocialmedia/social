@@ -406,7 +406,11 @@ export function CommunityNavigationDrawer({
                           numberOfLines={2}
                           style={[
                             styles.channelName,
-                            { color: theme.inputText },
+                            {
+                              color: theme.inputText,
+                              lineHeight: 18,
+                              paddingVertical: 5,
+                            },
                           ]}
                         >
                           {thread.room.name}

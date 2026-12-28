@@ -28,7 +28,7 @@ export default function CommunityAboutCard({
 }) {
   return (
     <section
-      className="sidebar-subcard relative overflow-hidden rounded-2xl"
+      className="surface-3d relative shrink-0 overflow-hidden rounded-2xl!"
       style={communityAccentStyle(community.accentColor)}
     >
       {/* The community's banner, kept to a top band rather than washing the

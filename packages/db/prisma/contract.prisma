@@ -6,6 +6,8 @@ namespace public {
     slug                   String
     name                   String
     description            String
+    rules                  String[]?
+    inviteOnly             Boolean                  @default(false)
     topics                 String[]?
     _type                  pg.enum(CommunityType)   @default("PUBLIC") @map("type")
     mature                 Boolean                  @default(false)
@@ -26,6 +28,7 @@ namespace public {
     communityChatSanctions CommunityChatSanctions[]
     communityChatReports   CommunityChatReports[]
     communityChatAudit     CommunityChatAudit[]
+    invitations            CommunityInvitations[]
     communityMembers       CommunityMembers[]
     communityPostShares    CommunityPostShares[]
     communitySubscriptions CommunitySubscriptions[]
@@ -153,6 +156,9 @@ namespace public {
   }
 
   model Posts {
+    replyPolicy                            String                 @default("everyone")
+    editCount                              Int                    @default(0)
+    editedAt                               TimestampTemporal(3)?
     id                                     String                 @id(map: "posts_pkey") @onCreate(uuid())
     content                                String
     userId                                 String
@@ -545,6 +551,7 @@ namespace public {
     comments                          Comments[]
     communities                       Communities[]
     communityJoinBonuses              CommunityJoinBonuses[]
+    communityInvitations              CommunityInvitations[]
     communityMembers                  CommunityMembers[]
     communityChatRoomsCreated         CommunityChatRooms[] @relation(name: "community_chat_room_creator")
     communityChatMessages             CommunityChatMessages[]
@@ -737,6 +744,17 @@ END)
     @@unique([communityId, userId], map: "community_join_bonuses_communityId_userId_key")
     @@index([userId, createdAt], map: "community_join_bonuses_userId_createdAt_idx")
     @@map("community_join_bonuses")
+  }
+
+  model CommunityInvitations {
+    communityId String
+    userId      String
+    expiresAt   TimestampTemporal(3)
+    community   Communities @relation(fields: [communityId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: false)
+    user        Users @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+    @@id([communityId, userId])
+    @@map("community_invitations")
   }
 
   model CommunityMembers {

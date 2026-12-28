@@ -7,11 +7,10 @@ import dynamic from "next/dynamic";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-import ClientPost, {
-  HeaderBannerWash,
-} from "@/app/(main)/posts/[postId]/client-post";
+import ClientPost from "@/app/(main)/posts/[postId]/client-post";
 import { useSession } from "@/app/(main)/session-provider";
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
+import { HeaderBannerWash } from "@/components/layouts/header-banner-wash";
 import MediaRouteSkeleton from "@/components/layouts/skeletons/media-route-skeleton";
 import PostDetailSkeleton from "@/components/layouts/skeletons/post-detail-skeleton";
 import kyInstance from "@/lib/ky";

@@ -5,6 +5,7 @@ import {
   MAX_COMMENT_CHARS,
   MAX_COMMENT_WORDS,
 } from "@asm/auth/validation";
+import { replyRestriction } from "@asm/config/post-controls";
 import type { CommentData, PostData, UserData } from "@asm/db";
 import { Button } from "@asm/ui/shadui/button";
 import { useQuery } from "@tanstack/react-query";
@@ -190,6 +191,11 @@ export default function CommentInput({
     startGif(gif);
   };
 
+  const restriction =
+    "userId" in post ? replyRestriction(post, user?.id) : null;
+  if (restriction) {
+    return <p className="text-muted-foreground py-3 text-sm">{restriction}</p>;
+  }
   if (sender.pending) {
     return (
       <output

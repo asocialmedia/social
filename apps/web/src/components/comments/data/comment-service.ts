@@ -141,7 +141,7 @@ export async function createComment(
     if (!(await lockActiveAccount(tx, params.userId))) {
       throw new Error("Account unavailable");
     }
-    const source = await requireOpenReplies(tx, params.postId);
+    const source = await requireOpenReplies(tx, params.postId, params.userId);
     if (
       source.communityId &&
       (await hasSafetyRestriction(

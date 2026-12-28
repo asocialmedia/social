@@ -41,14 +41,18 @@ const CATEGORY_ICONS = [
   Heart,
   Flag,
 ];
-const COLUMNS = 6;
+export function emojiColumnCount(width: number) {
+  return Math.max(1, Math.floor(width / 46));
+}
 
 export function MessageReactionPicker({
+  embedded = false,
   onBack,
   onReact,
   disabled = false,
   title = "Reactions",
 }: {
+  embedded?: boolean;
   onBack?: () => void;
   onReact: (emoji: string) => void;
   disabled?: boolean;
@@ -61,11 +65,25 @@ export function MessageReactionPicker({
   const [group, setGroup] = useState(0);
   const [tone, setTone] = useState(0);
   const [focusedIndex, setFocusedIndex] = useState(0);
+  const [columns, setColumns] = useState(6);
   const deferredQuery = useDeferredValue(query);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const pendingFocus = useRef<number | null>(null);
 
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) {
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width > 0) {
+        setColumns(emojiColumnCount(entry.contentRect.width));
+      }
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -95,7 +113,7 @@ export function MessageReactionPicker({
     : [];
   // oxlint-disable-next-line react/incompatible-library -- Virtualizer handles intentionally remain outside compiler memoization.
   const rows = useVirtualizer({
-    count: Math.ceil(results.length / COLUMNS),
+    count: Math.ceil(results.length / columns),
     estimateSize: () => 46,
     getScrollElement: () => scrollRef.current,
     overscan: 3,
@@ -116,8 +134,15 @@ export function MessageReactionPicker({
   });
 
   return (
-    <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150">
-      <div className="mb-2 flex items-center gap-2">
+    <div
+      className={cn(
+        "motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150",
+        embedded && "flex h-full min-h-0 flex-col"
+      )}
+    >
+      <div
+        className={cn("mb-2 flex items-center gap-2", !embedded && "flex-wrap")}
+      >
         {onBack ? (
           <button
             aria-label="Back to message options"
@@ -128,47 +153,54 @@ export function MessageReactionPicker({
             <ArrowLeft className="size-4" />
           </button>
         ) : null}
-        <span className="flex-1 text-sm font-medium">{title}</span>
+        {!embedded && (
+          <span className="flex-1 text-sm font-medium">{title}</span>
+        )}
+        <div
+          className={cn(
+            "relative min-w-0 flex-1",
+            !embedded && "order-last basis-full"
+          )}
+        >
+          <Search
+            aria-hidden
+            className="text-muted-foreground pointer-events-none absolute top-3 left-3 size-4"
+          />
+          <Input
+            aria-label="Search emojis"
+            autoComplete="off"
+            className="h-10 rounded-xl pl-9 text-base sm:text-sm"
+            maxLength={80}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setFocusedIndex(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown" && results.length > 0) {
+                event.preventDefault();
+                setFocusedIndex(0);
+                rows.scrollToIndex(0);
+                requestAnimationFrame(() =>
+                  scrollRef.current
+                    ?.querySelector<HTMLButtonElement>('[data-emoji-index="0"]')
+                    ?.focus()
+                );
+              }
+            }}
+            placeholder="Search emojis"
+            ref={inputRef}
+            value={query}
+          />
+        </div>
         <EmojiSkinTonePicker
           disabled={disabled}
           onChange={setTone}
           tone={tone}
         />
-      </div>
-      <div className="relative mb-2">
-        <Search
-          aria-hidden
-          className="text-muted-foreground pointer-events-none absolute top-3 left-3 size-4"
-        />
-        <Input
-          aria-label="Search emojis"
-          autoComplete="off"
-          className="h-10 rounded-xl pl-9 text-base sm:text-sm"
-          maxLength={80}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setFocusedIndex(0);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown" && results.length > 0) {
-              event.preventDefault();
-              setFocusedIndex(0);
-              rows.scrollToIndex(0);
-              requestAnimationFrame(() =>
-                scrollRef.current
-                  ?.querySelector<HTMLButtonElement>('[data-emoji-index="0"]')
-                  ?.focus()
-              );
-            }
-          }}
-          placeholder="Search emojis"
-          ref={inputRef}
-          value={query}
-        />
-      </div>
+      </div>{" "}
       <div
         aria-label="Emoji categories"
-        className="border-border/40 mb-2 flex [scrollbar-width:none] overflow-x-auto border-b pb-1 [&::-webkit-scrollbar]:hidden"
+        className="border-border/40 mb-1 flex shrink-0 [scrollbar-width:none] overflow-x-auto border-b pb-1 [&::-webkit-scrollbar]:hidden"
         role="tablist"
       >
         {REACTION_CATEGORIES.map((category, index) => {
@@ -199,9 +231,12 @@ export function MessageReactionPicker({
         tabIndex={0}
         aria-label="Emoji choices"
         role="grid"
-        aria-colcount={COLUMNS}
-        aria-rowcount={Math.ceil(results.length / COLUMNS)}
-        className="relative h-[min(42dvh,276px)] min-h-32 overflow-y-auto overscroll-contain"
+        aria-colcount={columns}
+        aria-rowcount={Math.ceil(results.length / columns)}
+        className={cn(
+          "relative overflow-y-auto overscroll-contain",
+          embedded ? "min-h-20 flex-1" : "h-[min(42dvh,276px)] min-h-32"
+        )}
         onKeyDown={(event) => {
           if (
             !(event.target instanceof HTMLButtonElement) ||
@@ -211,10 +246,10 @@ export function MessageReactionPicker({
           }
           const current = Number(event.target.dataset.emojiIndex);
           const offsets: Record<string, number> = {
-            ArrowDown: COLUMNS,
+            ArrowDown: columns,
             ArrowLeft: -1,
             ArrowRight: 1,
-            ArrowUp: -COLUMNS,
+            ArrowUp: -columns,
           };
           const offset = offsets[event.key];
           if (offset === undefined) {
@@ -227,7 +262,7 @@ export function MessageReactionPicker({
           );
           pendingFocus.current = next;
           setFocusedIndex(next);
-          rows.scrollToIndex(Math.floor(next / COLUMNS));
+          rows.scrollToIndex(Math.floor(next / columns));
           requestAnimationFrame(() =>
             scrollRef.current
               ?.querySelector<HTMLButtonElement>(`[data-emoji-index="${next}"]`)
@@ -264,15 +299,16 @@ export function MessageReactionPicker({
             <div
               role="row"
               aria-rowindex={row.index + 1}
-              className="absolute top-0 left-0 grid w-full grid-cols-6"
+              className="absolute top-0 left-0 grid w-full"
               key={row.key}
               style={{
+                gridTemplateColumns: `repeat(${columns},minmax(0,1fr))`,
                 height: row.size,
                 transform: `translateY(${row.start}px)`,
               }}
             >
               {results
-                .slice(row.index * COLUMNS, (row.index + 1) * COLUMNS)
+                .slice(row.index * columns, (row.index + 1) * columns)
                 .map((entry, column) => (
                   <div
                     role="gridcell"
@@ -281,14 +317,14 @@ export function MessageReactionPicker({
                   >
                     <button
                       aria-label={`React with ${entry.label}`}
-                      className="hover:bg-muted/70 focus-visible:ring-primary flex min-h-11 w-full min-w-0 items-center justify-center rounded-xl text-2xl transition-[background-color,transform] duration-150 focus-visible:ring-2 disabled:opacity-40 motion-safe:active:scale-90"
-                      data-emoji-index={row.index * COLUMNS + column}
+                      className="hover:bg-muted/70 focus-visible:ring-primary flex min-h-11 w-full min-w-0 items-center justify-center rounded-xl [font-family:'Apple_Color_Emoji','Segoe_UI_Emoji','Noto_Color_Emoji',emoji] text-2xl transition-[background-color,transform] duration-150 focus-visible:ring-2 disabled:opacity-40 motion-safe:active:scale-90"
+                      data-emoji-index={row.index * columns + column}
                       disabled={disabled}
                       tabIndex={
-                        row.index * COLUMNS + column === focusedIndex ? 0 : -1
+                        row.index * columns + column === focusedIndex ? 0 : -1
                       }
                       onFocus={() =>
-                        setFocusedIndex(row.index * COLUMNS + column)
+                        setFocusedIndex(row.index * columns + column)
                       }
                       onClick={() => onReact(entry.emoji)}
                       title={entry.label}

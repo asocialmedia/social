@@ -107,6 +107,9 @@ export interface FeedParentPost {
 }
 
 export interface FeedPost {
+  editCount?: number;
+  editedAt?: string | null;
+  replyPolicy?: string;
   networkRecommendationToken?: string;
   discoveryContext?: ExternalPost["discoveryContext"];
   external?: ExternalPost;

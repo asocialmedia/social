@@ -101,3 +101,10 @@ test("long drafts scroll at the height limit and shrink when cleared", async () 
   expect(textarea.style.height).toBe("40px");
   expect(textarea.style.overflowY).toBe("hidden");
 });
+
+test("emoji columns follow the available width and preserve a usable cell on narrow layouts", async () => {
+  const { emojiColumnCount } = await import("./message-reaction-picker");
+  expect(emojiColumnCount(0)).toBe(1);
+  expect(emojiColumnCount(320)).toBe(6);
+  expect(emojiColumnCount(920)).toBe(20);
+});

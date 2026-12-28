@@ -1,4 +1,7 @@
-import { linkCommunityMedia } from "@/lib/communities/link-media";
+import {
+  linkCommunityMedia,
+  removeCommunityMedia,
+} from "@/lib/communities/link-media";
 
 // Links a READY upload as the community avatar. Owner/moderator only.
 export async function POST(
@@ -11,4 +14,12 @@ export async function POST(
     return Response.json({ error: result.error }, { status: result.status });
   }
   return Response.json({ avatar: { key: result.key, url: result.url } });
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await context.params;
+  return removeCommunityMedia(slug, "avatar");
 }

@@ -28,13 +28,13 @@ export function FeedPageHeader({
       >
         <ArrowLeft className="size-5" aria-hidden />
       </button>
-      <h1 className="flex items-center justify-center gap-2 text-xl font-semibold">
+      <h1 className="flex min-w-0 items-center justify-center gap-2 text-xl font-semibold">
         {isValidElement(Icon) ? (
           Icon
         ) : (
           <Icon aria-hidden className="size-5 fill-current text-orange-500" />
         )}
-        {title}
+        <span className="min-w-0 truncate">{title}</span>
       </h1>
       <button
         type="button"

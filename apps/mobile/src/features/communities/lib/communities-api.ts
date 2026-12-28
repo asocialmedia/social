@@ -16,6 +16,8 @@ export { COMMUNITY_DISCOVERY_CATEGORIES } from "@asm/db/communities";
 export type CommunityCategory = string;
 
 export interface CommunityData {
+  rules?: string[];
+  inviteOnly?: boolean;
   _count: { members: number; posts: number };
   accentColor: string | null;
   avatarUrl: string | null;
@@ -120,6 +122,12 @@ function parseCommunity(value: unknown): CommunityData | null {
     bannerUrl: textOf(community.bannerUrl),
     createdAt: dateOf(community.createdAt),
     description: textOf(community.description) ?? "",
+    inviteOnly: community.inviteOnly === true,
+    rules: Array.isArray(community.rules)
+      ? community.rules.filter(
+          (rule): rule is string => typeof rule === "string"
+        )
+      : [],
     id: community.id,
     mature: community.mature === true,
     name: community.name,
@@ -375,6 +383,8 @@ export interface CommunityPreview {
     canReadChat: boolean;
     canReadContent: boolean;
     canRequest: boolean;
+    inviteOnly?: boolean;
+    invited?: boolean;
   };
 }
 
@@ -425,6 +435,9 @@ export function parseCommunityPreview(
       canReadChat: permissions.canReadChat === true,
       canReadContent: permissions.canReadContent === true,
       canRequest: permissions.canRequest === true,
+      ...(permissions.inviteOnly
+        ? { inviteOnly: true, invited: permissions.invited === true }
+        : {}),
     },
   };
 }

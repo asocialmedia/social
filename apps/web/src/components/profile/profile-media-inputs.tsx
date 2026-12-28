@@ -240,11 +240,12 @@ export const BannerInput = ({
                 {pipelineStageLabel(stage, progress, "banner")}
               </span>
             </span>
-          ) : (
+          ) : null}
+          {!isUploading && bannerSrc && !isRemoved ? (
             <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-100 transition-opacity duration-200 md:opacity-0 md:group-hover:opacity-100">
               <Pencil className="h-6 w-6 text-white" fill="currentColor" />
             </span>
-          )}
+          ) : null}
         </button>
 
         {/* Trash sits on the image itself instead of a separate full-width

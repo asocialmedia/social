@@ -473,6 +473,9 @@ export interface PostParentData {
 
 export interface PostData extends Omit<
   PostQueryData,
+  | "editedAt"
+  | "editCount"
+  | "replyPolicy"
   | "bookmarks"
   | "comments"
   | "communityPostShares"
@@ -489,6 +492,9 @@ export interface PostData extends Omit<
   | "viewAuraHoldReason"
   | "votes"
 > {
+  editedAt?: Date | null;
+  editCount?: number;
+  replyPolicy?: string;
   recommendation?: { requestId: string };
   networkRecommendationToken?: string;
   recommendationSources?: RecommendationSource[];
@@ -561,6 +567,7 @@ export function mapPostData(post: PostQueryData): PostData {
   } = post;
   return {
     ...scalarsAndRelations,
+    editedAt: post.editedAt ? fromPrismaDateTime(post.editedAt) : null,
     _count: {
       bookmarks: bookmarks.total,
       comments: post.comments,

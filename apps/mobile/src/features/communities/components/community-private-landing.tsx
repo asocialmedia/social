@@ -295,7 +295,11 @@ export function CommunityPrivateLanding({
         <Text style={[styles.description, { color: text.muted }]}>
           {view.description}
         </Text>
-        {view.mode === "banned" ? null : (
+        {view.mode === "banned" ||
+        (view.mode === "request" &&
+          preview.permissions.inviteOnly &&
+          !preview.permissions.invited &&
+          isLoggedIn) ? null : (
           <View style={styles.actions}>
             {view.mode === "pending" ? (
               <View style={styles.pendingStack}>

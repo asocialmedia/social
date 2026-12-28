@@ -236,8 +236,12 @@ export default function CommunityJoinRequests({
       }}
     >
       <DialogTrigger asChild>
-        <Button className="min-h-11 gap-2" variant="ghost" size="sm">
-          <Users className="size-4" />
+        <Button
+          className="text-muted-foreground! hover:text-foreground! h-9 gap-1.5 rounded-full! px-3! py-0! text-xs! leading-4! font-medium!"
+          variant="premium-neutral"
+          size="sm"
+        >
+          <Users aria-hidden className="size-3.5!" />
           Join requests
           {total ? (
             <span className="chip-3d min-w-5 px-1.5 text-xs tabular-nums">

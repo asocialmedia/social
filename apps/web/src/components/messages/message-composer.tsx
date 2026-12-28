@@ -3,12 +3,7 @@
 import type { BubbleEntranceRegistry } from "@asm/messages";
 import { ChatDraftStore, throwChatError } from "@asm/messages";
 // oxlint-disable react/exhaustive-effect-dependencies -- Account, clear and retry revisions intentionally invalidate scoped effects even when they are not request payload fields.
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@asm/ui/shadui/dropdown-menu";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@asm/ui/shadui/tabs";
 import { useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import {
@@ -25,7 +20,14 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import KlipyGifPicker from "@/components/comments/composer/klipy-gif-picker";
@@ -140,6 +142,8 @@ async function sendWithRatchetRetry(
   }
 }
 
+const toolButton =
+  "text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:ring-primary flex size-10 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 disabled:opacity-40 aria-expanded:text-primary aria-expanded:bg-primary/10";
 export function MessageComposer({
   outbox,
   entrances,
@@ -164,10 +168,8 @@ export function MessageComposer({
   );
   const [savingEdit, setSavingEdit] = useState(false);
   const [sending, setSending] = useState(false);
-  const [expressionKeyboardOpen, setExpressionKeyboardOpen] = useState(false);
-  const [expressionTab, setExpressionTab] = useState<
-    "emoji" | "gifs" | "stickers"
-  >("emoji");
+  const [tool, setTool] = useState<string | null>(null);
+  const toolsId = useId();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -260,7 +262,38 @@ export function MessageComposer({
   // as it is because the send path guards on it, but the two things that NAME
   // somebody - the placeholder and the reply byline - read this instead.
   const isDen = conversation.conversation.type === "DEN";
-  const visibleExpressionTab = expressionTab;
+  const activeTool = accessEnded || editing || viewOnceMode ? null : tool;
+  const showExpressions = activeTool !== null && activeTool !== "attach";
+  function closeTools() {
+    setTool(null);
+    textareaRef.current?.focus();
+  }
+  function selectFile(accept: string) {
+    const input = fileInputRef.current;
+    if (!input || accessEnded || editing || viewOnceMode || sending) {
+      return;
+    }
+    input.accept = accept;
+    input.click();
+    setTool(null);
+  }
+  useEffect(() => {
+    if (!activeTool) {
+      return;
+    }
+    function escape(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.isComposing
+      ) {
+        event.preventDefault();
+        closeTools();
+      }
+    }
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [activeTool]);
   const placeholder = composerPlaceholder({
     denName: conversation.conversation.name ?? null,
     editing,
@@ -654,6 +687,7 @@ export function MessageComposer({
     (files: FileList | File[] | null) => {
       const list = files ? [...files] : [];
       if (list.length > 0) {
+        setTool(null);
         const added = addFiles(list, { editSinglePhoto: true });
         if (added?.editId) {
           setEditingId(added.editId);
@@ -673,7 +707,7 @@ export function MessageComposer({
 
   const handleGifSelect = useCallback(
     async (gif: KlipyGif) => {
-      setExpressionKeyboardOpen(false);
+      setTool(null);
       try {
         const response = await fetch(gif.url);
         if (!response.ok) {
@@ -875,218 +909,218 @@ export function MessageComposer({
       ) : null}
 
       <div
-        aria-label="Expression keyboard"
         className={cn(
-          "panel-3d mb-2 h-[min(52dvh,420px)] w-full flex-col overflow-hidden rounded-2xl p-2",
-          expressionKeyboardOpen ? "flex" : "hidden"
+          "min-w-0",
+          activeTool && "surface-3d rounded-[1.625rem]! p-1.5"
         )}
       >
-        <div
-          aria-label="Message expressions"
-          className="bg-muted/40 mb-2 grid grid-cols-3 gap-1 rounded-xl p-1"
-          role="tablist"
-        >
-          {(["emoji", "gifs", "stickers"] as const).map((tab) => (
-            <button
-              aria-selected={visibleExpressionTab === tab}
-              className={cn(
-                "focus-visible:ring-primary min-h-10 rounded-lg px-3 text-sm font-medium capitalize transition-colors focus-visible:ring-2",
-                visibleExpressionTab === tab
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-              key={tab}
-              disabled={editing && tab !== "emoji"}
-              onClick={() => setExpressionTab(tab)}
-              role="tab"
-              type="button"
-            >
-              {tab === "gifs" ? "GIFs" : tab}
-            </button>
-          ))}
-        </div>
-        <div
-          className="min-h-0 flex-1 overflow-y-auto"
-          hidden={visibleExpressionTab !== "emoji"}
-        >
-          <MessageReactionPicker
-            disabled={false}
-            onReact={insertEmoji}
-            title="Emoji"
-          />
-        </div>
-        <div
-          className="min-h-0 flex-1 overflow-y-auto"
-          hidden={visibleExpressionTab !== "gifs" || Boolean(editing)}
-        >
-          <KlipyGifPicker
-            disabled={busy}
-            onSelect={(gif) => {
-              void handleGifSelect(gif);
-            }}
-          />
-        </div>
-        <div
-          className="min-h-0 flex-1"
-          hidden={visibleExpressionTab !== "stickers" || Boolean(editing)}
-        >
-          <StickerPicker
-            active={
-              expressionKeyboardOpen && visibleExpressionTab === "stickers"
-            }
-            key={user?.id}
-            canCreate={!incognito && !editing && !accessEnded}
-            conversationId={conversation.conversation.id}
-            disabled={busy || accessEnded || editing || viewOnceMode}
-            incognitoSessionId={incognito?.sessionId}
-            onSend={async (payload) => {
-              const sent = await sendPayload(payload, {
-                preserveInput: true,
-              });
-              if (sent) {
-                onReplyCancel();
-              }
-              return sent;
-            }}
-            replyTarget={replyTarget}
-          />
-        </div>
-      </div>
-
-      {editing ? null : (
-        <MessageAttachmentStrip
-          attachments={attachments}
-          onEdit={handleEditAttachment}
-          onRemove={removeAttachment}
-          onRetry={retryAttachment}
-        />
-      )}
-
-      <div
-        className="premium-input relative flex items-end gap-0 rounded-[1.625rem]! p-1.5"
-        data-message-composer=""
-      >
-        {dragActive ? (
-          <span className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-[#ff9500]/70 bg-black/5 text-xs font-medium text-[#ff9500]">
-            Drop files to attach
-          </span>
-        ) : null}
-        <input
-          accept="image/*,video/*,audio/*,application/pdf,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-          className="hidden"
-          multiple
-          onChange={handleFileInputChange}
-          ref={fileInputRef}
-          type="file"
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              aria-label="Add attachment"
-              className="text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:ring-primary flex h-10 w-9 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 disabled:opacity-40 pointer-coarse:w-10"
-              disabled={writeBlocked || editing || viewOnceMode}
-              type="button"
-            >
-              <Plus className="size-5" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            className="w-52"
-            side="top"
-            sideOffset={12}
+        {activeTool && (
+          <Tabs
+            id={toolsId}
+            value={activeTool}
+            onValueChange={setTool}
+            className="border-border/60 mb-1.5 border-b px-1 pt-1 pb-2"
           >
-            <DropdownMenuItem
-              className="gap-3"
-              onSelect={() => {
-                if (fileInputRef.current) {
-                  fileInputRef.current.accept = "image/*,video/*";
-                  fileInputRef.current.click();
+            <div className="flex items-center gap-2">
+              <TabsList
+                appearance="raised"
+                aria-label="Message tools"
+                className="grid h-auto min-w-0 flex-1 grid-cols-4 rounded-2xl!"
+              >
+                {[
+                  ["attach", "Attach"],
+                  ["emoji", "Emoji"],
+                  ["gifs", "GIFs"],
+                  ["stickers", "Stickers"],
+                ].map(([value, label]) => (
+                  <TabsTrigger
+                    appearance="raised"
+                    key={value}
+                    className="h-10 min-w-0 rounded-xl px-0 text-xs sm:text-sm"
+                    value={value}
+                  >
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <button
+                aria-label="Close message tools"
+                type="button"
+                onClick={closeTools}
+                className="icon-btn-3d grid size-9 shrink-0 place-items-center rounded-full"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <TabsContent value="attach" className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={writeBlocked}
+                className="btn-3d-surface flex min-h-14 items-center justify-center gap-2 rounded-xl! px-1 text-xs! font-medium! disabled:opacity-50 sm:text-sm!"
+                onClick={() => selectFile("image/*,video/*")}
+              >
+                <ImagePlus aria-hidden className="size-4 shrink-0" />
+                Photos &amp; videos
+              </button>
+              <button
+                type="button"
+                disabled={writeBlocked}
+                className="btn-3d-surface flex min-h-14 items-center justify-center gap-2 rounded-xl! px-1 text-xs! font-medium! disabled:opacity-50 sm:text-sm!"
+                onClick={() =>
+                  selectFile(
+                    "audio/*,application/pdf,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                  )
                 }
-              }}
+              >
+                <FileText aria-hidden className="size-4 shrink-0" />
+                Files
+              </button>
+            </TabsContent>
+            <TabsContent
+              value="emoji"
+              className="h-[min(40dvh,320px)] min-h-0 overflow-y-auto"
             >
-              <ImagePlus className="size-4" />
-              Photos & videos
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="gap-3"
-              onSelect={() => {
-                if (fileInputRef.current) {
-                  fileInputRef.current.accept =
-                    "audio/*,application/pdf,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation";
-                  fileInputRef.current.click();
-                }
-              }}
+              <MessageReactionPicker
+                embedded
+                disabled={busy}
+                onReact={insertEmoji}
+                title="Emoji"
+              />
+            </TabsContent>
+            <TabsContent
+              value="gifs"
+              className="h-[min(40dvh,320px)] overflow-y-auto"
             >
-              <FileText className="size-4" />
-              Files
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <button
-          aria-expanded={expressionKeyboardOpen}
-          aria-label="Open emoji, GIF, and sticker keyboard"
-          disabled={writeBlocked || editing || viewOnceMode}
-          className={cn(
-            "text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:ring-primary flex h-10 w-9 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 pointer-coarse:w-10",
-            expressionKeyboardOpen && "bg-muted/70 text-foreground"
-          )}
-          onClick={() => {
-            setExpressionKeyboardOpen((open) => !open);
-            if (!expressionKeyboardOpen) {
-              setExpressionTab("emoji");
-            }
-          }}
-          type="button"
-        >
-          <Smile className="size-5" />
-        </button>
-        <MessageComposerInput
-          disabled={accessEnded || savingEdit || viewOnceMode}
-          onChange={(event) => {
-            const { value } = event.target;
-            setText(value);
-            // The reader is writing into this conversation, which is when a "new
-            // messages" marker has done its job.
-            if (value.length > 0) {
-              onDraftInput();
-            }
-            // Typing heartbeats are meaningless while editing an existing
-            // message; skip them so an edit never pings the peer.
-            if (!incognito && !editing && value.trim().length > 0) {
-              // Typing indicators are throttled to one heartbeat per 3s; the
-              // peer's client auto-clears after a timeout.
-              const now = Date.now();
-              if (now - lastTypingRef.current >= 3000) {
-                lastTypingRef.current = now;
-                void sendTypingIndicator(conversation.conversation.id);
-              }
-            }
-          }}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          placeholder={viewOnceMode ? "View once photo" : placeholder}
-          inputRef={textareaRef}
-          value={text}
-        />
-        <button
-          aria-label={editing ? "Save edit" : "Send message"}
-          data-message-send=""
-          className="follow-btn-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
-          disabled={sendDisabled}
-          onClick={() => {
-            void handleSend();
-          }}
-          // Keep the textarea focused through the click: mousedown would
-          // otherwise blur it first, leaving the input inactive after send
-          // (and dropping the mobile keyboard).
-          onMouseDown={(event) => event.preventDefault()}
-          type="button"
-        >
-          {renderSendIcon()}
-        </button>
-      </div>
+              <KlipyGifPicker
+                disabled={busy}
+                onSelect={(gif) => {
+                  void handleGifSelect(gif);
+                }}
+              />
+            </TabsContent>
+            <TabsContent
+              value="stickers"
+              className="h-[min(40dvh,320px)] overflow-y-auto"
+            >
+              <StickerPicker
+                active
+                key={user?.id}
+                canCreate={!incognito && !editing && !accessEnded}
+                conversationId={conversation.conversation.id}
+                disabled={busy || accessEnded || editing || viewOnceMode}
+                incognitoSessionId={incognito?.sessionId}
+                onSend={async (payload) => {
+                  const sent = await sendPayload(payload, {
+                    preserveInput: true,
+                  });
+                  if (sent) {
+                    onReplyCancel();
+                  }
+                  return sent;
+                }}
+                replyTarget={replyTarget}
+              />
+            </TabsContent>
+          </Tabs>
+        )}
+        {editing ? null : (
+          <MessageAttachmentStrip
+            attachments={attachments}
+            onEdit={handleEditAttachment}
+            onRemove={removeAttachment}
+            onRetry={retryAttachment}
+          />
+        )}
 
+        <div
+          className={cn(
+            "premium-input relative flex items-end p-1.5",
+            activeTool ? "rounded-[1.25rem]!" : "rounded-[1.625rem]!"
+          )}
+          data-message-composer=""
+        >
+          {dragActive ? (
+            <span className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-[#ff9500]/70 bg-black/5 text-xs font-medium text-[#ff9500]">
+              Drop files to attach
+            </span>
+          ) : null}
+          <input
+            accept="image/*,video/*,audio/*,application/pdf,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            className="hidden"
+            multiple
+            onChange={handleFileInputChange}
+            ref={fileInputRef}
+            type="file"
+          />
+
+          <button
+            aria-label="Add attachment"
+            aria-expanded={activeTool === "attach"}
+            aria-controls={activeTool ? toolsId : undefined}
+            disabled={writeBlocked || editing || viewOnceMode}
+            className={toolButton}
+            onClick={() => setTool(activeTool === "attach" ? null : "attach")}
+            type="button"
+          >
+            <Plus className="size-5" />
+          </button>
+          <button
+            aria-expanded={showExpressions}
+            aria-controls={activeTool ? toolsId : undefined}
+            aria-label="Open emoji, GIF, and sticker keyboard"
+            disabled={writeBlocked || editing || viewOnceMode}
+            className={toolButton}
+            onClick={() => setTool(showExpressions ? null : "emoji")}
+            type="button"
+          >
+            <Smile className="size-5" />
+          </button>
+          <MessageComposerInput
+            disabled={accessEnded || savingEdit || viewOnceMode}
+            onChange={(event) => {
+              const { value } = event.target;
+              setText(value);
+              // The reader is writing into this conversation, which is when a "new
+              // messages" marker has done its job.
+              if (value.length > 0) {
+                onDraftInput();
+              }
+              // Typing heartbeats are meaningless while editing an existing
+              // message; skip them so an edit never pings the peer.
+              if (!incognito && !editing && value.trim().length > 0) {
+                // Typing indicators are throttled to one heartbeat per 3s; the
+                // peer's client auto-clears after a timeout.
+                const now = Date.now();
+                if (now - lastTypingRef.current >= 3000) {
+                  lastTypingRef.current = now;
+                  void sendTypingIndicator(conversation.conversation.id);
+                }
+              }
+            }}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            placeholder={viewOnceMode ? "View once photo" : placeholder}
+            inputRef={textareaRef}
+            value={text}
+          />
+          <button
+            aria-label={editing ? "Save edit" : "Send message"}
+            data-message-send=""
+            className="follow-btn-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+            disabled={sendDisabled}
+            onClick={() => {
+              void handleSend();
+            }}
+            // Keep the textarea focused through the click: mousedown would
+            // otherwise blur it first, leaving the input inactive after send
+            // (and dropping the mobile keyboard).
+            onMouseDown={(event) => event.preventDefault()}
+            type="button"
+          >
+            {renderSendIcon()}
+          </button>
+        </div>
+      </div>
       {editingAttachment &&
       (editingAttachment.kind === "gif" ||
         editingAttachment.kind === "image") ? (
@@ -1103,7 +1137,7 @@ export function MessageComposer({
           onSave={(file, viewOnce) => {
             replaceAttachmentFile(editingAttachment.id, file, { viewOnce });
             if (viewOnce) {
-              setExpressionKeyboardOpen(false);
+              setTool(null);
             }
           }}
         />

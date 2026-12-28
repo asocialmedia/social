@@ -29,6 +29,7 @@ export async function getCommunityPreview(slug: string, userId: string) {
     "topics",
     "mature",
     "_type",
+    "inviteOnly",
     "activeMemberCount"
   )
     .where({ slug })
@@ -40,6 +41,18 @@ export async function getCommunityPreview(slug: string, userId: string) {
     userId ? getMembership(row.id, userId) : null,
     communityUserIsBanned(row.id, userId),
   ]);
+  const invited = Boolean(
+    row.inviteOnly &&
+    userId &&
+    !banned &&
+    (await prisma.orm.public.CommunityInvitations.where((invite) =>
+      and(
+        invite.communityId.eq(row.id),
+        invite.userId.eq(userId),
+        invite.expiresAt.gt(toPrismaDateTime(new Date()))
+      )
+    ).first())
+  );
   const active = membership?.status === "ACTIVE" && !banned;
   return {
     community: {
@@ -63,7 +76,12 @@ export async function getCommunityPreview(slug: string, userId: string) {
         (membership?.role === "OWNER" || membership?.role === "MODERATOR"),
       canReadChat: row._type === "PUBLIC" || active,
       canReadContent: row._type !== "PRIVATE" || active,
-      canRequest: Boolean(userId) && !banned && !membership,
+      canRequest:
+        Boolean(userId) &&
+        !banned &&
+        !membership &&
+        (!row.inviteOnly || invited),
+      ...(row.inviteOnly ? { inviteOnly: true, invited } : {}),
     },
   };
 }

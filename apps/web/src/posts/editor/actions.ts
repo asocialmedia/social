@@ -526,7 +526,7 @@ export async function submitPost(input: CreatePostInput) {
         if (parentPost.moderated) {
           throw new Error("That post is no longer available to respond to");
         }
-        await requireOpenReplies(tx, parentPost.id);
+        await requireOpenReplies(tx, parentPost.id, sessionData.user.id);
         if (parentPost.parentPostId === null) {
           // Direct response to a top-level post: this node is the thread's
           // first level, so there is no higher response to group under.

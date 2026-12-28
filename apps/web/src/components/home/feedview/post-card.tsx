@@ -1,5 +1,6 @@
 "use client";
 
+import { replyRestriction } from "@asm/config/post-controls";
 import type { UserData } from "@asm/db";
 import { mediaReshareLabel } from "@asm/media";
 import { externalProfilePath } from "@asm/protocols/discovery";
@@ -254,6 +255,14 @@ const PostHeader: React.FC<PostHeaderProps> = ({
               suppressHydrationWarning
             >
               {formatRelativeDate(post.createdAt)}
+              {post.editedAt && (
+                <span
+                  title={new Date(post.editedAt).toLocaleString()}
+                  className="ml-1 text-xs font-medium"
+                >
+                  · Edited
+                </span>
+              )}
             </Link>
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-2">
@@ -334,6 +343,14 @@ const PostHeader: React.FC<PostHeaderProps> = ({
           suppressHydrationWarning
         >
           {formatRelativeDate(post.createdAt)}
+          {post.editedAt && (
+            <span
+              title={new Date(post.editedAt).toLocaleString()}
+              className="ml-1 text-xs font-medium"
+            >
+              · Edited
+            </span>
+          )}
         </Link>
       </div>
 
@@ -1034,12 +1051,14 @@ interface RespondButtonProps {
 // Opens the composer preloaded to respond to this post. Counts direct
 // responses (threaded post-to-post replies), separate from eddies.
 const RespondButton = ({ post }: RespondButtonProps) => {
+  const { user } = useSession();
   const openComposer = useComposerStore((state) => state.openComposer);
   if (post.world) {
     return <RespondAction count={0} onClick={() => post.world?.respond()} />;
   }
   return (
     <RespondAction
+      disabledReason={replyRestriction(post, user?.id)}
       count={post._count?.responses ?? 0}
       onClick={() =>
         openComposer("post", {

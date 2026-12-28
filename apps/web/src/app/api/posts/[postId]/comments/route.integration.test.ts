@@ -223,3 +223,76 @@ test("a GIF-only Eddie carries safe metadata through creation, refresh and remov
     await tables.PostMedia.where({ id: media.id }).deleteAndCount();
   }
 });
+
+const { PATCH: changePost } = await import("../controls/route");
+function update(body: unknown) {
+  return changePost(
+    new Request("http://localhost/api/posts/test/controls", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+    context()
+  );
+}
+
+test("only the author can edit, with a revision check and a separate reply policy", async () => {
+  const response1 = await update({ content: "Changed", editCount: 0 });
+  expect(response1.status).toBe(404);
+  viewer = author;
+  const response2 = await update({
+    userId: fixtureViewer,
+    replyPolicy: "closed",
+  });
+  expect(response2.status).toBe(400);
+  const response3 = await update({ replyPolicy: "closed" });
+  expect(response3.status).toBe(200);
+  const result = await update({ content: "Changed", editCount: 0 });
+  expect(await result.json()).toMatchObject({
+    post: {
+      content: "Changed",
+      editCount: 1,
+      replyPolicy: "closed",
+      editedAt: expect.any(String),
+    },
+  });
+  const response4 = await update({ content: "Stale", editCount: 0 });
+  expect(response4.status).toBe(409);
+  const response5 = await update({ content: "   ", editCount: 1 });
+  expect(response5.status).toBe(400);
+  await tables.Posts.where({ id: postId }).updateFirst({ editCount: 5 });
+  const response6 = await update({ content: "Six", editCount: 5 });
+  expect(response6.status).toBe(403);
+  const response7 = await update({ replyPolicy: "everyone" });
+  expect(response7.status).toBe(200);
+});
+
+test("followers-only checks the direction of the follow and closing keeps old Eddies readable", async () => {
+  await tables.Posts.where({ id: postId }).updateFirst({
+    replyPolicy: "followers",
+  });
+  await tables.Follows.create({
+    followerId: author,
+    followingId: fixtureViewer,
+  });
+  const response8 = await createCommentRequest({ content: "Not yet" });
+  expect(response8.status).toBe(400);
+  await tables.Follows.create({
+    followingId: author,
+    followerId: fixtureViewer,
+  });
+  const first = await createCommentRequest({ content: "Allowed" });
+  expect(first.status).toBe(200);
+  const parent = await first.json();
+  await tables.Posts.where({ id: postId }).updateFirst({
+    replyPolicy: "closed",
+  });
+  const response9 = await createCommentRequest({
+    content: "Blocked",
+    parentId: parent.id,
+  });
+  expect(response9.status).toBe(400);
+  const existing = await listComments();
+  expect(await existing.json()).toMatchObject({
+    comments: [{ content: "Allowed" }],
+  });
+});

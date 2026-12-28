@@ -41,9 +41,13 @@ import CommunitySectionLinkContent from "./community-section-link-content";
 import CommunitySidebarSectionHeading from "./community-sidebar-section-heading";
 import { CommunityWorkspacePortalContext } from "./community-workspace-context";
 
-export function communityNavigationRowClassName(active = false) {
+export function communityNavigationRowClassName(
+  active = false,
+  multiline = false
+) {
   return cn(
-    "group focus-visible:outline-ring relative mb-0.5 flex h-9 w-full min-w-0 items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] leading-5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] motion-reduce:transition-none",
+    "group focus-visible:outline-ring relative mb-0.5 flex w-full min-w-0 items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] leading-5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] motion-reduce:transition-none",
+    multiline ? "min-h-10 py-2.5" : "h-9",
     active
       ? "pill-nav-active"
       : "pill-3d-hover text-muted-foreground hover:text-foreground border border-transparent font-medium"

@@ -1,3 +1,4 @@
+import { replyRestriction } from "@asm/config/post-controls";
 // Post detail screen: native 1:1 of web's mobile ClientPost
 // (app/(main)/posts/[postId]/client-post.tsx, mobile layout).
 //
@@ -596,6 +597,7 @@ export function PostDetailScreen({
         {showEddies ? (
           <View onLayout={handleThreadLayout} style={styles.threadWrap}>
             <PostComments
+              restriction={replyRestriction(post, viewerId)}
               onCommentOffset={handleCommentOffset}
               postId={post.id}
               scrollToCommentId={commentParam}
@@ -676,7 +678,7 @@ export function PostDetailScreen({
           <GuestAuthBar />
         </Animated.View>
       ) : null}
-      {showEddies && viewerId ? (
+      {showEddies && viewerId && !replyRestriction(post, viewerId) ? (
         <FloatingEddieBar
           onHeightChange={setEddieBarHeight}
           postId={post.id}

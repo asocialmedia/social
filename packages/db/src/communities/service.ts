@@ -71,6 +71,8 @@ export function getCommunitySelect(orm: PrismaOrm = prisma.orm) {
     "bannerUrl",
     "createdAt",
     "description",
+    "inviteOnly",
+    "rules",
     "id",
     "mature",
     "name",
@@ -90,8 +92,16 @@ type CommunityQueryData = ResultType<ReturnType<typeof getCommunitySelect>>;
 
 export interface CommunityData extends Omit<
   CommunityQueryData,
-  "_type" | "communityMembers" | "createdAt" | "posts" | "updatedAt"
+  | "_type"
+  | "communityMembers"
+  | "createdAt"
+  | "posts"
+  | "updatedAt"
+  | "inviteOnly"
+  | "rules"
 > {
+  inviteOnly?: boolean;
+  rules?: readonly string[] | null;
   _count: { members: number; posts: number };
   createdAt: Date;
   type: CommunityQueryData["_type"];
@@ -557,12 +567,44 @@ export async function joinCommunity(
     throw new CommunityError("ALREADY_MEMBER", "You are already a member");
   }
 
-  const status = community._type === "PUBLIC" ? "ACTIVE" : "PENDING";
+  let status: "PENDING" | "ACTIVE" = "PENDING";
   let requestId: string | undefined;
   await prisma.transaction(async (transaction) => {
     await claimCommunityMutation(transaction, communityId);
     if (await communityUserIsBanned(communityId, userId, transaction.orm)) {
       throw new CommunityError("FORBIDDEN", "You cannot join this community");
+    }
+    const access = await transaction.orm.public.Communities.select(
+      "_type",
+      "inviteOnly",
+      "mature"
+    )
+      .where({ id: communityId })
+      .first();
+    if (!access || (access.mature && !(await canReadMature(userId)))) {
+      throw new CommunityError("NOT_FOUND", "Community not found");
+    }
+    status = access._type === "PUBLIC" ? "ACTIVE" : "PENDING";
+    if (access.inviteOnly) {
+      const invitation =
+        await transaction.orm.public.CommunityInvitations.where((row) =>
+          and(
+            row.communityId.eq(communityId),
+            row.userId.eq(userId),
+            row.expiresAt.gt(toPrismaDateTime(new Date()))
+          )
+        ).first();
+      if (!invitation) {
+        throw new CommunityError(
+          "FORBIDDEN",
+          "An invitation is required to join this community"
+        );
+      }
+      await transaction.orm.public.CommunityInvitations.where({
+        communityId,
+        userId,
+      }).deleteAndCount();
+      status = "ACTIVE";
     }
     const currentMembership =
       await transaction.orm.public.CommunityMembers.select("id", "status")
@@ -573,7 +615,7 @@ export async function joinCommunity(
     if (currentMembership?.status === "ACTIVE") {
       throw new CommunityError("ALREADY_MEMBER", "You are already a member");
     }
-    if (currentMembership?.status === "PENDING") {
+    if (currentMembership?.status === "PENDING" && status === "PENDING") {
       requestId = currentMembership.id;
       return;
     }

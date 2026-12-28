@@ -2,8 +2,9 @@
 
 import type { CommunityData } from "@asm/db";
 import { Button } from "@asm/ui/shadui/button";
-import { Crown, Flag, Plus } from "lucide-react";
+import { Settings, Flag, Plus } from "lucide-react";
 import { motion } from "motion/react";
+import Link from "next/link";
 import { useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
@@ -21,7 +22,15 @@ import CommunityNotifyButton from "./notify-button";
 interface CommunityHeaderProps extends CommunityHeaderMotion {
   community: Pick<
     CommunityData,
-    "id" | "slug" | "name" | "avatarUrl" | "bannerUrl" | "accentColor" | "type"
+    | "id"
+    | "slug"
+    | "rules"
+    | "inviteOnly"
+    | "name"
+    | "avatarUrl"
+    | "bannerUrl"
+    | "accentColor"
+    | "type"
   >;
   canReadContent?: boolean;
   membership: {
@@ -65,10 +74,10 @@ export default function CommunityHeader({
         <>
           {community.type === "PRIVATE" ? (
             <motion.span
-              className="chip-3d shrink-0 px-1.5 text-[10px]"
+              className="chip-3d-raised inline-flex shrink-0 items-center rounded-full! px-2 py-0.5 text-[10px] leading-3.5 font-medium"
               style={detailsStyle}
             >
-              Private
+              {community.inviteOnly ? "Invite only" : "Private"}
             </motion.span>
           ) : null}
           <motion.span className="shrink-0" style={detailsStyle}>
@@ -87,12 +96,21 @@ export default function CommunityHeader({
             (isOwner || membership.role === "MODERATOR") ? (
               <CommunityJoinRequests slug={community.slug} />
             ) : null}
-            {isOwner ? (
-              <span className="chip-3d inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium">
-                <Crown aria-hidden="true" className="size-3.5 text-amber-500" />
-                Owner
-              </span>
-            ) : (
+            {isActiveMember && (isOwner || membership.role === "MODERATOR") ? (
+              <Button asChild variant="premium-neutral" className="size-9 p-0!">
+                <Link
+                  href={`/a/${community.slug}/settings`}
+                  title="Community settings"
+                  aria-label="Community settings"
+                >
+                  <Settings className="size-4" />
+                  <span className="sr-only">
+                    {isOwner ? "Owner" : "Moderator"}
+                  </span>
+                </Link>
+              </Button>
+            ) : null}
+            {!isOwner && (
               <JoinButton
                 className="w-auto"
                 communityId={community.id}

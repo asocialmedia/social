@@ -89,3 +89,9 @@ The in-memory native visit trail holds up to twelve post IDs and visit times per
 Every active account can own its first community without Aura or standing. Communities two through ten require 4,000, 8,000, 12,000, 16,000, 20,000, 24,000, 28,000, 32,000 and 40,000 standing. The [quota and creation transaction](../../packages/db/src/communities/service.ts) use the same ownership tiers. Web and mobile display the server decision. The write checks ownership again under the account lock.
 
 [Standing](../../packages/db/src/aura/standing.ts) uses the same rules for a single account and a batch. It counts positive contributions and up to 1,000 points from reach milestones. Community joining and founding bonuses raise Aura without funding additional slots. Founding does not spend Aura.
+
+## Community access and post controls
+
+Web and native use the same [settings API](../../apps/web/src/app/api/communities/%5Bslug%5D/settings/route.ts). Active community staff can change the profile, rules and invitations. Only owners change access and mature content settings. Public communities admit members immediately. Restricted communities keep posts public and review requests. Private communities gate reads on membership. Invite-only communities are private and consume a named, unexpired invitation when the account joins. Invitations expire after seven days. Staff share the community address with the recipient.
+
+Native posts carry the edit time, revision count and reply policy through feed and detail reads. The [author endpoint](../../apps/web/src/app/api/posts/%5BpostId%5D/controls/route.ts) checks ownership and the revision before changing text. Authors can edit five times in the first 24 hours and change reply permissions independently. New Eddies and response posts [check the target and thread root](../../apps/web/src/lib/moderation/post-enforcement.ts) against current moderation, reply and follow state. Closing replies preserves existing discussions.

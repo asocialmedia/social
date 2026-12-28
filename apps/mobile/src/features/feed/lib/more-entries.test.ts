@@ -89,6 +89,7 @@ describe("buildMoreEntries", () => {
       "Moderation",
       "Show alt",
       "Show captions",
+      "Edit post and replies",
       "Edit tags & mentions",
       "Delete",
     ]);

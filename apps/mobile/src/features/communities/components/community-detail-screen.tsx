@@ -6,7 +6,7 @@ import {
 import type { CommunityPostFilters as PostFilters } from "@asm/db/communities";
 import { Image } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { PanelLeft } from "lucide-react-native";
+import { Settings, PanelLeft } from "lucide-react-native";
 import {
   useCallback,
   useDeferredValue,
@@ -37,6 +37,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { metaChip } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
@@ -119,6 +120,7 @@ import {
 } from "./community-post-filters";
 import { CommunityPrivateLanding } from "./community-private-landing";
 import { CommunityRosterCard } from "./community-roster-card";
+import { CommunityRules, CommunitySettings } from "./community-settings";
 
 const COMMUNITY_VIEWABILITY = {
   itemVisiblePercentThreshold: 50,
@@ -129,6 +131,7 @@ type CommunitySort = "new" | "top";
 export function CommunityDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [dockHeight, setDockHeight] = useState(56);
@@ -694,6 +697,10 @@ export function CommunityDetailScreen() {
     );
   }
   const { community } = detail;
+  const staff =
+    membership.membership?.status === "ACTIVE" &&
+    (membership.membership.role === "OWNER" ||
+      membership.membership.role === "MODERATOR");
   const chip = metaChip(isDark);
   const banner = communityMediaUrl(community.bannerUrl, apiBase);
   return (
@@ -739,6 +746,15 @@ export function CommunityDetailScreen() {
                   handle={`a/${community.slug}`}
                   actions={
                     <>
+                      {staff && (
+                        <IconButton3D
+                          accessibilityLabel="Community settings"
+                          icon={Settings}
+                          size={36}
+                          iconSize={18}
+                          onPress={() => setSettingsOpen(true)}
+                        />
+                      )}
                       {canReviewCommunityRequests(
                         community.type,
                         membership.membership
@@ -810,7 +826,7 @@ export function CommunityDetailScreen() {
                           { color: theme.inputText },
                         ]}
                       >
-                        Private
+                        {community.inviteOnly ? "Invite only" : "Private"}
                       </Text>
                     </Reanimated.View>
                   ) : null}
@@ -950,13 +966,36 @@ export function CommunityDetailScreen() {
           onLeave={() => router.back()}
         />
       ) : null}
+      {staff && user && settingsOpen && (
+        <MotionModal
+          visible
+          animationType="slide"
+          onRequestClose={() => setSettingsOpen(false)}
+        >
+          <CommunitySettings
+            community={community}
+            viewerId={user.id}
+            owner={membership.membership?.role === "OWNER"}
+            close={() => setSettingsOpen(false)}
+            refresh={handleRetry}
+            onProfile={(username) => {
+              setSettingsOpen(false);
+              router.push({
+                pathname: "/users/[username]",
+                params: { username },
+              });
+            }}
+          />
+        </MotionModal>
+      )}
       {navigationOpen && detail ? (
         <CommunityNavigationDrawer
           key={`${user?.id ?? "guest"}:${slug}`}
           about={
-            community.type === "PRIVATE" ? undefined : (
+            <View style={{ gap: 12 }}>
               <CommunityAboutCard detail={detail} />
-            )
+              <CommunityRules rules={community.rules} />
+            </View>
           }
           people={
             community.type === "PRIVATE" &&
@@ -1012,7 +1051,7 @@ const styles = StyleSheet.create({
   },
   // Web's `chip-3d px-1.5 text-[10px]`.
   privateChip: {
-    borderRadius: 6,
+    borderRadius: 99,
     borderWidth: 1,
     paddingHorizontal: 6,
     paddingVertical: 1,

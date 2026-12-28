@@ -1,6 +1,5 @@
 "use client";
 
-import type { CommunityData } from "@asm/db";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,7 +27,6 @@ import { profilePath } from "@/lib/users/profile-path";
 import CommunityRoleBadge, {
   isCommunityBadgedRole,
 } from "../card/community-role-badge";
-import CommunityJoinRequests from "./community-join-requests";
 import { CommunityTopMembers } from "./community-top-members";
 
 // How many names the card shows before "Show more". The rest are already in
@@ -201,32 +199,23 @@ function PersonRow({
 
 // The community roster: who founded it, who moderates it, and who belongs.
 //
-// Moderation lives here rather than in a separate panel because the roster is
-// already ordered by role - promoting and demoting belongs on the list that
-// shows the roles. Join requests button appears only where they exist, which
-// is restricted and private communities; a public community approves everyone
-// on join, so there is nothing to review.
 export function CommunityPeople({
   canModerate,
   communityId,
-  communityType,
+
   rail = false,
   slug,
 }: {
   canModerate: boolean;
   communityId: string;
   rail?: boolean;
-  communityType: CommunityData["type"];
+
   slug: string;
 }) {
   const { user } = useSession();
   const { toast } = useToast();
   const [ranked, setRanked] = useState(false);
   const [showAll, setShowAll] = useState(false);
-
-  // Public communities never hold pending members, so the requests view is
-  // offered only where approval actually gates entry.
-  const supportsJoinRequests = communityType !== "PUBLIC";
 
   const roster = useCommunityRoster(rail ? slug : "");
   const card = useCommunityMembersQuery(rail ? "" : slug, {
@@ -319,18 +308,17 @@ export function CommunityPeople({
   }
 
   return (
-    <section className={rail ? "px-3 pb-4" : "sidebar-subcard rounded-2xl p-2"}>
+    <section
+      className={rail ? "px-3 pb-4" : "surface-3d shrink-0 rounded-2xl! p-2"}
+    >
       <div
         className={
           rail
             ? "bg-background border-border/60 sticky top-0 z-10 mb-2 flex h-16 items-center gap-2 border-b px-1.5"
-            : "flex items-center gap-2 px-1.5 pt-1.5 pb-1"
+            : "flex items-center gap-2 px-1.5 pt-1.5 pb-3"
         }
       >
         <h2 className="text-foreground flex-1 text-sm font-semibold">People</h2>
-        {canModerate && supportsJoinRequests ? (
-          <CommunityJoinRequests slug={slug} openOnLink={false} />
-        ) : null}
       </div>
 
       {!rail && (

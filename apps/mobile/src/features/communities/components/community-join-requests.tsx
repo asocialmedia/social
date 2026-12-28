@@ -176,11 +176,16 @@ export function CommunityJoinRequests({
         }}
         style={({ pressed }) => [
           styles.trigger,
-          pressed && { backgroundColor: chip.background },
+          {
+            backgroundColor: chip.background,
+            borderColor: chip.border,
+            boxShadow: chip.shadows,
+            opacity: pressed ? 0.75 : 1,
+          },
         ]}
       >
         <Users color={theme.inputText} size={16} />
-        <Text style={[styles.triggerText, { color: theme.inputText }]}>
+        <Text style={[styles.triggerText, { color: theme.dividerText }]}>
           Join requests
         </Text>
         {total ? (
@@ -397,11 +402,12 @@ const styles = StyleSheet.create({
   },
   trigger: {
     alignItems: "center",
-    borderRadius: 12,
+    borderWidth: 1,
+    borderRadius: 22,
     flexDirection: "row",
     gap: 8,
     minHeight: 44,
     paddingHorizontal: 12,
   },
-  triggerText: { fontFamily: "SofiaProMed", fontSize: 13 },
+  triggerText: { fontFamily: "SofiaProMed", fontSize: 12 },
 });
