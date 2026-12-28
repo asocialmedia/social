@@ -344,6 +344,9 @@ export function normalizePost(
     revision: post.cid,
     segments: normalizeSegments(post),
     selfLabels,
+    ...(post.record.aiGenerated || post.record.ai_generated
+      ? { aiGenerated: true }
+      : {}),
     source: "bluesky",
     tags: post.record.tags ?? [],
     text: post.record.text,

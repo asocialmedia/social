@@ -7,7 +7,7 @@ import noMediaImage from "@/assets/images/nomedia.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import {
   AiGeneratedBadge,
-  BlueskyAiBadge,
+  ExternalAiBadge,
 } from "@/features/feed/components/ai-generated-badge";
 import {
   ConcealedImageCover,
@@ -234,7 +234,7 @@ export function ExplorePostCard({
               <AiGeneratedBadge inline media={media} />
             ) : null}
             {!media && post.external ? (
-              <BlueskyAiBadge post={post.external} />
+              <ExternalAiBadge post={post.external} />
             ) : null}
             {post.content ? (
               <BioContent

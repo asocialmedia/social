@@ -1,9 +1,6 @@
 import type { PostData, UserData } from "@asm/db";
 import type { ExternalPost, ExternalAuthor } from "@asm/protocols/contracts";
-import {
-  externalAiDeclaration,
-  externalPostTopics,
-} from "@asm/protocols/contracts";
+import { externalAiBadge, externalPostTopics } from "@asm/protocols/contracts";
 import { worldFeedPost } from "@asm/ui/lib/world-stories";
 import type { WorldEntry } from "@asm/ui/lib/world-stories";
 
@@ -62,7 +59,7 @@ export function worldPostView(
   };
 }
 export function externalPostView(post: ExternalPost): PresentedPost {
-  const aiDeclaration = externalAiDeclaration(post);
+  const aiDeclaration = externalAiBadge(post);
   return {
     ...baseFeedFields(),
     _count: {
@@ -72,9 +69,7 @@ export function externalPostView(post: ExternalPost): PresentedPost {
       vote: post.upstreamCounts?.likes ?? 0,
     },
     attachments: post.media.map((media) => ({
-      ...(aiDeclaration
-        ? { aiGenerated: true, aiGeneratedSource: "bluesky-label" as const }
-        : {}),
+      ...aiDeclaration,
       altText: media.alt,
       hasHls: media.type === "video" && post.source === "bluesky",
       height: media.height ?? null,

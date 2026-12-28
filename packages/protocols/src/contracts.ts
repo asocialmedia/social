@@ -21,6 +21,9 @@ export {
   externalTopicMatch,
   externalRegionalRelevance,
   externalAiDeclaration,
+  externalAiBadge,
+  aiBadgeInfo,
+  type ExternalAiSource,
   parentPreviewAiBadge,
   restoreExternalAiBadges,
   mergeTopicWeights,
@@ -137,6 +140,7 @@ export interface ExternalPost {
   labels: string[];
   labelSources?: { did: string; value: string }[];
   selfLabels?: string[];
+  aiGenerated?: true;
   tags?: string[];
   facets?: { tags: string[]; links: string[]; mentions: string[] };
   media: ExternalMedia[];

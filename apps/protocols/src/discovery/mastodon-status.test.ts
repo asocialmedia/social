@@ -982,3 +982,20 @@ test("shared feed readers keep related Mastodon posts only for the originating i
     )
   ).toBe(false);
 });
+
+test("Mastodon retains explicit AI metadata without exposing hidden post metadata", () => {
+  const row = { ...status, ai_generated: true };
+  expect(normalizeMastodonStatus(row, Date.now())?.aiGenerated).toBe(true);
+  expect(
+    normalizeMastodonStatus({ ...row, ai_generated: "false" }, Date.now())
+      ?.aiGenerated
+  ).toBeUndefined();
+  expect(
+    normalizeMastodonStatus(
+      { ...row, sensitive: true },
+      Date.now(),
+      "mastodon.social",
+      "detail"
+    )?.aiGenerated
+  ).toBeUndefined();
+});

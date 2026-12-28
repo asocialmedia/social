@@ -1,7 +1,4 @@
-import {
-  externalAiDeclaration,
-  externalPostTopics,
-} from "@asm/protocols/contracts";
+import { externalAiBadge, externalPostTopics } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 
 import type { FeedPost } from "./feed-types";
@@ -127,9 +124,7 @@ export function externalCommentCount(
 }
 
 export function externalPostView(post: ExternalPost): FeedPost {
-  // Web's presentation.ts: a Bluesky AI label marks every attachment, with
-  // its source so the badge never implies verified provenance.
-  const aiDeclaration = externalAiDeclaration(post);
+  const aiDeclaration = externalAiBadge(post);
   return {
     _count: {
       bookmarks: 0,
@@ -138,9 +133,7 @@ export function externalPostView(post: ExternalPost): FeedPost {
       vote: post.upstreamCounts?.likes ?? 0,
     },
     attachments: post.media.map((media) => ({
-      ...(aiDeclaration
-        ? { aiGenerated: true, aiGeneratedSource: "bluesky-label" as const }
-        : {}),
+      ...aiDeclaration,
       altText: media.alt,
       hasHls: media.type === "video" && post.source === "bluesky",
       height: media.height,

@@ -312,6 +312,7 @@ export const mastodonPostSchema = z
         })
       )
       .max(4),
+    aiGenerated: z.literal(true).optional(),
     labels: z.array(z.string()).max(0),
     upstreamCounts: z.object({
       likes: counter,
