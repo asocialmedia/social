@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  lemmyActiveCategory,
   lemmyDiscoverySections,
   lemmyPageNumbers,
   lemmyReplyTree,
@@ -106,6 +107,13 @@ test("directory shelves rank independent upstream counts and leave the original 
     activeMonthly: 0,
   };
   const grid = [active, empty, popular, { ...active }];
+  expect(
+    lemmyActiveCategory(grid, [{ key: "gaming", label: "Gaming" }])
+  ).toEqual({
+    key: "gaming",
+    label: "Gaming",
+    count: 30,
+  });
   expect(lemmyDiscoverySections(grid)).toEqual({
     popular: [popular, active],
     active: [active, popular],

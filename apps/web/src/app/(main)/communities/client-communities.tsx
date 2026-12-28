@@ -92,12 +92,13 @@ export default function ClientComm() {
   // same debounce the app's other search surfaces use.
   const debouncedSearch = useDebounce(search.trim(), 300);
   const isSearchPending = search.trim() !== debouncedSearch;
+  const lemmy = useLemmyDirectory(showLemmy);
   const query = useInfiniteCommunitiesQuery({
+    scope: lemmy.scope,
     category,
     q: debouncedSearch,
     enabled: showNative,
   });
-  const lemmy = useLemmyDirectory(showLemmy);
   const directory = showLemmy ? lemmy.communities : [];
   const federated = filterLemmyDirectory(directory, category, debouncedSearch);
   // During cache restoration queries are pending before fetching starts.
@@ -190,6 +191,15 @@ export default function ClientComm() {
     popular: pages[0]?.sidebar?.popular ?? [],
     recentVisits: pages[0]?.sidebar?.recentVisits ?? [],
     topByAura: pages[0]?.sidebar?.topByAura ?? [],
+  };
+
+  const railProps = {
+    auras,
+    directory,
+    onSelectCategory: setCategory,
+    scope: lemmy.scope,
+    sidebar: showNative ? sidebar : undefined,
+    viewer: user?.id,
   };
 
   // Check the current quota again before opening the creation dialog.
@@ -377,8 +387,7 @@ export default function ClientComm() {
                           isActive ? "opacity-70" : "text-muted-foreground/70"
                         )}
                       >
-                        {(loadingLemmy && count === 0) ||
-                        (!showNative && !lemmy.data)
+                        {loadingLemmy || (!showNative && !lemmy.data)
                           ? "—"
                           : formatNumber(count)}
                       </span>
@@ -423,7 +432,10 @@ export default function ClientComm() {
                     <CommunityCreationInfo quota={creationQuota.data} />
                   </>
                 ) : null}
-                <CommunitySourceMenu value={source} onChange={setSource} />
+                <div className="flex items-center gap-2">
+                  <CommunitySourceMenu value={source} onChange={setSource} />
+                  <CommunitiesRightRail {...railProps} compact />
+                </div>
               </div>
             </header>
 
@@ -499,6 +511,17 @@ export default function ClientComm() {
                 ))}
               </div>
             ) : null}
+            {loadingLemmy &&
+            !isSearching &&
+            category === "all" &&
+            !waitingForDirectory ? (
+              <div className="px-4 pt-6 sm:px-6">
+                <output className="text-muted-foreground mb-3 block text-sm">
+                  Loading Lemmy communities…
+                </output>
+                <CommunityLoadMore />
+              </div>
+            ) : null}
             {/* All communities: the browsable, paginated grid. */}
             <div className="px-4 pt-6 pb-2 sm:px-6 sm:pt-8 sm:pb-10">
               <div className="mb-3 flex items-center gap-2.5">
@@ -513,7 +536,7 @@ export default function ClientComm() {
 
               {/* Result count: the filter's total, not the rendered page size. */}
               <div className="mb-3 flex items-center justify-between gap-3">
-                {waitingForDirectory ? (
+                {loadingLemmy ? (
                   <output className="text-muted-foreground text-sm">
                     Loading communities…
                   </output>
@@ -581,13 +604,7 @@ export default function ClientComm() {
         </div>
       </div>
 
-      {showNative ? (
-        <CommunitiesRightRail
-          auras={auras}
-          onSelectCategory={setCategory}
-          sidebar={sidebar}
-        />
-      ) : null}
+      <CommunitiesRightRail {...railProps} />
 
       {/* Same hide signal as the collapsible top bar above, so the dock and
           the top chrome move in lockstep instead of flickering against each

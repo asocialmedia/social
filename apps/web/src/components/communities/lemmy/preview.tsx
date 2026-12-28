@@ -2,15 +2,15 @@
 
 import { lemmyLink } from "@asm/protocols/contracts";
 import type { LemmyPost } from "@asm/protocols/contracts";
+import { useCommunityImage } from "@asm/ui/hooks/use-community-image";
 import Image from "next/image";
-import { useState } from "react";
 
 import { EmbedCard } from "@/components/posts/embeds/embed-card";
 import { lemmyPostImagePath } from "@/components/posts/embeds/embed-utils";
 
 function PostImage({ src, title }: { src: string; title: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
+  const image = useCommunityImage(src);
+  if (image.failed) {
     return null;
   }
   return (
@@ -18,7 +18,7 @@ function PostImage({ src, title }: { src: string; title: string }) {
       alt={title}
       className="bg-muted max-h-[60dvh] w-full rounded-xl object-contain"
       height={500}
-      onError={() => setFailed(true)}
+      onError={image.handleError}
       referrerPolicy="no-referrer"
       src={src}
       unoptimized

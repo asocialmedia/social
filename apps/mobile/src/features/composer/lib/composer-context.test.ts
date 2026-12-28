@@ -151,3 +151,15 @@ test("World shares attach structured story metadata, leave caption text untouche
     url: "https://example.org/launch",
   });
 });
+
+test("Lemmy links preserve the caption, clear old destinations and never duplicate the URL", () => {
+  const url = "https://example.org/post/4";
+  const next = draftWithContext(
+    { ...draft, text: "Worth a read", communityId: "old", hnStory: story },
+    { kind: "lemmy", url }
+  );
+  expect(next.text).toBe(`Worth a read\n${url}`);
+  expect(next.communityId).toBeUndefined();
+  expect(next.hnStory).toBeUndefined();
+  expect(draftWithContext(next, { kind: "lemmy", url })).toEqual(next);
+});

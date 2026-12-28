@@ -18,6 +18,9 @@ mock.module("react-intersection-observer", () => ({
   useInView: () => ({ inView: nearViewport, ref: () => {} }),
 }));
 let viewer = "viewer";
+mock.module("@/lib/auth/session-context", () => ({
+  useSession: () => ({ user: { id: viewer } }),
+}));
 mock.module("@/components/layouts/navigation/mobile/mobile-bottom-nav", () => ({
   default: () => null,
 }));
@@ -647,4 +650,39 @@ test("the directory isolates a failed Lemmy request and filters both sources aft
     "GET /api/protocols/lemmy",
     "GET /api/protocols/lemmy",
   ]);
+});
+
+const cachedDirectoryResponse = () =>
+  Response.json({ communities: [community], partial: false });
+
+test("returning to the directory reuses the correct viewer's data immediately", async () => {
+  mockDirectory(true);
+  await render("directory", cachedDirectoryResponse);
+  await act(() => root?.render(null));
+  await settle();
+  await render("directory", cachedDirectoryResponse);
+  expect(requests).toHaveLength(1);
+  expect(dom.document.body.textContent).toContain("Popular on Lemmy");
+  viewer = "another-viewer";
+  await render("directory", cachedDirectoryResponse);
+  expect(requests).toHaveLength(2);
+});
+
+test("sharing a discussion opens the global composer with the canonical URL without posting", async () => {
+  const { useComposerStore } = await import("@/store/composer-store");
+  await render("post=ref1", () =>
+    Response.json({ community, post, comments: [], partial: false })
+  );
+  await click("Share to feed");
+  expect(useComposerStore.getState()).toMatchObject({
+    lemmyUrl: post.id,
+    isOpen: true,
+    mode: "post",
+    community: null,
+    communityShare: null,
+    replyTo: null,
+  });
+  expect(requests).toEqual(["GET /api/protocols/lemmy?post=ref1"]);
+  useComposerStore.getState().closeComposer();
+  expect(useComposerStore.getState().lemmyUrl).toBeNull();
 });

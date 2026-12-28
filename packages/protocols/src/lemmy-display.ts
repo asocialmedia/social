@@ -161,3 +161,30 @@ export function lemmyTopComments(comments: readonly LemmyComment[]) {
     return { ...comment, body };
   });
 }
+
+// Match ASM's category metric while keeping upstream totals separate.
+// A group federated to both seeds contributes its posts just once.
+export function lemmyActiveCategory(
+  communities: readonly LemmyCommunity[],
+  categories: readonly { key: string; label: string }[]
+) {
+  const totals = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const community of communities) {
+    if (!seen.has(community.id)) {
+      seen.add(community.id);
+      totals.set(
+        community.category,
+        (totals.get(community.category) ?? 0) + community.posts
+      );
+    }
+  }
+  let best: { key: string; label: string; count: number } | null = null;
+  for (const { key, label } of categories) {
+    const count = totals.get(key) ?? 0;
+    if (count > (best?.count ?? 0)) {
+      best = { key, label, count };
+    }
+  }
+  return best;
+}

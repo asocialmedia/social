@@ -41,6 +41,7 @@ import {
   MobileHeader,
 } from "@/features/home/components/mobile-header";
 import { fetchCommunityChatInbox } from "@/features/messages/lib/client";
+import { useProtocolPages } from "@/features/network/state/use-protocol-pages";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
@@ -83,6 +84,7 @@ import { useLemmy } from "../state/use-lemmy";
 import { CommunityCard } from "./community-card";
 import { CommunityCreateDialog } from "./community-create-dialog";
 import { CommunityCreationGate } from "./community-creation-gate";
+import { CommunityDirectoryStats } from "./community-directory-stats";
 import { CommunityRail } from "./community-rail";
 import { CommunitySourceMenu } from "./community-source";
 import { LemmyCommunityCard } from "./lemmy-community-card";
@@ -149,13 +151,41 @@ export function CommunitiesScreen() {
     category,
     deferredSearch
   );
-  const [page, setPage] = useState<CommunityPage | null>(null);
-  const [communities, setCommunities] = useState<CommunityData[]>([]);
-  const [status, setStatus] = useState<"error" | "loading" | "success">(
-    "loading"
+  const viewerId = user?.id;
+  const native = useProtocolPages<CommunityPage, string>(
+    `community-directory:${JSON.stringify([directory.scope, category, deferredSearch])}`,
+    async (cursor) => {
+      const cookie = viewerId ? await authClient.getCookie() : "";
+      const result = await fetchCommunitiesPage(
+        { category, cursor, query: deferredSearch },
+        { apiBase: getApiBaseUrl(), cookie }
+      );
+      return { items: [result], cursor: result.nextCursor };
+    },
+    showNative && !isPending,
+    // Keep the unfiltered page for immediate return, refreshing membership
+    // and visit history in the background. Discard search terms on unmount.
+    { staleMs: 0, retainMs: deferredSearch ? 0 : 300_000 }
   );
+  const [firstPage] = native.items;
+  const handleEndReached = native.fetchNext;
+  const page = firstPage
+    ? {
+        ...firstPage,
+        auras: Object.fromEntries(
+          native.items.flatMap((item) => Object.entries(item.auras))
+        ),
+        nextCursor: native.items.at(-1)?.nextCursor ?? null,
+      }
+    : null;
+  const communities = [
+    ...new Map(
+      native.items.flatMap((item) =>
+        item.communities.map((value) => [value.id, value] as const)
+      )
+    ).values(),
+  ];
   const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [dockHeight, setDockHeight] = useState(56);
   const [guestBarHeight, setGuestBarHeight] = useState(72);
   const showGuestBar = !isPending && !user;
@@ -176,7 +206,6 @@ export function CommunitiesScreen() {
     value: CommunityCreationQuota | null;
   } | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
-  const viewerId = user?.id;
   const quota = quotaResult?.userId === viewerId ? quotaResult?.value : null;
   // Unread community-chat activity for the joined rail, from the same inbox
   // web's rails read. Best effort: the rail renders without it on failure.
@@ -236,115 +265,23 @@ export function CommunitiesScreen() {
     };
   }, [viewerId]);
 
-  const load = useCallback(
-    async (cursor: string | null, append: boolean) => {
-      const cookie = await authClient.getCookie();
-      const result = await fetchCommunitiesPage(
-        { category, cursor, query: deferredSearch },
-        { apiBase: getApiBaseUrl(), cookie }
-      );
-      setPage((previous) =>
-        append && previous
-          ? {
-              ...result,
-              auras: { ...previous.auras, ...result.auras },
-              sections: previous.sections,
-            }
-          : result
-      );
-      setCommunities((current) =>
-        append
-          ? [
-              ...current,
-              ...result.communities.filter(
-                (community) => !current.some((item) => item.id === community.id)
-              ),
-            ]
-          : result.communities
-      );
-      setStatus("success");
-    },
-    [category, deferredSearch]
-  );
-
-  useEffect(() => {
-    if (!showNative) {
-      return;
-    }
-    let active = true;
-    void (async () => {
-      const cookie = viewerId ? await authClient.getCookie() : "";
-      if (!active) {
-        return;
-      }
-      setStatus("loading");
-      setCommunities([]);
-      try {
-        const result = await fetchCommunitiesPage(
-          { category, cursor: null, query: deferredSearch },
-          { apiBase: getApiBaseUrl(), cookie }
-        );
-        if (active) {
-          setPage(result);
-          setCommunities(result.communities);
-          setStatus("success");
-        }
-      } catch {
-        if (active) {
-          setStatus("error");
-        }
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [category, deferredSearch, viewerId, showNative]);
-
-  useReconnect(() => {
-    void directory.refetch();
-    return showNative ? load(null, false) : Promise.resolve();
-  });
+  const refreshAll = async () => {
+    await Promise.all([directory.refetch(), native.refresh()]);
+  };
+  useReconnect(refreshAll);
   const refresh = async () => {
     setRefreshing(true);
-    const refreshLemmy = directory.refetch();
-    try {
-      await (showNative ? load(null, false) : refreshLemmy);
-    } catch {
-      setStatus("error");
-      setRefreshing(false);
-      return;
-    }
-    setRefreshing(false);
+    await refreshAll().finally(() => setRefreshing(false));
   };
 
-  // The same 3D pull loader the feed uses, not the stock RefreshControl, so a
-  // refresh here reads identically to a refresh there.
   const pull = usePullToRefresh({
-    failed: showNative ? status === "error" : Boolean(directory.error),
+    failed: Boolean(
+      (showNative && native.error) || (showLemmy && directory.error)
+    ),
     onRefresh: refresh,
     refreshing,
     updatedMessage: "Communities updated",
   });
-
-  const loadMore = async () => {
-    if (
-      !showNative ||
-      status === "loading" ||
-      loadingMore ||
-      !page?.nextCursor
-    ) {
-      return;
-    }
-    setLoadingMore(true);
-    try {
-      await load(page.nextCursor, true);
-    } catch {
-      setStatus("error");
-      setLoadingMore(false);
-      return;
-    }
-    setLoadingMore(false);
-  };
 
   const openCommunity = useCallback(
     (community: CommunityData) =>
@@ -378,7 +315,7 @@ export function CommunitiesScreen() {
   const rows = withUnreadChatSlugs(
     communityDiscoveryRows({
       communities,
-      page: status === "error" ? null : page,
+      page,
       showRails,
       source,
       federated: matches,
@@ -398,7 +335,8 @@ export function CommunitiesScreen() {
     28;
   const counts = page?.counts ?? {};
   const loading =
-    (showNative && status === "loading") || (showLemmy && directory.loading);
+    (showNative && !page && (isPending || native.loading)) ||
+    (showLemmy && !federated && directory.loading);
   const lemmyFailed = showLemmy && (directory.error || directory.data === null);
 
   const categoryBar = (
@@ -478,7 +416,7 @@ export function CommunitiesScreen() {
       return (
         <CommunityEmptyState
           activeLabel={activeLabel}
-          failed={status === "error"}
+          failed={Boolean(native.error)}
           onRetry={() => {
             void refresh();
           }}
@@ -537,7 +475,7 @@ export function CommunitiesScreen() {
           </>
         )}
       </View>
-      <View className="flex-row items-center justify-end gap-3">
+      <View className="flex-row flex-wrap items-center justify-end gap-3">
         {showNative &&
           (quota && !quota.canCreate ? (
             <IconButton3D
@@ -571,6 +509,14 @@ export function CommunitiesScreen() {
             </Pressable>
           ))}
         <CommunitySourceMenu source={source} onChange={setSource} />
+        <CommunityDirectoryStats
+          viewer={viewerId}
+          scope={directory.scope}
+          directory={showLemmy ? (federated?.communities ?? []) : []}
+          showNative={showNative}
+          sidebar={showNative ? page?.sidebar : undefined}
+          onCategory={setCategory}
+        />
       </View>
     </View>
   );
@@ -628,10 +574,8 @@ export function CommunitiesScreen() {
       </View>
       <View style={styles.browseCountRow}>
         <Text style={[styles.countStrong, { color: theme.inputText }]}>
-          {showNative && status === "success"
-            ? `${number(page?.total ?? 0)} ASM`
-            : ""}
-          {showNative && status === "success" && federated ? " · " : ""}
+          {showNative && page ? `${number(page?.total ?? 0)} ASM` : ""}
+          {showNative && page && federated ? " · " : ""}
           {federated ? `${number(matches.length)} Lemmy` : ""}
         </Text>
         {loading || search.trim() !== deferredSearch ? (
@@ -640,7 +584,7 @@ export function CommunitiesScreen() {
           </Text>
         ) : null}
       </View>
-      {showNative && status === "error" && matches.length > 0 ? (
+      {showNative && Boolean(native.error) && matches.length > 0 ? (
         <View className="mb-4 flex-row items-center gap-3 px-8">
           <Text
             className="font-sofiaProSoft flex-1 text-sm"
@@ -807,7 +751,7 @@ export function CommunitiesScreen() {
                   showsHorizontalScrollIndicator={false}
                   {...LIST_VIRTUALIZATION_PROPS}
                   ListFooterComponent={
-                    showNative && loadingMore ? (
+                    showNative && native.loadingMore ? (
                       <CommunityLoadingState />
                     ) : undefined
                   }
@@ -830,7 +774,7 @@ export function CommunitiesScreen() {
                   keyExtractor={(row) => row.key}
                   stickyHeaderIndices={[COMMUNITY_SEARCH_ROW_INDEX]}
                   removeClippedSubviews={false}
-                  onEndReached={loadMore}
+                  onEndReached={handleEndReached}
                   onEndReachedThreshold={0.6}
                   onScroll={Animated.event(
                     [{ nativeEvent: { contentOffset: { y: scrollY } } }],
@@ -878,6 +822,7 @@ export function CommunitiesScreen() {
           onClose={closeCreate}
           onCreated={(slug) => {
             setCreateOpen(false);
+            void native.refresh();
             router.push({ params: { slug }, pathname: "/a/[slug]" });
           }}
         />

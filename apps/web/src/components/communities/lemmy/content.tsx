@@ -1,10 +1,10 @@
 "use client";
 
-import { lemmyMarkdown, lemmyPath } from "@asm/protocols/contracts";
+import { lemmyLink, lemmyMarkdown, lemmyPath } from "@asm/protocols/contracts";
 import type { LemmyDiscussion, LemmyPost } from "@asm/protocols/contracts";
 import { Button } from "@asm/ui/shadui/button";
 import { Card } from "@asm/ui/shadui/card";
-import { ArrowUpRight, MessageSquare, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, MessageSquare, Share2, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -14,8 +14,10 @@ import {
   FeedPostSurface,
 } from "@/components/home/feedview/feed-post-surface";
 import UserAvatar from "@/components/layouts/user/user-avatar";
+import { useSession } from "@/lib/auth/session-context";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { cn, formatNumber, formatRelativeDate } from "@/lib/utils";
+import { useComposerStore } from "@/store/composer-store";
 
 import { LemmyCommentPeek } from "./comment-peek";
 import { CommunityNotice } from "./community";
@@ -107,6 +109,10 @@ export function LemmyPostCard({
   detail?: boolean;
 }) {
   const href = lemmyPath("post", post.ref);
+  const { user } = useSession();
+  const original =
+    user && !post.nsfw && !matureCommunity ? lemmyLink(post.id) : null;
+  const share = useComposerStore((state) => state.shareLemmy);
   return (
     <article className="animate-in fade-in [animation-duration:300ms] motion-reduce:animate-none">
       <FeedPostSurface
@@ -155,6 +161,16 @@ export function LemmyPostCard({
                   {post.comments === 1 ? "comment" : "comments"}
                 </Link>
               )}
+              {original ? (
+                <button
+                  type="button"
+                  className={FEED_POST_ACTION}
+                  onClick={() => share(original)}
+                >
+                  <Share2 aria-hidden className="size-4" />
+                  Share to feed
+                </button>
+              ) : null}
               <SourceLink href={post.id} />
             </div>
             {!detail && post.comments > 0 && (
@@ -176,7 +192,11 @@ export function LemmyThread({
 }) {
   return (
     <>
-      <LemmyPostCard detail post={discussion.post} />
+      <LemmyPostCard
+        detail
+        post={discussion.post}
+        matureCommunity={discussion.community.nsfw}
+      />
       <section className="border-border/60 border-t px-4 py-4">
         <h2 className="mb-2 text-lg font-bold">Discussion on Lemmy</h2>
         {discussion.partial ? (

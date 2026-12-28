@@ -10,6 +10,8 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { useSessionContext } from "@/features/auth/state/session";
+import { useComposerStore } from "@/features/composer/state/composer-store";
 import { EddieRowLayout } from "@/features/eddies/components/eddie-row-layout";
 import { COMMENT_AVATAR_SIZE } from "@/features/eddies/lib/eddie-rail";
 import { postCardStyles as styles } from "@/features/feed/components/post-card";
@@ -177,6 +179,7 @@ export function LemmyPostCard({
   const { theme } = useAppTheme();
   const router = useRouter();
   const original = lemmyLink(post.id);
+  const { user } = useSessionContext();
   const explicit = post.nsfw || matureCommunity;
   const muted = { color: theme.dividerText };
   const identity = (
@@ -293,6 +296,25 @@ export function LemmyPostCard({
             {counts}
           </Pressable>
         )}
+        {user && original && !explicit ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Share to feed"
+            className="self-start py-2"
+            onPress={() =>
+              useComposerStore
+                .getState()
+                .openWithContext({ kind: "lemmy", url: original })
+            }
+          >
+            <Text
+              className="font-sofiaProSoftMed text-sm"
+              style={{ color: theme.inputText }}
+            >
+              Share to feed
+            </Text>
+          </Pressable>
+        ) : null}
         {!detail && preview && post.comments > 0 ? (
           <CommentPreviews
             key={`${preview.viewer.scope}:${post.id}`}

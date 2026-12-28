@@ -1,13 +1,32 @@
 "use client";
 
 import type { CommunityData } from "@asm/db";
+import { COMMUNITY_DISCOVERY_CATEGORIES } from "@asm/db/communities";
+import {
+  lemmyActiveCategory,
+  lemmyPath,
+  lemmyDiscoverySections,
+} from "@asm/protocols/contracts";
+import type { LemmyCommunity } from "@asm/protocols/contracts";
+import {
+  useCommunityHistory,
+  visibleCommunityHistory,
+} from "@asm/ui/lib/community-history";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger,
+} from "@asm/ui/shadui/sheet";
 import { formatDistanceToNow } from "date-fns";
-import { Clock, Flame, TrendingUp, Users } from "lucide-react";
+import { Clock, Flame, PanelRight, TrendingUp, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import type React from "react";
 
 import CommunityAvatar from "@/components/communities/card/community-avatar";
+import { lemmyImage } from "@/components/communities/lemmy/community";
 import SearchField from "@/components/layouts/navigation/search-field";
 import type { CommunitySidebarPayload } from "@/lib/communities/client";
 import { formatNumber } from "@/lib/utils";
@@ -15,7 +34,11 @@ import { formatNumber } from "@/lib/utils";
 interface CommunitiesRightRailProps {
   auras: Record<string, number>;
   onSelectCategory: (key: string) => void;
-  sidebar: CommunitySidebarPayload;
+  sidebar?: CommunitySidebarPayload;
+  directory: LemmyCommunity[];
+  scope: string;
+  viewer?: string;
+  compact?: boolean;
 }
 
 // Module-scope fallback so the default prop keeps a stable identity.
@@ -52,27 +75,33 @@ function CommunityRow({
   community,
   trailing,
 }: {
-  community: CommunityData;
+  community: CommunityData | LemmyCommunity;
   trailing: React.ReactNode;
 }) {
+  const remote = "handle" in community;
+  const icon = remote && !community.nsfw ? lemmyImage(community.icon) : null;
+  const name = remote ? community.title : community.name;
   return (
     <Link
       className="sidebar-row-hover flex items-center gap-2.5 rounded-xl px-2 py-1.5"
-      href={`/a/${community.slug}`}
+      prefetch={false}
+      href={
+        remote ? lemmyPath("community", community.ref) : `/a/${community.slug}`
+      }
     >
       <CommunityAvatar
-        accentColor={community.accentColor}
-        avatarUrl={community.avatarUrl}
+        accentColor={remote ? "ember" : community.accentColor}
+        avatarUrl={remote ? icon : community.avatarUrl}
         className="size-8"
-        name={community.name}
-        slug={community.slug}
+        name={name}
+        slug={remote ? community.id : community.slug}
       />
       <span className="min-w-0 flex-1">
         <span className="text-foreground block truncate text-sm font-medium">
-          {community.name}
+          {name}
         </span>
         <span className="text-muted-foreground block truncate text-xs">
-          a/{community.slug}
+          {remote ? community.handle : `a/${community.slug}`}
         </span>
       </span>
       {trailing}
@@ -142,28 +171,57 @@ function RowMetric({
 export default function CommunitiesRightRail({
   auras,
   onSelectCategory,
-  sidebar = EMPTY_SIDEBAR,
+  sidebar,
+  directory,
+  viewer,
+  scope,
+  compact = false,
 }: CommunitiesRightRailProps) {
-  const { activeCategory, popular, recentVisits, topByAura } = sidebar;
-  return (
-    <aside className="hide-native-scrollbar bg-background border-border/60 sticky top-0 z-30 hidden h-screen w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l px-3 pt-3 pb-6 xl:flex [&>*]:shrink-0">
-      <SearchField />
-
+  const [open, setOpen] = useState(false);
+  const history = useCommunityHistory(viewer);
+  const recent = visibleCommunityHistory(
+    history,
+    directory,
+    scope,
+    Boolean(sidebar)
+  );
+  const { activeCategory, popular, recentVisits, topByAura } =
+    sidebar ?? EMPTY_SIDEBAR;
+  const remotePopular = lemmyDiscoverySections(directory).popular.slice(0, 3);
+  const visits = [...recentVisits, ...recent.communities]
+    .toSorted(
+      (a, b) =>
+        new Date(b.visitedAt).getTime() - new Date(a.visitedAt).getTime()
+    )
+    .slice(0, 6);
+  const categories = [
+    { source: "ASM", category: activeCategory },
+    {
+      source: "Lemmy",
+      category: lemmyActiveCategory(directory, COMMUNITY_DISCOVERY_CATEGORIES),
+    },
+  ];
+  const cards = (
+    <>
       <CommunityListCard
-        count={popular.length}
+        count={popular.length + remotePopular.length}
         fillable
         icon={Users}
         title="Popular communities"
       >
-        {popular.map((community) => (
+        {[...popular, ...remotePopular].map((community) => (
           <li key={community.id}>
             <CommunityRow
               community={community}
               trailing={
                 <RowMetric
                   icon={Users}
-                  label="members"
-                  value={formatNumber(community._count.members)}
+                  label={"subscribers" in community ? "subscribers" : "members"}
+                  value={formatNumber(
+                    "subscribers" in community
+                      ? community.subscribers
+                      : community._count.members
+                  )}
                 />
               }
             />
@@ -197,7 +255,7 @@ export default function CommunitiesRightRail({
 
       {/* Most active category: a filter shortcut, so it routes back into the
           grid rather than to a community. */}
-      {activeCategory ? (
+      {categories.some((row) => row.category) ? (
         <div className="sidebar-subcard rounded-2xl p-2">
           <div className="flex items-center gap-2 px-2 pt-1 pb-2">
             <PanelIcon icon={TrendingUp} />
@@ -205,37 +263,49 @@ export default function CommunitiesRightRail({
               Most active category
             </h2>
           </div>
-          <button
-            className="sidebar-row-hover flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left"
-            onClick={() => onSelectCategory(activeCategory.key)}
-            type="button"
-          >
-            <span className="bg-primary/10 flex size-8 shrink-0 items-center justify-center rounded-xl">
-              <TrendingUp
-                aria-hidden="true"
-                className="text-primary size-4"
-                fill="none"
-              />
-            </span>
-            <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
-              {activeCategory.label}
-            </span>
-            <RowMetric
-              label="posts"
-              value={formatNumber(activeCategory.count)}
-            />
-          </button>
+          {categories.map(
+            ({ category, source }) =>
+              category && (
+                <button
+                  key={source}
+                  className="sidebar-row-hover flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left"
+                  onClick={() => {
+                    setOpen(false);
+                    onSelectCategory(category.key);
+                  }}
+                  type="button"
+                >
+                  <span className="bg-primary/10 flex size-8 shrink-0 items-center justify-center rounded-xl">
+                    <TrendingUp
+                      aria-hidden="true"
+                      className="text-primary size-4"
+                      fill="none"
+                    />
+                  </span>
+                  <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
+                    {category.label}
+                    <span className="text-muted-foreground block text-xs">
+                      {source}
+                    </span>
+                  </span>
+                  <RowMetric
+                    label="posts"
+                    value={formatNumber(category.count)}
+                  />
+                </button>
+              )
+          )}
         </div>
       ) : null}
 
       {/* The viewer's own trail, each row stamped with how long ago. Absent for
           guests and first-time visitors. */}
       <CommunityListCard
-        count={recentVisits.length}
+        count={visits.length}
         icon={Clock}
         title="Recently visited"
       >
-        {recentVisits.map((visit) => (
+        {visits.map((visit) => (
           <li key={visit.community.id}>
             <CommunityRow
               community={visit.community}
@@ -250,6 +320,60 @@ export default function CommunitiesRightRail({
           </li>
         ))}
       </CommunityListCard>
+      <CommunityListCard
+        count={recent.posts.length}
+        icon={Clock}
+        title="Recently viewed posts"
+      >
+        {recent.posts.map(({ id, title, label, target }) => (
+          <li key={id}>
+            <Link
+              className="sidebar-row-hover block min-w-0 rounded-xl px-2 py-1.5"
+              href={
+                target.source === "ASM"
+                  ? `/a/${target.slug}/posts/${id}`
+                  : lemmyPath("post", target.ref)
+              }
+              prefetch={false}
+            >
+              <span className="text-foreground line-clamp-2 text-sm font-medium wrap-anywhere">
+                {title}
+              </span>
+              <span className="text-muted-foreground block truncate text-xs">
+                {label}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </CommunityListCard>
+    </>
+  );
+  if (compact) {
+    return (
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>
+          <button
+            type="button"
+            aria-label="Community stats and history"
+            className="icon-btn-3d flex size-9 items-center justify-center xl:hidden"
+          >
+            <PanelRight className="size-4" aria-hidden />
+          </button>
+        </SheetTrigger>
+        <SheetContent
+          side="right"
+          className="flex w-[min(92vw,22rem)] flex-col gap-3 overflow-y-auto"
+        >
+          <SheetTitle>Community stats and history</SheetTitle>
+          {cards}
+        </SheetContent>
+      </Sheet>
+    );
+  }
+  return (
+    <aside className="hide-native-scrollbar bg-background border-border/60 sticky top-0 z-30 hidden h-screen w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l px-3 pt-3 pb-6 xl:flex [&>*]:shrink-0">
+      <SearchField />
+      {cards}
     </aside>
   );
 }

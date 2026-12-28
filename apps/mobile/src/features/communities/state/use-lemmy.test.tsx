@@ -303,3 +303,29 @@ test("visible readers revalidate on return, foreground, reconnect and pull, clea
   }
   expect(appListeners.size).toBe(0);
 });
+
+test("a directory remount reuses the viewer's cards without a second read", async () => {
+  const original = network.viewer;
+  network.viewer = "return-visitor";
+  const request = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(() => Promise.resolve(replies()), {
+      preconnect: fetch.preconnect,
+    })
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() => root.render(<Probe />));
+    await act(() => root.render(null));
+    await act(() => root.render(<Probe />));
+    expect(host.textContent).toContain("Public");
+    expect(request).toHaveBeenCalledTimes(1);
+    network.viewer = "another-reader";
+    await act(() => root.render(<Probe />));
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    request.mockRestore();
+    await act(() => root.unmount());
+    network.viewer = original;
+  }
+});

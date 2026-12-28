@@ -240,6 +240,11 @@ test("private directory, signed navigation, partial discussion and withdrawal th
   const { key } = mediaSafetyInput([reference], "");
   try {
     await cacheRedis.set(key, "safe", "EX", 60);
+    const burst = await Promise.all(
+      Array.from({ length: 24 }, () => loadImage(new Request(icon)))
+    );
+    expect(burst.every((entry) => entry.status === 200)).toBe(true);
+    expect(download).toHaveBeenCalledTimes(1);
     const safe = await loadImage(new Request(icon));
     expect(safe.headers.get("content-type")).toBe("image/jpeg");
     expect(safe.headers.get("cache-control")).toBe("private, no-store");
@@ -248,6 +253,9 @@ test("private directory, signed navigation, partial discussion and withdrawal th
     await cacheRedis.set(key, "explicit", "EX", 60);
     const unsafe = await loadImage(new Request(icon));
     expect(unsafe.status).toBe(404);
+    await cacheRedis.set(key, "uncertain", "EX", 60);
+    const uncertain = await loadImage(new Request(icon));
+    expect(uncertain.status).toBe(404);
     await cacheRedis.set(key, "safe", "EX", 60);
     community.nsfw = true;
     expect(await payload("")).toMatchObject({ communities: [] });

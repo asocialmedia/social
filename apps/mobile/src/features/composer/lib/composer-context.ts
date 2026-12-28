@@ -9,6 +9,7 @@ import type {
 export type ComposerContext =
   | { kind: "global" | "reply" }
   | { kind: "world"; story: WorldStory }
+  | { kind: "lemmy"; url: string }
   | { kind: "hn"; story: HnShareDraft }
   | { kind: "community"; community: { id: string; slug: string } }
   | { kind: "share"; source: NonNullable<ComposerDraft["communityShare"]> };
@@ -49,6 +50,15 @@ export function draftWithContext(
     worldStory: undefined,
   };
   switch (context.kind) {
+    case "lemmy": {
+      const text = cleared.text.trimEnd();
+      return {
+        ...cleared,
+        text: text.includes(context.url)
+          ? text
+          : [text, context.url].filter(Boolean).join("\n"),
+      };
+    }
     case "world": {
       return {
         ...cleared,

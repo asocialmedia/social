@@ -169,8 +169,13 @@ mock.module("expo-image", () => ({
 }));
 mock.module("@/theme", () => ({ useAppTheme: () => ({ theme: {} }) }));
 mock.module("@/features/auth/lib/auth-client", () => ({ authClient: {} }));
+let signedIn = false;
+const openWithContext = mock();
+mock.module("@/features/composer/state/composer-store", () => ({
+  useComposerStore: { getState: () => ({ openWithContext }) },
+}));
 mock.module("@/features/auth/state/session", () => ({
-  useSessionContext: () => ({ user: null }),
+  useSessionContext: () => ({ user: signedIn ? { id: "viewer" } : null }),
 }));
 mock.module("@/lib/network/api-env", () => ({
   getApiBaseUrl: () => "https://asm.test",
@@ -587,4 +592,22 @@ test("only eligible visible feed rows request two top-level text previews, with 
   expect(renderToStaticMarkup(previewCard())).not.toMatch(
     /Retry|error|First/iu
   );
+});
+
+test("Lemmy shares open a global draft only for signed-in readers of public posts", () => {
+  expect(renderToStaticMarkup(previewCard())).not.toContain("Share to feed");
+  signedIn = true;
+  try {
+    expect(renderToStaticMarkup(previewCard({ mature: true }))).not.toContain(
+      "Share to feed"
+    );
+    expect(renderToStaticMarkup(previewCard())).toContain("Share to feed");
+    controls.get("Share to feed")?.();
+    expect(openWithContext).toHaveBeenCalledWith({
+      kind: "lemmy",
+      url: previewPost.id,
+    });
+  } finally {
+    signedIn = false;
+  }
 });

@@ -1,7 +1,7 @@
 "use client";
 
+import { useCommunityImage } from "@asm/ui/hooks/use-community-image";
 import { worldImagePath } from "@asm/ui/lib/world-stories";
-import { useState } from "react";
 
 import { platformFromUrl } from "./link-badge";
 
@@ -107,9 +107,6 @@ export function EmbedSiteBadge({
 }
 
 export function useEmbedImageError(imageUrl: string | null | undefined) {
-  const [failed, setFailed] = useState(false);
-  return {
-    failed: failed || !imageUrl,
-    handleError: () => setFailed(true),
-  };
+  const image = useCommunityImage(imageUrl);
+  return { ...image, failed: image.failed || !imageUrl };
 }

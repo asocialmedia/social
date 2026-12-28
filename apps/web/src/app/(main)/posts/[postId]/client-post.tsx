@@ -1,6 +1,7 @@
 "use client";
 
 import type { UserData } from "@asm/db";
+import { recordNativeCommunityPost } from "@asm/ui/lib/community-history";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
@@ -223,6 +224,12 @@ const ClientPost: React.FC<ClientPostProps> = ({
     }, 250);
     return () => window.clearInterval(interval);
   }, [searchParams]);
+
+  useEffect(() => {
+    if (user?.id && initialPost.community) {
+      recordNativeCommunityPost(user.id, initialPost);
+    }
+  }, [user?.id, initialPost]);
 
   // Record the visit so the recents card surfaces recently viewed posts, and
   // refresh it right away so the list updates without a manual reload. Guests

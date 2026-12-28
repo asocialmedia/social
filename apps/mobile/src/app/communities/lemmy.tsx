@@ -4,8 +4,9 @@ import type {
   LemmySort,
   LemmyReplyNode,
 } from "@asm/protocols/contracts";
+import { recordLemmyVisit } from "@asm/ui/lib/community-history";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -122,6 +123,11 @@ function LemmyReader({
   );
   const data = result.data && "community" in result.data ? result.data : null;
   const thread = data && "post" in data ? data : undefined;
+  useEffect(() => {
+    if (user && data) {
+      recordLemmyVisit(user.id, viewer.scope, data.community, thread?.post);
+    }
+  }, [user, viewer.scope, data, thread]);
   const replies = thread ? lemmyReplyTree(thread.comments) : [];
   const sidebar = useLemmySidebar();
   const paddingBottom = bottomDockPadding({

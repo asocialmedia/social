@@ -64,7 +64,9 @@ export function useScopedLemmy(
         throw error;
       }
     },
-    enabled && !isPending
+    enabled && !isPending,
+    30_000,
+    request.kind === "directory" ? 300_000 : 0
   );
   return {
     ...result,

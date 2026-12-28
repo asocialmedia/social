@@ -710,7 +710,7 @@ draw(
       "filter",
       "blue",
       "Image proxy",
-      "Check target, DNS and image size",
+      "Queue reads and recheck the target",
     ],
     [
       934,
@@ -748,7 +748,7 @@ draw(
     [
       "green",
       "Source isolation",
-      "The native request runs separately. No federated membership, Aura, voting or publishing is enabled.",
+      "The directory is viewer scoped. Sharing opens the ASM composer with a public link. Lemmy stays read-only.",
     ],
     [
       "blue",

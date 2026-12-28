@@ -14,12 +14,15 @@ export function useProtocolPages<T, Cursor>(
     signal: AbortSignal,
     previous: readonly ProtocolPage<T, Cursor>[]
   ) => Promise<ProtocolPage<T, Cursor>>,
-  enabled = true
+  enabled = true,
+  cache?: { staleMs: number; retainMs: number }
 ) {
   const first = useProtocolResource(
     key,
     (signal) => read(null, signal, []),
-    enabled
+    enabled,
+    cache?.staleMs,
+    cache?.retainMs
   );
   const [extra, setExtra] = useState<{
     key: string;

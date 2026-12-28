@@ -51,6 +51,8 @@ export interface ComposerReplyTarget {
 }
 
 interface ComposerState {
+  lemmyUrl: string | null;
+  shareLemmy: (url: string) => void;
   worldStory: WorldStory | null;
   clearWorldStory: () => void;
   shareStory: (worldStory: WorldStory) => void;
@@ -73,6 +75,17 @@ interface ComposerState {
 }
 
 export const useComposerStore = create<ComposerState>()((set) => ({
+  lemmyUrl: null,
+  shareLemmy: (lemmyUrl) =>
+    set({
+      lemmyUrl,
+      community: null,
+      communityShare: null,
+      replyTo: null,
+      worldStory: null,
+      isOpen: true,
+      mode: "post",
+    }),
   worldStory: null,
   clearWorldStory: () => set({ worldStory: null }),
   shareStory: (worldStory) =>
@@ -92,6 +105,7 @@ export const useComposerStore = create<ComposerState>()((set) => ({
       community: null,
       communityShare: null,
       isOpen: false,
+      lemmyUrl: null,
       worldStory: null,
       replyTo: null,
     }),

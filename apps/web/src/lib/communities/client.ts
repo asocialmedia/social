@@ -6,11 +6,7 @@ import type {
   CommunitySections,
   CommunityStats,
 } from "@asm/db";
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useQuery,
-} from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { communityCreationQuota } from "@/communities/actions";
 import kyInstance from "@/lib/ky";
@@ -98,18 +94,21 @@ export interface CommunityMembersResponse {
 export function useInfiniteCommunitiesQuery({
   category,
   enabled = true,
+  scope,
   q,
 }: {
   category?: string;
   enabled?: boolean;
+  scope: string;
   q?: string;
-} = {}) {
+}) {
   const search = q?.trim() ?? "";
   return useInfiniteQuery({
     enabled,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     initialPageParam: null as string | null,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === scope ? previous : undefined,
     queryFn: ({ pageParam }: { pageParam: string | null }) =>
       kyInstance
         .get("/api/communities", {
@@ -121,7 +120,7 @@ export function useInfiniteCommunitiesQuery({
           },
         })
         .json<CommunityListResponse>(),
-    queryKey: ["communities", category ?? "all", search],
+    queryKey: ["communities", scope, category ?? "all", search],
     staleTime: 30_000,
   });
 }

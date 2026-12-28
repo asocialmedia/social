@@ -1,4 +1,5 @@
 import { lemmyMarkdown } from "@asm/protocols/contracts";
+import { useCommunityImage } from "@asm/ui/hooks/use-community-image";
 import { Image } from "expo-image";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
@@ -31,7 +32,7 @@ export function LemmyImage({
   label?: string;
   contain?: boolean;
 }) {
-  const [failed, setFailed] = useState<string | null>(null);
+  const image = useCommunityImage(path);
   const { user, isPending } = useSessionContext();
   const viewer = user?.id;
   const [session, setSession] = useState<{ viewer: string; cookie: string }>();
@@ -61,7 +62,7 @@ export function LemmyImage({
     !source ||
     isPending ||
     ((viewer || explicit) && !cookie) ||
-    failed === path
+    image.failed
   ) {
     return null;
   }
@@ -70,7 +71,7 @@ export function LemmyImage({
       accessibilityLabel={label}
       cachePolicy="none"
       contentFit={contain ? "contain" : "cover"}
-      onError={() => setFailed(path)}
+      onError={image.handleError}
       recyclingKey={source.uri}
       source={source}
       style={style}

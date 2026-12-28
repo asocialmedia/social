@@ -1,7 +1,7 @@
 "use client";
 
+import { useCommunityImage } from "@asm/ui/hooks/use-community-image";
 import Image from "next/image";
-import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 import { getDefaultAvatar } from "@/lib/utils/image-url";
@@ -25,9 +25,28 @@ export default function CommunityAvatar({
   size = 48,
   slug,
 }: CommunityAvatarProps) {
-  const [hasError, setHasError] = useState(false);
+  const avatar = useCommunityImage(avatarUrl);
   const hasAvatar =
-    !hasError && typeof avatarUrl === "string" && avatarUrl.trim().length > 0;
+    !avatar.failed &&
+    typeof avatarUrl === "string" &&
+    avatarUrl.trim().length > 0;
+  if (
+    !hasAvatar &&
+    (avatarUrl?.startsWith("/api/media/lemmy?") || slug.startsWith("https://"))
+  ) {
+    return (
+      <span
+        className={cn(
+          "bg-muted text-foreground inline-flex aspect-square shrink-0 items-center justify-center rounded-xl font-bold",
+          className
+        )}
+        style={{ width: className ? undefined : size }}
+      >
+        <span aria-hidden>{[...name.trim()][0]?.toUpperCase() || "!"}</span>
+        <span className="sr-only">{name} community</span>
+      </span>
+    );
+  }
   const resolvedSrc = hasAvatar ? avatarUrl : getDefaultAvatar(slug);
   const isProxy = resolvedSrc.startsWith("/api/");
 
@@ -41,7 +60,7 @@ export default function CommunityAvatar({
         className
       )}
       height={size}
-      onError={() => setHasError(true)}
+      onError={hasAvatar ? avatar.handleError : undefined}
       priority={priority}
       sizes="96px"
       src={resolvedSrc}

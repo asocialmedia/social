@@ -1,9 +1,9 @@
 "use client";
 
+import { useCommunityImage } from "@asm/ui/hooks/use-community-image";
 import { motion } from "motion/react";
 import type { MotionStyle } from "motion/react";
 import Image from "next/image";
-import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { communityAccentStyle } from "@/lib/communities/accent";
@@ -52,7 +52,7 @@ export function CommunityHero({
   details,
   actions,
 }: CommunityHeroProps) {
-  const [bannerFailed, setBannerFailed] = useState(false);
+  const banner = useCommunityImage(bannerUrl);
 
   return (
     <header className="relative" style={communityAccentStyle(accentColor)}>
@@ -62,12 +62,12 @@ export function CommunityHero({
           fullHeight ? "h-36 sm:h-48" : "h-24 sm:h-32"
         )}
       >
-        {bannerUrl && !bannerFailed ? (
+        {bannerUrl && !banner.failed ? (
           <Image
             alt={`${name} banner`}
             className="object-cover"
             fill
-            onError={() => setBannerFailed(true)}
+            onError={banner.handleError}
             sizes="(max-width: 768px) 100vw, 1024px"
             src={bannerUrl}
             unoptimized
