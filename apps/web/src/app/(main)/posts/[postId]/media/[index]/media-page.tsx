@@ -1,12 +1,13 @@
 "use client";
 
-import type { PostData } from "@asm/db";
+import { externalProfilePath } from "@asm/protocols/discovery";
 import { useRouter } from "next/navigation";
 import { useCallback, useRef } from "react";
 
 import MediaViewer from "@/components/home/feedview/media-viewer";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
-import { getPostMediaPath, getPostPath } from "@/lib/seo/seo";
+import { getPostMediaPath, getPostPath } from "@/lib/posts/post-url";
+import type { PresentedPost } from "@/lib/posts/presentation";
 import { profilePath } from "@/lib/users/profile-path";
 
 // Renders the media viewer as the media page itself (not an overlay on the post
@@ -14,7 +15,7 @@ import { profilePath } from "@/lib/users/profile-path";
 // returns to the post. Prev/next update the URL index in place.
 interface MediaPageProps {
   initialMediaIndex: number;
-  post: PostData;
+  post: PresentedPost;
 }
 
 export default function MediaPage({ initialMediaIndex, post }: MediaPageProps) {
@@ -44,15 +45,21 @@ export default function MediaPage({ initialMediaIndex, post }: MediaPageProps) {
   );
 
   const authorUsername = post.user?.username;
+  const externalActor = post.external?.author.id;
   // Mobile swipes: a right-to-left slide opens the author's profile. The hook
   // only binds below md, so desktop keyboard/button navigation is untouched.
   const handleSwipeNavigate = useCallback(
     (direction: -1 | 1) => {
-      if (direction === 1 && authorUsername) {
+      if (direction !== 1) {
+        return;
+      }
+      if (externalActor) {
+        router.push(externalProfilePath(externalActor));
+      } else if (authorUsername) {
         router.push(profilePath(authorUsername));
       }
     },
-    [authorUsername, router]
+    [authorUsername, externalActor, router]
   );
   useFeedSwipeNavigation(containerRef, handleSwipeNavigate);
 

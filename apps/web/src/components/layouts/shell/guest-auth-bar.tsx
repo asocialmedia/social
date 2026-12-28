@@ -11,6 +11,8 @@ import { useHideOnPageScroll } from "@/hooks/use-hide-on-scroll";
 import { isCommunityChatPath } from "@/lib/communities/chat-navigation";
 import { cn } from "@/lib/utils";
 
+import { isPostMediaRoute } from "./post-media-route";
+
 // Full-width sticky bar shown to guests. On mobile it docks directly on top of
 // the bottom nav when one is present (nav height is measured, since some pages
 // don't render one) and hugs the bottom edge otherwise; on larger screens it
@@ -18,8 +20,6 @@ import { cn } from "@/lib/utils";
 export const GuestAuthBar: React.FC = () => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const externalMedia =
-    pathname === "/network/bluesky" && searchParams.has("media");
   const [navHeight, setNavHeight] = useState(0);
   // Same scroll signal as the bottom nav (same event, threshold, and rule),
   // so the banner slides away and back in lockstep with it instead of
@@ -53,10 +53,9 @@ export const GuestAuthBar: React.FC = () => {
   // is a full-viewport media viewer with its own bottom chrome, so the fixed
   // banner would sit on top of the controls there too.
   if (
-    externalMedia ||
+    isPostMediaRoute(pathname, searchParams) ||
     pathname === "/gusts" ||
-    isCommunityChatPath(pathname) ||
-    /^\/posts\/[^/]+\/media\//.test(pathname)
+    isCommunityChatPath(pathname)
   ) {
     return null;
   }

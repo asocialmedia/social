@@ -141,3 +141,60 @@ test("Home renders a World story as a joined feed article with the publisher and
     dom.close();
   }
 });
+
+test("the media sidebar selects one attachment, keeps the post actions and omits redundant selectors", async () => {
+  const { MediaSidebarFooter } = await import("./media-sidebar-footer");
+  const client = new QueryClient();
+  const dom = new Window();
+  const post = externalPostView(source);
+  function render(count: number, moderated = false) {
+    dom.document.body.innerHTML = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <MediaSidebarFooter
+          post={{ ...post, moderated }}
+          media={Array.from({ length: count }, (_, index) => ({
+            type: "IMAGE" as const,
+            id: `https://example.org/photo-${index}.jpeg`,
+            altText: `Bird ${index + 1}`,
+          }))}
+          currentIndex={count - 1}
+          onSelect={mock()}
+        />
+      </QueryClientProvider>
+    );
+    return dom.document.body;
+  }
+  try {
+    for (const count of [2, 3, 4, 8]) {
+      const card = render(count);
+      const strip = card.querySelector('[aria-label="Post attachments"]');
+      expect(strip?.querySelectorAll("button")).toHaveLength(count);
+      expect(strip?.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+      expect(
+        strip
+          ?.querySelector('[aria-current="true"]')
+          ?.getAttribute("aria-description")
+      ).toBe(`Bird ${count}`);
+      expect(card.querySelector('[aria-live="polite"]')?.textContent).toBe(
+        `${count} / ${count}`
+      );
+      expect(card.querySelector("time")?.getAttribute("datetime")).toBe(
+        source.createdAt
+      );
+      for (const label of [
+        "View eddies",
+        "Amplify",
+        "Mute",
+        "Share",
+        "Bookmark post",
+      ]) {
+        expect(card.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
+      }
+    }
+    expect(render(1).querySelector("fieldset")).toBeNull();
+    expect(render(2, true).querySelector("fieldset")).toBeNull();
+  } finally {
+    client.clear();
+    dom.close();
+  }
+});

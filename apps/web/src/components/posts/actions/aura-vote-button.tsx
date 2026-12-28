@@ -34,7 +34,7 @@ interface AuraVoteButtonProps {
   commentId?: string;
   expandable?: boolean;
   initialState: VoteInfo;
-  layout?: "inline" | "menu";
+  layout?: "inline" | "menu" | "media";
   likeCount?: number | null;
   postId: string;
 }
@@ -314,15 +314,27 @@ export default function AuraVoteButton({
       </div>
     );
   }
+  const media = layout === "media";
+  const showLabels = expandable && !media;
   return (
     <div
-      className={cn("contents sm:flex sm:items-center sm:gap-1.5", className)}
+      className={cn(
+        "contents sm:flex sm:items-center sm:gap-1.5",
+        media && "sm:gap-2.5",
+        className
+      )}
     >
-      <div className="flex items-center gap-0.5 sm:gap-1">
+      <div
+        className={cn(
+          "flex items-center",
+          media ? "chip-3d-raised h-9 rounded-full! px-0.5" : "gap-0.5 sm:gap-1"
+        )}
+      >
         <button
           aria-label="Amplify"
           className={cn(
             baseButtonClasses,
+            media && "size-8! px-0!",
             data.userVote === 1
               ? cn(upGradientClasses, "text-white")
               : upHoverClasses
@@ -336,16 +348,20 @@ export default function AuraVoteButton({
               data.userVote === 1 ? "fill-white" : ""
             )}
           />
-          {expandable ? (
+          {showLabels ? (
             <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:ml-1.5 group-hover:max-w-20 group-hover:opacity-100">
               Amplify
             </span>
           ) : null}
         </button>
+        {media ? (
+          <span aria-hidden className="bg-border mx-0.5 h-4 w-px" />
+        ) : null}
         <button
           aria-label="Mute"
           className={cn(
             baseButtonClasses,
+            media && "size-8! px-0!",
             data.userVote === -1
               ? cn(downGradientClasses, "text-white")
               : downHoverClasses
@@ -359,7 +375,7 @@ export default function AuraVoteButton({
               data.userVote === -1 ? "fill-white" : ""
             )}
           />
-          {expandable ? (
+          {showLabels ? (
             <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:ml-1.5 group-hover:max-w-20 group-hover:opacity-100">
               Mute
             </span>
@@ -369,7 +385,10 @@ export default function AuraVoteButton({
       {engagement ?? (
         <PostEngagementCount
           aura={data.aura}
-          className="text-muted-foreground flex h-7 items-center gap-1 rounded-full px-1.5 text-xs font-semibold tabular-nums sm:h-7.5 sm:px-2 sm:text-[13px]"
+          className={cn(
+            "text-muted-foreground flex h-7 items-center gap-1 rounded-full px-1.5 text-xs font-semibold tabular-nums sm:h-7.5 sm:px-2 sm:text-[13px]",
+            media && "chip-3d h-9! gap-1.5 rounded-full! px-3!"
+          )}
           iconClassName="h-4 w-4 sm:h-5 sm:w-5"
           network={postId.startsWith("https://") ? "Mastodon" : "Bluesky"}
           likeCount={likeCount}
