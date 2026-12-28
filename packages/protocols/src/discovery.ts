@@ -47,6 +47,7 @@ export {
   externalObjectIdentity,
   mastodonActorForPost,
   mastodonDiscoveryInstances,
+  mastodonOriginLimit,
   mastodonInstance,
   mastodonLocalId,
   mastodonAuthorId,
@@ -410,7 +411,14 @@ export const discoveryPageSchema = z.object({
   sourceStatus: feedSourceStatusSchema.optional(),
 });
 export const mixedExternalPostSchema = z.union([
-  mastodonPostSchema,
+  mastodonPostSchema.safeExtend({
+    discoveryContext: z
+      .object({
+        interests: z.array(z.string()).max(32),
+        level: z.literal(1),
+      })
+      .optional(),
+  }),
   externalPostSchema,
 ]);
 const mixedDiscoveryPageSchema = discoveryPageSchema.extend({

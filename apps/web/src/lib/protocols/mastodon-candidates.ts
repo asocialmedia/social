@@ -5,6 +5,7 @@ import {
   abortable,
   mastodonInventoryFor,
   mastodonDiscoveryInstances,
+  mastodonOriginLimit,
   mastodonPostSchema,
   mastodonPostId,
 } from "@asm/protocols/discovery";
@@ -16,7 +17,7 @@ interface InventoryStore {
   get: (key: string) => Promise<string | null>;
 }
 const inventoryRead = concurrentPublicRead<ExternalPost[], InventoryStore>();
-const snapshot = z.array(mastodonPostSchema).max(24);
+const snapshot = z.array(mastodonPostSchema).max(mastodonOriginLimit);
 
 // Only the coordinator contacts Mastodon. No remote I/O, profile-specific
 // upstream query or stale-on-error fallback in the reader's request.
@@ -64,7 +65,7 @@ async function loadInventory(
 
 const references = z
   .array(z.object({ id: mastodonPostId, revision: z.string().max(64) }))
-  .max(72);
+  .max(mastodonOriginLimit * mastodonDiscoveryInstances.length);
 type Reference = z.infer<typeof references>[number];
 export function mastodonWindow(
   scope: readonly unknown[],
@@ -103,10 +104,14 @@ export function mastodonWindow(
           return posts;
         }
         const current = new Map(posts.map((post) => [post.id, post]));
-        return pending.flatMap((ref) => {
+        const matched = pending.flatMap((ref) => {
           const post = current.get(ref.id);
+          current.delete(ref.id);
           return post && post.revision === ref.revision ? [post] : [];
         });
+        // A new origin snapshot can arrive before the prepared head expires.
+        // Only a head can admit new IDs. Continuations must stay within the saved window.
+        return cursor ? matched : [...matched, ...current.values()];
       } catch {
         return [];
       }

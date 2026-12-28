@@ -60,6 +60,7 @@ import {
 import { concurrentPublicRead } from "@/lib/protocols/public-read";
 import {
   boundDiscoveryPage,
+  isRelatedFeedPost,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
@@ -464,19 +465,11 @@ export function GET(request: Request) {
           );
         });
       }
+      const terms = prepared?.related.length
+        ? neighbors.slice(0, 15)
+        : adjacentTopics;
       return adjacent.items
-        .filter(
-          (post) =>
-            externalNetworkInterestScore(
-              post,
-              prepared?.related.length ? neighbors.slice(0, 15) : adjacentTopics
-            ) > 0 &&
-            externalNetworkInterestScore(
-              post,
-              network.selected.interests,
-              network.topicScope
-            ) === 0
-        )
+        .filter((post) => isRelatedFeedPost(post, network, terms))
         .slice(0, 20);
     };
     const window = federated
@@ -550,6 +543,18 @@ export function GET(request: Request) {
         )
         .map((post) => post.id)
     );
+    // Public inventory has no viewer terms. Apply the same learned topic gate locally.
+    if (rankedViewer && !cursor && !exploring && neighbors.length) {
+      const terms = neighbors.slice(0, 15);
+      for (const post of mastodon) {
+        if (
+          !recentlyServed.has(post.id) &&
+          isRelatedFeedPost(post, network, terms)
+        ) {
+          relatedIds.add(post.id);
+        }
+      }
+    }
     const oldest =
       mode.data === "latest" && page.cursor && page.items.length
         ? Math.min(...page.items.map((post) => Date.parse(post.createdAt)))
@@ -705,12 +710,24 @@ export function GET(request: Request) {
         .slice(0, primaryCount ? primaryCount * 2 : items.length)
         .map((post) => post.id)
     );
+    if (mastodonOnly && relatedIds.size) {
+      // Share the mixed page's limit on neighboring results without truncating direct continuations.
+      const neighborsOnPage = new Set(
+        items.filter((post) => relatedIds.has(post.id)).slice(0, 4)
+      );
+      items = items.filter(
+        (post) => !relatedIds.has(post.id) || neighborsOnPage.has(post)
+      );
+    }
     const pending = mastodonOnly ? items.slice(25) : [];
     items = mastodonOnly
       ? items.slice(0, 25)
       : boundDiscoveryPage(
           items.filter(
-            (post) => post.source !== "mastodon" || competitive.has(post.id)
+            (post) =>
+              post.source !== "mastodon" ||
+              relatedIds.has(post.id) ||
+              competitive.has(post.id)
           ),
           page.items,
           relatedIds
@@ -837,6 +854,10 @@ export function GET(request: Request) {
     stopSerialization();
     for (const [stage, count] of Object.entries({
       mastodon_candidates: mastodon.length,
+      mastodon_matched: matching.filter((post) => post.source === "mastodon")
+        .length,
+      mastodon_eligible: filtered.filter((post) => post.source === "mastodon")
+        .length,
       mastodon_delivered: items.filter((post) => post.source === "mastodon")
         .length,
       primary: page.items.length,

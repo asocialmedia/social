@@ -27,6 +27,7 @@ import {
   mastodonAttachmentPath,
   mastodonInventoryKey,
   mastodonPostSchema,
+  mixedExternalPostSchema,
 } from "@asm/protocols/discovery";
 import type {
   DiscoveryContent,
@@ -1131,6 +1132,134 @@ function federated(
   };
 }
 
+test.each(["personalized", "trending"] as const)(
+  "prepared %s preserves direct Mastodon matches and admits only relevant learned neighbors",
+  async (mode) => {
+    const { discoveryActivity, prepareDiscovery, preparedDiscovery } =
+      await import("@/lib/protocols/prepared-discovery");
+    const { preparationKey } = await import("@asm/db");
+    await recordNetworkSignal(
+      viewerId,
+      "default",
+      {
+        authorId: viewerId,
+        createdAt: Date.now(),
+        kind: "bookmark",
+        tags: ["software", "robotics"],
+      },
+      "fed-neighbor"
+    );
+    const context = await networkFeedContext(viewerId);
+    const activity = discoveryActivity(
+      viewerId,
+      context,
+      "en",
+      "all",
+      mode,
+      true
+    );
+    const key = `${preparationKey(activity)}:bluesky`;
+    const prefix = "asm:protocols:{inventory:v2}";
+    const primary = post("primary", "Software development on mobile");
+    upstream = {
+      items: [primary],
+      cursor: crypto.randomUUID(),
+      partial: false,
+    };
+    const direct = federated("dev", "Software debugging with a profiler", 391);
+    const related = federated("maker", "Robotics workshop for beginners", 392);
+    const unrelated = federated("other", "Garden photographs", 393);
+    const ad = federated(
+      "retailer",
+      "🛒 In Stock Now — Robotics kit $74.21 https://example.org/products/kit",
+      394
+    );
+    keys.add(key);
+    keys.add(`${key}:lease`);
+    keys.add(mastodonInventoryKey);
+    await redis.hset(`${prefix}:posts`, primary.id, JSON.stringify(primary));
+    await redis.zadd(`${prefix}:time`, Date.now(), primary.id);
+    const query = `mode=${mode}&mixed=1&federated=1`;
+    try {
+      await redis.set(
+        mastodonInventoryKey,
+        JSON.stringify([direct, related, unrelated, ad]),
+        "EX",
+        90
+      );
+      expect(await prepareDiscovery(activity)).toBe(true);
+      const prepared = await preparedDiscovery(activity, context);
+      expect(prepared?.federated.map((row) => row.id).toSorted()).toEqual(
+        [direct.id, related.id].toSorted()
+      );
+      const mixed = await getMixedDiscovery(query);
+      expect(mixed.items.map((row) => row.id).toSorted()).toEqual(
+        [primary.id, direct.id, related.id].toSorted()
+      );
+      const neighbor = mixedExternalPostSchema.parse(
+        mixed.items.find((row) => row.id === related.id)
+      );
+      expect(neighbor).toMatchObject({
+        discoveryContext: { level: 1, interests: context.selected.interests },
+      });
+      expect(
+        mixed.items.find((row) => row.id === direct.id)?.discoveryContext
+      ).toBeUndefined();
+      expect(mixed.cursor).toBe(upstream.cursor);
+      const fresh = federated("newcomer", "Software testing with fuzzers", 395);
+      await redis.set(
+        mastodonInventoryKey,
+        JSON.stringify([fresh, unrelated, ad]),
+        "EX",
+        90
+      );
+      const updated = await getMixedDiscovery(query);
+      expect(
+        updated.items
+          .filter((row) => row.source === "mastodon")
+          .map((row) => row.id)
+      ).toEqual([fresh.id]);
+    } finally {
+      await redis.hdel(`${prefix}:posts`, primary.id);
+      await redis.zrem(`${prefix}:time`, primary.id);
+    }
+  }
+);
+
+test("Mastodon-only uses learned topics on ranked feeds and respects profile, engagement and source boundaries", async () => {
+  await recordNetworkSignal(
+    viewerId,
+    "default",
+    {
+      authorId: viewerId,
+      createdAt: Date.now(),
+      kind: "bookmark",
+      tags: ["software", "robotics"],
+    },
+    "federated-topic"
+  );
+  const eligible = federated("maker", "Robotics for schools", 401);
+  const quiet = federated("quiet", "Robotics exhibition opens", 402);
+  quiet.upstreamCounts.likes = 1;
+  keys.add(mastodonInventoryKey);
+  await redis.set(
+    mastodonInventoryKey,
+    JSON.stringify([eligible, quiet, federated("other", "Gardening", 403)]),
+    "EX",
+    90
+  );
+  const query = "mixed=1&federated=1&source=mastodon&refresh=1";
+  const latest = await getMixedDiscovery(`${query}&mode=latest`);
+  const other = await getMixedDiscovery(
+    `${query}&mode=trending&profile=${politicsProfile}`
+  );
+  const trending = await getMixedDiscovery(`${query}&mode=trending`);
+  expect(latest.items).toEqual([]);
+  expect(other.items).toEqual([]);
+  expect(trending.items.map((row) => row.id)).toEqual([eligible.id]);
+  expect(read).not.toHaveBeenCalled();
+});
+
 test("All networks keeps eligible Mastodon results when Bluesky is rate limited", async () => {
   read.mockRejectedValueOnce(
     new ProtocolGatewayError(429, "upstream_unavailable", 60)
@@ -1309,6 +1438,41 @@ async function seedMixedInventory(start: number) {
   await redis.set(mastodonInventoryKey, JSON.stringify(rows), "EX", 90);
   return rows;
 }
+
+test("a full origin pages past 25 results without replaying new or edited IDs on a continuation", async () => {
+  const start = Date.now() - 60_000;
+  const rows = Array.from({ length: 40 }, (_, index) =>
+    federated(
+      `writer${index}`,
+      `Software test report ${index}`,
+      500 + index,
+      new Date(start - index * 1000).toISOString()
+    )
+  );
+  keys.add(mastodonInventoryKey);
+  await redis.set(mastodonInventoryKey, JSON.stringify(rows), "EX", 90);
+  const query = "mode=latest&mixed=1&federated=1&source=mastodon";
+  const head = await getMixedDiscovery(query);
+  expect(head.items.map((row) => row.id)).toEqual(
+    rows.slice(0, 25).map((row) => row.id)
+  );
+  expect(head.cursor).toBeString();
+  const revision = new Date().toISOString();
+  const changed = { ...rows[25], revision, indexedAt: revision };
+  const newcomer = federated("newarrival", "Software performance tests", 640);
+  await redis.set(
+    mastodonInventoryKey,
+    JSON.stringify([newcomer, changed, ...rows.slice(27)]),
+    "EX",
+    90
+  );
+  const next = await getMixedDiscovery(`${query}&cursor=${head.cursor}`);
+  expect(next.items.map((row) => row.id)).toEqual(
+    rows.slice(27).map((row) => row.id)
+  );
+  expect(next.cursor).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});
 
 test("Latest preserves all 100 primary posts across ten chronological mixed pages", async () => {
   const start = Date.now() - 1000;

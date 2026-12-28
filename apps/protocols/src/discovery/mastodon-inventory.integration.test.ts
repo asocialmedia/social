@@ -705,3 +705,74 @@ test("20 avatars and 20 attachments share simultaneous checks and leave room for
     );
   }
 });
+
+test("rotating public tag results survive a refresh only after successful origin revalidation", async () => {
+  const row = {
+    ...mastodonFixture,
+    id: "610044",
+    uri: mastodonFixture.uri.replace("/123", "/610044"),
+    url: mastodonFixture.url.replace("/123", "/610044"),
+  };
+  const batches: string[][] = [];
+  const run = async (pass: number) => {
+    await redis.del(lease);
+    const refresh = createMastodonRefresh(
+      redis,
+      new AbortController().signal,
+      () => {},
+      (signal, since, previous) =>
+        mastodonCandidates(
+          signal,
+          (url) => {
+            const request = new URL(url);
+            if (
+              request.pathname.endsWith("/statuses") &&
+              request.searchParams.has("id[]")
+            ) {
+              batches.push(request.searchParams.getAll("id[]"));
+              return Promise.resolve(
+                Response.json(
+                  pass === 2
+                    ? []
+                    : [
+                        pass === 0
+                          ? row
+                          : {
+                              ...row,
+                              content: "Updated report",
+                              edited_at: new Date().toISOString(),
+                            },
+                      ]
+                )
+              );
+            }
+            return Promise.resolve(
+              Response.json(
+                pass === 0 && request.pathname.includes("/timelines/tag/")
+                  ? [row]
+                  : []
+              )
+            );
+          },
+          "mastodon.social",
+          since,
+          false,
+          previous
+        )
+    );
+    await refresh();
+    return JSON.parse((await redis.get(mastodonInventoryKey)) ?? "null");
+  };
+  await redis.del(lease, pause, mastodonInventoryKey);
+  try {
+    expect(await run(0)).toMatchObject([{ id: row.uri }]);
+    expect(await run(1)).toMatchObject([
+      { id: row.uri, text: "Updated report" },
+    ]);
+    expect(await run(2)).toEqual([]);
+    expect(await run(3)).toEqual([]);
+    expect(batches).toEqual([[row.id], [row.id], [row.id]]);
+  } finally {
+    await redis.del(lease, pause, mastodonInventoryKey);
+  }
+});

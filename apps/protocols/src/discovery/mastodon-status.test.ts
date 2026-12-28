@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import {
+  defaultNetworkPreferences,
+  externalNetworkPostRecommended,
   externalFeedbackSchema,
   externalPostSchema,
   mastodonPostSchema,
@@ -789,4 +791,74 @@ test("video watches request one bounded local media page and revalidate GIFV bef
       Date.now()
     )
   ).toBeNull();
+});
+
+const emptyTimeline = () => Promise.resolve(Response.json([]));
+
+test("discovery rotates public subjects across origins without a viewer query", async () => {
+  const pairs = new Set<string>();
+  await Promise.all(
+    (["mastodon.social", "mastodon.online", "fosstodon.org"] as const).map(
+      async (instance) => {
+        const tags: URL[] = [];
+        await mastodonCandidates(
+          new AbortController().signal,
+          (url) => {
+            const target = new URL(url);
+            if (target.pathname.includes("/timelines/tag/")) {
+              tags.push(target);
+            }
+            return emptyTimeline();
+          },
+          instance
+        );
+        expect(tags).toHaveLength(2);
+        for (const path of tags) {
+          expect(path.searchParams.get("local")).toBe("true");
+          pairs.add(path.pathname);
+        }
+      }
+    )
+  );
+  expect(pairs.size).toBe(6);
+});
+
+test("shared feed readers keep related Mastodon posts only for the originating interests", async () => {
+  const post = normalizeMastodonStatus(
+    { ...status, content: "Robotics lab", tags: [] },
+    observedAt
+  );
+  const discoveryContext = { interests: ["software"], level: 1 };
+  const page = await readDiscoveryPage({
+    mode: "trending",
+    mixed: true,
+    federated: true,
+    cursor: null,
+    signal: new AbortController().signal,
+    fetch: () =>
+      Promise.resolve(
+        Response.json({
+          items: [{ ...post, discoveryContext }],
+          cursor: null,
+          partial: false,
+        })
+      ),
+  });
+  const [item] = page.items;
+  if (!item) {
+    throw new Error("Missing related post");
+  }
+  const prefs = defaultNetworkPreferences();
+  expect(item.discoveryContext).toEqual(discoveryContext);
+  expect(externalNetworkPostRecommended(item, prefs, ["software"])).toBe(true);
+  expect(externalNetworkPostRecommended(item, prefs, ["gardening"])).toBe(
+    false
+  );
+  expect(
+    externalNetworkPostRecommended(
+      item,
+      { ...prefs, avoidedTopics: ["robotics"] },
+      ["software"]
+    )
+  ).toBe(false);
 });

@@ -8,6 +8,8 @@ import {
 import { isPrivateOrReservedHost } from "./public-host";
 
 export const mastodonInventoryKey = "asm:protocols:{mastodon:v1}:inventory";
+// Two batches of twenty status IDs fit the per-origin verification budget.
+export const mastodonOriginLimit = 40;
 export const mastodonDiscoveryInstances = [
   "mastodon.social",
   "mastodon.online",
