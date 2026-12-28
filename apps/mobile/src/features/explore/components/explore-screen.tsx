@@ -4,7 +4,7 @@ import {
   networkPostRecommended,
 } from "@asm/protocols/discovery";
 import type { RecommendedAccount } from "@asm/protocols/discovery";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, useRecyclingState } from "@shopify/flash-list";
 import type { FlashListRef, ViewToken } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -60,6 +60,7 @@ import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge"
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { FeedPager } from "@/features/feed/components/feed-pager";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { NewContentPill } from "@/features/feed/components/new-content-pill";
 import type { PillAuthor } from "@/features/feed/components/new-content-pill";
 import { FeedMediaScope } from "@/features/feed/components/post-media";
@@ -132,7 +133,10 @@ import {
   exploreDisplayStatus,
   peopleDiscoveryStatus,
 } from "../lib/explore-display-status";
-import { interleaveExploreStream } from "../lib/explore-interleave";
+import {
+  interleaveExploreStream,
+  exploreItemSpan,
+} from "../lib/explore-interleave";
 import { exploreFeedTabs, explorePageIndex } from "../lib/explore-navigation";
 import { ExploreBadge } from "./explore-badge";
 import { ExploreFeedControls } from "./explore-feed-controls";
@@ -1055,12 +1059,12 @@ const ExploreTabContent = memo(
           <View className="gap-2 p-3">
             <Text style={{ color: theme.dividerText }}>
               {activeTab === "people"
-                ? "Bluesky search is temporarily unavailable."
-                : "Bluesky is temporarily unavailable. Available results are shown."}
+                ? "Network search is temporarily unavailable."
+                : "Some networks are unavailable. Showing available results."}
             </Text>
             <SettingsButton
               tone="gray"
-              label="Retry Bluesky"
+              label="Retry networks"
               onPress={() => {
                 void remote.refresh();
                 remoteSearch.retry();
@@ -1292,6 +1296,13 @@ const ExploreTabContent = memo(
                 data={empty ? [] : items}
                 masonry={activeTab !== "people"}
                 numColumns={activeTab === "people" ? 1 : 2}
+                overrideItemLayout={(layout, item, _index, columns) => {
+                  layout.span = exploreItemSpan(
+                    item,
+                    activeTab === "gusts",
+                    columns
+                  );
+                }}
                 optimizeItemArrangement={false}
                 getItemType={itemType}
                 keyExtractor={itemKey}
@@ -1361,7 +1372,10 @@ function ExploreGustTile({
   post: FeedPost;
 }) {
   const { isDark, theme } = useAppTheme();
-  const [posterReady, setPosterReady] = useState(false);
+  const [posterReady, setPosterReady] = useRecyclingState(false, [
+    post.id,
+    post.external?.revision,
+  ]);
   const media = post.attachments?.find(
     (attachment) => attachment.type === "VIDEO"
   );
@@ -1439,7 +1453,12 @@ function ExploreGustTile({
         ) : null}
         <View style={styles.gustMetrics}>
           {post.external ? (
-            <Text style={styles.gustMetricText}>Bluesky</Text>
+            <View style={styles.gustMetric}>
+              <ExternalSourceIcon source={post.external.source} reversed />
+              <Text style={styles.gustMetricText}>
+                {post.external.source === "mastodon" ? "Mastodon" : "Bluesky"}
+              </Text>
+            </View>
           ) : (
             <View style={styles.gustMetric}>
               <Eye color="rgba(255,255,255,0.7)" size={12} />

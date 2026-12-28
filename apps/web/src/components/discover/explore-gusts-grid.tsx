@@ -447,7 +447,7 @@ export const ExploreGustsGrid: React.FC = () => {
                 </RecommendationTracker>
               ) : (
                 <ExploreNetworkPost
-                  key={`bluesky:${entry.post.id}`}
+                  key={`${entry.source}:${entry.post.id}`}
                   post={entry.post}
                   gust
                 />
