@@ -75,10 +75,20 @@ import {
 import ExplorePostCard from "./explore-post-card";
 import ExploreUserCard from "./explore-user-card";
 import type { ExploreUser } from "./explore-user-card";
+import {
+  PeopleNewJoinsPanel,
+  PeopleSearchField,
+  PeopleSourceSplitPanel,
+} from "./people/explore-people-rail";
+import {
+  ExplorePeopleBoard,
+  useExplorePeople,
+} from "./people/explore-people-view";
 
 const TAB_META: Record<ExploreTab, string> = {
   "for-you": "For you",
   gusts: "Gusts",
+  people: "People",
   trending: "Trending",
 };
 
@@ -133,10 +143,13 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     memoryKey: `explore:${activeTab}`,
   });
 
-  // "For you" needs an account (guests see the login card); Trending and Gusts stay open.
+  // "For you" needs an account (guests see the login card); Trending, Gusts and People stay open.
   const showForYou = isLoggedIn;
+  const isPeopleTab = activeTab === "people";
+  const isFeedTab = activeTab === "for-you" || activeTab === "trending";
+  const peopleController = useExplorePeople(isPeopleTab);
 
-  const canQuery = isLoggedIn || activeTab !== "for-you";
+  const canQuery = isFeedTab && (isLoggedIn || activeTab !== "for-you");
 
   // Adopt shared links (?tab=...) into memory so they survive navigation too.
   useEffect(() => {
@@ -193,7 +206,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
 
   // Fetch top Gusts for the trending rail (moderated gusts excluded)
   const { data: gustsData, isLoading: loadingLocalGusts } = useQuery({
-    enabled: network.ready && activeTab !== "gusts",
+    enabled: network.ready && isFeedTab,
     queryFn: async ({ signal }) => {
       const res = await kyInstance
         .get("/api/gusts", {
@@ -215,7 +228,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
 
   const remoteGusts = useBlueskyFeed(
     "trending",
-    network.ready && activeTab !== "gusts" && !debouncedSearch.trim(),
+    network.ready && isFeedTab && !debouncedSearch.trim(),
     sessionUser?.id ?? "guest",
     "video",
     false,
@@ -247,7 +260,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
   }, [remoteGusts]);
   useEffect(() => {
     if (
-      activeTab === "gusts" ||
+      !isFeedTab ||
       debouncedSearch.trim() ||
       trendingRemoteGusts.length >= 12 ||
       !hasMoreTrendingGusts ||
@@ -264,7 +277,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     );
     return () => window.clearTimeout(timer);
   }, [
-    activeTab,
+    isFeedTab,
     debouncedSearch,
     trendingRemoteGusts.length,
     hasMoreTrendingGusts,
@@ -292,7 +305,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     fetchNextPage,
     dataUpdatedAt,
   } = useInfiniteQuery({
-    enabled: canQuery && network.ready && activeTab !== "gusts",
+    enabled: canQuery && network.ready && isFeedTab,
     getNextPageParam: (page: FeedData) => page.nextCursor ?? undefined,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }): Promise<FeedData> => {
@@ -337,11 +350,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
   });
 
   useFeedRecovery({
-    enabled:
-      canQuery &&
-      activeTab !== "gusts" &&
-      Boolean(data) &&
-      Boolean(hasNextPage),
+    enabled: canQuery && isFeedTab && Boolean(data) && Boolean(hasNextPage),
     failed: status === "error",
     fetching: isFetching,
     resetKey: JSON.stringify(queryKey),
@@ -362,7 +371,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
 
   const remote = useBlueskyFeed(
     activeTab === "trending" ? "trending" : "personalized",
-    canQuery && activeTab !== "gusts" && !debouncedSearch.trim(),
+    canQuery && isFeedTab && !debouncedSearch.trim(),
     sessionUser?.id ?? "guest",
     "all",
     false,
@@ -372,7 +381,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     enabled:
       network.ready &&
       canQuery &&
-      activeTab !== "gusts" &&
+      isFeedTab &&
       debouncedSearch.trim().length >= 2,
     queryFn: ({ signal }) =>
       kyInstance
@@ -792,8 +801,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
   );
   useSeamlessFeedHead({
     count: remote.newItems.length,
-    enabled:
-      !debouncedSearch.trim() && activeTab !== "gusts" && Boolean(remote.data),
+    enabled: !debouncedSearch.trim() && isFeedTab && Boolean(remote.data),
     merge: remote.showNewItems,
     probe: remote.probeNow,
     root: feedHeadRef,
@@ -850,17 +858,13 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
                   </AnimatedTabTrigger>
                 ))}
               </TabsList>
-              {isLoggedIn ? (
-                <div
-                  className={`hidden w-60 shrink-0 md:block xl:hidden ${
-                    activeTab === "gusts" ? "invisible" : ""
-                  }`}
-                >
+              {isLoggedIn && isFeedTab ? (
+                <div className="hidden w-60 shrink-0 md:block xl:hidden">
                   {searchField}
                 </div>
               ) : null}
             </div>
-            {isLoggedIn ? null : <ExploreGuestSearch />}
+            {isLoggedIn || isPeopleTab ? null : <ExploreGuestSearch />}
           </div>
           <div className="relative min-h-0 flex-1">
             <div
@@ -882,11 +886,14 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
                   </div>
                 )}
               </TabsContent>
-              <TabsContent className="mt-0" value="trending">
-                {stream}
-              </TabsContent>
               <TabsContent className="mt-0" value="gusts">
                 <ExploreGustsGrid />
+              </TabsContent>
+              <TabsContent className="mt-0" value="people">
+                <ExplorePeopleBoard controller={peopleController} />
+              </TabsContent>
+              <TabsContent className="mt-0" value="trending">
+                {stream}
               </TabsContent>
             </div>
             <FeedScrollbar containerRef={feedScrollRef} />
@@ -894,20 +901,66 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
         </Tabs>
       </div>
       <aside className="bg-background border-border/60 sticky top-0 z-30 hidden h-screen w-72 shrink-0 flex-col overflow-visible border-l px-2.5 pt-2.5 pb-6 xl:flex">
-        {isLoggedIn ? (
-          <div
-            className={`shrink-0 pb-4 ${
-              activeTab === "gusts" ? "invisible" : ""
-            }`}
-          >
-            {searchField}
-          </div>
-        ) : null}
+        {(() => {
+          if (isPeopleTab) {
+            return (
+              <div className="shrink-0 pb-4">
+                <PeopleSearchField
+                  onQueryChange={(value) => peopleController.setQuery(value)}
+                  query={peopleController.query}
+                />
+              </div>
+            );
+          }
+          if (isLoggedIn) {
+            return (
+              <div
+                className={`shrink-0 pb-4 ${
+                  activeTab === "gusts" ? "invisible" : ""
+                }`}
+              >
+                {searchField}
+              </div>
+            );
+          }
+          return null;
+        })()}
         <div className="hide-native-scrollbar flex flex-1 flex-col gap-4 overflow-y-auto">
-          {isLoggedIn ? (
-            <PostHistoryCard mediaQuery="(min-width: 80rem)" />
-          ) : null}
-          <TrendingTopics mediaQuery="(min-width: 80rem)" />
+          {isPeopleTab ? (
+            <>
+              <PeopleNewJoinsPanel
+                error={peopleController.newJoinsError}
+                loading={peopleController.newJoinsLoading}
+                onPreview={(person) =>
+                  peopleController.setPreviewPerson(person)
+                }
+                people={peopleController.newJoins}
+                totalNewJoiners={peopleController.newJoinsTotal}
+              />
+              <PeopleSourceSplitPanel
+                asmCount={peopleController.asmCount}
+                blueskyCount={peopleController.blueskyCount}
+                error={
+                  (peopleController.isError ||
+                    peopleController.unavailableSources.length > 0) &&
+                  peopleController.people.length === 0
+                }
+                loading={
+                  peopleController.isPending ||
+                  (peopleController.hasNextPage &&
+                    peopleController.people.length === 0)
+                }
+                total={peopleController.people.length}
+              />
+            </>
+          ) : (
+            <>
+              {isLoggedIn ? (
+                <PostHistoryCard mediaQuery="(min-width: 80rem)" />
+              ) : null}
+              <TrendingTopics mediaQuery="(min-width: 80rem)" />
+            </>
+          )}
         </div>
       </aside>
       <MobileBottomNav />

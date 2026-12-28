@@ -55,6 +55,7 @@ const labelsSchema = z
 export const profileSchema = z.object({
   avatar: z.string().max(4096).optional(),
   banner: z.string().max(4096).optional(),
+  createdAt: z.iso.datetime({ offset: true }).optional(),
   description: z.string().max(20_000).optional(),
   did: didSchema,
   displayName: z.string().max(1000).optional(),

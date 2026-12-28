@@ -174,3 +174,35 @@ test("refresh counts only the extra pull after reaching the top and ignores canc
     await act(() => root.unmount());
   }
 });
+
+test("positive scroll offsets keep Android drags from refreshing mid-list", async () => {
+  const refresh = mock(() => {});
+  const offsets: ((offset: number) => void)[] = [];
+  function Probe() {
+    const pull = usePullToRefresh({
+      failed: false,
+      onRefresh: refresh,
+      refreshing: false,
+    });
+    offsets.push(pull.onScrollOffset);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const drag = (offset: number) => {
+      offsets.at(-1)?.(offset);
+      const gesture = pans.at(-1);
+      gesture?.begin?.();
+      gesture?.update?.({ translationY: 20 });
+      gesture?.update?.({ translationY: 240 });
+      gesture?.finalize?.({ translationY: 240 }, true);
+    };
+    drag(600);
+    expect(refresh).not.toHaveBeenCalled();
+    drag(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => root.unmount());
+  }
+});
