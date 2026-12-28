@@ -149,12 +149,8 @@ export const COMMUNITY_JOIN_DAILY_AURA_CAP = 1000;
 //             bonuses)
 //          + min(total attention-milestone aura, REACH_ALLOWANCE)
 //
-// Reach therefore still counts toward founding - going viral toward your first
-// community feels rewarded - but it saturates at this allowance. The higher
-// bars can only be cleared by the capped, sustained income that
-// DAILY_INCOME_CAP already bounds, which is what makes the credential mean
-// "sustained contribution" rather than "got lucky once" or "already founded
-// things".
+// Reach contributes to additional communities up to the allowance.
+// The first community does not require standing.
 export const COMMUNITY_REACH_ALLOWANCE = 1000;
 
 // Ledger types that pay for aggregate audience attention (views, shares)

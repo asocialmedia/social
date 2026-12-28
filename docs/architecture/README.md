@@ -55,3 +55,9 @@ bun docs/architecture/source/render.mjs --check
 ```
 
 The second command checks for stale files without writing anything. The [Excalidraw copies](source/) are editable for design work. Transfer changes to the renderer before regenerating because it overwrites those copies.
+
+## Community creation
+
+Every active account can own its first community without Aura or standing. Communities two through ten require 4,000, 8,000, 12,000, 16,000, 20,000, 24,000, 28,000, 32,000 and 40,000 standing. The [quota and creation transaction](../../packages/db/src/communities/service.ts) use the same ownership tiers. Web and mobile display the server decision. The write checks ownership again under the account lock.
+
+[Standing](../../packages/db/src/aura/standing.ts) counts positive contributions and up to 1,000 points from reach milestones. Community joining and founding bonuses raise Aura without funding additional slots. Founding does not spend Aura.

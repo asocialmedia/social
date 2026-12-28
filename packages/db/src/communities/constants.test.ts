@@ -114,14 +114,11 @@ describe("community constants", () => {
       expect(current).toBeGreaterThan(previous);
     }
 
-    // The two committed milestones: 6 communities at 25k, 10 (the cap) at 50k.
-    expect(COMMUNITY_CREATION_AURA_TIERS[5]).toBe(25_000);
-    expect(COMMUNITY_CREATION_AURA_TIERS[9]).toBe(50_000);
-
-    expect(communityCreationAuraRequirement(0)).toBe(1000);
-    expect(communityCreationAuraRequirement(1)).toBe(5000);
-    expect(communityCreationAuraRequirement(2)).toBe(10_000);
-    expect(communityCreationAuraRequirement(3)).toBe(15_000);
+    expect(communityCreationAuraRequirement(0)).toBe(0);
+    expect(communityCreationAuraRequirement(1)).toBe(4000);
+    expect(communityCreationAuraRequirement(2)).toBe(8000);
+    expect(communityCreationAuraRequirement(5)).toBe(20_000);
+    expect(communityCreationAuraRequirement(9)).toBe(40_000);
     // At and past the cap there is no next community to unlock.
     expect(communityCreationAuraRequirement(COMMUNITY_MAX_OWNED)).toBeNull();
     expect(

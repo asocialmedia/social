@@ -30,7 +30,7 @@ export default function CommunityCreationGate({
   quota: CommunityCreationQuota;
 }) {
   const requirement = quota.maxed ? null : quota.nextRequirement;
-  const eligible = requirement !== null && quota.standing >= requirement;
+  const eligible = quota.canCreate;
   const remaining =
     requirement === null ? 0 : Math.max(0, requirement - quota.standing);
   // Only rendered while an unmet requirement exists, where `requirement` is a
@@ -47,10 +47,10 @@ export default function CommunityCreationGate({
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
         <p className="text-foreground text-sm font-semibold">
-          Founding is earned
+          Creating communities
         </p>
         <p className="text-muted-foreground text-xs">
-          Standing grows with what you contribute.
+          Your first community is free. Earn standing to create more.
         </p>
       </div>
 
@@ -88,7 +88,7 @@ export default function CommunityCreationGate({
               Your {ordinal(quota.owned)} community
             </span>
             <span className="text-foreground text-xs font-semibold tabular-nums">
-              bar {formatNumber(requirement ?? 0)}
+              Required standing {formatNumber(requirement ?? 0)}
             </span>
           </div>
           {/* A single tonal meter to the next threshold, flat and unlit. The
@@ -101,8 +101,8 @@ export default function CommunityCreationGate({
           </div>
           <p className="text-muted-foreground text-xs">
             {eligible
-              ? "You've cleared the bar."
-              : `${formatNumber(remaining)} standing to the bar.`}
+              ? "You can create this community."
+              : `${formatNumber(remaining)} more standing needed.`}
           </p>
         </div>
       )}

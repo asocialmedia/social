@@ -41,15 +41,13 @@ describe("computeStanding", () => {
   });
 
   test("a viral post alone cannot clear the second tier", () => {
-    // The original hole: 100k views paid 11,100 aura and unlocked three
-    // communities. Under standing it clears only the first bar.
     const standing = computeStanding({
       aura: 11_100,
       milestoneAura: 11_100,
       nonMilestoneAura: 0,
     });
     expect(standing.standing).toBe(COMMUNITY_REACH_ALLOWANCE);
-    expect(standing.standing).toBeLessThan(5000);
+    expect(standing.standing).toBeLessThan(4000);
   });
 
   test("reach plus sustained income stacks, reach capped", () => {

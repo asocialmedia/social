@@ -5,6 +5,7 @@ import {
   COMMUNITY_ACTIVE_MEMBER_LIMIT,
   createCommunity,
   getCommunityAuraMap,
+  getCommunityCreationQuota,
   getCommunityBySlug,
   getMostActiveCategory,
   getRecentlyVisitedCommunities,
@@ -49,23 +50,6 @@ beforeAll(async () => {
   await createUser(OWNER_ID);
   await createUser(MEMBER_ID);
   await createUser(VISITOR_ID);
-  // Founding is gated on STANDING, which is derived from earned ledger income
-  // (attention milestones only count up to an allowance). The fixture owner
-  // needs real non-milestone income to clear the first tier, not just a raw
-  // balance - a bare `aura` update would leave standing at 0.
-  await prisma.orm.public.Users.where((user) =>
-    user.id.eq(OWNER_ID)
-  ).updateAndCount({
-    aura: 1000,
-  });
-  await prisma.orm.public.AuraLogs.create({
-    _type: "COMMUNITY_JOIN",
-    amount: 1000,
-    id: randomUUID(),
-    issuerId: OWNER_ID,
-    targetUserId: OWNER_ID,
-    userId: OWNER_ID,
-  });
 });
 
 afterAll(async () => {
@@ -91,6 +75,12 @@ afterAll(async () => {
 
 describe("community service integration", () => {
   test("creates a community with the owner as an active member", async () => {
+    expect(await getCommunityCreationQuota(OWNER_ID)).toMatchObject({
+      canCreate: true,
+      owned: 0,
+      standing: 0,
+      nextRequirement: 0,
+    });
     const community = await createCommunity({
       description: "Integration test community for the feed and stats paths.",
       name: "IT Community",
@@ -106,6 +96,50 @@ describe("community service integration", () => {
 
     const membership = await getMembership(community.id, OWNER_ID);
     expect(membership).toEqual({ role: "OWNER", status: "ACTIVE" });
+  });
+
+  test("additional communities require earned standing and do not double count milestone or founding awards", async () => {
+    const second = {
+      name: "Second Community",
+      description: "Checking the next community threshold.",
+      ownerId: OWNER_ID,
+      slug: `${SLUG}2`,
+      topics: ["technology"],
+    };
+    expect(await getCommunityCreationQuota(OWNER_ID)).toMatchObject({
+      canCreate: false,
+      owned: 1,
+      standing: 0,
+      nextRequirement: 4000,
+    });
+    await expect(createCommunity(second)).rejects.toMatchObject({
+      code: "AURA_TOO_LOW",
+    });
+    const credit = async (
+      _type: "COMMUNITY_JOIN" | "POST_VIEWS_MILESTONE" | "POST_CREATION",
+      amount: number
+    ) => {
+      await prisma.orm.public.AuraLogs.create({
+        _type,
+        amount,
+        id: randomUUID(),
+        issuerId: OWNER_ID,
+        targetUserId: OWNER_ID,
+        userId: OWNER_ID,
+      });
+    };
+    await credit("COMMUNITY_JOIN", 4000);
+    await credit("POST_VIEWS_MILESTONE", 5000);
+    await credit("POST_CREATION", 2999);
+    expect(await getCommunityCreationQuota(OWNER_ID)).toMatchObject({
+      standing: 3999,
+      canCreate: false,
+    });
+    await credit("POST_CREATION", 1);
+    expect(await getCommunityCreationQuota(OWNER_ID)).toMatchObject({
+      standing: 4000,
+      canCreate: true,
+    });
   });
 
   test("serializes active-member joins at the 100,000-member ceiling", async () => {

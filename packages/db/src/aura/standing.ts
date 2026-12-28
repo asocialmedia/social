@@ -51,7 +51,11 @@ export async function computeStandingForUser(
       )
     ).aggregate((aggregate) => ({ total: aggregate.sum("amount") })),
     orm.public.AuraLogs.where((log) =>
-      and(log.amount.gt(0), log._type.in(EXCLUDED_TYPES), log.userId.eq(userId))
+      and(
+        log.amount.gt(0),
+        log._type.notIn(EXCLUDED_TYPES),
+        log.userId.eq(userId)
+      )
     ).aggregate((aggregate) => ({ total: aggregate.sum("amount") })),
   ]);
 
