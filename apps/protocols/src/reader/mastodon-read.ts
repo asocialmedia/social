@@ -18,6 +18,10 @@ const operation = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("tags") }),
   z.strictObject({
+    kind: z.literal("clips"),
+    tag: z.enum(["animation", "gamedev", "video"]),
+  }),
+  z.strictObject({
     kind: z.literal("tag"),
     tag: tagName,
     since: mastodonLocalId.optional(),
@@ -47,6 +51,9 @@ export function mastodonUrl(instance: MastodonInstance, input: MastodonRead) {
   switch (read.kind) {
     case "trends": {
       return `${base}/trends/statuses?limit=40${read.offset ? `&offset=${read.offset}` : ""}`;
+    }
+    case "clips": {
+      return `${base}/timelines/tag/${read.tag}?local=true&only_media=true&limit=40`;
     }
     case "tags": {
       return `${base}/trends/tags?limit=10`;
@@ -104,6 +111,12 @@ export function mastodonOperation(
       value === "tags"
         ? { kind: "tags" }
         : { kind: "trends", offset: Number(query.get("offset")) };
+  } else if (
+    resource === "timelines" &&
+    value === "tag" &&
+    query.has("only_media")
+  ) {
+    candidate = { kind: "clips", tag: child };
   } else if (resource === "timelines") {
     candidate =
       value === "public"

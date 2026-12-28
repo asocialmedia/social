@@ -41,13 +41,20 @@ const accountSchema = z.object({
   limited: z.literal(false).optional(),
 });
 const attachment = z.object({
-  type: z.enum(["image", "video"]),
+  type: z
+    .enum(["image", "video", "gifv"])
+    .transform((type) => (type === "gifv" ? "video" : type)),
   id: mastodonLocalId,
   url: mastodonAttachmentSource,
   description: z.string().max(2000).nullable(),
   remote_url: z.null().optional(),
   meta: z.object({
-    original: z.object({ width: z.number(), height: z.number() }),
+    original: z.object({
+      width: z.number(),
+      height: z.number(),
+      duration: z.number().positive().optional(),
+      bitrate: z.number().nonnegative().optional(),
+    }),
   }),
 });
 const status = z.object({
@@ -62,7 +69,27 @@ const status = z.object({
   media_attachments: z.array(attachment).max(4),
   reblog: z.null(),
   quote: z.null(),
-  poll: z.null(),
+  poll: z
+    .object({
+      expired: z.boolean(),
+      multiple: z.boolean(),
+      expires_at: timestamp.nullable(),
+      options: z
+        .array(
+          z.object({
+            title: z
+              .string()
+              .trim()
+              .min(1)
+              .max(100)
+              .regex(/^[^\r\n]+$/u),
+            votes_count: z.number().int().nonnegative().nullable(),
+          })
+        )
+        .min(2)
+        .max(8),
+    })
+    .nullable(),
   content: z.string().max(12_000),
   created_at: timestamp,
   edited_at: timestamp.nullable(),
@@ -260,11 +287,48 @@ export function normalizeMastodonStatus(
   ) {
     return null;
   }
-  const { text, links } = richText(row.content);
+  const { text: body, links } = richText(row.content);
+  // The same plain-text representation reaches older cards and safety checks.
+  // Never read own_votes or infer unpublished totals from the number of voters.
+  const { poll } = row;
+  const text = poll
+    ? [
+        body,
+        [
+          [
+            poll.expired ? "Closed poll" : "Mastodon poll",
+            poll.multiple ? "multiple choices" : "single choice",
+            "read-only",
+          ].join(" · "),
+          ...poll.options.map((option) =>
+            option.votes_count === null
+              ? `• ${option.title}`
+              : `• ${option.title} (${option.votes_count})`
+          ),
+          ...(!poll.expired && poll.expires_at
+            ? [
+                `Closes ${new Date(poll.expires_at).toISOString().slice(0, 16).replace("T", " ")} UTC`,
+              ]
+            : []),
+        ].join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    : body;
   if (
-    (!text && row.content.trim()) ||
+    (!body && row.content.trim()) ||
     (surface === "discovery" &&
-      row.media_attachments.some((asset) => asset.type === "image")) ||
+      row.media_attachments.some((asset) => {
+        const { width, height, duration, bitrate } = asset.meta.original;
+        return (
+          asset.type === "image" ||
+          Math.max(width, height) > 1920 ||
+          (duration !== undefined &&
+            (duration > 30 ||
+              (bitrate !== undefined &&
+                duration * bitrate > 4 * 1024 * 1024 * 8)))
+        );
+      })) ||
     row.media_attachments.some(
       (image) =>
         (image.type === "video") !== image.url.endsWith(".mp4") ||

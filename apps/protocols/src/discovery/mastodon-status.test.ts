@@ -701,3 +701,90 @@ test("Fosstodon avatars, banners and attachments require its dedicated CDN", () 
     expect(photo(host)).toBeNull();
   }
 });
+
+test("read-only public polls retain labels, conceal hidden results and preserve safety gates", () => {
+  const poll = {
+    expired: false,
+    expires_at: null,
+    multiple: true,
+    own_votes: [1],
+    options: [
+      { title: "Birds", votes_count: 0 },
+      { title: "Bats", votes_count: null },
+    ],
+  };
+  const post = normalizeMastodonStatus({ ...status, poll }, observedAt);
+  expect(post?.text).toContain("• Birds (0)\n• Bats");
+  expect(post?.segments[0]?.text).toBe(post?.text);
+  expect(post?.capabilities?.upstreamWrite).toBe(false);
+  expect(JSON.stringify(post)).not.toContain("own_votes");
+  expect(
+    normalizeMastodonStatus(
+      { ...status, poll, visibility: "unlisted" },
+      observedAt
+    )
+  ).toBeNull();
+  expect(
+    normalizeMastodonStatus({ ...status, poll, sensitive: true }, observedAt)
+  ).toBeNull();
+});
+
+test("video watches request one bounded local media page and revalidate GIFV before publication", async () => {
+  const source =
+    "https://files.mastodon.social/media_attachments/files/111/222/333/original/film.mp4";
+  const clip = {
+    type: "gifv",
+    url: source,
+    id: "111222333",
+    remote_url: null,
+    description: "Flight",
+    meta: { original: { width: 720, height: 480, duration: 12 } },
+  };
+  const row = { ...status, media_attachments: [clip] };
+  const read: string[] = [];
+  const result = await mastodonCandidates(
+    new AbortController().signal,
+    (url) => {
+      const op = mastodonOperation(new URL(url));
+      if (!op) {
+        throw new Error("unapproved read");
+      }
+      read.push(op);
+      return Promise.resolve(
+        Response.json(op === "clips" || op === "batch" ? [row] : [])
+      );
+    },
+    "mastodon.social",
+    undefined,
+    true
+  );
+  expect(read.filter((value) => value === "clips")).toHaveLength(1);
+  expect(read.at(-1)).toBe("batch");
+  const [post] = result.items;
+  expect(post?.media[0]?.type).toBe("video");
+  expect(result.clips?.get(post?.media[0]?.url ?? "")).toBe(source);
+  expect(
+    mastodonOperation(
+      new URL(
+        mastodonUrl("mastodon.social", {
+          kind: "clips",
+          tag: "animation",
+        }).replace("animation", "private")
+      )
+    )
+  ).toBeUndefined();
+  expect(
+    normalizeMastodonStatus(
+      {
+        ...status,
+        media_attachments: [
+          {
+            ...clip,
+            meta: { original: { ...clip.meta.original, duration: 31 } },
+          },
+        ],
+      },
+      Date.now()
+    )
+  ).toBeNull();
+});

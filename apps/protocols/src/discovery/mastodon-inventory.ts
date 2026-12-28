@@ -28,7 +28,8 @@ export async function mastodonCandidates(
     init: RequestInit
   ) => Promise<Response> = fetchMastodon,
   instance: MastodonInstance = "mastodon.social",
-  since?: string
+  since?: string,
+  videoActive = false
 ) {
   let backoff = 0;
   const read = async (operation: MastodonRead) => {
@@ -59,14 +60,21 @@ export async function mastodonCandidates(
   };
   const posts = new Map<string, ExternalPost>();
   const authors = new Set<string>();
-  const accept = (result: PromiseSettledResult<unknown[]>) => {
+  const accept = (
+    result: PromiseSettledResult<unknown[]>,
+    clipsOnly = false
+  ) => {
     if (result.status !== "fulfilled") {
       return;
     }
     const observedAt = Date.now();
     for (const value of result.value) {
       const post = normalizeMastodonStatus(value, observedAt, instance);
-      if (!post || authors.has(post.author.id)) {
+      if (
+        !post ||
+        (clipsOnly && post.media[0]?.type !== "video") ||
+        authors.has(post.author.id)
+      ) {
         continue;
       }
       posts.set(post.id, post);
@@ -93,6 +101,15 @@ export async function mastodonCandidates(
     kind: "tag",
     tag: name,
   }));
+  if (videoActive) {
+    const rotation = ["animation", "gamedev", "video"] as const;
+    paths.unshift({
+      kind: "clips",
+      tag:
+        rotation[Math.floor(Date.now() / 60_000) % rotation.length] ??
+        "animation",
+    });
+  }
   // Most globally trending rows come from other instances. Only scan further
   // when local public authors are scarce and upstream returned a full page.
   if (
@@ -130,8 +147,8 @@ export async function mastodonCandidates(
       }
     }
   }
-  for (const page of extra) {
-    accept(page);
+  for (const [index, page] of extra.entries()) {
+    accept(page, paths[index]?.kind === "clips");
   }
   // Trend pages can be older than the origin's status records. Re-read
   // only the selected originals, within this refresh's existing deadline.

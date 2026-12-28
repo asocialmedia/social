@@ -461,6 +461,7 @@ export async function startProtocols() {
     const { mastodonReconciliation } =
       await import("./discovery/mastodon-resource");
     let mastodonActiveUntil = 0;
+    let mastodonVideoUntil = 0;
     const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) =>
       createMastodonRefresh(
         redis,
@@ -472,7 +473,13 @@ export async function startProtocols() {
           );
         },
         (signal, since) =>
-          mastodonCandidates(signal, pool?.fetch, instance, since),
+          mastodonCandidates(
+            signal,
+            pool?.fetch,
+            instance,
+            since,
+            Date.now() < mastodonVideoUntil
+          ),
         instance,
         pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
       )
@@ -584,6 +591,9 @@ export async function startProtocols() {
               watch.federated === true
             ) {
               mastodonActiveUntil = Date.now() + 180_000;
+              if (parsed.data.content === "video") {
+                mastodonVideoUntil = mastodonActiveUntil;
+              }
               void refreshMastodon();
             }
             if (
