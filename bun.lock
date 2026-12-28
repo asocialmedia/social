@@ -73,7 +73,7 @@
     },
     "apps/media": {
       "name": "@asm/media-worker",
-      "version": "1.1.86",
+      "version": "1.1.87",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/db": "workspace:*",
@@ -198,7 +198,7 @@
     },
     "apps/protocols": {
       "name": "@asm/protocols-app",
-      "version": "0.3.15",
+      "version": "0.3.16",
       "dependencies": {
         "@asm/logger": "workspace:*",
         "@asm/protocols": "workspace:*",
@@ -442,7 +442,7 @@
     },
     "packages/media": {
       "name": "@asm/media",
-      "version": "1.0.70",
+      "version": "1.0.71",
       "dependencies": {
         "gifenc": "^1.0.3",
         "gifuct-js": "^2.1.2",
@@ -494,7 +494,7 @@
     },
     "packages/protocols": {
       "name": "@asm/protocols",
-      "version": "0.3.15",
+      "version": "0.3.16",
       "dependencies": {
         "@atproto/lex": "0.3.14",
         "@atproto/syntax": "^0.8.0",

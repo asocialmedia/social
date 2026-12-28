@@ -18,7 +18,10 @@ import { ClefDeferredError } from "../../analyze/classification/clef";
 import { assessExternalImages } from "../../analyze/safety/external-image-assessment";
 import { recordMediaMetric } from "../../observability/metrics";
 import { workerEnv } from "../../runtime/env";
-import { prepareMastodonMedia } from "./mastodon-clip";
+import {
+  ExpiredMastodonMediaError,
+  prepareMastodonMedia,
+} from "./mastodon-clip";
 import { hasPromotionalImage } from "./promotional-image";
 
 export class ExternalMediaDownloadDeferredError extends Error {
@@ -291,6 +294,11 @@ export async function processExternalMediaSafety(raw: unknown) {
       );
     }
   } catch (error) {
+    if (error instanceof ExpiredMastodonMediaError) {
+      // A later read can enqueue a fresh revision. Never publish a verdict for a stale job.
+      await releaseExternalMediaSafetyClaim(input);
+      return;
+    }
     if (
       error instanceof ClefDeferredError &&
       workerEnv.CLASSIFIER_URL &&
