@@ -63,3 +63,16 @@ for (const type of ["PUBLIC", "RESTRICTED"] as const) {
     expect(sidebar(type)).toContain("Community about");
   });
 }
+
+test("the compact feed offers a rules button only when the community has rules", async () => {
+  const { CommunityRulesDrawer } = await import("./community-rules");
+  expect(
+    renderToStaticMarkup(<CommunityRulesDrawer slug="private" rules={[]} />)
+  ).toBe("");
+  const html = renderToStaticMarkup(
+    <CommunityRulesDrawer slug="private" rules={["Stay on topic"]} />
+  );
+  expect(html).toContain('aria-label="Community rules"');
+  expect(html).toContain('aria-haspopup="dialog"');
+  expect(html).not.toContain("<details");
+});

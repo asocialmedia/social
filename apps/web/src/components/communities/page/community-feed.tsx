@@ -33,15 +33,18 @@ import CommunityPostFilters, {
   formatCombinedSearch,
   parseCombinedSearch,
 } from "./community-post-filters";
+import { CommunityRulesDrawer } from "./community-rules";
 
 // The community's own feed. Native posts only, sorted by new or top. Reuses
 // the global FeedView so the card, media, voting and comments behave exactly
 // as they do everywhere else.
 export default function CommunityFeed({
   slug,
+  rules,
   scrollRef,
 }: {
   slug: string;
+  rules?: readonly string[] | null;
   scrollRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const scrollHidden = useHideOnScroll(scrollRef, 2);
@@ -273,6 +276,7 @@ export default function CommunityFeed({
                   onClear={handleSearchClear}
                 />
               </form>
+              <CommunityRulesDrawer slug={slug} rules={rules} />
               <CommunityPostFilters
                 onOpenChange={setFiltersOpen}
                 onSearchTextChange={setSearchText}

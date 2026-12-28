@@ -7,7 +7,6 @@ import CommunityHeader from "./community-header";
 import type { CommunityHeaderMotion } from "./community-hero";
 import { CommunityPostsShell } from "./community-posts-shell";
 import type { CommunityNavigationProps } from "./community-posts-shell";
-import { CommunityRules } from "./community-rules";
 
 type CommunityPostsWorkspaceProps = Omit<
   ComponentProps<typeof CommunityHeader>,
@@ -48,17 +47,11 @@ export default function CommunityPostsWorkspace({
       {(scrollRef) =>
         children ??
         (canReadContent ? (
-          <>
-            {community.rules?.length ? (
-              <details className="mx-4 mb-2 xl:hidden">
-                <summary className="cursor-pointer py-2 text-sm font-semibold">
-                  Community rules ({community.rules.length})
-                </summary>
-                <CommunityRules rules={community.rules} />
-              </details>
-            ) : null}
-            <CommunityFeed slug={community.slug} scrollRef={scrollRef} />
-          </>
+          <CommunityFeed
+            rules={community.rules}
+            slug={community.slug}
+            scrollRef={scrollRef}
+          />
         ) : null)
       }
     </CommunityPostsShell>
