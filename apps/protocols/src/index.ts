@@ -200,7 +200,9 @@ export async function startProtocols() {
     INVENTORY_EVENTS_CHANNEL,
     PROTOCOL_INVALIDATIONS_CHANNEL,
   } = await import("@asm/protocols/discovery");
-  // Advisory reads never share cached posts or cursors with conservative or adult-only reads.
+  const { advisoryDiscovery } = await import("./discovery/advisory-inventory");
+  const inventoryStore = redis ? new RedisInventoryStore(redis) : undefined;
+  // No advisory result or cursor can be reused by more restrictive readers.
   function createAdvisoryReader(allowExplicit: boolean) {
     const key = allowExplicit ? "advisory-adult" : "advisory";
     const reader = createCachedBlueskyClient(
@@ -227,7 +229,23 @@ export async function startProtocols() {
           })
         : new MemoryDiscoveryStore(),
     });
-    return { client: reader, discovery };
+    const scoped = redis
+      ? new RedisInventoryStore(redis, `asm:protocols:{inventory:${key}:v1}`)
+      : undefined;
+    const read =
+      redis && scoped && inventoryStore
+        ? advisoryDiscovery(
+            inventoryStore,
+            scoped,
+            new RedisDiscoveryStore(redis, {
+              ...inventoryCursorCapacity,
+              scope: `asm:protocols:{inventory-cursors:${key}:v1}`,
+            }),
+            discovery.read.bind(discovery),
+            allowExplicit
+          )
+        : discovery.read.bind(discovery);
+    return { client: reader, read, scoped };
   }
   const advisorySafe = createAdvisoryReader(false);
   const advisoryAdult = createAdvisoryReader(true);
@@ -257,7 +275,6 @@ export async function startProtocols() {
       ? new RedisDiscoveryStore(redis, discoveryStoreCapacity)
       : new MemoryDiscoveryStore(),
   });
-  const inventoryStore = redis ? new RedisInventoryStore(redis) : undefined;
   // Keep background Jetstream hydration bounded so interactive reads retain headroom.
   const hydrationReads =
     inventoryStore && redis
@@ -638,6 +655,8 @@ export async function startProtocols() {
             explicitClient.invalidate(target);
             advisorySafe.client.invalidate(target);
             advisoryAdult.client.invalidate(target);
+            void advisorySafe.scoped?.invalidate(target).catch(() => null);
+            void advisoryAdult.scoped?.invalidate(target).catch(() => null);
             void explicitInventoryStore?.invalidate(target).catch(() => null);
           }
         } catch {
@@ -850,12 +869,12 @@ export async function startProtocols() {
       (explicit) => (mode, cursor, locale, topics, content, inventoryOnly) =>
         inventoryOnly
           ? discover(mode, cursor, locale, topics, content, true)
-          : advisoryReader(explicit).discovery.read(
+          : advisoryReader(explicit).read(
               mode,
               cursor,
-              locale,
-              topics,
-              content
+              locale ?? "",
+              topics ?? [],
+              content ?? "all"
             ),
     health: () => ({
       ...health,

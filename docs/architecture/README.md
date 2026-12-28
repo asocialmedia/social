@@ -23,6 +23,8 @@ The [private delivery guide](private-delivery.md) explains which history remains
 
 The shared web and mobile reader asks for direct matches first, then related subjects. Only unfocused profiles can broaden to the public feed. An eligible head can display while other sources load. The first video page can be prefetched into a scoped, single-use 30-second cache. Prefetch does not record a served impression. The stream coordinator samples short clips before a video watch arrives. Guest and cold Gusts can admit a reviewed Mastodon clip from the last week with a like or repost. The [Mastodon guide](mastodon.md) details the local endorsement, recency and focused profile rules. Ranked discovery discounts long hashtag lists with little original commentary. Changing profile, policy or source separates that state. A web preference save with no avoided topics can use the cached scope while enrichment runs after the response.
 
+Readers who enable advisory labels can reuse stricter public inventory. The flow is one-way. Each advisory policy keeps a separate Redis inventory and cursor namespace, receives withdrawals and can refill from its own upstream reader. Web reapplies the viewer’s label settings. A previous release’s cursor can still return to the original source. No advisory result is written into the public inventory.
+
 The new-post indicator retains a visible web head until the reader accepts an update. Stream hints are backed by a quiet-period probe after 30–35 seconds. A hint alone never increments the count. A reader can exhaust a finite set of eligible items. Home continues through remaining Mastodon references and RSS pages instead of replaying old posts.
 
 ## Publishers and trending
