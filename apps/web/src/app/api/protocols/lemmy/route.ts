@@ -1,4 +1,6 @@
+import { lemmyTopComments } from "@asm/protocols/contracts";
 import type {
+  LemmyCommentPreview,
   LemmyDirectory,
   LemmyDiscussion,
   LemmyFeed,
@@ -15,6 +17,7 @@ const ref = z
   .regex(/^[\w-]+$/u);
 const query = z.union([
   z.strictObject({ post: ref }),
+  z.strictObject({ preview: ref }),
   z.strictObject({
     community: ref,
     sort: z.enum(["active", "hot", "new", "top"]).default("active"),
@@ -36,16 +39,27 @@ export function GET(request: Request) {
     const context = {
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
     };
-    if ("post" in input.data) {
-      const thread = await source.thread(input.data.post, context);
+    if ("post" in input.data || "preview" in input.data) {
+      const thread = await source.thread(
+        "post" in input.data ? input.data.post : input.data.preview,
+        context
+      );
       const root = thread.post && source.card(thread.post);
       if (root?.kind !== "post") {
         return missing();
       }
+      const comments = thread.replies.map((item) => item.comment);
+      if ("preview" in input.data) {
+        return Response.json({
+          postId: root.post.id,
+          nsfw: root.post.nsfw || root.community.nsfw,
+          comments: lemmyTopComments(comments),
+        } satisfies LemmyCommentPreview);
+      }
       return Response.json({
         community: root.community,
         post: root.post,
-        comments: thread.replies.map((item) => item.comment),
+        comments,
         partial: Boolean(thread.partial),
       } satisfies LemmyDiscussion);
     }

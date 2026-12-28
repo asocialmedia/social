@@ -6,6 +6,7 @@ import type {
 } from "@asm/protocols/contracts";
 import { useRouter } from "expo-router";
 import { ExternalLink, MessageCircle } from "lucide-react-native";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { IconButton3D } from "@/components/surface/icon-button-3d";
@@ -19,6 +20,8 @@ import { openExternalUrl } from "@/lib/interaction/open-url";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import type { useLemmyViewer } from "../state/use-lemmy";
+import { useScopedLemmy } from "../state/use-lemmy";
 import { LemmyImage, LemmyText } from "./lemmy-content";
 
 function Byline({ item }: { item: LemmyComment | LemmyPost }) {
@@ -80,14 +83,96 @@ function LinkPreview({ post }: { post: LemmyPost }) {
   );
 }
 
+interface PreviewContext {
+  viewer: ReturnType<typeof useLemmyViewer>;
+  visible: boolean;
+}
+
+function CommentPreviews({
+  post,
+  viewer,
+  visible,
+  mature,
+  openDiscussion,
+}: PreviewContext & {
+  post: LemmyPost;
+  mature: boolean;
+  openDiscussion: () => void;
+}) {
+  const { theme } = useAppTheme();
+  // Retain an already visible row until FlatList recycles it. Dropping previews
+  // on scroll would shorten the list and continually retrigger viewability.
+  const [started, setStarted] = useState(visible);
+  if (visible && !started) {
+    setStarted(true);
+  }
+  const { data } = useScopedLemmy(
+    viewer,
+    { kind: "preview", post: post.ref },
+    started && (!mature || viewer.explicit)
+  );
+  if (
+    !data ||
+    !("postId" in data) ||
+    data.postId !== post.id ||
+    typeof data.nsfw !== "boolean" ||
+    !Array.isArray(data.comments) ||
+    (data.nsfw && (!viewer.explicit || !mature))
+  ) {
+    return null;
+  }
+  const rows = data.comments
+    .filter(
+      (comment) =>
+        comment?.depth === 0 &&
+        typeof comment.author === "string" &&
+        typeof comment.body === "string" &&
+        comment.body.trim()
+    )
+    .slice(0, 2);
+  if (!rows.length) {
+    return null;
+  }
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityHint="Open the full discussion"
+      className="mt-3 gap-2 border-l-2 pl-3"
+      style={{ borderColor: theme.cardBorder }}
+      onPress={openDiscussion}
+    >
+      {rows.map((comment) => (
+        <View key={comment.id}>
+          <Text
+            numberOfLines={1}
+            className="font-sofiaProSoftBold text-xs"
+            style={{ color: theme.inputText }}
+          >
+            {comment.author}
+          </Text>
+          <Text
+            numberOfLines={2}
+            className="font-sofiaProSoft text-[13px] leading-[18px]"
+            style={{ color: theme.dividerText }}
+          >
+            {comment.body}
+          </Text>
+        </View>
+      ))}
+    </Pressable>
+  );
+}
+
 export function LemmyPostCard({
   post,
   matureCommunity,
+  preview,
   detail = false,
 }: {
   post: LemmyPost;
   matureCommunity: boolean;
   detail?: boolean;
+  preview?: PreviewContext;
 }) {
   const { theme } = useAppTheme();
   const router = useRouter();
@@ -208,6 +293,15 @@ export function LemmyPostCard({
             {counts}
           </Pressable>
         )}
+        {!detail && preview && post.comments > 0 ? (
+          <CommentPreviews
+            key={`${preview.viewer.scope}:${post.id}`}
+            {...preview}
+            post={post}
+            mature={explicit}
+            openDiscussion={openDiscussion}
+          />
+        ) : null}
       </View>
     </View>
   );

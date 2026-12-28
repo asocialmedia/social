@@ -86,6 +86,7 @@ import { CommunityCreationGate } from "./community-creation-gate";
 import { CommunityRail } from "./community-rail";
 import { CommunitySourceMenu } from "./community-source";
 import { LemmyCommunityCard } from "./lemmy-community-card";
+import { LemmyDirectoryNotice } from "./lemmy-directory-notice";
 
 function number(value: number): string {
   if (value >= 1_000_000) {
@@ -658,24 +659,14 @@ export function CommunitiesScreen() {
         </View>
       ) : null}
       {lemmyFailed || federated?.partial ? (
-        <View className="mb-4 flex-row items-center gap-3 px-8">
-          <Text
-            className="font-sofiaProSoft flex-1 text-sm"
-            style={{ color: theme.dividerText }}
-          >
-            {lemmyFailed
-              ? "Lemmy is unavailable right now."
-              : "Some Lemmy communities are unavailable."}
-          </Text>
-          <SettingsButton
-            label="Retry"
-            size="sm"
-            tone="gray"
-            onPress={() => {
-              void directory.refetch();
-            }}
-          />
-        </View>
+        <LemmyDirectoryNotice
+          hasMatches={matches.length > 0}
+          loading={directory.loading}
+          unavailable={Boolean(lemmyFailed)}
+          onRetry={() => {
+            void directory.refetch();
+          }}
+        />
       ) : null}
     </View>
   );

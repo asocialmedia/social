@@ -30,6 +30,7 @@ import {
 } from "@/components/communities/lemmy/community";
 import { communityRows } from "@/components/communities/lemmy/directory";
 import type { CommunitySource } from "@/components/communities/lemmy/directory";
+import { LemmyDirectoryNotice } from "@/components/communities/lemmy/directory-notice";
 import { useLemmyDirectory } from "@/components/communities/lemmy/queries";
 import { CommunitySourceMenu } from "@/components/communities/lemmy/source-menu";
 import CommunitiesRightRail from "@/components/communities/rails/communities-right-rail";
@@ -477,12 +478,13 @@ export default function ClientComm() {
               </div>
             </div>
             {showLemmy && (lemmy.isError || lemmy.data?.partial) ? (
-              <div className="px-4 sm:px-6">
-                <CommunityNotice retry={() => lemmy.refetch()}>
-                  {lemmy.isError
-                    ? "Lemmy is temporarily unavailable."
-                    : "Some Lemmy communities are unavailable."}
-                </CommunityNotice>
+              <div className="px-4 pt-2 sm:px-6">
+                <LemmyDirectoryNotice
+                  hasResults={federated.length > 0}
+                  isRetrying={lemmy.isFetching}
+                  onRetry={() => lemmy.refetch()}
+                  partial={!lemmy.isError}
+                />
               </div>
             ) : null}
             {visibleRails.length > 0 ? (

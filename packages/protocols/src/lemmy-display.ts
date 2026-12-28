@@ -1,3 +1,4 @@
+import { lemmyMarkdown } from "./lemmy";
 import type { LemmyComment, LemmyCommunity } from "./lemmy";
 
 export interface LemmyReplyNode {
@@ -126,13 +127,37 @@ export function lemmyDiscoverySections(communities: readonly LemmyCommunity[]) {
     ...new Map(communities.map((item) => [item.id, item])).values(),
   ];
   function rankedBy(metric: "subscribers" | "activeMonthly") {
-    return unique
-      .filter((item) => item[metric] > 0)
-      .toSorted((a, b) => b[metric] - a[metric] || a.id.localeCompare(b.id))
-      .slice(0, 12);
+    const ranked = unique.filter((item) => item[metric] > 0);
+    ranked.sort((a, b) => b[metric] - a[metric] || a.id.localeCompare(b.id));
+    return ranked.slice(0, 12);
   }
   return {
     popular: rankedBy("subscribers"),
     active: rankedBy("activeMonthly"),
   };
+}
+
+export interface LemmyCommentPreview {
+  postId: string;
+  nsfw: boolean;
+  comments: LemmyComment[];
+}
+
+// Rank only the adapter's visible roots. Never turn a reply into a standalone quote.
+export function lemmyTopComments(comments: readonly LemmyComment[]) {
+  const roots = comments.filter(
+    (comment) => comment.depth === 0 && comment.body.trim()
+  );
+  roots.sort((left, right) => right.score - left.score);
+  return roots.slice(0, 2).map((comment) => {
+    const text = lemmyMarkdown(comment.body)
+      .map((span) => span.text)
+      .join("")
+      .replaceAll(/\s+/gu, " ")
+      .trim();
+    const characters = [...text];
+    const body =
+      characters.length > 240 ? `${characters.slice(0, 239).join("")}…` : text;
+    return { ...comment, body };
+  });
 }

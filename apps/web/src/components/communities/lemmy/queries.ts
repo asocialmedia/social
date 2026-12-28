@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  LemmyCommentPreview,
   LemmyDirectory,
   LemmyDiscussion,
   LemmyFeed,
@@ -160,4 +161,38 @@ export function useLemmyDiscussion(post: string) {
     discussion: allowExplicit || !mature ? query.data : undefined,
     scope: JSON.stringify(queryKey),
   };
+}
+
+export function useLemmyPreview(ref: string, postId: string, mature: boolean) {
+  const { allowExplicit, queryKey } = useLemmyScope();
+  const query = useQuery({
+    ...policy,
+    enabled: !mature || allowExplicit,
+    refetchOnWindowFocus: false,
+    queryKey: [...queryKey, "preview", allowExplicit, ref],
+    queryFn: ({ signal }) =>
+      readLemmy<LemmyCommentPreview>(signal, { preview: ref }),
+  });
+  const result = query.data;
+  if (
+    query.isError ||
+    !result ||
+    result.postId !== postId ||
+    typeof result.nsfw !== "boolean" ||
+    !Array.isArray(result.comments) ||
+    (result.nsfw && !(mature && allowExplicit))
+  ) {
+    return [];
+  }
+  return result.comments
+    .filter(
+      (comment) =>
+        comment?.depth === 0 &&
+        typeof comment.id === "string" &&
+        typeof comment.author === "string" &&
+        typeof comment.body === "string" &&
+        Number.isFinite(comment.score) &&
+        comment.body.trim()
+    )
+    .slice(0, 2);
 }

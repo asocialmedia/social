@@ -17,6 +17,7 @@ import UserAvatar from "@/components/layouts/user/user-avatar";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { cn, formatNumber, formatRelativeDate } from "@/lib/utils";
 
+import { LemmyCommentPeek } from "./comment-peek";
 import { CommunityNotice } from "./community";
 import { LemmyEddies } from "./eddies";
 import { externalRel, externalUrl, LemmyMarkdown } from "./markdown";
@@ -99,7 +100,9 @@ export function SourceLink({ href }: { href: string }) {
 export function LemmyPostCard({
   post,
   detail = false,
+  matureCommunity = false,
 }: {
+  matureCommunity?: boolean;
   post: LemmyPost;
   detail?: boolean;
 }) {
@@ -154,6 +157,9 @@ export function LemmyPostCard({
               )}
               <SourceLink href={post.id} />
             </div>
+            {!detail && post.comments > 0 && (
+              <LemmyCommentPeek post={post} matureCommunity={matureCommunity} />
+            )}
           </div>
         </div>
       </FeedPostSurface>

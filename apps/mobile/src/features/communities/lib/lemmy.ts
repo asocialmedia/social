@@ -1,4 +1,5 @@
 import type {
+  LemmyCommentPreview,
   LemmyDirectory,
   LemmyDiscussion,
   LemmyFeed,
@@ -10,12 +11,16 @@ import { withAuthHeaders } from "@/lib/network/auth-headers";
 export type LemmyRequest =
   | { kind: "directory" }
   | { kind: "feed"; community: string; sort: LemmySort; cursor?: string }
-  | { kind: "discussion"; post: string };
+  | { kind: "discussion"; post: string }
+  | { kind: "preview"; post: string };
 
 export function lemmyPath(request: LemmyRequest) {
   const base = "/api/protocols/lemmy";
   if (request.kind === "directory") {
     return base;
+  }
+  if (request.kind === "preview") {
+    return `${base}?${new URLSearchParams({ preview: request.post })}`;
   }
   const query = new URLSearchParams(
     request.kind === "discussion"
@@ -42,9 +47,12 @@ export function lemmyImageSource(
 
 // The API enforces visibility. Fail closed locally while viewer settings load.
 export function visibleLemmy(
-  data: LemmyDirectory | LemmyFeed | LemmyDiscussion,
+  data: LemmyDirectory | LemmyFeed | LemmyDiscussion | LemmyCommentPreview,
   explicit: boolean
 ) {
+  if ("postId" in data) {
+    return explicit || !data.nsfw ? data : null;
+  }
   if ("communities" in data) {
     return {
       ...data,

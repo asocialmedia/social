@@ -55,10 +55,10 @@ function BackLink({ community }: { community?: LemmyCommunity }) {
       aria-label={
         community ? `Back to ${community.handle}` : "Back to communities"
       }
-      className="icon-btn-3d flex size-10 items-center justify-center rounded-full"
+      className="icon-btn-3d relative flex size-8 shrink-0 items-center justify-center self-center rounded-full after:absolute after:-inset-1.5 after:rounded-full"
       href={community ? lemmyPath("community", community.ref) : "/communities"}
     >
-      <ArrowLeft aria-hidden className="size-4" />
+      <ArrowLeft aria-hidden className="size-3.5" />
     </Link>
   );
 }
@@ -323,7 +323,10 @@ function CommunityFeed({ reference }: { reference: string }) {
                     key={post.id}
                     mature={post.nsfw && !community.nsfw}
                   >
-                    <LemmyPostCard post={post} />
+                    <LemmyPostCard
+                      post={post}
+                      matureCommunity={community.nsfw}
+                    />
                   </MatureNotice>
                 ))}
                 <div

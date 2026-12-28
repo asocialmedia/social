@@ -4,8 +4,13 @@ import type {
   LemmySort,
   LemmyReplyNode,
 } from "@asm/protocols/contracts";
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import {
+  Redirect,
+  useIsFocused,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { useCallback, useState } from "react";
 import { FlatList, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -37,9 +42,15 @@ import { useUnreadNotificationCount } from "@/features/notifications/state/use-u
 import { PostDetailSkeleton } from "@/features/post/components/post-detail-skeleton";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
+import type { ViewToken } from "@/lib/layout/list-virtualization";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { useAppTheme } from "@/theme";
+
+const PREVIEW_VIEWABILITY = {
+  minimumViewTime: 400,
+  viewAreaCoveragePercentThreshold: 15,
+};
 
 export default function LemmyRoute() {
   const { community, post } = useLocalSearchParams<{
@@ -82,6 +93,31 @@ function LemmyReader({
     user?.id ?? null,
     Boolean(user)
   );
+  const focused = useIsFocused();
+  const [visiblePosts, setVisiblePosts] = useState<ReadonlySet<string>>(
+    new Set()
+  );
+  const handleViewable = useCallback(
+    ({
+      viewableItems,
+    }: {
+      viewableItems: ViewToken<LemmyPost | LemmyReplyNode>[];
+    }) => {
+      const visible = new Set<string>();
+      for (const { isViewable, item } of viewableItems) {
+        if (isViewable && "comments" in item && item.comments > 0) {
+          visible.add(item.id);
+        }
+      }
+      setVisiblePosts((previous) =>
+        previous.size === visible.size &&
+        [...visible].every((id) => previous.has(id))
+          ? previous
+          : visible
+      );
+    },
+    []
+  );
   const [dockHeight, setDockHeight] = useState(56);
   const [sort, setSort] = useState<LemmySort>("active");
   const [pages, setPages] = useState(firstLemmyPage);
@@ -108,7 +144,10 @@ function LemmyReader({
     <LemmyPagination
       page={pages.page}
       lastKnown={cursors.length + 1}
-      onPage={(page) => setPages({ page, cursors })}
+      onPage={(page) => {
+        setVisiblePosts(new Set());
+        setPages({ page, cursors });
+      }}
     />
   );
   function back() {
@@ -163,6 +202,9 @@ function LemmyReader({
             <FlatList<LemmyPost | LemmyReplyNode>
               key={`${sort}:${pages.page}`}
               {...LIST_VIRTUALIZATION_PROPS}
+              viewabilityConfig={PREVIEW_VIEWABILITY}
+              onViewableItemsChanged={discussion ? undefined : handleViewable}
+              extraData={visiblePosts}
               style={{ flex: 1 }}
               showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
               contentContainerStyle={{ paddingBottom }}
@@ -227,6 +269,7 @@ function LemmyReader({
                       sort={sort}
                       onSort={(nextSort) => {
                         if (nextSort !== sort) {
+                          setVisiblePosts(new Set());
                           setSort(nextSort);
                           setPages(firstLemmyPage);
                         }
@@ -245,6 +288,10 @@ function LemmyReader({
                   <LemmyMatureNotice mature={item.nsfw && !data.community.nsfw}>
                     <LemmyPostCard
                       post={item}
+                      preview={{
+                        viewer,
+                        visible: focused && visiblePosts.has(item.id),
+                      }}
                       matureCommunity={data.community.nsfw}
                     />
                   </LemmyMatureNotice>

@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 
+import type { LemmyCommentPreview } from "@asm/protocols/contracts";
 import { lemmyIconPath } from "@asm/ui/lib/lemmy-icon";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,6 +9,7 @@ const controls = new Map<string, () => void>();
 function Surface({
   children,
   accessibilityLabel,
+  accessibilityHint,
   disabled,
   onPress,
   accessibilityRole,
@@ -15,13 +17,15 @@ function Surface({
 }: {
   children?: ReactNode;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
   disabled?: boolean;
   onPress?: () => void;
   accessibilityRole?: string;
   accessibilityState?: { selected?: boolean };
 }) {
-  if (accessibilityLabel && onPress && !disabled) {
-    controls.set(accessibilityLabel, onPress);
+  const action = accessibilityLabel ?? accessibilityHint;
+  if (action && onPress && !disabled) {
+    controls.set(action, onPress);
   }
   return (
     <span role={accessibilityRole} aria-selected={accessibilityState?.selected}>
@@ -40,7 +44,21 @@ mock.module("react-native", () => ({
   StyleSheet: { absoluteFill: {}, create: (styles: object) => styles },
   useWindowDimensions: () => ({ width: viewportWidth, fontScale: 1 }),
 }));
-mock.module("expo-router", () => ({ useRouter: () => ({}) }));
+const push = mock();
+mock.module("expo-router", () => ({ useRouter: () => ({ push }) }));
+let previewResponse: LemmyCommentPreview | null = null;
+const previewRead = mock();
+mock.module("@/features/communities/state/use-lemmy", () => ({
+  useScopedLemmy: (_viewer: unknown, request: unknown, enabled: boolean) => {
+    if (enabled) {
+      previewRead(request);
+    }
+    return { data: enabled ? previewResponse : undefined };
+  },
+}));
+mock.module("@/assets/images/error.png", () => ({
+  default: { uri: "ASM illustration" },
+}));
 mock.module("expo-linear-gradient", () => ({
   LinearGradient: ({ colors }: { colors: string[] }) => (
     <span data-colors={colors.join(",")} />
@@ -164,7 +182,18 @@ const openExternalUrl = mock();
 mock.module("@/lib/interaction/open-url", () => ({ openExternalUrl }));
 mock.module("@/features/settings/components/settings-ui", () => ({
   SettingsCard: Surface,
-  SettingsButton: ({ label }: { label: string }) => <span>{label}</span>,
+  SettingsButton: ({
+    label,
+    ...rest
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }) => (
+    <Surface accessibilityLabel={label} {...rest}>
+      {label}
+    </Surface>
+  ),
 }));
 
 const { LemmyImage, LemmyText, LemmyMatureNotice } =
@@ -436,4 +465,126 @@ test("numbered navigation marks the current page and enables only known cursors"
     <LemmyPagination page={1} lastKnown={1} onPage={onPage} />
   );
   expect(controls.size).toBe(0);
+});
+
+const { LemmyDirectoryNotice } = await import("./lemmy-directory-notice");
+
+test("directory failures keep a compact, retryable notice with accurate partial and empty copy", () => {
+  const retry = mock();
+  const partial = renderToStaticMarkup(
+    <LemmyDirectoryNotice
+      loading={false}
+      unavailable={false}
+      hasMatches
+      onRetry={retry}
+    />
+  );
+  expect(partial).toContain("ASM illustration");
+  expect(partial).toContain("Some communities didn’t load");
+  expect(partial).toContain(
+    "You can still browse the Lemmy communities below."
+  );
+  controls.get("Retry")?.();
+  expect(retry).toHaveBeenCalledTimes(1);
+  const unavailable = renderToStaticMarkup(
+    <LemmyDirectoryNotice
+      loading
+      unavailable
+      hasMatches={false}
+      onRetry={retry}
+    />
+  );
+  expect(unavailable).not.toContain("communities below");
+  expect(unavailable).toContain("Retrying…");
+  expect(controls.has("Retrying…")).toBe(false);
+});
+
+const previewPost = {
+  id: "https://example.org/post/9",
+  ref: "post-9",
+  title: "Thoughts",
+  author: "@artist@example.org",
+  body: "",
+  published: "2026-01-01",
+  url: null,
+  image: null,
+  linkTitle: null,
+  linkDescription: null,
+  score: 2,
+  comments: 4,
+  nsfw: false,
+};
+
+function previewCard({
+  visible = true,
+  detail = false,
+  comments = 4,
+  mature = false,
+  explicit = false,
+} = {}) {
+  return (
+    <LemmyPostCard
+      detail={detail}
+      post={{ ...previewPost, comments }}
+      matureCommunity={mature}
+      preview={{
+        visible,
+        viewer: { user: null, isPending: false, scope: "test", explicit },
+      }}
+    />
+  );
+}
+
+test("only eligible visible feed rows request two top-level text previews, with a tap through to the discussion", () => {
+  previewRead.mockClear();
+  previewResponse = {
+    postId: previewPost.id,
+    nsfw: false,
+    comments: ["First <script>", "Nested", "Second", "Third"].map(
+      (body, index) => ({
+        body,
+        depth: index === 1 ? 1 : 0,
+        author: `@user${index}@example.org`,
+        score: 4 - index,
+        id: String(index),
+        published: "2026-01-01",
+      })
+    ),
+  };
+  for (const card of [
+    previewCard({ visible: false }),
+    previewCard({ detail: true }),
+    previewCard({ comments: 0 }),
+    previewCard({ mature: true }),
+    <LemmyMatureNotice key="hidden" mature>
+      {previewCard({ explicit: true, mature: true })}
+    </LemmyMatureNotice>,
+  ]) {
+    expect(renderToStaticMarkup(card)).not.toContain("First");
+  }
+  expect(previewRead).not.toHaveBeenCalled();
+  const html = renderToStaticMarkup(previewCard());
+  expect(previewRead).toHaveBeenCalledWith({ kind: "preview", post: "post-9" });
+  expect(html).toContain("First &lt;script&gt;");
+  expect(html).toContain("@user0@example.org");
+  expect(html).toContain("Second");
+  expect(html).not.toMatch(/Nested|Third|<script>/u);
+  controls.get("Open the full discussion")?.();
+  expect(push).toHaveBeenCalledWith({
+    pathname: "/communities/lemmy",
+    params: { post: "post-9" },
+  });
+  previewResponse = { ...previewResponse, nsfw: true };
+  expect(renderToStaticMarkup(previewCard({ explicit: true }))).not.toContain(
+    "First"
+  );
+  expect(
+    renderToStaticMarkup(previewCard({ explicit: true, mature: true }))
+  ).toContain("First");
+  previewResponse = { ...previewResponse, postId: "other", nsfw: false };
+  expect(renderToStaticMarkup(previewCard())).not.toContain("First");
+  previewResponse = null;
+  expect(renderToStaticMarkup(previewCard())).not.toMatch(
+    /Retry|error|First/iu
+  );
 });

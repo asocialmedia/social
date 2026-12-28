@@ -136,3 +136,62 @@ test("native reads hide stale private results across viewers and distinguish mis
     await act(() => root.unmount());
   }
 });
+
+function PreviewProbe({ visible }: { visible: boolean }) {
+  const { data } = useLemmy(
+    { kind: "preview", post: "opaque&sort=new" },
+    visible
+  );
+  return (
+    <span>{data && "postId" in data ? data.comments[0]?.body : null}</span>
+  );
+}
+
+test("comment previews wait for visibility and clear when a viewer or age setting changes", async () => {
+  const requests: string[] = [];
+  const request = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (url: Parameters<typeof fetch>[0]) => {
+        requests.push(String(url));
+        return Promise.resolve(
+          Response.json({
+            postId: "https://example.org/post/9",
+            nsfw: true,
+            comments: [{ body: "Hidden preview" }],
+          })
+        );
+      },
+      { preconnect: fetch.preconnect }
+    )
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const original = {
+    viewer: network.viewer,
+    explicit: network.settings.preferences.showExplicitContent,
+  };
+  try {
+    network.viewer = "preview-reader";
+    network.settings.preferences.showExplicitContent = true;
+    await act(() => root.render(<PreviewProbe visible={false} />));
+    expect(requests).toHaveLength(0);
+    await act(() => root.render(<PreviewProbe visible />));
+    expect(requests).toEqual([
+      "https://asm.test/api/protocols/lemmy?preview=opaque%26sort%3Dnew",
+    ]);
+    expect(host.textContent).toBe("Hidden preview");
+    network.settings.preferences.showExplicitContent = false;
+    await act(() => root.render(<PreviewProbe visible />));
+    expect(host.textContent).toBe("");
+    network.viewer = "guest";
+    network.settings.preferences.showExplicitContent = true;
+    await act(() => root.render(<PreviewProbe visible />));
+    expect(host.textContent).toBe("");
+    expect(requests).toHaveLength(3);
+  } finally {
+    request.mockRestore();
+    await act(() => root.unmount());
+    network.viewer = original.viewer;
+    network.settings.preferences.showExplicitContent = original.explicit;
+  }
+});

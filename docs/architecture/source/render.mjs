@@ -702,7 +702,7 @@ draw(
       "feed",
       "green",
       "Discussion",
-      "Paged posts and bounded replies",
+      "Top comments and bounded threads",
     ],
     [
       560,

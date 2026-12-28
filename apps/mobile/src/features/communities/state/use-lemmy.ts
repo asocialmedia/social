@@ -1,4 +1,5 @@
 import type {
+  LemmyCommentPreview,
   LemmyDirectory,
   LemmyDiscussion,
   LemmyFeed,
@@ -46,7 +47,11 @@ export function useScopedLemmy(
           user ? undefined : ""
         );
         return visibleLemmy(
-          reply as LemmyDirectory | LemmyFeed | LemmyDiscussion,
+          reply as
+            | LemmyDirectory
+            | LemmyFeed
+            | LemmyDiscussion
+            | LemmyCommentPreview,
           explicit
         );
       } catch (error) {

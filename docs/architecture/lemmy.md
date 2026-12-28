@@ -12,12 +12,15 @@ The community header offers a black and white **Visit on Lemmy** link to the ver
 
 On the unfiltered **All** and **Lemmy** views, **Popular on Lemmy** ranks by subscriber count and **Most active this month on Lemmy** ranks by monthly active users. Each section shows up to 12 communities from the same eligible directory. A community can qualify for both and counts once in the grid. These sections disappear during search and category filtering. ASM’s Joined, Trending and Growing lists retain their own ranking.
 
-The two client requests run independently. `/api/communities` continues to serve native data. `GET /api/protocols/lemmy` uses the [Lemmy source adapter](../../apps/web/src/lib/protocols/lemmy-source.ts). The adapter has discovery, lookup, thread and image operations. It never creates native rows, sends account credentials upstream or contributes candidates to Home ranking.
+Feed cards wait until a post with replies is near the viewport before requesting a preview. The preview uses the same thread lookup, viewer checks and bounded upstream reads as the discussion. Clients verify the canonical post ID and mature-content status before display. Failed previews disappear quietly. Directory failures keep available cards visible and offer a retry alongside the error illustration.
+
+The two directory requests run independently. `/api/communities` continues to serve native data. `GET /api/protocols/lemmy` uses the [Lemmy source adapter](../../apps/web/src/lib/protocols/lemmy-source.ts). The adapter has discovery, lookup, thread and image operations. It never creates native rows, sends account credentials upstream or contributes candidates to Home ranking.
 
 | Request to Web | Result |
 | --- | --- |
 | No query | Public directory and a partial-result flag. Both clients filter the returned cards by the visible ASM categories, title, handle and description. Search terms stay on the client for this directory. |
 | `community` and optional `sort`, `cursor` | Community profile, upstream sidebar or description, and up to 20 posts. Sort by active, hot, new or top. Both clients replace the visible page. Previous, Next and up to five page numbers navigate the known cursors. Changing sort or viewer settings resets pagination. |
+| `preview` | A signed post reference returns up to two highest-scoring top-level comments from the visible discussion sample. Each plain-text excerpt is limited to 240 characters. |
 | `post` | Post, community and up to 50 connected comments. The root is depth zero and the deepest displayed reply is depth five. Missing or filtered parents exclude their subtrees. A partial thread retains the post and a link to the original. |
 
 The [reader](../../packages/protocols/src/lemmy-reader.ts) selects one activity listing and one subscriber listing, each capped at 50. Four fixed community lookups supplement categories and include PieFed and Mbin communities already federated into a seed. Changing the seeds or curated names is a reviewed code change. Clients cannot submit an instance URL. The integration runs no ActivityPub inbox, relay or crawler.

@@ -4,6 +4,7 @@ import {
   lemmyDiscoverySections,
   lemmyPageNumbers,
   lemmyReplyTree,
+  lemmyTopComments,
   splitLemmySidebar,
 } from "./lemmy-display";
 
@@ -122,4 +123,24 @@ test("numbered navigation shows a sliding window limited to known cursors", () =
   expect(lemmyPageNumbers(3, 9)).toEqual([1, 2, 3, 4, 5]);
   expect(lemmyPageNumbers(6, 9)).toEqual([4, 5, 6, 7, 8]);
   expect(lemmyPageNumbers(9, 9)).toEqual([5, 6, 7, 8, 9]);
+});
+
+test("previews rank two top-level comments without promoting replies or passing through media", () => {
+  const comments = [
+    { ...comment(0, 1), score: -1 },
+    { ...comment(1, 2), score: 200 },
+    {
+      ...comment(0, 3),
+      score: 6,
+      body: "**Good** [link](https://example.org)\n![alt](https://tracker.org/x)",
+    },
+    { ...comment(0, 4), score: 8, body: "🧡".repeat(250) },
+    { ...comment(0, 5), score: 99, body: "  " },
+  ];
+  const sample = lemmyTopComments(comments);
+  expect(sample.map((row) => row.id)).toEqual(["4", "3"]);
+  expect(sample[0]?.body).toBe(`${"🧡".repeat(239)}…`);
+  expect(sample[1]?.body).toBe("Good link alt");
+  expect(lemmyTopComments([comment(1, 10)])).toEqual([]);
+  expect(comments[0]?.id).toBe("1");
 });

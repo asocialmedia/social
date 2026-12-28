@@ -203,16 +203,27 @@ test("private directory, signed navigation, partial discussion and withdrawal th
   expect(feed.nextCursor).toBeTruthy();
   expect(await status(`${path}&sort=new&cursor=${feed.nextCursor}`)).toBe(404);
   const link = `?post=${feed.posts[0]?.ref}`;
+  const preview = `?preview=${feed.posts[0]?.ref}`;
+  const sample = await payload(preview);
+  expect(sample).toMatchObject({
+    postId: post.ap_id,
+    nsfw: false,
+    comments: [{ body: "great" }],
+  });
+  expect(sample).not.toHaveProperty("post");
+  expect(await status(`${preview}&post=${feed.posts[0]?.ref}`)).toBe(400);
   const result: LemmyDiscussion = await payload(link);
   expect(result.comments).toMatchObject([{ body: "great", depth: 0 }]);
   expect(result.partial).toBe(false);
   missingReplies = true;
+  expect(await payload(preview)).toMatchObject({ comments: [] });
   expect(await payload(link)).toMatchObject({
     partial: true,
     comments: [],
     post: { id: post.ap_id },
   });
   withdrawn = true;
+  expect(await status(preview)).toBe(404);
   expect(await status(link)).toBe(404);
   expect(await payload(path)).toMatchObject({ posts: [] });
   expect(await status(`${link}x`)).toBe(404);

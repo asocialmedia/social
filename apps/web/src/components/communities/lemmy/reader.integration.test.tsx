@@ -13,6 +13,10 @@ import type { Root } from "react-dom/client";
 
 let params = new URLSearchParams();
 let explicit = false;
+let nearViewport = false;
+mock.module("react-intersection-observer", () => ({
+  useInView: () => ({ inView: nearViewport, ref: () => {} }),
+}));
 let viewer = "viewer";
 mock.module("@/components/layouts/navigation/mobile/mobile-bottom-nav", () => ({
   default: () => null,
@@ -111,6 +115,7 @@ afterEach(async () => {
   requests.length = 0;
   viewer = "viewer";
   explicit = false;
+  nearViewport = false;
 });
 
 afterAll(() => {
@@ -287,6 +292,78 @@ test("sorting clears page state, pagination deduplicates canonical posts and eve
     "GET /api/protocols/lemmy?community=games&sort=active&cursor=page_2",
     "GET /api/protocols/lemmy?community=games&sort=new",
   ]);
+});
+
+test("a settled feed card shows its preview, skips empty discussions and keeps previews out of detail", async () => {
+  nearViewport = true;
+  const sample = {
+    id: "reply",
+    author: "@pat@example.org",
+    score: 12,
+    depth: 0,
+    body: "Useful answer",
+  };
+  await render("community=games", (search) =>
+    search.has("preview")
+      ? Response.json({ postId: post.id, nsfw: false, comments: [sample] })
+      : Response.json({
+          community,
+          posts: [post, { ...post, id: "other", ref: "ref2", comments: 0 }],
+          nextCursor: null,
+        })
+  );
+  expect(requests).toHaveLength(1);
+  expect(
+    dom.document
+      .querySelector('a[aria-label="Back to communities"]')
+      ?.classList.contains("size-8")
+  ).toBe(true);
+  await act(async () => {
+    await Bun.sleep(300);
+  });
+  await settle();
+  expect(requests.at(-1)).toBe("GET /api/protocols/lemmy?preview=ref1");
+  expect(requests).toHaveLength(2);
+  const preview = [...dom.document.querySelectorAll("article a")].find((link) =>
+    link.textContent.includes("Top comments")
+  );
+  expect(preview?.getAttribute("href")).toBe("/communities/lemmy?post=ref1");
+  expect(preview?.textContent).toContain("Useful answer");
+  expect(preview?.textContent).toContain("@pat@example.org");
+  await render("post=ref1", () =>
+    Response.json({ community, post, comments: [], partial: false })
+  );
+  expect(dom.document.body.textContent).not.toContain("Top comments");
+  expect(requests).toHaveLength(3);
+});
+
+test("failed or newly explicit previews stay out of the feed", async () => {
+  nearViewport = true;
+  await render("community=games", (search) => {
+    if (!search.has("preview")) {
+      return Response.json({
+        community,
+        posts: [post, { ...post, id: "other", ref: "ref2" }],
+        nextCursor: null,
+      });
+    }
+    return search.get("preview") === "ref1"
+      ? Response.json({
+          postId: post.id,
+          nsfw: true,
+          comments: [{ body: "Withheld" }],
+        })
+      : Response.json({}, { status: 503 });
+  });
+  await act(async () => {
+    await Bun.sleep(300);
+  });
+  await settle();
+  expect(requests).toHaveLength(3);
+  expect(dom.document.querySelectorAll("article")).toHaveLength(2);
+  expect(dom.document.body.textContent).not.toMatch(
+    /Withheld|Top comments|Retry|unavailable/u
+  );
 });
 
 test("the discussion keeps the community identity and navigation without native actions", async () => {
