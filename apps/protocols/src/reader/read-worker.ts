@@ -13,6 +13,7 @@ import {
   requestId,
 } from "../runtime/observability";
 import type { ProtocolLogger } from "../runtime/observability";
+import { mastodonSubjectPages, subjectDepthHeader } from "./mastodon-subjects";
 import {
   publicReadOperation,
   publicReadHeaders,
@@ -95,7 +96,11 @@ export function createReadWorkerApp(options: {
         requestId(request),
         options.logger,
         async () => {
-          const response = await reader.fetch(target.href, {
+          const subject =
+            request.headers.get(subjectDepthHeader) === "40"
+              ? mastodonSubjectPages(target)
+              : undefined;
+          const response = await reader.fetch(subject?.full ?? target.href, {
             headers: publicReadHeaders(request.headers),
             signal: request.signal,
           });

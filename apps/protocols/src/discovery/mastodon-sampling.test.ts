@@ -269,3 +269,44 @@ test("a heartbeat staggers seeds and a failed verification never counts as a sam
     cancelled: false,
   });
 });
+
+test("a blocked trend request cannot idle the second slot or prevent a deeper local subject read", async () => {
+  const trend = Promise.withResolvers<Response>();
+  const fresh = original(700, "art");
+  const paths: string[] = [];
+  let active = 0;
+  let peak = 0;
+  const result = await mastodonCandidates(
+    new AbortController().signal,
+    async (raw) => {
+      const url = new URL(raw);
+      const kind = mastodonOperation(url);
+      paths.push(raw);
+      active += 1;
+      peak = Math.max(peak, active);
+      try {
+        if (kind === "trends") {
+          return await trend.promise;
+        }
+        if (kind === "tag") {
+          trend.resolve(Response.json([]));
+          expect(url.searchParams.get("limit")).toBe("40");
+          return Response.json([
+            ...Array.from({ length: 20 }, () => ({})),
+            fresh,
+          ]);
+        }
+        if (kind === "batch") {
+          expect(url.searchParams.getAll("id[]")).toEqual(["700"]);
+          return Response.json([fresh]);
+        }
+        return Response.json([]);
+      } finally {
+        active -= 1;
+      }
+    }
+  );
+  expect(result.items.map((post) => post.id)).toEqual([fresh.uri]);
+  expect(peak).toBe(2);
+  expect(paths).toHaveLength(5);
+});

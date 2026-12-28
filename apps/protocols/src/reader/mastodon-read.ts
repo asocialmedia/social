@@ -10,6 +10,8 @@ import {
 import type { MastodonInstance } from "@asm/protocols/discovery";
 import { z } from "zod";
 
+import { mastodonSubjectPages } from "./mastodon-subjects";
+
 const tagName = z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u);
 const accountName = z.string().regex(/^[A-Za-z0-9_]{1,64}$/);
 const operation = z.discriminatedUnion("kind", [
@@ -124,6 +126,9 @@ export function mastodonOperation(
   const host = mastodonInstance.safeParse(target.hostname);
   if (!host.success) {
     return;
+  }
+  if (mastodonSubjectPages(target)?.full === target.href) {
+    return "tag";
   }
   const [, api, version, resource, value, child] = target.pathname.split("/");
 
