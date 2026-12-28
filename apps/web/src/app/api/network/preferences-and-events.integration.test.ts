@@ -27,6 +27,23 @@ const topicKey = (topic: string) =>
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));
+// Direct route invocations have no Next request scope. Run the actual
+// post-response work after the write returns, before disposing its viewer.
+const deferred: (() => Promise<void>)[] = [];
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({
+  ...nextServer,
+  after: (task: () => Promise<void>) => {
+    deferred.push(task);
+  },
+}));
+
+async function runDeferredWrite() {
+  const tasks = deferred.splice(0);
+  expect(tasks).toHaveLength(1);
+  await Promise.all(tasks.map((task) => task()));
+}
+
 const {
   DELETE: reset,
   GET: settings,
@@ -39,6 +56,7 @@ beforeEach(async () => {
   viewer = reader;
 });
 afterEach(async () => {
+  deferred.length = 0;
   const { preferences } = await readNetworkPreferences(reader);
   const signals = signalPrefix();
   const current = preferences.profiles[0]?.activityResetAt;
@@ -183,6 +201,7 @@ test("reads and updates persisted preferences, invalidates discovery and rejects
   await redis.set(suggestionKey(), "old-version");
   const updated = await call(save, { preferences, revision });
   expect(updated.status).toBe(200);
+  await runDeferredWrite();
   expect(await updated.json()).toMatchObject({
     preferences,
     revision: revision + 1,
@@ -197,6 +216,7 @@ test("reads and updates persisted preferences, invalidates discovery and rejects
     revision,
   });
   expect(stale.status).toBe(409);
+  expect(deferred).toHaveLength(0);
   expect(await readNetworkPreferences(reader)).toMatchObject({
     preferences,
     revision: revision + 1,
@@ -218,9 +238,11 @@ test("clears the selected profile's Redis signals only at its current PostgreSQL
     revision: revision + 1,
   });
   expect(stale.status).toBe(409);
+  expect(deferred).toHaveLength(0);
   expect(await kinds()).toEqual(["dwell"]);
   const cleared = await call(reset, { profileId: "default", revision });
   expect(cleared.status).toBe(200);
+  await runDeferredWrite();
   expect(cleared.headers.get("cache-control")).toBe("private, no-store");
   const state = await readNetworkPreferences(reader);
   expect(state.revision).toBe(revision + 1);

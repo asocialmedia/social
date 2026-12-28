@@ -16,6 +16,8 @@ import {
 } from "@asm/db";
 import { and, or } from "@prisma/orm-postgres/orm-client";
 
+import { removeFounderFixtures, seedFounderStanding } from "./founder-fixture";
+
 // Anti-farm coverage for the community join bonus. The whole feature is one
 // expensive award per (community, user) pair, so these tests pin the guards
 // that make it non-repeatable: the durable marker, the account-age gate, the
@@ -29,6 +31,8 @@ const RUN_ID =
 const OWNER_ID = `jb-owner-${RUN_ID}`;
 const MATURE_ID = `jb-mature-${RUN_ID}`;
 const FRESH_ID = `jb-fresh-${RUN_ID}`;
+const SWEEP_ID = `jb-sweep-${RUN_ID}`;
+const RACER_ID = `jb-race-${RUN_ID}`;
 const PUBLIC_SLUG = `jbp${RUN_ID}`;
 const RESTRICTED_SLUG = `jbr${RUN_ID}`;
 
@@ -76,21 +80,7 @@ beforeAll(async () => {
   // Below COMMUNITY_JOIN_MIN_ACCOUNT_AGE_DAYS on purpose.
   await createUser(FRESH_ID, COMMUNITY_JOIN_MIN_ACCOUNT_AGE_DAYS - 2);
 
-  // Founding is gated on standing (derived from earned ledger income), so the
-  // fixture owner needs real non-milestone income before it can create.
-  await prisma.orm.public.Users.where((user) =>
-    user.id.eq(OWNER_ID)
-  ).updateAndCount({
-    aura: 100_000,
-  });
-  await prisma.orm.public.AuraLogs.create({
-    _type: "COMMUNITY_JOIN",
-    amount: 100_000,
-    id: randomUUID(),
-    issuerId: OWNER_ID,
-    targetUserId: OWNER_ID,
-    userId: OWNER_ID,
-  });
+  await seedFounderStanding(OWNER_ID, 2);
 
   await createCommunity({
     description: "Public community for join-bonus tests.",
@@ -110,17 +100,16 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const userIds = [OWNER_ID, MATURE_ID, FRESH_ID];
-  await prisma.orm.public.AuraLogs.where((log) =>
-    or(log.issuerId.in(userIds), log.userId.in(userIds))
-  ).deleteAndCount();
-  await prisma.orm.public.Communities.where((community) =>
-    community.slug.in([PUBLIC_SLUG, RESTRICTED_SLUG])
-  ).deleteAndCount();
-  await prisma.orm.public.Users.where((user) =>
-    user.id.in(userIds)
-  ).deleteAndCount();
-  await redis.del(`community:stats:${PUBLIC_SLUG}`);
+  await removeFounderFixtures(OWNER_ID, [
+    MATURE_ID,
+    FRESH_ID,
+    SWEEP_ID,
+    RACER_ID,
+  ]);
+  await redis.del(
+    `community:stats:${PUBLIC_SLUG}`,
+    `community:stats:${RESTRICTED_SLUG}`
+  );
 });
 
 describe("community join bonus", () => {
@@ -229,7 +218,7 @@ describe("community join bonus", () => {
     );
 
     // A second mature account, so the earlier tests' income does not interfere.
-    const sweepId = `jb-sweep-${RUN_ID}`;
+    const sweepId = SWEEP_ID;
     await createUser(sweepId, 100);
 
     try {
@@ -293,7 +282,7 @@ describe("community join bonus", () => {
       })
     );
 
-    const racerId = `jb-race-${RUN_ID}`;
+    const racerId = RACER_ID;
     await createUser(racerId, 100);
 
     try {

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 
 import {
   COMMUNITY_MAX_MODERATORS,
@@ -13,6 +12,8 @@ import {
   setMemberRole,
 } from "@asm/db";
 import { and, or } from "@prisma/orm-postgres/orm-client";
+
+import { removeFounderFixtures, seedFounderStanding } from "./founder-fixture";
 
 // Coverage for the community role model: joining grants PARTICIPANT, the owner
 // promotes participants to member and members to moderator, moderators may only
@@ -28,7 +29,11 @@ const MOD_ID = `role-mod-${RUN_ID}`;
 const PLAIN_ID = `role-plain-${RUN_ID}`;
 const SLUG = `role${RUN_ID}`;
 
+const readers = new Set<string>();
 async function createUser(id: string): Promise<void> {
+  if (id !== OWNER_ID) {
+    readers.add(id);
+  }
   await prisma.orm.public.Users.create({
     displayName: id,
     email: `${id}@example.test`,
@@ -41,19 +46,7 @@ beforeAll(async () => {
   await createUser(OWNER_ID);
   await createUser(MOD_ID);
   await createUser(PLAIN_ID);
-  await prisma.orm.public.Users.where((user) =>
-    user.id.eq(OWNER_ID)
-  ).updateAndCount({
-    aura: 100_000,
-  });
-  await prisma.orm.public.AuraLogs.create({
-    _type: "COMMUNITY_JOIN",
-    amount: 100_000,
-    id: randomUUID(),
-    issuerId: OWNER_ID,
-    targetUserId: OWNER_ID,
-    userId: OWNER_ID,
-  });
+  await seedFounderStanding(OWNER_ID, 2);
   await createCommunity({
     description: "Role model integration test community.",
     name: "Role IT",
@@ -64,16 +57,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const userIds = [OWNER_ID, MOD_ID, PLAIN_ID];
-  await prisma.orm.public.AuraLogs.where((log) =>
-    or(log.issuerId.in(userIds), log.userId.in(userIds))
-  ).deleteAndCount();
-  await prisma.orm.public.Communities.where((community) =>
-    community.slug.eq(SLUG)
-  ).deleteAndCount();
-  await prisma.orm.public.Users.where((user) =>
-    user.id.in(userIds)
-  ).deleteAndCount();
+  await removeFounderFixtures(OWNER_ID, [...readers]);
 });
 
 async function communityId(): Promise<string> {
@@ -146,7 +130,7 @@ describe("community role model", () => {
       setMemberRole(id, OWNER_ID, overflowId, "MODERATOR")
     ).rejects.toThrow(CommunityError);
 
-    // Cleanup the extras so afterAll's scoped delete stays simple.
+    // Free the extra slots before checking moderator permissions.
     await prisma.orm.public.AuraLogs.where((log) =>
       or(
         log.issuerId.in([...extraIds, overflowId]),
@@ -196,7 +180,7 @@ describe("community role model", () => {
     // Counting moderators then promoting is a read-then-write race: without a
     // per-community lock each promotion reads the pre-promotion count, all pass
     // the cap, and the community ends up over the limit. A fresh community is
-    // used because the fixture above already sits at the cap.
+    // used so prior membership changes cannot affect this count.
     const slug = `rc${RUN_ID}`;
     const community = await createCommunity({
       description: "Concurrent promotion fixture.",
@@ -218,35 +202,28 @@ describe("community role model", () => {
       await joinCommunity(community.id, id);
     }
 
-    try {
-      const results = await Promise.allSettled(
-        candidates.map((id) =>
-          setMemberRole(community.id, OWNER_ID, id, "MODERATOR")
-        )
-      );
+    const results = await Promise.allSettled(
+      candidates.map((id) =>
+        setMemberRole(community.id, OWNER_ID, id, "MODERATOR")
+      )
+    );
 
-      const moderators = await prisma.orm.public.CommunityMembers.where(
-        (member) =>
-          and(
-            member.communityId.eq(community.id),
-            member.role.eq("MODERATOR"),
-            member.status.eq("ACTIVE")
-          )
-      ).aggregate((aggregate) => ({ count: aggregate.count() }));
-      expect(moderators.count).toBe(COMMUNITY_MAX_MODERATORS);
-      expect(
-        results.filter((result) => result.status === "rejected")
-      ).toHaveLength(candidates.length - COMMUNITY_MAX_MODERATORS);
-    } finally {
-      await prisma.orm.public.AuraLogs.where((log) =>
-        or(log.issuerId.in(candidates), log.userId.in(candidates))
-      ).deleteAndCount();
-      await prisma.orm.public.Communities.where((candidate) =>
-        candidate.slug.eq(slug)
-      ).deleteAndCount();
-      await prisma.orm.public.Users.where((user) =>
-        user.id.in(candidates)
-      ).deleteAndCount();
+    const moderators = await prisma.orm.public.CommunityMembers.where(
+      (member) =>
+        and(
+          member.communityId.eq(community.id),
+          member.role.eq("MODERATOR"),
+          member.status.eq("ACTIVE")
+        )
+    ).aggregate((aggregate) => ({ count: aggregate.count() }));
+    expect(moderators.count).toBe(COMMUNITY_MAX_MODERATORS);
+    expect(
+      results.filter((result) => result.status === "rejected")
+    ).toHaveLength(candidates.length - COMMUNITY_MAX_MODERATORS);
+    for (const result of results) {
+      if (result.status === "rejected") {
+        expect(result.reason).toMatchObject({ code: "MOD_LIMIT_REACHED" });
+      }
     }
   });
 });
