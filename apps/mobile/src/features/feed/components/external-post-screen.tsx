@@ -26,6 +26,7 @@ import { externalPostView } from "../lib/external-post-view";
 import type { FeedPost } from "../lib/feed-types";
 import { useBlueskyProfile } from "../state/use-bluesky-profile";
 import { useExternalDiscussion } from "../state/use-external-discussion";
+import { useExternalFollowRevision } from "../state/use-external-follow";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { BlueskyUnavailable } from "./bluesky-unavailable";
 import { ExternalDiscussion } from "./external-discussion";
@@ -59,7 +60,10 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const retryRelated = useRef<(() => void) | null>(null);
   const loadMoreRelated = useRef<(() => void) | null>(null);
   const [showDiscussion, setShowDiscussion] = useState(true);
-  const discussion = useExternalDiscussion(uri, !offline);
+  const revision = useExternalFollowRevision((state) =>
+    uri.startsWith("https://") ? (state.remote[user?.id ?? "guest"] ?? 0) : 0
+  );
+  const discussion = useExternalDiscussion(uri, !offline, revision);
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -122,7 +126,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
     });
     return () => controller.abort();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Session changes refresh viewer-specific engagement state.
-  }, [load, composerOpen, user?.id, offline]);
+  }, [load, composerOpen, user?.id, offline, revision]);
 
   // Web client-post records one history visit per open for signed-in
   // viewers. The ref keeps refetches (composer close, session refresh) from

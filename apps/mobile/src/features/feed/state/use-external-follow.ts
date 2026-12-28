@@ -15,6 +15,8 @@ const activeFollowWrites = new Set<string>();
 const stateSchema = z.object({ following: z.boolean() });
 export const useExternalFollowRevision = create<{
   revisions: Record<string, number>;
+  remote: Record<string, number>;
+  sync: (viewer: string, version: number) => void;
   changed: (viewer: string) => void;
 }>((set) => ({
   changed: (viewer) =>
@@ -25,6 +27,19 @@ export const useExternalFollowRevision = create<{
       },
     })),
   revisions: {},
+  remote: {},
+  sync: (viewer, version) =>
+    set((current) =>
+      version <= (current.remote[viewer] ?? 0)
+        ? current
+        : {
+            remote: { ...current.remote, [viewer]: version },
+            revisions: {
+              ...current.revisions,
+              [viewer]: (current.revisions[viewer] ?? 0) + 1,
+            },
+          }
+    ),
 }));
 
 export function useExternalFollow(did: string, enabled: boolean) {

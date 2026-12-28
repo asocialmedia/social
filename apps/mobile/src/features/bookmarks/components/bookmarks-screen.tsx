@@ -30,6 +30,7 @@ import { PostCard } from "@/features/feed/components/post-card";
 import { ShareSheet } from "@/features/feed/components/share-sheet";
 import { usePostOverflow } from "@/features/feed/components/use-post-overflow";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
+import { useExternalFollowRevision } from "@/features/feed/state/use-external-follow";
 import { GustRowCard } from "@/features/gusts/components/gust-row-card";
 import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
@@ -172,6 +173,14 @@ export function BookmarksScreen() {
   // switch, and whenever a row leaves a list, so an unbookmark is reflected.
   const [countsRevision, setCountsRevision] = useState(0);
   const { reload } = resource;
+  const remote = useExternalFollowRevision(
+    (state) => state.remote[userId ?? "guest"] ?? 0
+  );
+  useEffect(() => {
+    if (remote > 0 && (tab === "posts" || tab === "gusts")) {
+      void reload();
+    }
+  }, [remote, reload, tab]);
   const unavailable = resource.data?.unavailableBluesky ?? 0;
   const [dismissed, setDismissed] = useState<string | null>(null);
   const noticeKey = `${key}:${unavailable}`;
@@ -212,7 +221,7 @@ export function BookmarksScreen() {
       active = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- tab and countsRevision are deliberate re-read triggers for the badges
-  }, [userId, tab, countsRevision]);
+  }, [userId, tab, countsRevision, remote]);
   useEffect(() => {
     if (!isPending && !user) {
       router.replace("/(auth)/login");

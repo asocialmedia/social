@@ -22,6 +22,7 @@ import { InstallProvider } from "@/features/auth/state/install";
 import { SessionProvider } from "@/features/auth/state/session";
 import { ExternalAuthorPreview } from "@/features/feed/components/external-author-preview";
 import { MediaPreviewLauncher } from "@/features/feed/components/media-preview-launcher";
+import { MastodonSync } from "@/features/feed/state/mastodon-sync";
 import { NetworkSettingsSync } from "@/features/network/state/use-network-settings";
 import { PushRegistrar } from "@/features/notifications/components/push-registrar";
 import { loadInstallToken } from "@/lib/installation/install-credentials";
@@ -202,6 +203,7 @@ export default function RootLayout() {
                 provider so it can react to sign-in/out. */}
                   <PushRegistrar />
                   <NetworkSettingsSync />
+                  <MastodonSync />
                   <OfflineSync />
                   <ExternalAuthorPreview />
                   {/* Real-time session revocation listener (SSE stream). Terminates

@@ -25,6 +25,7 @@ import {
   protocolRoute,
 } from "@/lib/protocols/gateway";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
+import { notifyMastodonChange } from "@/lib/protocols/mastodon-sync";
 import { invalidateDiscoverySuggestions } from "@/lib/recommendations/suggestion-version";
 
 const mutation = z.strictObject({ active: z.boolean(), actor: did });
@@ -121,6 +122,7 @@ export function POST(request: Request) {
           )
         );
       }
+      await notifyMastodonChange(session.user.id);
       await invalidateDiscoverySuggestions(session.user.id);
       await redis
         .publish(

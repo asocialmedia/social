@@ -15,6 +15,7 @@ export const feedChangeSchema = z.object({
     "bluesky-following",
     "mastodon",
     "mastodon-following",
+    "external-state",
     "world",
     "network",
     "connected",

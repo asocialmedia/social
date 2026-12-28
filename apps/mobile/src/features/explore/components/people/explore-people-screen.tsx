@@ -102,6 +102,9 @@ export const ExplorePeopleScreen = memo(
     const router = useRouter();
     const { isPending: sessionPending, user } = useSessionContext();
     const viewerId = user?.id;
+    const remote = useExternalFollowRevision(
+      (state) => state.remote[viewerId ?? "guest"] ?? 0
+    );
     const { runWithInstallToken } = useInstall();
     const { isDark, theme } = useAppTheme();
 
@@ -256,7 +259,8 @@ export const ExplorePeopleScreen = memo(
         requestGenerationRef.current += 1;
         activeControllerRef.current?.abort();
       };
-    }, [enabled, fetchPage, sessionPending, viewerId]);
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Remote follows update People results.
+    }, [enabled, fetchPage, sessionPending, viewerId, remote]);
 
     useEffect(() => {
       if (!enabled || !isActive || !warming) {

@@ -15,6 +15,7 @@ import { mastodonAuthorId } from "@asm/protocols/discovery";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { parseJsonBody } from "@/lib/messages/server";
 import { lockRelationship, removeFollow } from "@/lib/moderation/relationships";
+import { notifyMastodonChange } from "@/lib/protocols/mastodon-sync";
 import { invalidateDiscoverySuggestions } from "@/lib/recommendations/suggestion-version";
 import { suggestedUsersCache } from "@/lib/users/suggested-users-cache";
 
@@ -137,6 +138,7 @@ export async function POST(request: Request) {
   }
   if (mastodonAuthorId.safeParse(blockedId).success) {
     await setExternalBlock(user.id, blockedId, true);
+    await notifyMastodonChange(user.id);
     return Response.json({ ok: true });
   }
   if (blockedId.startsWith("did:")) {

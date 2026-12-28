@@ -15,6 +15,7 @@ import {
 import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import { ProtocolGatewayError, protocolRoute } from "@/lib/protocols/gateway";
+import { mastodonSyncKey } from "@/lib/protocols/mastodon-sync";
 import { discoveryTopics } from "@/lib/protocols/recommendations";
 import { watchWorld } from "@/lib/world/live";
 
@@ -48,6 +49,7 @@ export function GET(request: Request) {
       : [];
     let followedAuthors = new Set<string>();
 
+    let seenRevision = 0;
     const watch = async () => {
       watchWorld();
       if (session?.user.id) {
@@ -117,9 +119,23 @@ export function GET(request: Request) {
             close();
           }
         };
+        const reconcile = async () => {
+          if (!session?.user.id || closed) {
+            return;
+          }
+          const revision = Number(
+            await redis.get(mastodonSyncKey(session.user.id))
+          );
+          if (Number.isSafeInteger(revision) && revision > seenRevision) {
+            seenRevision = revision;
+            send(
+              `event: feed\ndata: ${JSON.stringify({ source: "external-state", revision })}\n\n`
+            );
+          }
+        };
         const heartbeat = setInterval(() => {
           send("event: heartbeat\ndata: {}\n\n");
-          void watch().catch(close);
+          void Promise.all([watch(), reconcile()]).catch(close);
         }, 20_000);
         // Reconnect refreshes session interests and repairs missed pub/sub notifications.
         const lifetime = setTimeout(close, 5 * 60_000);
@@ -141,7 +157,8 @@ export function GET(request: Request) {
                     (!change.data.locale || change.data.locale === locale.data)
                   ) {
                     if (
-                      (change.data.source === "network" &&
+                      ((change.data.source === "network" ||
+                        change.data.source === "external-state") &&
                         !change.data.viewerId) ||
                       ((change.data.source === "bluesky-following" ||
                         change.data.source === "mastodon-following") &&
@@ -154,6 +171,15 @@ export function GET(request: Request) {
                         ))
                     ) {
                       return;
+                    }
+                    if (change.data.source === "external-state") {
+                      if (
+                        !change.data.revision ||
+                        change.data.revision <= seenRevision
+                      ) {
+                        return;
+                      }
+                      seenRevision = change.data.revision;
                     }
                     const {
                       authorIds: _authorIds,
@@ -181,6 +207,7 @@ export function GET(request: Request) {
             }
             await watch();
             send('retry: 3000\nevent: feed\ndata: {"source":"connected"}\n\n');
+            await reconcile();
           } catch {
             close();
           }

@@ -11,7 +11,11 @@ import type { VoteInfo } from "../lib/feed-api";
 
 type Cursor = { createdAt: string; id: string } | null;
 
-export function useExternalDiscussion(uri: string, enabled = true) {
+export function useExternalDiscussion(
+  uri: string,
+  enabled = true,
+  revision = 0
+) {
   const [comments, setComments] = useState<ExternalComment[]>([]);
   const [cursor, setCursor] = useState<Cursor>(null);
   const [status, setStatus] = useState<"error" | "loading" | "ready">(
@@ -54,7 +58,8 @@ export function useExternalDiscussion(uri: string, enabled = true) {
       }
     });
     return () => controller.abort();
-  }, [reload, enabled]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A remote change invalidates the discussion.
+  }, [reload, enabled, revision]);
 
   const loadMore = async () => {
     if (!cursor || loadingMore) {

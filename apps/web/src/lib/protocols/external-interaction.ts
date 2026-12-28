@@ -27,6 +27,7 @@ import {
   protocolRoute,
 } from "@/lib/protocols/gateway";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
+import { notifyMastodonChange } from "@/lib/protocols/mastodon-sync";
 import { readBlueskyPosts, readBlueskyThread } from "@/lib/protocols/service";
 
 export function externalInteraction(
@@ -154,6 +155,7 @@ export function externalInteraction(
       }
 
       if (provider === "mastodon") {
+        await notifyMastodonChange(session.user.id);
         return Response.json(result);
       }
       let upstream: "synced" | "failed" | "not_linked" | undefined;

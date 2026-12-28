@@ -9,6 +9,7 @@ import { mastodonAuthorId } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { lockRelationship } from "@/lib/moderation/relationships";
+import { notifyMastodonChange } from "@/lib/protocols/mastodon-sync";
 
 export async function GET(
   _request: Request,
@@ -62,6 +63,9 @@ export async function DELETE(
   const { userId } = await ctx.params;
   if (userId.startsWith("did:") || mastodonAuthorId.safeParse(userId).success) {
     await setExternalBlock(user.id, userId, false);
+    if (userId.startsWith("https://")) {
+      await notifyMastodonChange(user.id);
+    }
     return Response.json({ ok: true });
   }
   await prisma.transaction(async (tx) => {

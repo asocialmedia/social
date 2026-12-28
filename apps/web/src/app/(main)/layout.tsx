@@ -10,6 +10,7 @@ import { ConnectionStatus } from "@/components/layouts/shell/connection-status";
 import { GuestAuthBar } from "@/components/layouts/shell/guest-auth-bar";
 import { MainShell } from "@/components/layouts/shell/main-shell";
 import AppShellSkeleton from "@/components/layouts/skeletons/app-shell-skeleton";
+import { MastodonSync } from "@/components/protocols/mastodon-sync";
 import { SpotlightProvider } from "@/components/search/spotlight-provider";
 import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
@@ -50,6 +51,9 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider value={session}>
       <ConnectionStatus />
+      {session?.user.id ? (
+        <MastodonSync key={session.user.id} viewer={session.user.id} />
+      ) : null}
       <AppChoice />
       {currentSessionId ? (
         <SessionRevocationGuard currentSessionId={currentSessionId} />

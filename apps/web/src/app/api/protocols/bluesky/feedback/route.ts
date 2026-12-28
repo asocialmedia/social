@@ -9,6 +9,7 @@ import {
   protocolJsonBody,
   protocolRoute,
 } from "@/lib/protocols/gateway";
+import { notifyMastodonChange } from "@/lib/protocols/mastodon-sync";
 import { reportFeedFeedback } from "@/lib/recommendations/feed-authority";
 
 function handle(request: Request, remove: boolean) {
@@ -32,6 +33,9 @@ function handle(request: Request, remove: boolean) {
     }
     await consumeProtocolBudget(session.user.id, "feedback", true);
     await writeExternalFeedback(session.user.id, feedback.data, remove);
+    if (feedback.data.authorId.startsWith("https://")) {
+      await notifyMastodonChange(session.user.id);
+    }
     if (feedback.data.scope === "post") {
       await campaignFeedback(
         session.user.id,
