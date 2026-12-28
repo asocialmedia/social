@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
+  closeQueueConnections,
+  EXTERNAL_MEDIA_SAFETY_QUEUE,
   externalMediaSafetyInput,
+  getQueue,
+  releaseExternalMediaSafetyClaim,
   retainExternalResponse,
   closePrisma,
   findExternalPost,
@@ -114,6 +118,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  await closeQueueConnections();
   redis.disconnect();
   await closePrisma();
 });
@@ -574,23 +579,31 @@ test("Mastodon writes use the authoritative post, retry once, stay local and sur
       alt: "Video",
     },
   ];
-  providerPosts.set(uri, {
+  // The caption contributes to the safety key, so each variant owns a separate job.
+  const readPendingVideo = async (video: ExternalPost) => {
+    providerPosts.set(uri, video);
+    const { key } = externalMediaSafetyInput(video);
+    const queue = getQueue(EXTERNAL_MEDIA_SAFETY_QUEUE);
+    try {
+      const response = await get();
+      expect(await redis.exists(`${key}:queued`)).toBe(1);
+      return response;
+    } finally {
+      const job = await queue.getJob(key.split(":").at(-1) ?? "");
+      if (job) {
+        await releaseExternalMediaSafetyClaim(job.data);
+        await job.remove();
+      }
+    }
+  };
+  const videoOnlyResponse = await readPendingVideo({
     ...source,
     media,
     text: "",
     segments: [{ text: "" }],
   });
-  const input = externalMediaSafetyInput({
-    ...source,
-    media,
-    text: "",
-    segments: [{ text: "" }],
-  });
-  const videoOnlyResponse = await get();
-  expect(await redis.exists(`${input.key}:queued`)).toBe(1);
   expect(await videoOnlyResponse.json()).toMatchObject({ post: null });
-  providerPosts.set(uri, { ...source, media });
-  const caption = await get();
+  const caption = await readPendingVideo({ ...source, media });
   expect(await caption.json()).toMatchObject({
     post: { text: source.text, media: [] },
   });
