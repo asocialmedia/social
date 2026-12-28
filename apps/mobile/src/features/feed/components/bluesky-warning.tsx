@@ -1,11 +1,16 @@
 import { blueskyLabelDecision } from "@asm/protocols/discovery";
 import type { BlueskyContentLabels } from "@asm/protocols/discovery";
+import { ShieldAlert } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
-import { SettingsButton } from "@/features/settings/components/settings-ui";
+import {
+  SettingsButton,
+  SettingsSubcard,
+  SettingsDialogIcon,
+} from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
 interface WarningProps {
@@ -35,17 +40,32 @@ function LabeledContent({ item, children }: WarningProps) {
   const open = key === revealed;
   return (
     <>
-      <View className="flex-row flex-wrap items-center justify-between gap-3 p-4">
-        <Text className="shrink" style={{ color: theme.dividerText }}>
-          Bluesky warning · {labels.join(", ")}
-        </Text>
+      <SettingsSubcard
+        style={{
+          margin: 12,
+          padding: 14,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 12,
+        }}
+      >
+        <SettingsDialogIcon icon={ShieldAlert} />
+        <View style={{ flex: 1, minWidth: 100 }}>
+          <Text style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}>
+            Bluesky warning
+          </Text>
+          <Text className="shrink" style={{ color: theme.dividerText }}>
+            {labels.join(", ")}
+          </Text>
+        </View>
         <SettingsButton
-          tone="gray"
+          tone="surface"
           size="sm"
           onPress={() => setRevealed(open ? "" : key)}
           label={open ? "Hide" : "Show content"}
         />
-      </View>
+      </SettingsSubcard>
       {open ? children : null}
     </>
   );

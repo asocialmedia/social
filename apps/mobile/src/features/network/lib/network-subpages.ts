@@ -47,6 +47,7 @@ const SUBPAGE_IDS = new Set<string>(NETWORK_SUBPAGES.map((entry) => entry.id));
 const SECTION_TARGETS: Record<string, NetworkSubpage> = {
   "settings-network-activity": "content",
   "settings-network-avoid": "moderation",
+  "settings-network-bluesky-labels": "moderation",
   "settings-network-connections": "content",
   "settings-network-explicit": "moderation",
   "settings-network-interests": "content",

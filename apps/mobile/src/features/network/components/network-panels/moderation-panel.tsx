@@ -12,6 +12,8 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { themeText } from "@/components/surface/recipes";
 import {
   SettingsCard,
+  SettingsWell,
+  SettingsSubcard,
   SettingsButton,
   SettingsInput,
   SettingsSwitch,
@@ -149,41 +151,52 @@ export function ModerationPanel({
         {labelGroups.map(({ key, title }) => (
           <View key={key} className="gap-2">
             <Text style={{ color: text.foreground }}>{title}</Text>
-            <View className="flex-row flex-wrap gap-2">
+            <SettingsWell style={{ flexDirection: "row", gap: 5, padding: 5 }}>
               {labelChoices.map((choice) => {
                 const selected =
                   (preferences.blueskyLabels?.[key] ?? "hide") === choice;
                 return (
-                  <SettingsButton
-                    key={choice}
-                    selected={selected}
-                    size="sm"
-                    tone={selected ? "primary" : "gray"}
-                    label={choice.charAt(0).toUpperCase() + choice.slice(1)}
-                    onPress={() =>
-                      save({
-                        ...preferences,
-                        blueskyLabels: {
-                          ...preferences.blueskyLabels,
-                          [key]: choice,
-                        },
-                      })
-                    }
-                  />
+                  <View key={choice} className="flex-1">
+                    <SettingsButton
+                      block
+                      radius={9}
+                      selected={selected}
+                      size="sm"
+                      tone={selected ? "bluesky" : "surface"}
+                      label={choice.charAt(0).toUpperCase() + choice.slice(1)}
+                      onPress={() =>
+                        save({
+                          ...preferences,
+                          blueskyLabels: {
+                            ...preferences.blueskyLabels,
+                            [key]: choice,
+                          },
+                        })
+                      }
+                    />
+                  </View>
                 );
               })}
-            </View>
+            </SettingsWell>
           </View>
         ))}
-        <View className="gap-2">
-          <Text style={{ color: text.foreground }}>
+        <SettingsWell style={{ gap: 12, padding: 12 }}>
+          <Text style={{ color: text.foreground, fontFamily: "SofiaProBold" }}>
             Labeler overrides · {overrides.length}/8
           </Text>
           <Text style={{ color: text.muted }}>
-            Apply to advisory labels from this DID when Bluesky returns them.
+            Enter a labeler’s DID to set a rule for its advisory labels.
           </Text>
           {overrides.map((item) => (
-            <View className="flex-row items-center gap-2" key={item.did}>
+            <SettingsSubcard
+              style={{
+                flexDirection: "row",
+                gap: 8,
+                padding: 10,
+                alignItems: "center",
+              }}
+              key={item.did}
+            >
               <Text style={{ color: text.foreground }} className="flex-1">
                 {item.did} · {item.visibility}
               </Text>
@@ -193,7 +206,7 @@ export function ModerationPanel({
                 label="Remove"
                 onPress={() => removeLabeler(item.did)}
               />
-            </View>
+            </SettingsSubcard>
           ))}
           <SettingsInput
             label="Labeler DID"
@@ -202,19 +215,21 @@ export function ModerationPanel({
             maxLength={512}
             onChangeText={setLabeler}
           />
-          <View className="flex-row flex-wrap gap-2">
-            {labelChoices.map((choice) => (
-              <SettingsButton
-                key={choice}
-                label={choice.charAt(0).toUpperCase() + choice.slice(1)}
-                tone="gray"
-                size="sm"
-                disabled={!valid}
-                onPress={() => updateLabeler(choice)}
-              />
-            ))}
-          </View>
-        </View>
+          {labeler.trim() ? (
+            <View className="flex-row flex-wrap gap-2">
+              {labelChoices.map((choice) => (
+                <SettingsButton
+                  key={choice}
+                  label={choice.charAt(0).toUpperCase() + choice.slice(1)}
+                  tone="gray"
+                  size="sm"
+                  disabled={!valid}
+                  onPress={() => updateLabeler(choice)}
+                />
+              ))}
+            </View>
+          ) : null}
+        </SettingsWell>
       </PanelSection>
       <PanelSection
         count={avoided.length ? `${avoided.length} of 64` : undefined}

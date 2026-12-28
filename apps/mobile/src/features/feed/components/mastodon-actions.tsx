@@ -9,6 +9,7 @@ import type {
 } from "@asm/protocols/discovery";
 import * as Crypto from "expo-crypto";
 import { useRouter } from "expo-router";
+import { Heart, Repeat2, UserPlus, Send } from "lucide-react-native";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
@@ -23,6 +24,9 @@ import {
 } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
+import { NetworkTile } from "./network-tile";
+
+const actionIcons = { favourite: Heart, boost: Repeat2, follow: UserPlus };
 export function MastodonActions({
   post,
   close,
@@ -61,7 +65,7 @@ export function MastodonActions({
     } catch (error_) {
       if (
         error_ instanceof NetworkRequestError &&
-        [401, 403, 409].includes(error_.status)
+        [401, 409].includes(error_.status)
       ) {
         setConnect(true);
       } else {
@@ -73,10 +77,9 @@ export function MastodonActions({
   return (
     <DialogPanel
       busy={busy}
+      leading={<NetworkTile source="mastodon" />}
       title="Mastodon actions"
-      description={`Interact with @${
-        post.author.handle
-      } using your linked Mastodon account. Replies are public.`}
+      description={`@${post.author.handle} · Replies are public.`}
       onClose={close}
     >
       <View className="gap-3">
@@ -93,6 +96,7 @@ export function MastodonActions({
         ) : null}
         {!connect && !state ? (
           <SettingsButton
+            tone="mastodon"
             loading={busy}
             label="Load actions from my server"
             onPress={() => {
@@ -108,7 +112,8 @@ export function MastodonActions({
                   <SettingsButton
                     key={input.action}
                     size="sm"
-                    tone="gray"
+                    leadingIcon={actionIcons[input.action]}
+                    tone={input.active ? "surface" : "mastodon"}
                     label={label}
                     disabled={busy}
                     onPress={() => {
@@ -135,6 +140,8 @@ export function MastodonActions({
                 {state.replied && !text ? "Reply posted" : `${text.length}/500`}
               </Text>
               <SettingsButton
+                tone="mastodon"
+                leadingIcon={Send}
                 label="Reply on Mastodon"
                 disabled={busy || !text.trim()}
                 onPress={() => {

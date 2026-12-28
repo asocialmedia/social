@@ -28,6 +28,9 @@ describe("network subpages", () => {
     expect(networkSubpageForSection("settings-network-explicit")).toBe(
       "moderation"
     );
+    expect(networkSubpageForSection("settings-network-bluesky-labels")).toBe(
+      "moderation"
+    );
     expect(networkSubpageForSection("settings-network-avoid")).toBe(
       "moderation"
     );

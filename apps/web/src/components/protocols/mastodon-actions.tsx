@@ -18,11 +18,13 @@ import {
   DialogTitle,
 } from "@asm/ui/shadui/dialog";
 import { Textarea } from "@asm/ui/shadui/textarea";
+import { Heart, Repeat2, UserPlus, Send } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { MastodonIcon } from "./mastodon-icon";
 
+const actionIcons = { favourite: Heart, boost: Repeat2, follow: UserPlus };
 export function MastodonActions({
   post,
   close,
@@ -47,7 +49,7 @@ export function MastodonActions({
         headers: { "content-type": "application/json" },
         body: JSON.stringify(input),
       });
-      if ([401, 403, 409].includes(result.status)) {
+      if ([401, 409].includes(result.status)) {
         setConnect(true);
         setBusy(false);
         return;
@@ -81,21 +83,22 @@ export function MastodonActions({
       }}
     >
       <DialogContent
-        className="max-w-md"
+        className="max-w-md rounded-2xl! p-5"
         onClick={(event) => event.stopPropagation()}
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <MastodonIcon />
+            <span className="mastodon-3d-surface grid size-9 shrink-0 place-items-center rounded-xl">
+              <MastodonIcon reversed />
+            </span>
             Mastodon actions
           </DialogTitle>
-          <DialogDescription>
-            Interact with @{post.author.handle} using your linked Mastodon
-            account. Replies are public.
+          <DialogDescription className="wrap-anywhere">
+            @{post.author.handle} · Replies are public.
           </DialogDescription>
         </DialogHeader>
         {connect ? (
-          <Button variant="premium" asChild>
+          <Button variant="mastodon" asChild>
             <Link href="/settings?tab=account#settings-mastodon-connection">
               Connect Mastodon in settings
             </Link>
@@ -103,7 +106,7 @@ export function MastodonActions({
         ) : null}
         {!connect && !state ? (
           <Button
-            variant="premium"
+            variant="mastodon"
             disabled={busy}
             onClick={() => {
               void submit({ action: "inspect", uri: post.id });
@@ -114,21 +117,25 @@ export function MastodonActions({
         ) : null}
         {!connect && state ? (
           <div className="space-y-3">
-            <div className="flex flex-wrap gap-2">
+            <div className="well-3d flex flex-wrap gap-2 rounded-xl p-2.5">
               {mastodonActionOptions(post.id, post.author.id, state).map(
-                ({ label, input }) => (
-                  <Button
-                    key={input.action}
-                    size="sm"
-                    variant="premium"
-                    disabled={busy}
-                    onClick={() => {
-                      void submit(input);
-                    }}
-                  >
-                    {label}
-                  </Button>
-                )
+                ({ label, input }) => {
+                  const Icon = actionIcons[input.action];
+                  return (
+                    <Button
+                      key={input.action}
+                      size="sm"
+                      variant={input.active ? "surface" : "mastodon"}
+                      disabled={busy}
+                      onClick={() => {
+                        void submit(input);
+                      }}
+                    >
+                      <Icon />
+                      {label}
+                    </Button>
+                  );
+                }
               )}
             </div>
             <Textarea
@@ -143,11 +150,11 @@ export function MastodonActions({
               }}
             />
             <div className="flex items-center justify-between">
-              <output className="text-muted-foreground text-sm">
+              <output className="chip-3d text-muted-foreground rounded-full! px-2.5 py-1 text-xs tabular-nums">
                 {state.replied && !text ? "Reply posted" : `${text.length}/500`}
               </output>
               <Button
-                variant="premium"
+                variant="mastodon"
                 disabled={busy || !text.trim()}
                 onClick={() => {
                   void submit({
@@ -158,6 +165,7 @@ export function MastodonActions({
                   });
                 }}
               >
+                <Send />
                 Reply on Mastodon
               </Button>
             </div>

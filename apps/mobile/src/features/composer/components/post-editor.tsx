@@ -1,22 +1,6 @@
-// Native port of web's PostEditor (components/posts/editor/post-editor.tsx),
-// modal variant. Top to bottom:
-//   Respond banner (when responding) ->
-//   [48px squircle avatar | premium-input caption ("What's crack-a-lackin'?"
-//   or "Add a caption for your gust..."), @/# suggestions, inline GIF
-//   picker, gust caption counter, n/10 capacity chip, attachment tiles, alt
-//   editor, toolbar: Photos & Videos + "..." (GIFs, Audio Files) on the left,
-//   Fleets/Gust toggle + Fleet/Gust publish on the right]
-//
-// Media rules come from web's createMediaTypeGate (audio/GIF exclusive,
-// images+videos mix, 10 max, gusts take one video) with web's toasts.
-// Publishing is gated like web (text or publishable media; nothing
-// uploading; nothing errored; gust caption within limits) and posts through
-// POST /api/posts with an idempotency key, so a retried publish can never
-// double-post.
 import {
   blueskyDeliveryMessage,
   blueskyThread,
-  blueskyThreadSummary,
 } from "@asm/protocols/contracts";
 import { useRouter } from "expo-router";
 import {
@@ -34,7 +18,6 @@ import {
   Modal,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   useWindowDimensions,
   View,
@@ -114,6 +97,22 @@ import {
 } from "../state/gust-options-store";
 import { AltTextPanel } from "./alt-text-panel";
 import { AttachmentTile } from "./attachment-tile";
+// Native port of web's PostEditor (components/posts/editor/post-editor.tsx),
+// modal variant. Top to bottom:
+//   Respond banner (when responding) ->
+//   [48px squircle avatar | premium-input caption ("What's crack-a-lackin'?"
+//   or "Add a caption for your gust..."), @/# suggestions, inline GIF
+//   picker, gust caption counter, n/10 capacity chip, attachment tiles, alt
+//   editor, toolbar: Photos & Videos + "..." (GIFs, Audio Files) on the left,
+//   Fleets/Gust toggle + Fleet/Gust publish on the right]
+//
+// Media rules come from web's createMediaTypeGate (audio/GIF exclusive,
+// images+videos mix, 10 max, gusts take one video) with web's toasts.
+// Publishing is gated like web (text or publishable media; nothing
+// uploading; nothing errored; gust caption within limits) and posts through
+// POST /api/posts with an idempotency key, so a retried publish can never
+// double-post.
+import { BlueskyCrosspost } from "./bluesky-crosspost";
 import { CommunityContextPreview } from "./community-context-preview";
 import { ComposerLinkPreviews } from "./composer-link-previews";
 import { GustEditor } from "./gust-editor";
@@ -465,7 +464,7 @@ export function PostEditor({
     (attachments.length === 1 && !hasVideo);
   const trimmed = draft.text.trim();
   const [selectedDid, setSelectedDid] = useState<string | null>(null);
-  const [previewThread, setPreviewThread] = useState(false);
+
   const canCrosspost = Boolean(
     viewerId &&
     trimmed &&
@@ -679,7 +678,7 @@ export function PostEditor({
       }
       attachmentActions.clear(POST_SCOPE, { discard: false });
       setSelectedDid(null);
-      setPreviewThread(false);
+
       clearDraft();
       // A published share is consumed everywhere: web's hnShareStore.clearState
       // runs on the same success path so a later composer opens clean.
@@ -1095,54 +1094,16 @@ export function PostEditor({
           ) : null}
 
           {destination ? (
-            <View style={{ gap: 4, marginTop: 12 }}>
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-              >
-                <Switch
-                  accessibilityLabel="Also post to Bluesky"
-                  disabled={publishing || !thread.length}
-                  value={Boolean(blueskyDid)}
-                  onValueChange={(checked) =>
-                    setSelectedDid(checked ? destination : null)
-                  }
-                />
-                <Text style={{ color: text.foreground, fontWeight: "600" }}>
-                  Also post to Bluesky
-                </Text>
-              </View>
-              <Text style={{ color: text.muted, fontSize: 12 }}>
-                {blueskyThreadSummary(thread)}
-                {attachments.length ? " · Attachments stay on ASM" : ""}
-              </Text>
-              {blueskyDid && thread.length > 1 ? (
-                <>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: previewThread }}
-                    onPress={() => setPreviewThread(!previewThread)}
-                  >
-                    <Text style={{ color: text.foreground, fontWeight: "600" }}>
-                      {previewThread
-                        ? "Hide preview"
-                        : "Preview Bluesky thread"}
-                    </Text>
-                  </Pressable>
-                  {previewThread
-                    ? thread.map((part, index) => (
-                        <View key={index} style={{ marginTop: 6 }}>
-                          <Text style={{ color: text.muted, fontSize: 12 }}>
-                            {index + 1}/{thread.length} · {part.characters}/300
-                          </Text>
-                          <Text style={{ color: text.foreground }}>
-                            {part.text}
-                          </Text>
-                        </View>
-                      ))
-                    : null}
-                </>
-              ) : null}
-            </View>
+            <BlueskyCrosspost
+              key={destination}
+              thread={thread}
+              enabled={Boolean(blueskyDid)}
+              disabled={publishing}
+              attachments={attachments.length > 0}
+              onChange={(checked) =>
+                setSelectedDid(checked ? destination : null)
+              }
+            />
           ) : null}
           <View style={styles.toolbar}>
             <View style={styles.toolbarLeft}>

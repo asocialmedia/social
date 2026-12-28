@@ -2,7 +2,7 @@
 
 import type { PostData, UserData } from "@asm/db";
 import { MAX_POST_ATTACHMENTS } from "@asm/media";
-import { blueskyThread, blueskyThreadSummary } from "@asm/protocols/contracts";
+import { blueskyThread } from "@asm/protocols/contracts";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,7 +10,6 @@ import {
   DropdownMenuTrigger,
 } from "@asm/ui/shadui/dropdown-menu";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
-import { Switch } from "@asm/ui/shadui/switch";
 import { useHnShareStore } from "@asm/ui/store/hn-share-store";
 import type { DragEndEvent } from "@dnd-kit/core";
 import {
@@ -42,14 +41,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent } from "react";
 import { useDropzone } from "react-dropzone";
 
@@ -76,9 +68,9 @@ import {
 } from "@/lib/media/media-upload-client";
 import { showPublishedPostInFeedCache } from "@/lib/posts/feed-cache";
 import { requestFeedTop } from "@/lib/posts/feed-top-request";
+import { externalPostView } from "@/lib/posts/presentation";
 
 import "./styles.css";
-import { externalPostView } from "@/lib/posts/presentation";
 import type { Media } from "@/lib/types";
 import { cn, formatRelativeDate } from "@/lib/utils";
 import { useSubmitPostMutation } from "@/posts/editor/mutations";
@@ -89,6 +81,7 @@ import { useTabStore } from "@/store/tab-store";
 import AltTextPanel from "./alt-text-panel";
 import { AttachmentPreview } from "./attachment-preview";
 import { useComposerAttachmentStore } from "./attachment-store";
+import { BlueskyCrosspost } from "./bluesky-crosspost";
 import type { FileButtonType } from "./file-input";
 import { FileInput } from "./file-input";
 import { GustMentionPicker, GustTagPicker } from "./gust-meta-pickers";
@@ -805,7 +798,7 @@ export default function PostEditor({
   });
 
   const input = inputText || editor?.getText({ blockSeparator: "\n" }) || "";
-  const crosspostId = useId();
+
   const [selectedDid, setSelectedDid] = useState<string | null>(null);
   const canCrosspost = Boolean(
     user &&
@@ -1623,54 +1616,17 @@ export default function PostEditor({
             )}
 
             {destination ? (
-              <div className="mt-3 flex flex-col gap-1 text-sm">
-                <label
-                  htmlFor={crosspostId}
-                  className="flex items-center gap-2 font-medium"
-                >
-                  <Switch
-                    id={crosspostId}
-                    aria-label="Also post to Bluesky"
-                    checked={Boolean(blueskyDid)}
-                    disabled={!thread.length || mutation.isPending}
-                    onCheckedChange={(checked) =>
-                      setSelectedDid(checked ? destination : null)
-                    }
-                  />
-                  Also post to Bluesky
-                </label>
-                <span
-                  className="text-muted-foreground text-xs"
-                  aria-live="polite"
-                >
-                  {blueskyThreadSummary(thread)}
-                  {attachments.length ? " · Attachments stay on ASM" : ""}
-                </span>
-                {blueskyDid && thread.length > 1 ? (
-                  <details>
-                    <summary className="cursor-pointer text-xs font-medium">
-                      Preview Bluesky thread
-                    </summary>
-                    <ol className="mt-2 max-h-48 space-y-2 overflow-auto">
-                      {thread.map((part, index) => (
-                        <li
-                          key={index}
-                          className="border-border border-l-2 pl-2"
-                        >
-                          <span className="text-muted-foreground text-xs">
-                            {index + 1}/{thread.length} · {part.characters}/300
-                          </span>
-                          <p className="wrap-anywhere whitespace-pre-wrap">
-                            {part.text}
-                          </p>
-                        </li>
-                      ))}
-                    </ol>
-                  </details>
-                ) : null}
-              </div>
+              <BlueskyCrosspost
+                key={destination}
+                thread={thread}
+                enabled={Boolean(blueskyDid)}
+                disabled={mutation.isPending}
+                attachments={attachments.length > 0}
+                onChange={(checked) =>
+                  setSelectedDid(checked ? destination : null)
+                }
+              />
             ) : null}
-
             {/* Toolbar: in gust mode with a video every control here is
                 hidden or relocated (pickers gone, publish under sound), so
                 the empty row is skipped entirely. */}

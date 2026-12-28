@@ -11,13 +11,7 @@ import {
 } from "@asm/ui/shadui/dialog";
 import { Input } from "@asm/ui/shadui/input";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  Check,
-  ExternalLink,
-  ShieldAlert,
-  Sparkles,
-  Unlink,
-} from "lucide-react";
+import { Check, ExternalLink, Unlink } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FaBluesky } from "react-icons/fa6";
@@ -25,7 +19,8 @@ import { FaBluesky } from "react-icons/fa6";
 import { LoadingButton } from "@/components/auth/fields/loading-button";
 import { ExternalFollowingShortcut } from "@/components/protocols/external-following-list";
 import { useToast } from "@/lib/gooey-toast";
-import { cn } from "@/lib/utils";
+
+import { NetworkConnectionCard } from "./network-connection-card";
 
 interface BlueskyConnectCardProps {
   blueskyHandle?: string | null;
@@ -174,128 +169,78 @@ export function BlueskyConnectCard({
 
   return (
     <>
-      <div
-        className={cn(
-          "relative overflow-hidden rounded-2xl! p-5 text-white sm:p-6",
-          "bg-linear-to-b from-[#159dff] via-[#0980fa] to-[#0866df]",
-          "border-2 border-white/80 dark:border-white/60",
-          "shadow-[inset_0_0_0_1.5px_rgba(255,255,255,0.45),inset_0_2px_4px_rgba(255,255,255,0.55),0_4px_20px_-2px_rgba(8,102,223,0.35)]"
-        )}
-        id="settings-bluesky-connection"
+      <NetworkConnectionCard
+        provider="Bluesky"
+        description="Use your Bluesky account to join conversations from ASM."
+        icon={<FaBluesky className="size-6 text-white drop-shadow-xs" />}
+        isConnected={isConnected}
+        connectionStatus={connectionStatus}
+        hasVerifiedEmail={hasVerifiedEmail}
       >
-        <div className="flex flex-col gap-5">
-          {/* Header Row */}
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-white/50 bg-white/20 shadow-[inset_0_1px_2px_rgba(255,255,255,0.6)] backdrop-blur-xs">
-                <FaBluesky className="size-6 text-white drop-shadow-xs" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-white sm:text-lg">
-                    Bluesky Connection
-                  </h3>
-                  {isConnected && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-white/40 bg-white/20 px-2 py-0.5 text-xs font-semibold text-white">
-                      <Sparkles className="size-3 text-white" /> Linked
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-white/85 sm:text-sm">
-                  Connect your AT Protocol account to interact across federated
-                  threads and post seamlessly.
-                </p>
-              </div>
+        {/* Connected State Info or Connect Action (Directly in card, no box-in-box) */}
+        {isConnected ? (
+          <div className="flex flex-col gap-4 border-t border-white/20 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col">
+              <span className="text-xs font-semibold tracking-wider text-white/75 uppercase">
+                Linked Bluesky Handle
+              </span>
+              <span className="font-mono text-base font-bold text-white sm:text-lg">
+                @{cleanHandle}
+              </span>
             </div>
-
-            <span
-              className={cn(
-                "inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-semibold backdrop-blur-xs",
-                isConnected
-                  ? "border border-white/60 bg-white/25 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)]"
-                  : "border border-white/30 bg-white/10 text-white/80"
-              )}
-            >
-              {connectionStatus}
-            </span>
-          </div>
-
-          {/* Email Verification Requirement Notice */}
-          {!hasVerifiedEmail && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-white/30 bg-black/15 p-3 text-white backdrop-blur-xs">
-              <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-300" />
-              <p className="text-xs text-white/95 sm:text-sm">
-                You must verify your email address on asocialmedia before
-                connecting an external federated account.
-              </p>
-            </div>
-          )}
-
-          {/* Connected State Info or Connect Action (Directly in card, no box-in-box) */}
-          {isConnected ? (
-            <div className="flex flex-col gap-4 border-t border-white/20 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-col">
-                <span className="text-xs font-semibold tracking-wider text-white/75 uppercase">
-                  Linked Bluesky Handle
-                </span>
-                <span className="font-mono text-base font-bold text-white sm:text-lg">
-                  @{cleanHandle}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="secondary"
-                  disabled={!hasVerifiedEmail}
-                  onClick={() => setIsDialogOpen(true)}
-                  type="button"
-                >
-                  Reconnect securely
-                </Button>
-                <a
-                  className="btn-3d-white inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-[#0866df]"
-                  href={`https://bsky.app/profile/${cleanHandle}`}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  <ExternalLink className="size-3.5" />
-                  View Profile
-                </a>
-                <LoadingButton
-                  className="btn-3d-danger inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold text-white transition-all"
-                  disabled={isDisconnecting}
-                  loading={isDisconnecting}
-                  onClick={handleDisconnect}
-                  type="button"
-                >
-                  <Unlink className="size-3.5 text-white" />
-                  Disconnect
-                </LoadingButton>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-4 border-t border-white/20 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="max-w-xl text-xs leading-relaxed text-white/85 sm:text-sm">
-                Linking your account allows you to cross-post, reply to Bluesky
-                discussions, and broadcast your interactions directly to the AT
-                Protocol firehose.
-              </p>
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                className="btn-3d-white inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold text-[#0866df] disabled:opacity-50 sm:self-center"
+                variant="on-brand"
                 disabled={!hasVerifiedEmail}
                 onClick={() => setIsDialogOpen(true)}
                 type="button"
               >
-                <FaBluesky className="size-4 text-[#0866df]" />
-                Connect Bluesky
+                Reconnect securely
               </Button>
+              <a
+                className="btn-3d-white inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-[#0866df]"
+                href={`https://bsky.app/profile/${cleanHandle}`}
+                rel="noreferrer"
+                target="_blank"
+              >
+                <ExternalLink className="size-3.5" />
+                View Profile
+              </a>
+              <LoadingButton
+                className="btn-3d-danger inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold text-white transition-all"
+                disabled={isDisconnecting}
+                loading={isDisconnecting}
+                onClick={handleDisconnect}
+                type="button"
+              >
+                <Unlink className="size-3.5 text-white" />
+                Disconnect
+              </LoadingButton>
             </div>
-          )}
-
-          <div className="-mx-5 -mb-5 border-t border-white/20 sm:-mx-6 sm:-mb-6">
-            <ExternalFollowingShortcut embedded />
           </div>
+        ) : (
+          <div className="flex flex-col gap-4 border-t border-white/20 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="max-w-xl text-xs leading-relaxed text-white/85 sm:text-sm">
+              Choose which posts to share on Bluesky. Replies and reposts are
+              public and use your Bluesky handle.
+            </p>
+            <Button
+              variant="on-brand"
+              className="h-10 shrink-0 px-6 sm:self-center"
+              disabled={!hasVerifiedEmail}
+              onClick={() => setIsDialogOpen(true)}
+              type="button"
+            >
+              <FaBluesky className="size-4 text-[#0866df]" />
+              Connect Bluesky
+            </Button>
+          </div>
+        )}
+
+        <div className="-mx-5 -mb-5 border-t border-white/20 sm:-mx-6 sm:-mb-6">
+          <ExternalFollowingShortcut embedded />
         </div>
-      </div>
+      </NetworkConnectionCard>
 
       {/* Connect Modal */}
       <Dialog onOpenChange={setIsDialogOpen} open={isDialogOpen}>
@@ -357,7 +302,8 @@ export function BlueskyConnectCard({
                 Cancel
               </Button>
               <LoadingButton
-                className="btn-3d-bluesky inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-5 text-sm font-semibold text-white"
+                variant="bluesky"
+                className="gap-1.5 rounded-xl px-5 font-semibold"
                 disabled={isConnecting || !handle.trim()}
                 loading={isConnecting}
                 type="submit"

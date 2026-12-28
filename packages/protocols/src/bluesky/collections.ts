@@ -93,7 +93,19 @@ export function collectionPath(feed: string, cursor?: string | null) {
   }
   return `${collectionEndpoint}?${query}`;
 }
-export function generatorTitle(uri: string) {
-  const [creator, , key] = uri.slice(5).split("/");
-  return `${key} · ${creator}`;
+export function generatorDetails(uri: string) {
+  const [creator = "", , key = ""] = uri.slice(5).split("/");
+  const words = key.replaceAll(/[-_]+/gu, " ").trim();
+  return {
+    title: words ? words[0]?.toUpperCase() + words.slice(1) : key,
+    creator: creator.startsWith("did:") ? creator : `@${creator}`,
+  };
+}
+
+export function togglePackMember(selected: ReadonlySet<string>, id: string) {
+  const next = new Set(selected);
+  if (!next.delete(id)) {
+    next.add(id);
+  }
+  return next;
 }
