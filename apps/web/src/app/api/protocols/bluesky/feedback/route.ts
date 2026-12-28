@@ -1,8 +1,15 @@
-import { campaignFeedback } from "@asm/db";
+import {
+  campaignFeedback,
+  externalPostStates,
+  hiddenExternalTargets,
+} from "@asm/db";
 import {
   mastodonExclusion,
+  mastodonPostId,
+  mastodonActorForPost,
   externalFeedbackSchema,
 } from "@asm/protocols/discovery";
+import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import {
@@ -29,8 +36,36 @@ export function GET(request: Request) {
     const excluded = [...(await readExternalFeedback(viewer, true))].filter(
       mastodonExclusion
     );
+    // The optional header carries public object references only. Never put a
+    // reader's selection in query strings, logs or upstream requests.
+    const raw = request.headers.get("x-asm-active-objects");
+    const ids = z
+      .array(mastodonPostId)
+      .max(20)
+      .safeParse(raw ? raw.split(",") : []);
+    if (!ids.success) {
+      throw new ProtocolGatewayError(400, "invalid_objects");
+    }
+    const visible = new Set(ids.data);
+    if (visible.size) {
+      const hidden = await hiddenExternalTargets([...visible]);
+      for (const uri of visible) {
+        if (
+          hidden.has(uri) ||
+          excluded.includes(`post:${uri}`) ||
+          excluded.includes(`author:${mastodonActorForPost(uri)}`)
+        ) {
+          visible.delete(uri);
+        }
+      }
+    }
+    const states = await externalPostStates([...visible], viewer);
     return Response.json(
-      { viewer, excluded },
+      {
+        viewer,
+        excluded,
+        ...(raw ? { states: Object.fromEntries(states) } : {}),
+      },
       { headers: { "cache-control": "private, no-store" } }
     );
   });

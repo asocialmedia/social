@@ -538,6 +538,26 @@ test("Mastodon writes use the authoritative post, retry once, stay local and sur
     comments: 1,
     bookmarked: true,
   });
+  const { GET: sync } = await import("../feedback/route");
+  const readActive = (value: string) => {
+    const headers = protocolRequestHeaders();
+    headers.set("x-asm-active-objects", value);
+    return sync(
+      new Request("http://localhost/api/protocols/bluesky/feedback", {
+        headers,
+      })
+    );
+  };
+  const snapshot = await readActive(uri);
+  expect(await snapshot.json()).toMatchObject({
+    states: { [uri]: { bookmarked: true, comments: 1 } },
+  });
+  const invalid = await readActive("at://spoof");
+  expect(invalid.status).toBe(400);
+  const excessive = await readActive(
+    Array.from({ length: 21 }).fill(uri).join(",")
+  );
+  expect(excessive.status).toBe(400);
   const get = () =>
     mastodon.GET(
       new Request(`${base}?${new URLSearchParams({ uri })}`, {

@@ -1,7 +1,12 @@
 "use client";
-import { mergeMastodonExclusions } from "@asm/protocols/discovery";
+import {
+  mastodonPostId,
+  externalStateSchema,
+  mergeMastodonExclusions,
+} from "@asm/protocols/discovery";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useEffect } from "react";
+import { z } from "zod";
 
 import { useFeedEvents } from "@/hooks/feed/use-feed-events";
 import { isExternalViewerQuery } from "@/lib/protocols/external-cache";
@@ -27,18 +32,56 @@ export function MastodonSync({ viewer }: { viewer: string }) {
     pending.current = controller;
     void (async () => {
       try {
+        const ids = client
+          .getQueryCache()
+          .findAll({
+            queryKey: ["external-interaction", viewer],
+            predicate: (query) => query.getObserversCount() > 0,
+          })
+          .flatMap((query) => {
+            const id = mastodonPostId.safeParse(query.queryKey[2]).data;
+            return id ? [id] : [];
+          })
+          .slice(-20);
         const response = await fetch("/api/protocols/bluesky/feedback", {
           signal: AbortSignal.any([
             controller.signal,
             AbortSignal.timeout(8000),
           ]),
           cache: "no-store",
+          headers: ids.length
+            ? { "x-asm-active-objects": ids.join(",") }
+            : undefined,
         });
         if (!response.ok) {
           return;
         }
         const data: unknown = await response.json();
         if (!controller.signal.aborted) {
+          const parsed = z
+            .object({
+              viewer: z.literal(viewer),
+              states: z.record(mastodonPostId, externalStateSchema),
+            })
+            .safeParse(data);
+          if (parsed.success) {
+            for (const id of ids) {
+              const state = parsed.data.states[id];
+              if (
+                state &&
+                !client.getQueryData([
+                  "external-interaction-pending",
+                  viewer,
+                  id,
+                ])
+              ) {
+                client.setQueryData(
+                  ["external-interaction", viewer, id],
+                  state
+                );
+              }
+            }
+          }
           useFeedSourceStore.setState(({ excluded }) => ({
             excluded: {
               ...excluded,

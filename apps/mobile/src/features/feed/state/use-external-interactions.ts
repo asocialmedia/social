@@ -1,8 +1,10 @@
 // oxlint-disable react/todo -- Async mutations release request guards in finally, including failed requests.
 import type { ExternalPost } from "@asm/protocols/contracts";
 import type { ExternalMutation } from "@asm/protocols/discovery";
+import { externalStateSchema, mastodonPostId } from "@asm/protocols/discovery";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
 import { create } from "zustand";
 
 import { toast } from "@/components/feedback/toast";
@@ -36,6 +38,33 @@ const useExternalStates = create<{
   values: {},
 }));
 
+// Several controls subscribe to one mounted object. One bounded local read
+// updates every instance without rebuilding a paginated feed.
+const mounted = new Map<string, Map<string, number>>();
+export function mountedMastodonPosts(viewer: string) {
+  return [...(mounted.get(viewer)?.keys() ?? [])].slice(-20);
+}
+export function applyMastodonStates(
+  viewer: string,
+  requested: string[],
+  data: unknown
+) {
+  const parsed = z
+    .object({
+      viewer: z.literal(viewer),
+      states: z.record(mastodonPostId, externalStateSchema),
+    })
+    .safeParse(data);
+  if (!parsed.success) {
+    return;
+  }
+  for (const uri of requested) {
+    const next = parsed.data.states[uri];
+    if (next && mounted.get(viewer)?.has(uri)) {
+      useExternalStates.getState().update(`${viewer}:${uri}`, next);
+    }
+  }
+}
 export function recordExternalResponse(uri: string, viewer: string) {
   const key = `${viewer}:${uri}`;
   invalidateProtocolResources(`external-responses:${viewer}:${uri}`);
@@ -50,6 +79,31 @@ export function useExternalInteractions(
   const { user } = useSessionContext();
   const router = useRouter();
   const key = `${user?.id ?? "guest"}:${post.id}`;
+  const viewer = user?.id;
+  const { id } = post;
+  useEffect(() => {
+    if (
+      !viewer ||
+      !id.startsWith("https://") ||
+      !mastodonPostId.safeParse(id).success
+    ) {
+      return;
+    }
+    const entries = mounted.get(viewer) ?? new Map<string, number>();
+    mounted.set(viewer, entries);
+    entries.set(id, (entries.get(id) ?? 0) + 1);
+    return () => {
+      const remaining = (entries.get(id) ?? 1) - 1;
+      if (remaining) {
+        entries.set(id, remaining);
+      } else {
+        entries.delete(id);
+      }
+      if (!entries.size) {
+        mounted.delete(viewer);
+      }
+    };
+  }, [viewer, id]);
   const stored = useExternalStates((store) => store.values[key]);
   const update = useExternalStates((store) => store.update);
   const state = stored ?? post.asm ?? EMPTY_STATE;

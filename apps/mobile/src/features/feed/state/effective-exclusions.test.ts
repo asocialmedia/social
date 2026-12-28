@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 
 import { mergeMastodonExclusions } from "@asm/protocols/discovery";
 
-import { effectiveExclusions } from "./effective-exclusions";
+import {
+  effectiveExclusions,
+  restoredMastodonVisibility,
+} from "./effective-exclusions";
 
 test("blocking hides cached posts without changing mute or per-post choices", () => {
   const choices = new Set([
@@ -33,6 +36,12 @@ test("remote mutes and undo preserve Bluesky exclusions, viewer isolation and ac
     viewer: "alice",
     excluded: [],
   });
+  expect(restoredMastodonVisibility(initial, muted)).toBe(false);
+  expect(restoredMastodonVisibility(muted, restored)).toBe(true);
+  expect(restoredMastodonVisibility(initial, undefined)).toBe(false);
+  expect(
+    restoredMastodonVisibility(new Set([`post:${actor}/statuses/42`]), initial)
+  ).toBe(true);
   expect(restored).toEqual(initial);
   expect(effectiveExclusions(restored).has(`author:${actor}`)).toBe(true);
 });

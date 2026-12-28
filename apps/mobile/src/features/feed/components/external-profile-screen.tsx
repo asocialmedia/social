@@ -38,6 +38,7 @@ import { useAppTheme } from "@/theme";
 import { readVisibleAuthorPage } from "../lib/author-page";
 import { cachedExternalAuthor } from "../lib/external-cache";
 import type { FeedPost } from "../lib/feed-types";
+import { useExternalExclusions } from "../state/feed-source-store";
 import { externalProfileKey } from "../state/use-bluesky-profile";
 import { useExternalFollow } from "../state/use-external-follow";
 import { BlueskyPostCard } from "./bluesky-post-card";
@@ -168,9 +169,15 @@ function ExternalProfileContent({
       ),
     Boolean(author && network.ready)
   );
+  const excluded = useExternalExclusions(network.viewer);
   const posts = [
     ...new Map(feed.items.map((post) => [post.id, post])).values(),
-  ];
+  ].filter(
+    (post) =>
+      !excluded.has(`post:${post.id}`) &&
+      !excluded.has(`author:${post.author.id}`) &&
+      (!post.boostedBy || !excluded.has(`author:${post.boostedBy.id}`))
+  );
   const { scrollTabs } = externalProfileLayout(width, fontScale, Boolean(user));
   const loading = network.ready ? feed.loading : !network.error;
   const error = network.ready ? feed.error : network.error;
