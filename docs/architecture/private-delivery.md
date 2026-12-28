@@ -13,7 +13,7 @@ See the [private delivery flow](private-delivery.svg) and [ordinary message hist
 
 Web checks the session and room membership. PostgreSQL records consent, the delivery version and deletion deadlines. Web talks to the relay and directory over Unix sockets. Each service owns a separate SQLite database. Web has no direct access to either database.
 
-The relay stores encrypted packets and maintains a journal of device changes. The directory reads this journal and serves signed device records and proofs. Clients verify proofs against the directory public key pinned at build time. The directory keeps signing keys separate from Web.
+Web forwards signed device enrollment requests to the relay. During device lookup, Web requests proofs from the directory. The relay stores encrypted packets and maintains a journal of device changes. The directory reads this journal and serves signed device records and proofs. Clients verify proofs against the directory public key pinned at build time. The directory keeps signing keys separate from Web.
 
 ## Account deletion
 

@@ -807,14 +807,7 @@ draw(
       "Check the session",
       "Forward the signed request",
     ],
-    [
-      942,
-      186,
-      "key",
-      "purple",
-      "ASM Directory",
-      "Signed key records and proofs",
-    ],
+    [942, 186, "key", "purple", "ASM Relay", "Register signed device keys"],
     [
       178,
       325,
@@ -912,7 +905,7 @@ draw(
     [
       "purple",
       "Device trust",
-      "Clients check directory proofs against the pinned signing key. Recipients decrypt messages on their devices.",
+      "Web requests Directory proofs at device lookup. Clients verify them with the pinned signing key.",
     ],
     [
       "blue",
