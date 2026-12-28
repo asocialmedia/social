@@ -33,70 +33,74 @@ async function until(condition: () => boolean, timeout = 8000) {
   }
 }
 
-test("real author cooldown recovers before job attempts are exhausted and keeps its source fence", async () => {
-  const redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
-  const scope = `protocol-hydration-real-cooldown-${crypto.randomUUID()}`;
-  let reads = 0;
-  const client = new BlueskyClient({
-    fetch: (input) => {
-      if (
-        new URL(String(input)).pathname.endsWith("/app.bsky.actor.getProfile")
-      ) {
+test.each([404, 503])(
+  "author endpoint %i recovers before job attempts are exhausted and keeps its source fence",
+  async (status) => {
+    const redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
+    const scope = `protocol-hydration-real-cooldown-${crypto.randomUUID()}`;
+    let reads = 0;
+    const client = new BlueskyClient({
+      fetch: (input) => {
+        if (
+          new URL(String(input)).pathname.endsWith("/app.bsky.actor.getProfile")
+        ) {
+          return Promise.resolve(
+            Response.json({ did: "did:plc:alice", handle: "alice.bsky.social" })
+          );
+        }
+        reads += 1;
         return Promise.resolve(
-          Response.json({ did: "did:plc:alice", handle: "alice.bsky.social" })
+          reads === 1
+            ? Response.json({ error: "Unavailable" }, { status })
+            : Response.json({ error: "RecordNotFound" }, { status: 400 })
         );
-      }
-      reads += 1;
-      return Promise.resolve(
-        reads === 1
-          ? Response.json({ error: "Unavailable" }, { status: 503 })
-          : Response.json({ error: "RecordNotFound" }, { status: 400 })
-      );
-    },
-    maxRetries: 0,
-  });
-  const sourceFence = Date.now() - 65_000;
-  let storedFence = 0;
-  const queue = createIngestionQueue({
-    coordinator: true,
-    hydrate: async (_ids, startedAt) => {
-      if (!(await client.allowsRecommendations("did:plc:alice"))) {
-        throw new Error("Unexpected denial");
-      }
-      storedFence = startedAt;
-      return 1;
-    },
-    logger,
-    node: "local",
-    redis,
-    redisUrl,
-    scope,
-  });
-  try {
-    await queue.worker.waitUntilReady();
-    await queue.refresh();
-    await queue.queue.add("hydrate", {
-      ids: [id],
-      scheduledAt: sourceFence,
-      startedAt: sourceFence,
+      },
+      maxRetries: 0,
     });
-    await until(() => queue.status().completed === 1, 12_000);
-    expect(reads).toBe(2);
-    expect(storedFence).toBe(sourceFence);
-    const [job] = await queue.queue.getCompleted(0, 0);
-    expect(job?.data.startedAt).toBe(sourceFence);
-    expect(job?.data.scheduledAt).toBeGreaterThan(sourceFence);
-    expect(job?.attemptsMade).toBe(1);
-    expect(queue.status().failed).toBe(0);
-  } finally {
-    client.close();
-    await queue.worker.close(true);
-    await queue.queue.obliterate({ force: true });
-    await queue.close();
-    await redis.del(`${scope}:workers`);
-    redis.disconnect();
-  }
-}, 15_000);
+    const sourceFence = Date.now() - 65_000;
+    let storedFence = 0;
+    const queue = createIngestionQueue({
+      coordinator: true,
+      hydrate: async (_ids, startedAt) => {
+        if (!(await client.allowsRecommendations("did:plc:alice"))) {
+          throw new Error("Unexpected denial");
+        }
+        storedFence = startedAt;
+        return 1;
+      },
+      logger,
+      node: "local",
+      redis,
+      redisUrl,
+      scope,
+    });
+    try {
+      await queue.worker.waitUntilReady();
+      await queue.refresh();
+      await queue.queue.add("hydrate", {
+        ids: [id],
+        scheduledAt: sourceFence,
+        startedAt: sourceFence,
+      });
+      await until(() => queue.status().completed === 1, 12_000);
+      expect(reads).toBe(2);
+      expect(storedFence).toBe(sourceFence);
+      const [job] = await queue.queue.getCompleted(0, 0);
+      expect(job?.data.startedAt).toBe(sourceFence);
+      expect(job?.data.scheduledAt).toBeGreaterThan(sourceFence);
+      expect(job?.attemptsMade).toBe(1);
+      expect(queue.status().failed).toBe(0);
+    } finally {
+      client.close();
+      await queue.worker.close(true);
+      await queue.queue.obliterate({ force: true });
+      await queue.close();
+      await redis.del(`${scope}:workers`);
+      redis.disconnect();
+    }
+  },
+  15_000
+);
 
 test("temporary reader failures without Retry-After recover without exhausting job attempts", async () => {
   const redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });

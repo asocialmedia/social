@@ -647,8 +647,8 @@ flow(
     ],
     [
       "orange",
-      "Worker loss",
-      "A worker can retry a public read. Per-host limits and cooldowns isolate outages. Web keeps OAuth tokens out of this path.",
+      "Read failures",
+      "Workers retry Bluesky batches after endpoint outages. Posts wait for visibility checks. Per-host limits isolate failures.",
     ],
   ]
 );

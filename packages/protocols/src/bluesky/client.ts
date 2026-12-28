@@ -111,6 +111,27 @@ const postSearchOperations = new Set([
   "app.bsky.feed.searchPostsV2",
 ]);
 
+// These AppView reads return collections or a typed 400 for a missing declaration.
+// A route-level 404 must not discard queued posts or authorize an unchecked author.
+const publicFeedPaths = new Set([
+  "/xrpc/app.bsky.feed.getPosts",
+  "/xrpc/app.bsky.feed.getAuthorFeed",
+  "/xrpc/app.bsky.feed.getFeed",
+  "/xrpc/app.bsky.feed.getSuggestedFeeds",
+  "/xrpc/app.bsky.unspecced.getPopularFeedGenerators",
+]);
+
+export function isBlueskyEndpoint404(target: URL): boolean {
+  return (
+    target.origin === "https://public.api.bsky.app" &&
+    (publicFeedPaths.has(target.pathname) ||
+      (target.pathname === "/xrpc/com.atproto.repo.getRecord" &&
+        target.searchParams.get("collection") ===
+          "app.bsky.actor.contentVisibilityDeclaration" &&
+        target.searchParams.get("rkey") === "self"))
+  );
+}
+
 const unresolvedGenerator = "Public generator could not be resolved";
 
 function resourceKey(operation: string, parameters: Record<string, string>) {
@@ -1292,7 +1313,7 @@ export class BlueskyClient {
         } catch (error) {
           if (
             error instanceof XrpcResponseError &&
-            (error.error === "NotFound" || error.status === 404)
+            error.error === "NotFound"
           ) {
             return {
               thread: {
@@ -1514,7 +1535,30 @@ export class BlueskyClient {
                 { status: 400 }
               );
             }
-            await response.body?.cancel();
+            const profile =
+              target.pathname === "/xrpc/app.bsky.actor.getProfile";
+            const thread =
+              target.pathname === "/xrpc/app.bsky.feed.getPostThread";
+            if (response.status === 404 && (profile || thread)) {
+              const body = await boundedJson(
+                response,
+                Math.min(8192, this.options.maxResponseBytes),
+                signal
+              ).catch(() => null);
+              if (body && typeof body === "object" && "error" in body) {
+                if (thread && body.error === "NotFound") {
+                  return Response.json(body, { status: 404 });
+                }
+                if (profile && body.error === "ProfileNotFound") {
+                  throw new ProtocolError(
+                    "invalid_input",
+                    "Public read failed"
+                  );
+                }
+              }
+            } else {
+              await response.body?.cancel();
+            }
             if (response.status === 429) {
               const baseWaitMs =
                 retryAfterMs(
@@ -1556,12 +1600,15 @@ export class BlueskyClient {
                 "Public access is unavailable"
               );
             }
+            const unavailable =
+              response.status >= 500 ||
+              response.status === 408 ||
+              (response.status === 404 &&
+                (profile || thread || isBlueskyEndpoint404(target)));
             throw new ProtocolError(
-              response.status >= 500 || response.status === 408
-                ? "unavailable"
-                : "invalid_input",
+              unavailable ? "unavailable" : "invalid_input",
               "Public read failed",
-              response.status >= 500 || response.status === 408
+              unavailable
                 ? Math.ceil(
                     (retryAfterMs(
                       response.headers.get("retry-after"),

@@ -119,4 +119,7 @@ test("upstream outages retain metrics but aggregate repeated warnings in a bound
   expect(logger.warn.mock.calls[1]?.[0]).toMatchObject({ suppressed: 99 });
   observe({ ...failure, operation: "app.bsky.feed.getPosts" });
   expect(logger.warn).toHaveBeenCalledTimes(3);
+  expect(logger.warn.mock.calls[2]?.[0]).toMatchObject({ source: "bluesky" });
+  observe({ ...failure, operation: "worker.transport.mastodon.tag" });
+  expect(logger.warn.mock.calls[3]?.[0]).toMatchObject({ source: "mastodon" });
 });

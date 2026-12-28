@@ -594,6 +594,74 @@ test("background transport rejects private operations and credentials", async ()
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+test("worker hydration retries endpoint 404s without treating them as empty posts or permission", async () => {
+  let now = 0;
+  const reader = createWorkerReader({
+    fetch: async (url) => {
+      if (url.includes("getProfile")) {
+        return Response.json({ did: "did:plc:alice", handle: "alice.test" });
+      }
+      if (!now) {
+        return new Response("Route unavailable", { status: 404 });
+      }
+      return url.includes("getPosts")
+        ? Response.json({ posts: [] })
+        : Response.json({ error: "RecordNotFound" }, { status: 400 });
+    },
+  });
+  const client = new BlueskyClient({
+    fetch: reader.fetch,
+    maxRetries: 0,
+    now: () => now,
+  });
+  const ids = ["at://did:plc:alice/app.bsky.feed.post/example"];
+  try {
+    await expect(client.getPosts(ids)).rejects.toMatchObject({
+      code: "unavailable",
+      retryAfterSeconds: 5,
+    });
+    await expect(
+      client.allowsRecommendations("did:plc:alice")
+    ).rejects.toMatchObject({
+      code: "unavailable",
+      retryAfterSeconds: 5,
+    });
+    now = 5001;
+    expect(await client.getPosts(ids)).toEqual([]);
+    expect(await client.allowsRecommendations("did:plc:alice")).toBeTrue();
+  } finally {
+    client.close();
+    reader.drain();
+  }
+});
+
+test("a remote batch 404 uses the remaining read budget for local failover", async () => {
+  const fetcher = mock(async (url: string) =>
+    url.startsWith(node.url)
+      ? response({ error: "upstream_error" }, 404)
+      : response({ posts: [] })
+  );
+  const pool = createReadWorkerPool({
+    fetch: fetcher,
+    logger: logger(),
+    nodes: [node],
+  });
+  await pool.fetch(profile, {});
+  const client = new BlueskyClient({ fetch: pool.fetch, maxRetries: 0 });
+  try {
+    expect(
+      await client.getPosts(["at://did:plc:alice/app.bsky.feed.post/example"])
+    ).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher.mock.calls[1]?.[0]).toStartWith(node.url);
+    expect(fetcher.mock.calls[2]?.[0]).toStartWith(
+      "https://public.api.bsky.app/"
+    );
+  } finally {
+    client.close();
+  }
+});
+
 test("missing visibility declarations remain eligible without transport failure warnings", async () => {
   const logs = logger();
   const worker = createReadWorkerApp({

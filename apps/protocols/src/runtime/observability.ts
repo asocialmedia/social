@@ -71,14 +71,17 @@ export function createProtocolObserver(
 ): ProtocolObserver {
   const failures = new Map<string, { at: number; suppressed: number }>();
   return (diagnostic) => {
+    const source = diagnostic.operation.startsWith("worker.transport.mastodon.")
+      ? "mastodon"
+      : "bluesky";
     const attributes = {
       operation: diagnostic.operation,
       outcome: diagnostic.outcome,
-      source: "bluesky",
+      source,
     };
     upstreamDuration.record(diagnostic.durationMs, attributes);
     upstreamRequests.add(1, attributes);
-    const fields = { ...diagnostic, source: "bluesky" };
+    const fields = { ...diagnostic, source };
     if (diagnostic.outcome === "error") {
       if (
         diagnostic.code === "restricted" ||

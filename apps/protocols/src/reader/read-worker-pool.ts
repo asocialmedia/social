@@ -2,6 +2,7 @@
 // oxlint-disable no-await-in-loop
 import { createHash } from "node:crypto";
 
+import { isBlueskyEndpoint404 } from "@asm/protocols/bluesky";
 import {
   abortable,
   readJsonBounded,
@@ -313,6 +314,7 @@ export function createReadWorkerPool(options: {
           !trusted ||
           upstreamStatus === 429 ||
           upstreamStatus === 408 ||
+          (upstreamStatus === 404 && isBlueskyEndpoint404(target)) ||
           upstreamStatus >= 500 ||
           upstreamStatus === 403 ||
           workerAuthFailure

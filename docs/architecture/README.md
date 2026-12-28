@@ -9,7 +9,7 @@ Start with the [system overview](overview.svg) for the application, background w
 | Guide or diagram | What to look for |
 | --- | --- |
 | [Media uploads](uploads.md) | How posts, Gusts and replies reach private storage and become playable |
-| [Feed delivery](feed-delivery.svg) | How native, Bluesky and Mastodon posts reach the home timeline, including media checks, promotion assessment and visibility filtering |
+| [Feed delivery](feed-delivery.svg) | How native, Bluesky and Mastodon posts reach the home timeline, including hydration retries, media checks, promotion assessment and visibility filtering |
 | [External sources](external-sources.md) | How public reads, linked writes, feed pins, Starter Pack imports and label choices work on web and mobile |
 | [Federated communities](lemmy.md) and [read path](federated-communities.svg) | How web and mobile rank Lemmy discovery sections, deduplicate posts across pages and preview comments while preserving ASM membership, moderation and Aura |
 | [Mastodon](mastodon.md) | How WebFinger, live search, OAuth, local actions and withdrawals work across servers |
