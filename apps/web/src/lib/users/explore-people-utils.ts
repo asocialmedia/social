@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { ExternalAuthor } from "@asm/protocols/contracts";
 
 import {
@@ -16,6 +18,18 @@ export function isExplicitBlueskyAuthor(author: ExternalAuthor): boolean {
     isExplicitTagOrTopic(author.displayName) ||
     Boolean(author.description && isExplicitTagOrTopic(author.description)) ||
     blueskyMediaIsExplicit({ author })
+  );
+}
+
+export function matchesPeopleQuery(
+  author: Pick<ExternalAuthor, "displayName" | "handle" | "description">,
+  query: string
+) {
+  return (
+    !query ||
+    [author.displayName, author.handle, author.description].some((value) =>
+      value?.toLowerCase().includes(query.toLowerCase())
+    )
   );
 }
 
@@ -53,4 +67,32 @@ export function mergeBlueskyCandidates(
     });
   }
   return [...byDid.values()];
+}
+
+// Track identities within one upstream page so changes in recommendation rank
+// or availability cannot move an inventory account behind a numeric offset.
+export function takeBlueskyCandidates(
+  candidates: BlueskyCandidate[],
+  limit: number,
+  previous: string[] = []
+) {
+  const seen = new Set(previous);
+  const remaining = candidates
+    .map((candidate) => ({
+      candidate,
+      key: createHash("sha256")
+        .update(candidate.author.id)
+        .digest("base64url")
+        .slice(0, 16),
+    }))
+    .filter(({ key }) => !seen.has(key));
+  const selected = remaining.slice(0, limit);
+  for (const { key } of selected) {
+    seen.add(key);
+  }
+  return {
+    items: selected.map(({ candidate }) => candidate),
+    exhausted: remaining.length <= limit,
+    seen: [...seen].slice(-64),
+  };
 }

@@ -168,6 +168,41 @@ describe("People directory pagination", () => {
     expect(page.response.newJoins).toBeUndefined();
   });
 
+  test("failed sources retry from their last cursor after the other side finishes", async () => {
+    const readers = makeReaders(makePeople("asm", 13), []);
+    const first = await readPeoplePage(options, {
+      ...readers,
+      bluesky: () =>
+        Promise.resolve({
+          done: false,
+          nextPage: { cursor: "next", seen: ["first"] },
+          items: [],
+          nextOffset: 0,
+          unavailable: false,
+        }),
+    });
+    const partial = await readPeoplePage(
+      { ...options, cursor: first.response.nextCursor },
+      { ...readers, bluesky: failRead }
+    );
+    expect(decodePeopleCursor(partial.response.nextCursor)).toMatchObject({
+      asmDone: true,
+      bskyPage: { cursor: "next", seen: ["first"] },
+    });
+    const recovered = await readPeoplePage(
+      { ...options, cursor: partial.response.nextCursor },
+      {
+        ...readers,
+        bluesky: (limit, offset, page) => {
+          expect(page?.cursor).toBe("next");
+          return readers.bluesky(limit, offset);
+        },
+      }
+    );
+    expect(recovered.status).toBe(200);
+    expect(recovered.response.nextCursor).toBeNull();
+  });
+
   test("a failed rail alone does not mark the directory unavailable", async () => {
     const readers = makeReaders([], []);
     const params = { ...options, includeNewJoins: true };

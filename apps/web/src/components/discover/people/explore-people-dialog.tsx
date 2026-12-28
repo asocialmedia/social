@@ -50,7 +50,7 @@ export function ExplorePeopleDialog({
   }[person.source];
 
   return (
-    <DialogContent className="max-w-sm gap-0 overflow-hidden p-0">
+    <DialogContent className="max-h-[90dvh] max-w-sm gap-0 overflow-x-hidden overflow-y-auto p-0">
       {bannerSrc ? (
         <div className="relative h-28 w-full overflow-hidden bg-[hsl(var(--muted))]">
           <Image

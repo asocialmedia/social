@@ -71,6 +71,57 @@ export function buildExplorePeoplePath(params: ExplorePeopleQuery): string {
   return `/api/explore/people?${search.toString()}`;
 }
 
+export function followWriteKey(
+  viewerId: string | undefined,
+  person: ExplorePerson
+) {
+  return JSON.stringify([viewerId, personKey(person)]);
+}
+
+// Keep pending writes separate from server rows so rollback only removes the overlay.
+export function applyPendingFollows(
+  rows: ExplorePerson[],
+  pending: ReadonlyMap<string, boolean>,
+  viewerId?: string
+) {
+  if (!pending.size) {
+    return rows;
+  }
+  return rows.map((row) => {
+    const next = pending.get(followWriteKey(viewerId, row));
+    if (next === undefined || row.following === next) {
+      return row;
+    }
+    return {
+      ...row,
+      following: next,
+      followers:
+        row.source === "bluesky"
+          ? row.followers
+          : Math.max(0, row.followers + (next ? 1 : -1)),
+    };
+  });
+}
+
+export function reconcilePeoplePage(
+  rows: ExplorePerson[],
+  committed: ReadonlyMap<string, { isFollowing: boolean; followers: number }>
+) {
+  if (!committed.size) {
+    return rows;
+  }
+  return rows.map((row) => {
+    const write = committed.get(personKey(row));
+    return write
+      ? {
+          ...row,
+          following: write.isFollowing,
+          followers: row.source === "asm" ? write.followers : row.followers,
+        }
+      : row;
+  });
+}
+
 export function mergePeoplePages(
   existing: readonly ExplorePerson[],
   incoming: readonly ExplorePerson[]
@@ -117,6 +168,7 @@ export async function fetchExplorePeoplePage(
     },
     {
       baseFetch: options.baseFetch ?? fetch,
+      readBody: true,
       timeoutMs: options.timeoutMs ?? 12_000,
     }
   );

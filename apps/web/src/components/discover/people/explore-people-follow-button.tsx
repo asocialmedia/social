@@ -59,8 +59,9 @@ export function PeopleFollowButton({
   const { toast } = useToast();
   const [revealUnfollow, setRevealUnfollow] = useState(false);
 
-  const followAsmMutation = useFollowUserMutation();
-  const unfollowAsmMutation = useUnfollowUserMutation();
+  const rollback = () => onStateChange?.({ followers, isFollowing });
+  const followAsmMutation = useFollowUserMutation(rollback);
+  const unfollowAsmMutation = useUnfollowUserMutation(rollback);
   const setUserFollowState = useFollowStateStore(
     (state) => state.setUserFollowState
   );
@@ -111,6 +112,7 @@ export function PeopleFollowButton({
         next
       );
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["user"] }),
         queryClient.invalidateQueries({ queryKey: ["external-follows"] }),
         queryClient.invalidateQueries({ queryKey: ["profile-user-list"] }),
         queryClient.invalidateQueries({ queryKey: ["bluesky-following"] }),
@@ -201,7 +203,7 @@ export function PeopleFollowButton({
         isFollowing: result.isFollowedByUser,
       });
     } catch {
-      onStateChange?.(previous);
+      // The shared mutation rolls back before its settled refetch.
     }
   };
 

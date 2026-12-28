@@ -21,6 +21,7 @@ export interface ExternalPageResult {
   done: boolean;
   items: ExplorePerson[];
   nextOffset: number;
+  nextPage?: ExplorePeopleCursor["bskyPage"];
   unavailable: boolean;
   pending?: boolean;
 }
@@ -40,7 +41,11 @@ interface PeoplePageReaders {
     limit: number,
     cursor: ExplorePeopleCursor["asm"]
   ) => Promise<AsmPageResult>;
-  bluesky: (limit: number, offset: number) => Promise<ExternalPageResult>;
+  bluesky: (
+    limit: number,
+    offset: number,
+    page?: ExplorePeopleCursor["bskyPage"]
+  ) => Promise<ExternalPageResult>;
   mastodon?: (limit: number, offset: number) => Promise<ExternalPageResult>;
   newJoins: () => Promise<{ items: ExplorePerson[]; total: number }>;
 }
@@ -83,7 +88,9 @@ export async function readPeoplePage(
   const [asmRead, blueskyRead, mastodonRead, railRead] =
     await Promise.allSettled([
       readAsm ? readers.asm(asmLimit, cursor?.asm) : null,
-      readBluesky ? readers.bluesky(blueskyLimit, offset) : null,
+      readBluesky
+        ? readers.bluesky(blueskyLimit, offset, cursor?.bskyPage)
+        : null,
       readMastodon ? readers.mastodon?.(mastodonLimit, mastodonOffset) : null,
       options.includeNewJoins ? readers.newJoins() : null,
     ]);
@@ -117,24 +124,32 @@ export async function readPeoplePage(
   const deferMastodon = Boolean(
     mastodon?.items.length && !items.some((row) => row.source === "mastodon")
   );
-  const asmDone = !asm || asm.done;
-  const bskyDone = !bluesky || (bluesky.done && !deferBluesky);
-  const mastodonDone = !mastodon || (mastodon.done && !deferMastodon);
+  const asmDone = !readAsm || asm?.done;
+  const bskyDone = !readBluesky || (bluesky?.done && !deferBluesky);
+  const mastodonDone = !readMastodon || (mastodon?.done && !deferMastodon);
+  const keepBluesky = deferBluesky || !bluesky;
+  const noProgress = !asm && !bluesky && !mastodon;
   const nextCursor =
-    asmDone && bskyDone && mastodonDone
+    noProgress || (asmDone && bskyDone && mastodonDone)
       ? null
       : encodePeopleCursor({
-          ...(asmDone ? { asmDone: true } : { asm: asm.nextCursor }),
+          ...(asmDone
+            ? { asmDone: true }
+            : { asm: asm?.nextCursor ?? cursor?.asm }),
           ...(bskyDone
             ? { bskyDone: true }
-            : { bskyOffset: deferBluesky ? offset : bluesky.nextOffset }),
+            : {
+                bskyOffset: keepBluesky ? offset : bluesky.nextOffset,
+                bskyPage: keepBluesky ? cursor?.bskyPage : bluesky.nextPage,
+              }),
           ...(options.federated &&
             (mastodonDone
               ? { mastodonDone: true }
               : {
-                  mastodonOffset: deferMastodon
-                    ? mastodonOffset
-                    : mastodon.nextOffset,
+                  mastodonOffset:
+                    deferMastodon || !mastodon
+                      ? mastodonOffset
+                      : mastodon.nextOffset,
                 })),
         });
 

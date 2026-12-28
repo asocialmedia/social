@@ -171,6 +171,26 @@ describe("Elysia protocol service", () => {
     expect(calls).toEqual([[first], [first, second]]);
   });
 
+  test("user search passes the actor cursor in both directions", async () => {
+    const base = fixture();
+    const { request } = fixture({
+      client: {
+        ...base.client,
+        searchActorsPage: async (query, limit, cursor) => {
+          expect([query, limit, cursor]).toEqual(["example", 9, "page+two"]);
+          return { cursor: "third", items: [author] };
+        },
+      },
+    });
+    const response = await request(
+      "/v1/bluesky/search?q=example&kind=user&limit=9&cursor=page%2Btwo"
+    );
+    expect(await response.json()).toMatchObject({
+      cursor: "third",
+      profiles: [author],
+    });
+  });
+
   test("search validates inputs, preserves profile results when posts fail, and selects the media policy client", async () => {
     const queries: string[] = [];
     const base = fixture();

@@ -41,7 +41,9 @@ import { profileDeclaresExplicitContent } from "@/lib/users/discovery-safety";
 import {
   escapeIlikePattern,
   isExplicitBlueskyAuthor,
+  matchesPeopleQuery,
   mergeBlueskyCandidates,
+  takeBlueskyCandidates,
 } from "@/lib/users/explore-people-utils";
 import { profilePath } from "@/lib/users/profile-path";
 
@@ -395,6 +397,7 @@ async function loadBlueskyPeoplePage(options: {
   newOnly: boolean;
   nowMs: number;
   offset: number;
+  page?: ExplorePeopleCursor["bskyPage"];
   profileId: string;
   query: string;
   requestId: string;
@@ -409,6 +412,7 @@ async function loadBlueskyPeoplePage(options: {
     newOnly,
     nowMs,
     offset,
+    page,
     profileId,
     query,
     requestId,
@@ -429,18 +433,13 @@ async function loadBlueskyPeoplePage(options: {
     if (!viewerId) {
       return { done: true, items: [], nextOffset: 0, unavailable: false };
     }
-    const lowerQ = query.toLowerCase();
+
     const [externalFollows, blocked] = await Promise.all([
       externalFollowAuthors(viewerId),
       externalBlockIds(viewerId),
     ]);
     const followedRows = externalFollows.filter(
-      (author) =>
-        author.status === "active" &&
-        !blocked.has(author.did) &&
-        (!lowerQ ||
-          author.displayName.toLowerCase().includes(lowerQ) ||
-          author.handle.toLowerCase().includes(lowerQ))
+      (author) => author.status === "active" && !blocked.has(author.did)
     );
     const slice = followedRows.slice(offset, offset + limit);
     const nextOffset = offset + slice.length;
@@ -462,7 +461,10 @@ async function loadBlueskyPeoplePage(options: {
             showExplicit
           );
           if ("id" in result) {
-            if (!matchesProfilePolicy(result)) {
+            if (
+              !matchesProfilePolicy(result) ||
+              !matchesPeopleQuery(result, query)
+            ) {
               return null;
             }
             return mapExternalAuthorToExplorePerson(result, true, nowMs);
@@ -477,26 +479,23 @@ async function loadBlueskyPeoplePage(options: {
           }
           unavailable = true;
         }
+        const fallback: ExternalAuthor = {
+          displayName: row.displayName || row.handle,
+          handle: row.handle,
+          id: row.did,
+          labels: [],
+          source: "bluesky",
+          upstreamCounts: {},
+          url: `https://bsky.app/profile/${encodeURIComponent(row.did)}`,
+        };
         if (
           newOnly ||
-          matchesAvoidedTopic(row.displayName, [], avoidedTopics)
+          !matchesProfilePolicy(fallback) ||
+          !matchesPeopleQuery(fallback, query)
         ) {
           return null;
         }
-        return {
-          avatarUrl: null,
-          bannerUrl: null,
-          bio: null,
-          displayName: row.displayName || row.handle,
-          followers: 0,
-          following: true,
-          handle: row.handle,
-          href: externalProfilePath(row.did),
-          id: row.did,
-          isNew: false,
-          joinedAt: null,
-          source: "bluesky" as const,
-        };
+        return mapExternalAuthorToExplorePerson(fallback, true, nowMs);
       }
     );
     const hidden = await hiddenExternalTargets(slice.map((row) => row.did));
@@ -515,31 +514,35 @@ async function loadBlueskyPeoplePage(options: {
   let candidates: { author: ExternalAuthor; reason?: string | null }[] = [];
   let unavailable = false;
 
+  let upstreamCursor: string | undefined;
+  let inventoryFailed = false;
+  const suggestionIds = new Set<string>();
+  let suggestionsDone = page?.suggestionsDone ?? false;
   if (query.length >= 2) {
-    try {
-      const searchResult = await readBlueskySearch(
-        query,
-        signal,
-        requestId,
-        "user",
-        showExplicit
-      );
-      if (searchResult.unavailable.includes("profiles")) {
-        unavailable = true;
+    const searchResult = await readBlueskySearch(
+      query,
+      signal,
+      requestId,
+      "user",
+      showExplicit,
+      {
+        limit: Math.min(limit, 10),
+        cursor: page?.cursor,
       }
-      candidates = searchResult.profiles.map((author) => ({
-        author,
-        reason: null,
-      }));
-    } catch {
-      return { done: true, items: [], nextOffset: offset, unavailable: true };
+    );
+    if (searchResult.unavailable.includes("profiles")) {
+      throw new Error("Profile search unavailable");
     }
+    upstreamCursor = searchResult.cursor;
+    candidates = searchResult.profiles.map((author) => ({ author }));
   } else {
     const [suggestionsResult, discoveryResult] = await Promise.allSettled([
-      readDiscoverySuggestions(viewerId, signal, profileId),
+      suggestionsDone
+        ? null
+        : readDiscoverySuggestions(viewerId, signal, profileId),
       readBlueskyDiscovery(
         "trending",
-        undefined,
+        page?.cursor,
         signal,
         requestId,
         undefined,
@@ -549,13 +552,7 @@ async function loadBlueskyPeoplePage(options: {
         true
       ),
     ]);
-    if (
-      suggestionsResult.status === "rejected" &&
-      discoveryResult.status === "rejected"
-    ) {
-      return { done: true, items: [], nextOffset: offset, unavailable: true };
-    }
-    if (suggestionsResult.status === "fulfilled") {
+    if (suggestionsResult.status === "fulfilled" && suggestionsResult.value) {
       if (suggestionsResult.value.partial) {
         unavailable = true;
       }
@@ -563,6 +560,7 @@ async function loadBlueskyPeoplePage(options: {
         if (account.source !== "bluesky") {
           continue;
         }
+        suggestionIds.add(account.id);
         candidates.push({
           author: {
             avatarUrl: account.avatarUrl ?? undefined,
@@ -580,15 +578,23 @@ async function loadBlueskyPeoplePage(options: {
           reason: account.reason,
         });
       }
-    } else {
+    } else if (suggestionsResult.status === "rejected") {
       unavailable = true;
     }
     if (discoveryResult.status === "fulfilled") {
+      unavailable ||= discoveryResult.value.partial;
+      upstreamCursor = discoveryResult.value.cursor ?? undefined;
       for (const post of discoveryResult.value.items) {
         candidates.push({ author: post.author, reason: null });
       }
     } else {
       unavailable = true;
+      const error: unknown = discoveryResult.reason;
+      inventoryFailed = !(
+        error instanceof Error &&
+        "status" in error &&
+        error.status === 410
+      );
     }
   }
 
@@ -604,9 +610,19 @@ async function loadBlueskyPeoplePage(options: {
       (!newOnly || isNewJoinerDate(author.createdAt, nowMs))
   );
 
-  const slice = safe.slice(offset, offset + limit);
-  const nextOffset = offset + slice.length;
-  const done = nextOffset >= safe.length;
+  const selection = takeBlueskyCandidates(safe, limit, page?.seen);
+  const slice = selection.items;
+  if (inventoryFailed && slice.length === 0) {
+    throw new Error("Inventory temporarily unavailable");
+  }
+  const advance = selection.exhausted && !inventoryFailed;
+  const done = advance && !upstreamCursor;
+  suggestionsDone ||=
+    selection.exhausted ||
+    slice.some(({ author }) => !suggestionIds.has(author.id));
+  const nextPage = advance
+    ? { cursor: upstreamCursor, suggestionsDone: true }
+    : { cursor: page?.cursor, seen: selection.seen, suggestionsDone };
   const followedDids = await batchExternalFollowState(
     viewerId,
     slice.map((entry) => entry.author.id)
@@ -620,7 +636,7 @@ async function loadBlueskyPeoplePage(options: {
     )
   );
 
-  return { done, items, nextOffset, unavailable };
+  return { done, items, nextOffset: 0, nextPage, unavailable };
 }
 
 async function loadMastodonPeoplePage(options: {
@@ -766,13 +782,14 @@ export async function readExplorePeople(
   return readPeoplePage(options, {
     asm: (limit, cursor) =>
       abortable(loadAsmPeoplePage({ ...common, cursor, limit }), dbSignal),
-    bluesky: (limit, offset) =>
+    bluesky: (limit, offset, page) =>
       abortable(
         loadBlueskyPeoplePage({
           ...common,
           avoidedTopics,
           limit,
           offset,
+          page,
           profileId: preferences.activeProfileId,
           requestId: options.requestId,
           signal: blueskySignal,
