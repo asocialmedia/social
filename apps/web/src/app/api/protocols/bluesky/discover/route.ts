@@ -70,6 +70,7 @@ import {
 } from "@/lib/protocols/trend-growth";
 import { discoveryMetadata } from "@/lib/recommendations/discovery-metadata";
 import { exploreTopics } from "@/lib/recommendations/explore-topics";
+import { externalServingReports } from "@/lib/recommendations/external-serving";
 import {
   readFeedAuthority,
   reportFeedServing,
@@ -739,12 +740,6 @@ export function GET(request: Request) {
       );
     }
     stopRanking();
-    let reason: string | undefined = sourceStatus?.reason;
-    if (!reason && eligibleCandidates.length > filtered.length) {
-      reason = "safety_pending_or_restricted";
-    } else if (!reason && !items.length) {
-      reason = "no_eligible_matches";
-    }
     // A prepared page may contain counters sampled at several different times.
     if (
       !cursor &&
@@ -867,28 +862,24 @@ export function GET(request: Request) {
         page: cursor ? "continuation" : "head",
       });
     }
-    reportFeedServing({
-      eligible: eligibleCandidates.length,
-      items: items.length,
+    const selectedSources = mastodonOnly ? "mastodon" : "all";
+    for (const report of externalServingReports({
+      selection: federated ? selectedSources : "bluesky",
+      eligible: eligibleCandidates,
+      safe: filtered,
+      delivered: items,
+      blueskyReason: sourceStatus?.reason,
       matches: network.selected.interests.length
-        ? items.filter(
-            (post) =>
-              externalNetworkInterestScore(
-                post,
-                network.selected.interests,
-                network.topicScope
-              ) > 0
-          ).length
+        ? (post) =>
+            externalNetworkInterestScore(
+              post,
+              network.selected.interests,
+              network.topicScope
+            ) > 0
         : undefined,
-      mode: mode.data,
-      newestAt: Math.max(
-        0,
-        ...items.map((post) => Date.parse(post.createdAt) || 0)
-      ),
-      reason,
-      source: "bluesky",
-      withheld: eligibleCandidates.length - filtered.length,
-    });
+    })) {
+      reportFeedServing({ ...report, mode: mode.data });
+    }
     // Badge probes can fetch posts that the viewer never opens.
     if (rankedViewer && !refresh && !sourceStatus) {
       after(() =>

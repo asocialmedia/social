@@ -81,7 +81,7 @@ export async function readFeedAuthority() {
 }
 
 export function reportFeedServing(input: {
-  source: "asm" | "bluesky";
+  source: "asm" | "bluesky" | "mastodon";
   mode: string;
   items: number;
   newestAt: number;
