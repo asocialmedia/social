@@ -14,7 +14,9 @@ import {
   redis,
   toPrismaDateTime,
 } from "@asm/db";
-import { and, or } from "@prisma/orm-postgres/orm-client";
+import { and } from "@prisma/orm-postgres/orm-client";
+
+import { removeFounderFixtures, seedFounderStanding } from "./founder-fixture";
 
 // View access for PRIVATE communities. PUBLIC/RESTRICTED stay world-readable;
 // PRIVATE is readable only by an ACTIVE (approved) member, so a guest who
@@ -44,21 +46,7 @@ beforeAll(async () => {
   await createUser(OWNER_ID);
   await createUser(MEMBER_ID);
   await createUser(STRANGER_ID);
-  // Founding is gated on standing derived from earned ledger income, so the
-  // owner needs a real non-milestone row before createCommunity will pass.
-  await prisma.orm.public.Users.where((user) =>
-    user.id.eq(OWNER_ID)
-  ).updateAndCount({
-    aura: 100_000,
-  });
-  await prisma.orm.public.AuraLogs.create({
-    _type: "COMMUNITY_JOIN",
-    amount: 100_000,
-    id: randomUUID(),
-    issuerId: OWNER_ID,
-    targetUserId: OWNER_ID,
-    userId: OWNER_ID,
-  });
+  await seedFounderStanding(OWNER_ID, 2);
 
   await createCommunity({
     description: "Private visibility fixture.",
@@ -78,18 +66,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const userIds = [OWNER_ID, MEMBER_ID, STRANGER_ID];
-  await prisma.orm.public.AuraLogs.where((log) =>
-    or(log.issuerId.in(userIds), log.userId.in(userIds))
-  ).deleteAndCount();
-  await prisma.orm.public.Communities.where((community) =>
-    community.slug.in([PRIVATE_SLUG, PUBLIC_SLUG])
-  ).deleteAndCount();
-  await prisma.orm.public.Users.where((user) =>
-    user.id.in(userIds)
-  ).deleteAndCount();
-  await redis.del(`community:stats:${PRIVATE_SLUG}`);
-  await redis.del(`community:stats:${PUBLIC_SLUG}`);
+  await removeFounderFixtures(OWNER_ID, [MEMBER_ID, STRANGER_ID]);
+  await redis.del(
+    `community:stats:${PRIVATE_SLUG}`,
+    `community:stats:${PUBLIC_SLUG}`
+  );
 });
 
 describe("community view access", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Clapperboard,
   Compass,
@@ -16,6 +17,7 @@ import { useRef } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { LinkStatusHint } from "@/components/layouts/feedback/link-status-hint";
+import { warmWorld } from "@/components/world/world-browse";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useHideOnPageScroll } from "@/hooks/use-hide-on-scroll";
 import { useOpenComposer } from "@/hooks/use-open-composer";
@@ -89,6 +91,8 @@ const MobileBottomNav: React.FC<{
   const holdTimer = useRef<number | null>(null);
   const holdFired = useRef(false);
   const { user } = useSession();
+  const queryClient = useQueryClient();
+  const handleWorldIntent = () => warmWorld(queryClient, user?.id ?? "");
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
   const unreadMessageCount = useUnreadMessageCount();
@@ -163,6 +167,13 @@ const MobileBottomNav: React.FC<{
         aria-label={label}
         className={className}
         href={href}
+        onFocus={href === "/world" && !isActive ? handleWorldIntent : undefined}
+        onPointerEnter={
+          href === "/world" && !isActive ? handleWorldIntent : undefined
+        }
+        onPointerDown={
+          href === "/world" && !isActive ? handleWorldIntent : undefined
+        }
         key={href}
         onClick={onNavigate}
         onNavigate={(event) =>

@@ -31,6 +31,8 @@ export const outlets = {
   petapixel: "PetaPixel",
   krebs: "Krebs on Security",
   bbcsport: "BBC Sport",
+  animecorner: "Anime Corner",
+  anitrendz: "Anime Trending",
 };
 export type Outlet = keyof typeof outlets;
 export const sources = Object.keys(outlets) as Outlet[];
@@ -437,6 +439,30 @@ export const outletThemes: Record<Outlet, OutletTheme> = {
     lightTop: "#fef2f2",
     tint: "rgba(220, 38, 38, 0.14)",
   },
+  animecorner: {
+    accent: "#ea580c",
+    category: "Anime",
+    group: "Gaming",
+    darkBottom: "#371a0b",
+    darkTop: "#4a230f",
+    inkDark: "#fdba74",
+    inkLight: "#9a3412",
+    lightBottom: "#ffedd5",
+    lightTop: "#fff7ed",
+    tint: "rgba(234, 88, 12, 0.14)",
+  },
+  anitrendz: {
+    accent: "#0284c7",
+    category: "Anime",
+    group: "Gaming",
+    darkBottom: "#0e2638",
+    darkTop: "#14344c",
+    inkDark: "#7dd3fc",
+    inkLight: "#0369a1",
+    lightBottom: "#e0f2fe",
+    lightTop: "#f0f9ff",
+    tint: "rgba(2, 132, 199, 0.14)",
+  },
   bbcsport: {
     accent: "#eab308",
     category: "Sports",
@@ -627,7 +653,50 @@ export function homeStorySort(variant: string | undefined): HomeStorySort {
   return variant === "trending" ? "Trending" : "Mixed";
 }
 
+export interface OutletPrefs {
+  muted: Outlet[];
+  pinned: Outlet[];
+}
+
+export function parseOutletPrefs(raw: string | null): OutletPrefs {
+  try {
+    const parsed: { muted?: unknown; pinned?: unknown } = JSON.parse(
+      raw ?? "{}"
+    );
+    const clean = (list: unknown) =>
+      sources.filter((source) => Array.isArray(list) && list.includes(source));
+    const muted = clean(parsed.muted);
+    return {
+      muted,
+      pinned: clean(parsed.pinned).filter((source) => !muted.includes(source)),
+    };
+  } catch {
+    return { muted: [], pinned: [] };
+  }
+}
+
+export function worldHomeParams(
+  profile: string,
+  sort: HomeStorySort,
+  prefs: OutletPrefs
+) {
+  return {
+    home: "1",
+    edition: "2",
+    sort,
+    profile,
+    ...(prefs.muted.length ? { muted: prefs.muted.join(",") } : {}),
+    ...(prefs.pinned.length ? { pinned: prefs.pinned.join(",") } : {}),
+  };
+}
+
 export const worldLeadSlot = "world:lead";
+const worldSpacing = 4;
+export function needsHomeStories(posts: number, articles: number, bluesky = 0) {
+  // Budget one additional slot for every four Bluesky threads. Both clients
+  // can request the next edition before the last story has been rendered.
+  return posts + bluesky >= (articles - 1) * worldSpacing;
+}
 
 export function homeSlots<T>(
   rows: readonly T[],
@@ -635,7 +704,8 @@ export function homeSlots<T>(
   id: (row: T) => string,
   links: (row: T) => string[],
   end: (row: T) => boolean,
-  createdAt?: (row: T) => string
+  createdAt?: (row: T) => string,
+  source?: (row: T) => string
 ) {
   const slots = new Map<string, WorldEntry>();
   if (!articles.length || !rows.length) {
@@ -694,13 +764,18 @@ export function homeSlots<T>(
     };
   }
   let count = 0;
+  let consecutive = 0;
   for (const row of rows) {
     if (!end(row)) {
       continue;
     }
     count += 1;
-    if (count % 6 === 4 && eligible[slots.size]) {
+    consecutive = source?.(row) === "bluesky" ? consecutive + 1 : 0;
+    const gap = slots.size ? worldSpacing : 3;
+    if ((consecutive >= 2 || count >= gap) && eligible[slots.size]) {
       slots.set(id(row), eligible[slots.size]);
+      count = 0;
+      consecutive = 0;
     }
   }
   if (!slots.size && eligible.length && rows.length) {
@@ -744,7 +819,33 @@ export function worldImagePath(url: string) {
     : null;
 }
 
+export class WorldOrderChangedError extends Error {
+  constructor() {
+    super("Story order has changed. Refresh to continue.");
+    this.name = "WorldOrderChangedError";
+  }
+}
+
+// A successful cursor request can legitimately end with a null next cursor.
+// A rebuilt head is checked separately before it can reach this point.
+export function checkWorldCursor(
+  previous: string | undefined,
+  next: string | null
+) {
+  if (!previous || next === null) {
+    return;
+  }
+  const [window, offset] = previous.split(".");
+  const [newWindow, newOffset] = next.split(".");
+  if (window !== newWindow || !(Number(newOffset) > Number(offset))) {
+    throw new WorldOrderChangedError();
+  }
+}
+
 function decodeWorldPage(response: Response): Promise<WorldPage> {
+  if (response.status === 410) {
+    throw new WorldOrderChangedError();
+  }
   if (!response.ok) {
     throw new Error(
       response.status === 429
@@ -755,23 +856,25 @@ function decodeWorldPage(response: Response): Promise<WorldPage> {
   return response.json();
 }
 
-// An expired order can only be resumed if rebuilding the head returns the same
-// content and scope digest. Otherwise let the caller merge the new head by identity.
+// A 410 can be resumed only if rebuilding the head restores the same order.
+// Never return that head as a continuation, even when it fits on one page.
 export async function readWorldPage(
   load: (cursor?: string) => Promise<Response>,
   cursor?: string
 ): Promise<WorldPage> {
-  const result = await load(cursor);
-  if (!cursor || result.status !== 410) {
-    return decodeWorldPage(result);
+  let result = await load(cursor);
+  if (cursor && result.status === 410) {
+    await result.body?.cancel();
+    const head = await decodeWorldPage(await load());
+    if (
+      !head.nextCursor ||
+      head.nextCursor.split(".")[0] !== cursor.split(".")[0]
+    ) {
+      throw new WorldOrderChangedError();
+    }
+    result = await load(cursor);
   }
-  await result.body?.cancel();
-  const head = await decodeWorldPage(await load());
-  if (
-    head.nextCursor &&
-    head.nextCursor.split(".")[0] === cursor.split(".")[0]
-  ) {
-    return decodeWorldPage(await load(cursor));
-  }
-  return head;
+  const page = await decodeWorldPage(result);
+  checkWorldCursor(cursor, page.nextCursor);
+  return page;
 }

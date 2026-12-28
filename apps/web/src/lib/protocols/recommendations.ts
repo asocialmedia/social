@@ -89,6 +89,64 @@ export function relatedFeedTopics(context: NetworkFeedContext) {
   return topics.length || !scoped?.length ? topics : choose(scoped);
 }
 
+// Related discovery uses the existing four-slot budget. These public tag
+// relationships help new profiles before the shared graph has enough edges.
+// Never use them for direct matches, upstream fetches, or general search.
+const publicNeighbors = new Map<string, string[]>([
+  [
+    "anime",
+    [
+      "manga",
+      "animeart",
+      "sakuga",
+      "animation",
+      "cosplay",
+      "fanart",
+      "animefanart",
+      "studioghibli",
+      "ghibli",
+      "animesketch",
+      "manhwa",
+      "visualnovel",
+    ],
+  ],
+  ["manga", ["anime", "mangaart", "manhwa"]],
+  ["animation", ["sakuga", "anime", "stopmotion"]],
+  ["gaming", ["gamedev", "indiegames", "indiedev"]],
+  ["gamedev", ["indiedev", "indiegames", "pixelart"]],
+  [
+    "photography",
+    ["streetphotography", "naturephotography", "astrophotography"],
+  ],
+  ["programming", ["coding", "opensource", "webdev"]],
+  ["art", ["illustration", "digitalart", "fanart", "pixelart"]],
+  ["space", ["astronomy", "astrophotography"]],
+]);
+
+export function localDiscoveryTopics(
+  context: NetworkFeedContext,
+  learned: readonly string[],
+  interests: readonly string[] = context.selected.interests
+) {
+  const excluded = [
+    ...context.preferences.avoidedTopics,
+    ...Object.keys(context.profile.negativeTagWeights ?? {}).filter(
+      (key) => (context.profile.negativeTagWeights?.[key] ?? 0) > 0
+    ),
+  ];
+  const neighbors = normalizeDiscoveryTopics(interests).flatMap(
+    (root) => publicNeighbors.get(root) ?? []
+  );
+  return [
+    ...new Set([
+      ...learned.slice(0, 15),
+      ...neighbors.filter(
+        (topic) => !matchesAvoidedTopic(topic, [topic], excluded)
+      ),
+    ]),
+  ].slice(0, 40);
+}
+
 export function isRelatedFeedPost(
   post: ExternalPost,
   context: NetworkFeedContext,
@@ -274,7 +332,17 @@ function scoreExternalForViewer(
     value -= post.replyTo ? 0.1 : 0;
     value +=
       Math.min(1, Math.max(0, options.socialProof?.get(post.id) ?? 0)) * 2;
-    const seen = options.recentlyServed?.has(post.id) ? 3 : 0;
+    // A long tag list can match many unrelated interests. Reduce its rank
+    // without penalizing concise captions, links, or untagged visual art.
+    const tags = new Set(post.text.toLowerCase().match(/#[\p{L}\p{N}_]+/gu));
+    const caption = post.text
+      .replaceAll(/https?:\/\/\S+|#[\p{L}\p{N}_]+|@\S+/gu, " ")
+      .trim();
+    const stuffing = Math.min(
+      4,
+      Math.max(0, tags.size - 4) * (caption.length < 24 ? 0.8 : 0.35)
+    );
+    const seen = (options.recentlyServed?.has(post.id) ? 3 : 0) + stuffing;
     if (options.mode === "trending") {
       const observed = options.trendGrowth?.get(post.id) ?? 0;
       const growth = Number.isFinite(observed)
@@ -511,12 +579,59 @@ function diversifyExternal(
   return result;
 }
 
-// The upstream cursor consumes the entire primary page. Only supplemental rows can be cut.
+// Rank within each source, then cap runs when both have recent, eligible posts.
+// Do not promote demoted rows or backfill old inventory ahead of fresh results.
+export function diversifyDiscoverySources(
+  ranked: ExternalPost[],
+  demoted: ReadonlySet<string>,
+  now = Date.now()
+): ExternalPost[] {
+  const recent = (post: ExternalPost) =>
+    !demoted.has(post.id) && Date.parse(post.createdAt) >= now - 48 * 3_600_000;
+  const bluesky = ranked.filter(
+    (post) => post.source === "bluesky" && recent(post)
+  );
+  const mastodon = ranked.filter(
+    (post) => post.source === "mastodon" && recent(post)
+  );
+  if (!bluesky.length || !mastodon.length) {
+    return ranked;
+  }
+  const positions = new Map(ranked.map((post, index) => [post, index]));
+  let primary = 0;
+  let federated = 0;
+  let consecutive = 0;
+  return ranked.map((post) => {
+    if (!recent(post)) {
+      consecutive = 0;
+      return post;
+    }
+    const first = bluesky[primary];
+    const second = mastodon[federated];
+    const preferPrimary =
+      first &&
+      (!second ||
+        (consecutive < 3 &&
+          (consecutive <= -3 ||
+            (positions.get(first) ?? 0) < (positions.get(second) ?? 0))));
+    if (preferPrimary) {
+      primary += 1;
+      consecutive = Math.max(0, consecutive) + 1;
+      return first;
+    }
+    federated += 1;
+    consecutive = Math.min(0, consecutive) - 1;
+    return second;
+  });
+}
+
+// Ranked feeds consume the primary cursor immediately. Latest can resume both sources.
 export function boundDiscoveryPage(
   ranked: ExternalPost[],
   primary: ExternalPost[],
-  relatedIds: ReadonlySet<string>
-): ExternalPost[] {
+  relatedIds: ReadonlySet<string>,
+  chronological = false
+) {
   const limit = 50;
   const consumed = new Set(primary.map((post) => post.id));
   const winners = new Set(
@@ -529,8 +644,12 @@ export function boundDiscoveryPage(
     )
   );
   const unique = ranked.filter((post) => winners.has(post));
+  if (chronological) {
+    return { items: unique.slice(0, limit), deferred: unique.slice(limit) };
+  }
   const regular = unique.filter((post) => !relatedIds.has(post.id));
   const reserved = regular.filter((post) => consumed.has(post.id)).length;
+  const deferred: ExternalPost[] = [];
   let remaining = Math.max(0, limit - reserved);
   const result = regular
     .filter((post) => {
@@ -538,6 +657,9 @@ export function boundDiscoveryPage(
         return true;
       }
       if (!remaining) {
+        if (post.source === "mastodon") {
+          deferred.push(post);
+        }
         return false;
       }
       remaining -= 1;
@@ -550,5 +672,5 @@ export function boundDiscoveryPage(
   for (const [index, item] of related.entries()) {
     result.splice(index * 5 + 4, 0, item);
   }
-  return result;
+  return { items: result, deferred };
 }

@@ -1,3 +1,6 @@
+import { BoundedReadQueue } from "@asm/protocols/discovery";
+
+import { getWebLogger } from "@/lib/otel";
 import { guardedProtocolImage } from "@/lib/protocols/guarded-protocol-image";
 import { validLemmyMedia } from "@/lib/protocols/lemmy-source";
 import { viewerLemmySource } from "@/lib/protocols/lemmy-viewer";
@@ -9,41 +12,67 @@ const headers = {
 };
 const unavailable = () => new Response(null, { headers, status: 404 });
 
-let active = 0;
+// A single visible directory can request several dozen icons and banners.
+// Queue before loading viewer settings so a scroll burst cannot exhaust the pool.
+const images = new BoundedReadQueue({
+  concurrency: 12,
+  maxQueued: 48,
+  maxWaitMs: 6000,
+});
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  if (active >= 16 || !validLemmyMedia(params)) {
+  if (!validLemmyMedia(params)) {
     return unavailable();
   }
-  active += 1;
+  const started = performance.now();
+  const context = {
+    signal: AbortSignal.any([request.signal, AbortSignal.timeout(16_000)]),
+  };
+  let stage = "queue";
   try {
-    const source = await viewerLemmySource();
-    const context = {
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(12_000)]),
-    };
-    const asset = await source.resolveMedia(params, context);
-    if (!asset) {
-      return unavailable();
-    }
-    const bytes = await guardedProtocolImage(
-      "lemmy",
-      asset.url,
-      asset.slot === "banner",
-      asset.slot === "icon" ? undefined : asset.text
-    );
-    if (
-      !bytes ||
-      context.signal.aborted ||
-      !(await source.resolveMedia(params, context))
-    ) {
-      return unavailable();
-    }
-    return new Response(new Uint8Array(bytes), {
-      headers: { ...headers, "content-type": "image/jpeg" },
-    });
+    return await images.run(async () => {
+      stage = "resolve";
+      const source = await viewerLemmySource();
+      const asset = await source.resolveMedia(params, context);
+      if (!asset || context.signal.aborted) {
+        return unavailable();
+      }
+      stage = "thumbnail";
+      const bytes = await guardedProtocolImage(
+        "lemmy",
+        asset.url,
+        asset.slot === "banner",
+        asset.slot === "icon" ? undefined : asset.text
+      );
+      if (!bytes || context.signal.aborted) {
+        return unavailable();
+      }
+      stage = "revalidate";
+      if (!(await source.resolveMedia(params, context))) {
+        return unavailable();
+      }
+      stage = "served";
+      return new Response(new Uint8Array(bytes), {
+        headers: { ...headers, "content-type": "image/jpeg" },
+      });
+    }, context.signal);
   } catch {
     return unavailable();
   } finally {
-    active -= 1;
+    const logger = getWebLogger();
+    const fields = {
+      event: "lemmy.media",
+      stage,
+      slot: params.get("slot"),
+      durationMs: Math.round(performance.now() - started),
+      aborted: context.signal.aborted,
+      ...images.stats,
+    };
+    if (stage === "served" || request.signal.aborted) {
+      logger?.debug(fields, "Lemmy image request completed");
+    } else {
+      logger?.warn(fields, "Lemmy image unavailable");
+    }
   }
 }

@@ -1,10 +1,13 @@
 import {
   externalSubscription,
+  activeNetworkInterests,
+  warmDiscoveryHead,
   externalNetworkPostAllowed,
   externalNetworkPostRecommended,
 } from "@asm/protocols/discovery";
 import type { DiscoveryMode } from "@asm/protocols/discovery";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
@@ -33,45 +36,52 @@ export function useBlueskyFeed(
   const active = enabled && network.ready;
   const { content, mixed, surface, mastodonOnly } = context;
   const profile = network.settings.preferences.activeProfileId;
+  const maximumLevel = activeNetworkInterests(network.settings.preferences)
+    .length
+    ? 1
+    : 2;
   const revision = useExternalFollowRevision(
     (state) => state.revisions[viewer ?? "guest"] ?? 0
   );
+  const read = useMemo(
+    () => async (url: string, init: RequestInit) => {
+      const cookie = viewer ? await authClient.getCookie() : null;
+      return fetch(url, {
+        ...init,
+        headers: withAuthHeaders(
+          {
+            ...Object.fromEntries(new Headers(init.headers)),
+            "x-asm-client": "mobile",
+          },
+          cookie
+        ),
+      });
+    },
+    [viewer]
+  );
+  const warmScope = JSON.stringify([viewer ?? "guest", network.scope]);
   const store = useMemo(
     () =>
-      createBlueskyFeed(
-        getApiBaseUrl(),
-        mode,
-        async (url, init) => {
-          const cookie = viewer ? await authClient.getCookie() : null;
-          return fetch(url, {
-            ...init,
-            headers: withAuthHeaders(
-              {
-                ...Object.fromEntries(new Headers(init.headers)),
-                "x-asm-client": "mobile",
-              },
-              cookie
-            ),
-          });
-        },
-        following,
-        {
-          content,
-          locale: network.locale,
-          mixed,
-          mastodonOnly,
-          profile,
-          scope: network.scope,
-          surface,
-        }
-      ),
+      createBlueskyFeed(getApiBaseUrl(), mode, read, following, {
+        content,
+        maximumLevel,
+        warmScope,
+        locale: network.locale,
+        mixed,
+        mastodonOnly,
+        profile,
+        scope: network.scope,
+        surface,
+      }),
     [
       mode,
-      viewer,
+      warmScope,
+      read,
       following,
       network.scope,
       network.locale,
       content,
+      maximumLevel,
       mixed,
       mastodonOnly,
       surface,
@@ -83,6 +93,49 @@ export function useBlueskyFeed(
     store.snapshot,
     store.snapshot
   );
+  useEffect(() => {
+    if (
+      !active ||
+      following ||
+      content === "video" ||
+      surface === "explore" ||
+      state.status !== "success" ||
+      state.sourceStatus
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (AppState.currentState === "active") {
+        warmDiscoveryHead({
+          warmScope,
+          baseUrl: getApiBaseUrl(),
+          fetch: read,
+          locale: network.locale,
+          profile,
+          content: "video",
+          mixed,
+          federated: mixed,
+          mastodonOnly,
+          mode: viewer ? "personalized" : "latest",
+        });
+      }
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [
+    active,
+    following,
+    content,
+    surface,
+    state.status,
+    state.sourceStatus,
+    warmScope,
+    read,
+    network.locale,
+    profile,
+    mixed,
+    mastodonOnly,
+    viewer,
+  ]);
   useEffect(() => {
     if (!active) {
       return;
@@ -149,7 +202,9 @@ export function useBlueskyFeed(
     ...state,
     acceptNew: store.acceptNew,
     fetchNext: store.fetchNext,
-    hasMore: Boolean(state.pages.at(-1)?.cursor),
+    hasMore: Boolean(
+      state.pages.at(-1)?.cursor || state.pages.at(-1)?.nextPosition
+    ),
     newItems: state.newItems.filter(
       (post) =>
         network.ready &&

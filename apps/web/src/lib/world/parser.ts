@@ -255,10 +255,13 @@ function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
     tags: [
       item.category,
       item["dc:subject"],
+      item["media:category"],
       ...["media:keywords", "itunes:keywords", "keywords"].flatMap((field) =>
-        plain(item[field])
-          .split(",")
-          .map((value) => value.trim())
+        list<string | Element>(item[field]).flatMap((value) =>
+          plain(value)
+            .split(",")
+            .map((keyword) => keyword.trim())
+        )
       ),
     ]
       .flatMap((value) => list<string | Element>(value))
@@ -273,7 +276,40 @@ function parseItem(source: Outlet, item: Entry): WorldStory | undefined {
   };
 }
 
-export function parseFeed(source: Outlet, xml: string) {
+// Some publishers embed complete HTML documents in article CDATA. Remove
+// inert HTML declarations from those text ranges before checking the XML.
+// Never pass an entity or a document type declaration to the XML parser.
+function stripEmbeddedHtmlDeclarations(xml: string) {
+  if (!/<!DOCTYPE html/iu.test(xml)) {
+    return xml;
+  }
+  let offset = 0;
+  const chunks: string[] = [];
+  for (;;) {
+    const start = xml.indexOf("<![CDATA[", offset);
+    if (start === -1) {
+      break;
+    }
+    const end = xml.indexOf("]]>", start + 9);
+    if (end === -1) {
+      break;
+    }
+    chunks.push(
+      xml.slice(offset, start),
+      xml
+        .slice(start, end)
+        .replaceAll(
+          /<!DOCTYPE html(?: PUBLIC "[^"<>[\]]{1,120}" "[^"<>[\]]{1,240}")?\s*>/giu,
+          ""
+        )
+    );
+    offset = end;
+  }
+  return chunks.join("") + xml.slice(offset);
+}
+
+export function parseFeed(source: Outlet, input: string) {
+  const xml = stripEmbeddedHtmlDeclarations(input);
   if (/<!DOCTYPE|<!ENTITY/iu.test(xml)) {
     throw new Error("Unexpected document type");
   }

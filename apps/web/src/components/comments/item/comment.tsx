@@ -71,7 +71,7 @@ export default function CommentItem({
   const { comment, children, depth } = node;
   const { user } = useSession();
   const { goToLogin, isLoggedIn } = useRequireAuth();
-  const shared = useCommentsRealtimeValue();
+  const shared = useCommentsRealtimeValue(post.id);
   const [showReply, setShowReply] = useState(false);
   const attempt = useRef<{ content: string; key: string } | null>(null);
   const reply = localActions?.reply;
@@ -337,6 +337,7 @@ export default function CommentItem({
           />
           <CommentAttachments
             attachments={commentWithExtras.attachments ?? []}
+            viewerId={user?.id}
           />
           {commentWithExtras.source === "mastodon" ? null : (
             <CommentLinkEmbeds content={comment.content} />

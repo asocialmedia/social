@@ -9,6 +9,7 @@ import {
   MEDIA_LIMITS,
   UploadPolicyError,
 } from "@/lib/media/media-pipeline";
+import { getWebLogger } from "@/lib/otel";
 
 // Completes a presigned direct upload. Verifies the object actually landed in
 // quarantine, enforces the declared size against reality, moves the row into
@@ -18,6 +19,7 @@ const finalizeSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const startedAt = performance.now();
   const session = await getSessionFromApi();
   const user = session?.user;
   if (!user) {
@@ -83,7 +85,9 @@ export async function POST(request: Request) {
     if (media.status !== "UPLOADING") {
       return NextResponse.json({ mediaId, status: media.status });
     }
+    const storageStart = performance.now();
     const stored = await headStoredObject(media.originalKey);
+    const storageMs = Math.round(performance.now() - storageStart);
     if (!stored) {
       return Response.json(
         { error: "Upload not found in storage. Retry the upload." },
@@ -160,7 +164,17 @@ export async function POST(request: Request) {
       console.error("Failed to update storage quota counter:", error);
     }
 
+    const queueStart = performance.now();
     await enqueueMediaScan(mediaId, { sizeBytes: stored.contentLength });
+    getWebLogger()?.info(
+      {
+        bytes: stored.contentLength,
+        elapsedMs: Math.round(performance.now() - startedAt),
+        enqueueMs: Math.round(performance.now() - queueStart),
+        storageMs,
+      },
+      "upload.finalize"
+    );
 
     return NextResponse.json({ mediaId, status: "QUARANTINED" });
   } catch (error) {

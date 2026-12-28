@@ -18,6 +18,14 @@ const trend = z.discriminatedUnion("type", [
     count: z.number(),
   }),
   z.object({
+    type: z.literal("coverage_topic"),
+    source: z.enum(["mastodon", "rss"]),
+    topic: z.string().min(1),
+    displayName: z.string(),
+    description: z.string(),
+    link: z.url().refine((value) => value.startsWith("https://")),
+  }),
+  z.object({
     type: z.literal("bluesky_topic"),
     topic: z.string().min(1),
     displayName: z.string().optional(),
@@ -37,6 +45,14 @@ export function trendLink(item: z.infer<typeof trend>) {
         target: tag,
         label: `#${tag}`,
         context: `${item.count} posts`,
+      } as const;
+    }
+    case "coverage_topic": {
+      return {
+        kind: "topic",
+        target: item.link,
+        label: item.displayName,
+        context: item.description,
       } as const;
     }
     case "bluesky_topic": {
@@ -67,6 +83,20 @@ export function trendLink(item: z.infer<typeof trend>) {
 }
 
 export type Trends = z.infer<typeof trendsSchema>;
+// Local items and network topics alternate. Always fit the first round of
+// distinct sources in the collapsed list, including the last publisher.
+export function trendPreviewLimit(topics: Trends["items"]) {
+  const origins = new Set(
+    topics.flatMap((row) => {
+      if (row.type === "coverage_topic") {
+        return [row.source];
+      }
+      return row.type === "bluesky_topic" ? ["bluesky"] : [];
+    })
+  );
+  return Math.max(3, origins.size * 2);
+}
+
 const sources = {
   hashtag: "hashtags",
   mention: "mentions",
@@ -82,7 +112,9 @@ export function mergeTrends(
     return fresh;
   }
   const retained = previous.items.filter((item) =>
-    fresh.unavailable.includes(sources[item.type])
+    fresh.unavailable.includes(
+      item.type === "coverage_topic" ? item.source : sources[item.type]
+    )
   );
   const seen = new Set<string>();
   const items = [...fresh.items, ...retained].filter((item) => {

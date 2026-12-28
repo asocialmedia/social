@@ -1,5 +1,6 @@
 "use client";
 
+import { useEddieSession } from "@asm/ui/lib/eddie-session";
 import type React from "react";
 
 import { FeedCacheProvider } from "@/components/feeds/feed-cache-provider";
@@ -13,6 +14,7 @@ export default function SessionProvider({
   children,
   value,
 }: React.PropsWithChildren<{ value: SessionContextValue | null }>) {
+  useEddieSession(value?.user?.id);
   return (
     <SessionContext.Provider value={value}>
       <FeedCacheProvider

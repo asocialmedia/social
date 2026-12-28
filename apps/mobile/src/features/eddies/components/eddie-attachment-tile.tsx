@@ -21,7 +21,10 @@ export function EddieAttachmentTile({
   onRemove,
   onRetry,
 }: {
-  attachment: DraftAttachment;
+  attachment: Pick<
+    DraftAttachment,
+    "localId" | "uri" | "isGif" | "status" | "error" | "width" | "height"
+  >;
   onRemove: () => void;
   onRetry: () => void;
 }) {

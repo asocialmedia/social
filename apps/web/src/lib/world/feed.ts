@@ -8,6 +8,8 @@ import {
 import type { SharedReadStore } from "@asm/protocols/discovery";
 import { uniqueArticles } from "@asm/ui/lib/world-stories";
 
+import { getWebLogger } from "@/lib/otel";
+
 import { parseFeed } from "./parser";
 import { worldPromotionPost } from "./promotion";
 import { sections } from "./sections";
@@ -22,6 +24,8 @@ const urls = {
   insider: "https://feeds.businessinsider.com/custom/all",
   wsj: "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
   ign: "https://feeds.feedburner.com/ign/articles",
+  animecorner: "https://animecorner.me/feed/",
+  anitrendz: "https://anitrendz.net/news/feed/",
   anime: "https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us",
   eurogamer: "https://www.eurogamer.net/feed",
   variety: "https://variety.com/feed/",
@@ -87,13 +91,22 @@ async function refresh(
   url: string
 ) {
   let retryAt = 0;
+  const start = Date.now();
+  let status = 0;
+  let stage = "request";
   try {
     const response = await request(url, {
       cache: "no-store",
       redirect: "error",
-      headers: previous.headers,
+      headers: {
+        ...previous.headers,
+        Accept:
+          "application/rss+xml,application/atom+xml,application/xml,text/xml,*/*;q=0.1",
+        "User-Agent": "Asocialmedia/1.0 (+https://asocialmedia.cc)",
+      },
       signal: AbortSignal.timeout(6500),
     });
+    ({ status } = response);
     const checked = Date.now();
     const maxAge = Number(
       /(?:^|,)\s*max-age=(?<seconds>\d+)/i.exec(
@@ -101,8 +114,8 @@ async function refresh(
       )?.groups?.seconds ?? 0
     );
     const interval = Math.max(
-      source === "lobsters" ? 7_200_000 : 600_000,
-      url === urls[source] ? 0 : 1_800_000,
+      source === "lobsters" ? 7_200_000 : 180_000,
+      url === urls[source] ? 0 : 600_000,
       Math.min(day, maxAge * 1000)
     );
     const next = {
@@ -124,7 +137,14 @@ async function refresh(
       await response.body?.cancel();
       throw new Error("Feed unavailable");
     }
-    const stories = parseFeed(source, await readXml(response));
+    stage = "read";
+    const xml = await readXml(response);
+    if (/^\s*(?:<!doctype html\b|<html\b)/iu.test(xml)) {
+      stage = "html";
+      throw new Error("Publisher returned an HTML page");
+    }
+    stage = "parse";
+    const stories = parseFeed(source, xml);
     if (!stories.length) {
       throw new Error("No valid stories");
     }
@@ -151,6 +171,19 @@ async function refresh(
       ),
     };
   } catch {
+    getWebLogger()?.warn(
+      {
+        event: "world.publisher.failure",
+        source,
+        section: sections[source]?.indexOf(url) ?? -1,
+        durationMs: Date.now() - start,
+        stage,
+        status,
+        retained: previous.stories.length,
+        failures: previous.failures + 1,
+      },
+      "Publisher refresh failed"
+    );
     const delay = Math.min(3_600_000, 60_000 * 2 ** previous.failures);
     return {
       ...previous,
@@ -185,7 +218,8 @@ async function sharedRefresh(
   request: FeedRequest,
   url: string,
   store?: SharedReadStore,
-  onPublish?: (stories: WorldStory[]) => Promise<void>
+  onPublish?: (stories: WorldStory[]) => Promise<void>,
+  restore?: (snapshot: Snapshot) => void
 ) {
   if (!store) {
     return refresh(source, local, request, url);
@@ -202,6 +236,7 @@ async function sharedRefresh(
         const snapshot = JSON.parse(cached) as Snapshot;
         if (snapshot.refresh > previous.refresh) {
           previous = snapshot;
+          restore?.(snapshot);
         }
         if (previous.refresh > Date.now()) {
           return previous;
@@ -252,7 +287,10 @@ async function sharedRefresh(
     next.stories !== previous.stories
   ) {
     void onPublish(next.stories.slice(0, 128)).catch(() => {
-      /* empty */
+      getWebLogger()?.warn(
+        { event: "world.publisher.enqueue_failed", source },
+        "Publisher promotion checks deferred"
+      );
     });
   }
   return next;
@@ -267,7 +305,11 @@ export function createReader(
 ) {
   const cache = new Map<string, Snapshot>();
   const pending = new Map<string, Promise<Snapshot>>();
-  return (source: Outlet, schedule?: Schedule, url = urls[source]) => {
+  function readEdition(
+    source: Outlet,
+    schedule?: Schedule,
+    url = urls[source]
+  ) {
     const previous = cache.get(url) ?? {
       stories: [],
       checked: 0,
@@ -292,7 +334,8 @@ export function createReader(
       request,
       url,
       store,
-      onPublish
+      onPublish,
+      (snapshot) => cache.set(url, snapshot)
     )
       .then((snapshot) => {
         cache.set(url, snapshot);
@@ -307,8 +350,79 @@ export function createReader(
       return previous;
     }
     return update;
-  };
+  }
+  return Object.assign(readEdition, {
+    current: (source: Outlet) => cache.get(urls[source]),
+    pending: (source: Outlet) => pending.has(urls[source]),
+  });
 }
+
+const missing: Snapshot = {
+  checked: 0,
+  refresh: 0,
+  failures: 1,
+  headers: {},
+  stories: [],
+};
+
+// Public requests use each available edition immediately. A cold replica waits
+// briefly for Redis, then lets slow publishers finish after the response.
+export async function readMainEditions(
+  reader: ReturnType<typeof createReader>,
+  schedule?: Schedule,
+  restore = false
+) {
+  const reads = sources.map((source) => reader(source, schedule));
+  if (!schedule || !reads.some((read) => read instanceof Promise)) {
+    return Promise.all(reads);
+  }
+  const complete = Promise.all(reads);
+  const available = () =>
+    sources.some((source) => {
+      const snapshot = reader.current(source);
+      return snapshot?.stories.length && Date.now() - snapshot.checked < day;
+    });
+  // A cursor or missing key may belong to a different replica's edition.
+  // Give pending shared reads a bounded chance to complete even on a warm hit.
+  if (restore || !available()) {
+    const ready = await abortable(complete, AbortSignal.timeout(300)).catch(
+      () => null
+    );
+    if (ready) {
+      return ready;
+    }
+    if (!available()) {
+      // A genuinely empty cache needs a first issue. Return as soon as any
+      // publisher succeeds, even if every other request is still pending.
+      const first = Promise.any(
+        reads.map(async (read) => {
+          const snapshot = await read;
+          if (
+            !snapshot.stories.length ||
+            Date.now() - snapshot.checked >= day
+          ) {
+            throw new Error("Empty edition");
+          }
+        })
+      );
+      await abortable(first, AbortSignal.timeout(1200)).catch(() => null);
+    }
+  }
+  schedule(async () => {
+    await complete;
+  });
+  return sources.map((source) => {
+    const snapshot = reader.current(source);
+    if (
+      reader.pending(source) &&
+      (!snapshot?.stories.length || Date.now() - snapshot.checked >= day)
+    ) {
+      return missing;
+    }
+    return snapshot ?? missing;
+  });
+}
+
 const store = createRedisReadStore(cacheRedis);
 const read = createReader(fetch, store, (stories) =>
   enqueueWorldPromotions(stories.map(worldPromotionPost))
@@ -404,51 +518,114 @@ export function sectionReader(
   };
 }
 const supplement = sectionReader(read, sections, store);
-const merged = new Map<
-  Outlet,
-  { main: Snapshot; extra?: Snapshot[]; stories: WorldStory[]; expires: number }
->();
-function edition(source: Outlet, main: Snapshot, extra?: Snapshot[]) {
-  const previous = merged.get(source);
-  const now = Date.now();
-  if (
-    previous &&
-    previous.main === main &&
-    previous.extra === extra &&
-    previous.expires > now
-  ) {
-    return previous.stories;
+
+// Preserve a small number of current leads from each edition. A wire's
+// busiest day can otherwise expel a weekly section before topic matching.
+export function mergeWorldEditions(issues: WorldStory[][], now: number) {
+  const ordered = uniqueArticles(issues.flat()).toSorted(
+    (a, b) => b.published - a.published
+  );
+  const limit = 1500;
+  if (ordered.length <= limit) {
+    return ordered;
   }
-  const snapshots = [main, ...(extra ?? [])].filter(
-    (snapshot) => now - snapshot.checked < day
+  const leads = new Set(
+    issues.flatMap((issue) =>
+      issue
+        .filter(
+          (story) =>
+            story.published >= now - maxFeedHistoryMs && story.published <= now
+        )
+        .slice(0, 4)
+        .map((story) => story.key)
+    )
   );
-  const stories = boundedStories(
-    uniqueArticles(snapshots.flatMap((snapshot) => snapshot.stories)).toSorted(
-      (a, b) => b.published - a.published
-    ),
-    1500,
-    now
+  const chosen = new Set(
+    boundedStories(
+      [
+        ...ordered.filter((story) => leads.has(story.key)),
+        ...ordered.filter((story) => !leads.has(story.key)),
+      ],
+      limit,
+      now
+    )
   );
-  merged.set(source, { main, extra, stories, expires: now + 60_000 });
-  return stories;
+  return ordered.filter((story) => chosen.has(story));
 }
-let combined: { editions: WorldStory[][]; stories: WorldStory[] } | undefined;
-export async function worldFeed(schedule?: Schedule, wait = false) {
-  const snapshots = await Promise.all(
-    sources.map((source) => read(source, schedule))
-  );
-  const extra = await supplement(schedule, wait);
-  const editions = snapshots.map((snapshot, index) =>
-    edition(sources[index], snapshot, extra.get(sources[index]))
-  );
-  if (
-    !combined ||
-    editions.some((items, i) => combined?.editions[i] !== items)
+// A 304 or section poll can renew a snapshot without changing any articles.
+// Keep the immutable edition (and its indexes) until an issue changes or ages out.
+export function createWorldInventory() {
+  const merged = new Map<
+    Outlet,
+    { issues: WorldStory[][]; stories: WorldStory[] }
+  >();
+  let combined:
+    | { editions: WorldStory[][]; stories: WorldStory[]; expires: number }
+    | undefined;
+  function update(
+    snapshots: Snapshot[],
+    extra: Map<Outlet, Snapshot[]>,
+    now = Date.now()
   ) {
-    combined = { editions, stories: editions.flat() };
+    let expires = now + 60_000;
+    const editions = snapshots.map((main, index) => {
+      const source = sources[index];
+      const issues: WorldStory[][] = [];
+      for (const snapshot of [main, ...(extra.get(source) ?? [])]) {
+        if (snapshot.checked + day > now && snapshot.stories.length) {
+          expires = Math.min(expires, snapshot.checked + day);
+          issues.push(snapshot.stories);
+        }
+      }
+      const previous = merged.get(source);
+      if (
+        previous &&
+        previous.issues.length === issues.length &&
+        issues.every((issue, i) => issue === previous.issues[i])
+      ) {
+        return previous.stories;
+      }
+      const stories = mergeWorldEditions(issues, now);
+      merged.set(source, { issues, stories });
+      return stories;
+    });
+    if (
+      !combined ||
+      editions.length !== combined.editions.length ||
+      editions.some((items, i) => combined?.editions[i] !== items)
+    ) {
+      combined = { editions, stories: editions.flat(), expires };
+    } else {
+      combined.expires = expires;
+    }
+    return combined.stories;
   }
+  function current(now = Date.now()): WorldStory[] {
+    return combined && combined.expires > now ? combined.stories : [];
+  }
+  return { update, current };
+}
+
+const inventory = createWorldInventory();
+export function currentWorldStories(): WorldStory[] {
+  return inventory.current();
+}
+
+export async function worldFeed(
+  schedule?: Schedule,
+  wait: boolean | "restore" = false
+) {
+  const [snapshots, extra] = await Promise.all([
+    readMainEditions(
+      read,
+      wait === true ? undefined : schedule,
+      wait === "restore"
+    ),
+    supplement(schedule, wait === true),
+  ]);
   return {
-    stories: combined.stories,
+    stories: inventory.update(snapshots, extra),
+    restoring: snapshots.includes(missing),
     delayed: sources.filter((_, index) => snapshots[index].failures > 0),
   };
 }

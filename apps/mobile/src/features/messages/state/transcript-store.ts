@@ -24,9 +24,13 @@ import {
   isHistoryThrottled,
   isHistoryUnauthorized,
 } from "@/features/messages/lib/history-throttle";
-import { advanceWatermark } from "@/features/messages/lib/message-receipts";
+import { ConversationReceipts } from "@/features/messages/lib/message-receipts";
 import type { PeerWatermarks } from "@/features/messages/lib/message-receipts";
-import type { MessageData, MessagePage } from "@/features/messages/lib/types";
+import type {
+  MessageConversationData,
+  MessageData,
+  MessagePage,
+} from "@/features/messages/lib/types";
 import { firstUnreadMessageId } from "@/features/messages/lib/unread-marker";
 import { orderedCopy } from "@/lib/format/ordered-copy";
 
@@ -74,6 +78,7 @@ interface TranscriptEntry {
 
 export class TranscriptStore {
   readonly #entries = new Map<string, TranscriptEntry>();
+  readonly #receipts = new Map<string, ConversationReceipts>();
   readonly #entrances = new Map<string, BubbleEntranceRegistry>();
   readonly #listeners = new Set<() => void>();
 
@@ -454,28 +459,47 @@ export class TranscriptStore {
     }
   }
 
-  /** A watermark update must never move backwards; `advanceWatermark` enforces it. */
-  advancePeerWatermark(
-    conversationId: string,
-    watermark: { deliveredAt?: string | null; readAt?: string | null }
+  reconcileReceipts(
+    conversation: Pick<
+      MessageConversationData,
+      "id" | "members" | "membershipSeq"
+    >,
+    owner: string
   ): void {
-    const current = this.getSnapshot(conversationId);
-    this.#patch(conversationId, {
-      peerWatermarks: {
-        deliveredAt: advanceWatermark(
-          current.peerWatermarks.deliveredAt,
-          toTime(watermark.deliveredAt)
-        ),
-        readAt: advanceWatermark(
-          current.peerWatermarks.readAt,
-          toTime(watermark.readAt)
-        ),
-      },
-    });
+    const ledger =
+      this.#receipts.get(conversation.id) ?? new ConversationReceipts();
+    ledger.reconcile(owner, conversation.members, conversation.membershipSeq);
+    this.#receipts.set(conversation.id, ledger);
+    this.setPeerWatermarks(conversation.id, ledger.snapshot());
+  }
+
+  invalidateReceipts(conversationId: string): void {
+    this.#receipts.delete(conversationId);
+    this.setPeerWatermarks(conversationId, EMPTY_SNAPSHOT.peerWatermarks);
+  }
+
+  advanceReceipt(
+    conversationId: string,
+    owner: string,
+    userId: string,
+    update: { deliveredAt?: string; readAt?: string }
+  ): boolean {
+    const ledger = this.#receipts.get(conversationId);
+    if (!ledger?.advance(owner, userId, update)) {
+      return false;
+    }
+    this.setPeerWatermarks(conversationId, ledger.snapshot());
+    return true;
   }
 
   setPeerWatermarks(conversationId: string, watermarks: PeerWatermarks): void {
-    this.#patch(conversationId, { peerWatermarks: watermarks });
+    const current = this.getSnapshot(conversationId).peerWatermarks;
+    if (
+      current.readAt !== watermarks.readAt ||
+      current.deliveredAt !== watermarks.deliveredAt
+    ) {
+      this.#patch(conversationId, { peerWatermarks: watermarks });
+    }
   }
 
   // A live arrival landed past the end of the window on screen (an anchored
@@ -500,6 +524,7 @@ export class TranscriptStore {
       clearTimeout(entry.peerTypingTimer);
     }
     this.#entries.delete(conversationId);
+    this.#receipts.delete(conversationId);
     this.#entrances.delete(conversationId);
     for (const listener of this.#listeners) {
       listener();
@@ -513,19 +538,12 @@ export class TranscriptStore {
       }
     }
     this.#entries.clear();
+    this.#receipts.clear();
     this.#entrances.clear();
     for (const listener of this.#listeners) {
       listener();
     }
   }
-}
-
-function toTime(value: string | null | undefined): number | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  const time = new Date(value).getTime();
-  return Number.isNaN(time) ? null : time;
 }
 
 // The id of the first unread row in the loaded window, or null. The thread renders

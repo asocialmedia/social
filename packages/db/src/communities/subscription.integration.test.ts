@@ -23,7 +23,9 @@ import {
   unsubscribeFromCommunity,
   toPrismaDateTime,
 } from "@asm/db";
-import { and, or } from "@prisma/orm-postgres/orm-client";
+import { and } from "@prisma/orm-postgres/orm-client";
+
+import { removeFounderFixtures, seedFounderStanding } from "./founder-fixture";
 
 // Community subscriptions and the post-notification fan-out they drive.
 // Subscribing is independent of membership for a PUBLIC community, but a
@@ -53,7 +55,6 @@ async function createUser(id: string): Promise<void> {
 let publicCommunityId: string;
 let privateCommunityId: string;
 let fanoutCommunityId: string;
-const fanoutPosts: string[] = [];
 
 // A far-past createdAt keeps these fixture posts OUT of the newest-N global
 // candidate pools that other integration suites (the For-You feed test) rank
@@ -70,7 +71,6 @@ async function createFanoutPost(): Promise<string> {
     id: randomUUID(),
     userId: OWNER_ID,
   });
-  fanoutPosts.push(post.id);
   return post.id;
 }
 
@@ -93,22 +93,7 @@ beforeAll(async () => {
   await createUser(OWNER_ID);
   await createUser(FOLLOWER_ID);
   await createUser(STRANGER_ID);
-  // Founding is gated on standing derived from earned ledger income, so the
-  // owner needs a real aura balance AND a non-milestone ledger row before
-  // createCommunity will pass.
-  await prisma.orm.public.Users.where((user) =>
-    user.id.eq(OWNER_ID)
-  ).updateAndCount({
-    aura: 100_000,
-  });
-  await prisma.orm.public.AuraLogs.create({
-    _type: "COMMUNITY_JOIN",
-    amount: 100_000,
-    id: randomUUID(),
-    issuerId: OWNER_ID,
-    targetUserId: OWNER_ID,
-    userId: OWNER_ID,
-  });
+  await seedFounderStanding(OWNER_ID, 3);
 
   const publicCommunity = await createCommunity({
     description: "A public community for the subscription test.",
@@ -143,23 +128,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const userIds = [OWNER_ID, FOLLOWER_ID, STRANGER_ID];
-  // Notifications and posts hold FKs that block the community/user deletes.
-  await prisma.orm.public.Notifications.where((notification) =>
-    notification.communityId.eq(fanoutCommunityId)
-  ).deleteAndCount();
-  await prisma.orm.public.Posts.where((post) =>
-    post.id.in(fanoutPosts)
-  ).deleteAndCount();
-  await prisma.orm.public.AuraLogs.where((log) =>
-    or(log.issuerId.in(userIds), log.userId.in(userIds))
-  ).deleteAndCount();
-  await prisma.orm.public.Communities.where((community) =>
-    community.id.in([publicCommunityId, privateCommunityId, fanoutCommunityId])
-  ).deleteAndCount();
-  await prisma.orm.public.Users.where((user) =>
-    user.id.in(userIds)
-  ).deleteAndCount();
+  await removeFounderFixtures(OWNER_ID, [FOLLOWER_ID, STRANGER_ID]);
 });
 
 describe("community subscriptions", () => {
@@ -253,6 +222,7 @@ describe("community subscriptions", () => {
     const post = await prisma.orm.public.Posts.create({
       communityId: privateCommunityId,
       content: "private post",
+      createdAt: toPrismaDateTime(FANOUT_POST_CREATED_AT),
       id: randomUUID(),
       userId: OWNER_ID,
     });

@@ -7,8 +7,9 @@ import type {
   LemmyFeed,
   LemmySort,
 } from "@asm/protocols/contracts";
+import { recordLemmyVisit } from "@asm/ui/lib/community-history";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 
@@ -40,6 +41,7 @@ async function readLemmy<T>(
 function useLemmyScope() {
   const network = useNetworkSettings();
   return {
+    viewer: network.viewer,
     allowExplicit: Boolean(
       network.viewer &&
       network.ready &&
@@ -60,12 +62,16 @@ export function useLemmyDirectory(enabled: boolean) {
   const query = useQuery({
     ...policy,
     enabled,
+    // Browsing away and back can reuse this viewer's directory. Threads,
+    // previews and revealed posts still disappear with their last observer.
+    gcTime: 300_000,
     queryKey: [...queryKey, "directory"],
     queryFn: ({ signal }) => readLemmy<LemmyDirectory>(signal),
   });
   const communities = query.isError ? [] : (query.data?.communities ?? []);
   return {
     ...query,
+    scope: JSON.stringify(queryKey),
     communities: communities.filter((item) => allowExplicit || !item.nsfw),
   };
 }
@@ -81,7 +87,8 @@ function firstPage(scope: string) {
 }
 
 export function useLemmyFeed(community: string, sort: LemmySort) {
-  const { allowExplicit, queryKey } = useLemmyScope();
+  const { allowExplicit, queryKey, viewer } = useLemmyScope();
+  const visitScope = JSON.stringify(queryKey);
   const scope = JSON.stringify([...queryKey, allowExplicit]);
   const key = JSON.stringify([scope, community, sort]);
   const [history, setHistory] = useState(() => firstPage(key));
@@ -111,6 +118,11 @@ export function useLemmyFeed(community: string, sort: LemmySort) {
       }),
   });
   const data = query.isError ? undefined : query.data;
+  useEffect(() => {
+    if (viewer && data) {
+      recordLemmyVisit(viewer, visitScope, data.community);
+    }
+  }, [viewer, visitScope, data]);
   const previous = pages.slice(0, index);
   const seen = new Set(previous.flatMap((page) => page.ids));
   const posts = (data?.posts ?? []).filter((post) => {
@@ -149,17 +161,23 @@ export function useLemmyFeed(community: string, sort: LemmySort) {
 }
 
 export function useLemmyDiscussion(post: string) {
-  const { allowExplicit, queryKey } = useLemmyScope();
+  const { allowExplicit, queryKey, viewer } = useLemmyScope();
   const query = useQuery({
     ...policy,
     queryKey: [...queryKey, "post", post],
     queryFn: ({ signal }) => readLemmy<LemmyDiscussion>(signal, { post }),
   });
   const mature = query.data?.community.nsfw || query.data?.post.nsfw;
+  const scope = JSON.stringify(queryKey);
+  useEffect(() => {
+    if (viewer && query.isSuccess) {
+      recordLemmyVisit(viewer, scope, query.data.community, query.data.post);
+    }
+  }, [viewer, scope, query.data, query.isSuccess]);
   return {
     ...query,
     discussion: allowExplicit || !mature ? query.data : undefined,
-    scope: JSON.stringify(queryKey),
+    scope,
   };
 }
 

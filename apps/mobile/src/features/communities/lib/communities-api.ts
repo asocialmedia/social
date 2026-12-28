@@ -50,6 +50,11 @@ export interface CommunityPage {
   joined: CommunityData[];
   nextCursor: string | null;
   sections: CommunitySections;
+  sidebar?: {
+    popular: CommunityData[];
+    activeCategory: { key: string; label: string; count: number } | null;
+    recentVisits: { community: CommunityData; visitedAt: number }[];
+  };
   stats: CommunityStats;
   total: number;
 }
@@ -548,11 +553,37 @@ export function buildCommunitiesPath({
 export function parseCommunityPage(payload: unknown): CommunityPage {
   const body = objectOf(payload) ?? {};
   const sections = objectOf(body.sections) ?? {};
+  const sidebar = objectOf(body.sidebar);
+  const active = objectOf(sidebar?.activeCategory);
+  const visits = sidebar?.recentVisits;
   return {
     auras: parseNumberMap(body.auras),
     communities: parseCommunityList(body.communities),
     counts: parseNumberMap(body.counts),
     joined: parseCommunityList(body.joined),
+    sidebar: {
+      popular: parseCommunityList(sidebar?.popular),
+      activeCategory:
+        active &&
+        typeof active.key === "string" &&
+        typeof active.label === "string"
+          ? {
+              key: active.key,
+              label: active.label,
+              count: countOf(active.count),
+            }
+          : null,
+      recentVisits: Array.isArray(visits)
+        ? visits.flatMap((entry: unknown) => {
+            const visit = objectOf(entry);
+            const community = parseCommunity(visit?.community);
+            const visitedAt = Date.parse(dateOf(visit?.visitedAt));
+            return community && Number.isFinite(visitedAt)
+              ? [{ community, visitedAt }]
+              : [];
+          })
+        : [],
+    },
     nextCursor: textOf(body.nextCursor),
     sections: {
       growing: parseCommunityList(sections.growing),

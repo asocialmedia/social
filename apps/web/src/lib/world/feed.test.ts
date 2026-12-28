@@ -1,8 +1,14 @@
 import { expect, test } from "bun:test";
 
-import { createReader, sectionReader } from "./feed";
+import {
+  createReader,
+  createWorldInventory,
+  readMainEditions,
+  sectionReader,
+  mergeWorldEditions,
+} from "./feed";
 import { parseFeed } from "./parser";
-import { mixStories } from "./stories";
+import { mixStories, sources } from "./stories";
 
 const xml = `<rss><channel><item><title>First &amp; best</title>
 <link>https://example.org/story?utm_source=rss</link>
@@ -398,4 +404,196 @@ test("multi-size media:content entries pick the widest image instead of the firs
 </item></channel></rss>`
   );
   expect(story.image).toBe("https://i.guim.co.uk/img/700.jpg?width=700");
+});
+
+test("publisher requests identify the reader, negotiate feeds and retain redirect protection", async () => {
+  const calls: RequestInit[] = [];
+  const reader = createReader((_url, options) => {
+    calls.push(options);
+    return new Response(xml);
+  });
+  const [main, section, lobsters] = await Promise.all([
+    reader("bandcamp"),
+    reader("nasa", undefined, "https://science.nasa.gov/feed/"),
+    reader("lobsters"),
+  ]);
+  expect(main.refresh - main.checked).toBe(180_000);
+  expect(section.refresh - section.checked).toBe(600_000);
+  expect(lobsters.refresh - lobsters.checked).toBe(7_200_000);
+  for (const options of calls) {
+    const headers = new Headers(options.headers);
+    expect(headers.get("user-agent")).toContain("Asocialmedia/");
+    expect(headers.get("accept")).toContain("application/rss+xml");
+    expect(headers.get("accept")).toContain("application/atom+xml");
+    expect(options.redirect).toBe("error");
+  }
+});
+
+test("NASA article HTML declarations inside CDATA cannot hide an XML DTD or entity", () => {
+  const declaration =
+    '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">';
+  const issue = xml.replace("<p>Read", `${declaration}<p>Read`);
+  expect(parseFeed("nasa", issue)[0].summary).toBe("Read & enjoy");
+  expect(() => parseFeed("nasa", declaration + issue)).toThrow();
+  expect(() => parseFeed("nasa", `${issue}<!ENTITY attack "bad">`)).toThrow();
+  expect(() =>
+    parseFeed(
+      "nasa",
+      issue.replace(declaration, '<!DOCTYPE html [<!ENTITY attack "bad">]>')
+    )
+  ).toThrow();
+  expect(() => parseFeed("nasa", issue.replace("]]>", ""))).toThrow();
+});
+
+test("slow publishers cannot hold back healthy editions and finish after the response", async () => {
+  const slow = Promise.withResolvers<Response>();
+  const issue = xml.replace(
+    "<description>",
+    "<comments>https://news.ycombinator.com/item?id=42</comments><description>"
+  );
+  const read = createReader((url) =>
+    url.includes("lithub") ? slow.promise : new Response(issue)
+  );
+  const tasks: (() => Promise<void>)[] = [];
+  const snapshots = await readMainEditions(read, (task) => tasks.push(task));
+  expect(snapshots.filter((entry) => entry.stories.length)).toHaveLength(
+    sources.length - 1
+  );
+  expect(tasks).toHaveLength(1);
+  slow.resolve(new Response(issue));
+  await Promise.all(tasks.map((task) => task()));
+  const complete = await readMainEditions(read);
+  expect(complete.filter((entry) => entry.stories.length)).toHaveLength(
+    sources.length
+  );
+});
+
+test("a continuation joins missing editions even when other publishers are already warm", async () => {
+  const slow = Promise.withResolvers<Response>();
+  const tasks: (() => Promise<void>)[] = [];
+  const schedule = (task: () => Promise<void>) => tasks.push(task);
+  let requests = 0;
+  const read = createReader((url) => {
+    if (url.includes("lithub")) {
+      requests += 1;
+      return slow.promise;
+    }
+    return new Response(xml);
+  });
+  const first = await readMainEditions(read, schedule);
+  const index = sources.indexOf("lithub");
+  expect(first[index].stories).toHaveLength(0);
+  const continuation = readMainEditions(read, schedule, true);
+  slow.resolve(new Response(xml));
+  const restored = await continuation;
+  expect(restored[index].stories[0]?.title).toBe("First & best");
+  expect(requests).toBe(1);
+  await Promise.all(tasks.map((task) => task()));
+});
+
+test("a stale shared issue remains readable while the first revalidation is in flight", async () => {
+  const previous = await createReader(() => new Response(xml))("nasa");
+  previous.refresh = Date.now() - 100;
+  const slow = Promise.withResolvers<Response>();
+  const store = {
+    claim: () => Promise.resolve(true),
+    commit: () => Promise.resolve(true),
+    get: (key: string) =>
+      Promise.resolve(key.includes("{nasa}") ? JSON.stringify(previous) : null),
+    release: () => Promise.resolve(),
+  };
+  const read = createReader(
+    (url) => (url.includes("nasa") ? slow.promise : new Response(xml)),
+    store
+  );
+  const tasks: (() => Promise<void>)[] = [];
+  const snapshots = await readMainEditions(read, (task) => tasks.push(task));
+  expect(snapshots[sources.indexOf("nasa")].stories).toEqual(previous.stories);
+  slow.resolve(new Response(xml.replace("First", "Updated")));
+  await Promise.all(tasks.map((task) => task()));
+  expect(read.current("nasa")?.stories[0].title).toBe("Updated & best");
+});
+
+test("a publisher HTML response with status 200 cannot replace an earlier issue", async () => {
+  let calls = 0;
+  const read = createReader(
+    () =>
+      new Response(
+        (calls += 1) === 1 ? xml : "<!doctype html><html>Unavailable</html>",
+        { status: 200 }
+      )
+  );
+  const first = await read("bandcamp");
+  first.refresh = 0;
+  const retried = await read("bandcamp");
+  expect(retried.stories).toEqual(first.stories);
+  expect(retried.failures).toBe(1);
+});
+
+test("publisher media categories and repeated keyword fields survive as evidence without adding an outlet label", () => {
+  const [story] = parseFeed(
+    "anime",
+    xml.replace(
+      "<description>",
+      "<media:category>Culture</media:category><media:keywords>Film, Reviews</media:keywords><media:keywords>Japan</media:keywords><description>"
+    )
+  );
+  expect(story.tags).toEqual(["Culture", "Film", "Reviews", "Japan"]);
+});
+
+test("a busy main edition retains a quieter section without duplicating syndicated links or inflating storage", () => {
+  const [sample] = parseFeed("guardian", xml);
+  const now = Date.UTC(2026, 11, 27, 12);
+  const wire = Array.from({ length: 1600 }, (_, index) => ({
+    ...sample,
+    key: String(index),
+    url: `https://example.org/${index}`,
+    published: now - index,
+  }));
+  const section = { ...sample, key: "section", published: now - 600_000 };
+  const result = mergeWorldEditions([wire, [section, wire[0]]], now);
+  expect(result).toHaveLength(1500);
+  expect(result[0]).toBe(wire[0]);
+  expect(result.at(-1)).toBe(section);
+  expect(new Set(result.map((story) => story.key)).size).toBe(1500);
+});
+
+test("an unchanged edition renews the sidebar lease but never outlives a publisher", () => {
+  const inventory = createWorldInventory();
+  const start = Date.now();
+  const main = {
+    checked: start,
+    refresh: start,
+    stories: parseFeed(sources[0], xml),
+    failures: 0,
+    headers: {},
+  };
+  const first = inventory.update([main], new Map(), start);
+  expect(inventory.current(start + 60_001)).toEqual([]);
+  expect(inventory.update([{ ...main }], new Map(), start + 60_002)).toBe(
+    first
+  );
+  expect(inventory.current(start + 60_003)).toBe(first);
+  const expiry = start + 86_400_000;
+  expect(inventory.update([main], new Map(), expiry - 1)).toBe(first);
+  expect(inventory.current(expiry)).toEqual([]);
+  expect(inventory.update([main], new Map(), expiry)).toEqual([]);
+  const updated = {
+    ...main,
+    checked: expiry,
+    stories: [{ ...main.stories[0], title: "Revised" }],
+  };
+  const next = inventory.update(
+    [main],
+    new Map([[sources[0], [updated]]]),
+    expiry
+  );
+  expect(next[0].title).toBe("Revised");
+  expect(
+    inventory.update(
+      [main],
+      new Map([[sources[0], [{ ...updated }]]]),
+      expiry + 1
+    )
+  ).toBe(next);
 });

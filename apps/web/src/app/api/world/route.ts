@@ -1,8 +1,10 @@
 import { getClientIpFromRequest, hashViewerId } from "@asm/db";
 import { after } from "next/server";
 
+import { legacyPublisher } from "@/lib/world/editions";
 import { eligibleWorldStories } from "@/lib/world/eligibility";
 import { worldFeed } from "@/lib/world/feed";
+import { lookupWorldStory } from "@/lib/world/lookup";
 import { readOpens, recordOpen } from "@/lib/world/opens";
 import { worldLimit } from "@/lib/world/rate-limit";
 import { publicStory } from "@/lib/world/stories";
@@ -15,24 +17,27 @@ export async function GET(request: Request) {
   if (limited) {
     return limited;
   }
-  const feed = await worldFeed(after);
-  if (!feed.stories.length) {
-    return Response.json(feed, {
-      status: 503,
-      headers: { "Cache-Control": "no-store", "Retry-After": "60" },
-    });
+  const { stories: inventory, delayed } = await worldFeed(after);
+  if (!inventory.length) {
+    return Response.json(
+      { stories: inventory, delayed },
+      {
+        status: 503,
+        headers: { "Cache-Control": "no-store", "Retry-After": "60" },
+      }
+    );
   }
   // Bound the legacy single-response feed. Current clients use paged reads.
   const counts = new Map<string, number>();
-  const bounded = feed.stories.filter((story) => {
+  const bounded = inventory.filter((story) => {
     const count = counts.get(story.source) ?? 0;
     counts.set(story.source, count + 1);
-    return count < 50;
+    return legacyPublisher(story.source) && count < 50;
   });
   const stories = await eligibleWorldStories(bounded);
   return Response.json(
     {
-      ...feed,
+      delayed,
       stories: stories.map(publicStory),
       opens: await readOpens(stories),
     },
@@ -59,8 +64,10 @@ export async function POST(request: Request) {
   ) {
     return new Response(null, { status: 400 });
   }
-  const feed = await worldFeed(after);
-  const story = feed.stories.find((item) => item.key === key);
+  const story = await lookupWorldStory(key);
+  if (story instanceof Response) {
+    return story;
+  }
   const [visible] = story ? await eligibleWorldStories([story]) : [];
   if (!visible) {
     return new Response(null, { status: 404 });

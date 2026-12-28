@@ -456,7 +456,7 @@ export class DiscoveryInventory {
     }
     // Earlier pages are part of the same session. Charge recent authors a
     // soft cost, retaining every candidate when a niche has few contributors.
-    if (cursor && mode === "trending") {
+    if (cursor && mode !== "latest") {
       const recent = new Map<string, number>();
       for (const id of seen.slice(-40)) {
         const did = id.split("/", 3).at(2);
@@ -473,7 +473,7 @@ export class DiscoveryInventory {
     const authors = new Map<string, number>();
     while (ranked.length && selected.length < 20) {
       const index =
-        (cursor && mode !== "trending") || mode === "latest"
+        mode === "latest"
           ? 0
           : ranked.findIndex(
               ({ post }) => (authors.get(post.author.id) ?? 0) < 2

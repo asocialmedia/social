@@ -1552,6 +1552,11 @@ test("the rollback switch blocks queued worker and direct reads before DNS witho
   try {
     process.env.ASM_MASTODON_READS = "0";
     expect(publicReadTarget(target)).toBeUndefined();
+    expect(
+      publicReadTarget(
+        "https://mastodon.social/api/v1/timelines/tag/anime?local=true&limit=40"
+      )
+    ).toBeUndefined();
     await expect(pool.fetch(target, {})).rejects.toThrow(
       "Only unauthenticated public reads"
     );
@@ -1656,4 +1661,104 @@ test("authenticated Mastodon envelopes strip viewer headers and keep the worker 
     accept: "application/json",
   });
   expect(reads[0]?.redirect).toBe("error");
+});
+
+const fullSubject =
+  "https://mastodon.social/api/v1/timelines/tag/anime?local=true&limit=40";
+const legacySubject = fullSubject.replace("limit=40", "limit=20");
+
+test("only canonical public subject timelines on the approved seed have deeper pages", () => {
+  expect(publicReadTarget(fullSubject)?.href).toBe(fullSubject);
+  for (const url of [
+    fullSubject.replace("mastodon.social", "mastodon.online"),
+    fullSubject.replace("anime", "unknown"),
+    fullSubject.replace("local=true", "local=false"),
+    fullSubject.replace("limit=40", "limit=41"),
+    fullSubject.replace("anime", "%61nime"),
+    fullSubject.replace("https://", "https://viewer@"),
+    `${fullSubject}&since_id=1`,
+    `${fullSubject}&limit=40`,
+    `${fullSubject}&access_token=secret`,
+  ]) {
+    expect(publicReadTarget(url)).toBeUndefined();
+  }
+});
+
+test("new schedulers send legacy tag URLs and only upgraded readers expand the private hint", async () => {
+  const upstream: string[] = [];
+  const worker = createReadWorkerApp({
+    token,
+    id: node.id,
+    logger: logger(),
+    fetch: async (raw, init) => {
+      upstream.push(raw);
+      expect(Object.fromEntries(new Headers(init.headers))).toEqual({
+        accept: "application/json",
+      });
+      return Response.json([]);
+    },
+  });
+  const remote: string[] = [];
+  const pool = createReadWorkerPool({
+    nodes: [node],
+    logger: logger(),
+    fetch: async (raw, init) => {
+      if (!raw.startsWith(node.url)) {
+        return response([]);
+      }
+      const target = new URL(raw).searchParams.get("url") ?? "";
+      remote.push(target);
+      const envelope = new Request(raw, init);
+      expect(envelope.headers.get("x-asm-mastodon-depth")).toBe("40");
+      if (remote.length === 1) {
+        // Simulate the old worker stripping an unknown envelope header.
+        envelope.headers.delete("x-asm-mastodon-depth");
+      }
+      return worker.app.handle(envelope);
+    },
+  });
+  for (const target of [profile, fullSubject, profile, fullSubject]) {
+    // oxlint-disable-next-line no-await-in-loop -- exercise round-robin dispatch in order
+    expect((await pool.fetch(target, {})).ok).toBe(true);
+  }
+  expect(remote).toEqual([legacySubject, legacySubject]);
+  expect(upstream).toEqual([legacySubject, fullSubject]);
+  const ordinary = request(legacySubject);
+  ordinary.headers.set("x-asm-mastodon-depth", "999");
+  await worker.app.handle(ordinary);
+  const cursor = request(`${legacySubject}&since_id=1`);
+  cursor.headers.set("x-asm-mastodon-depth", "40");
+  await worker.app.handle(cursor);
+  expect(upstream.slice(2)).toEqual([
+    legacySubject,
+    `${legacySubject}&since_id=1`,
+  ]);
+});
+
+test("one timed-out scheduled subject leaves unrelated tags available but throttling pauses the whole seed", async () => {
+  const calls: string[] = [];
+  const pool = createReadWorkerPool({
+    nodes: [],
+    logger: logger(),
+    fetch: async (raw) => {
+      calls.push(raw);
+      if (raw === fullSubject) {
+        return Response.json([], { status: 504 });
+      }
+      return Response.json([], { status: raw.includes("manga") ? 429 : 200 });
+    },
+  });
+  expect((await pool.fetch(fullSubject, {})).status).toBe(504);
+  await pool.fetch(legacySubject, {});
+  expect(calls).toHaveLength(1);
+  expect((await pool.fetch(fullSubject.replace("anime", "art"), {})).ok).toBe(
+    true
+  );
+  expect(
+    (await pool.fetch(fullSubject.replace("anime", "manga"), {})).status
+  ).toBe(429);
+  expect(
+    (await pool.fetch(fullSubject.replace("anime", "music"), {})).status
+  ).toBe(429);
+  expect(calls).toHaveLength(3);
 });

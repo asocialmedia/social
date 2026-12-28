@@ -41,7 +41,12 @@ export async function POST(request: Request) {
   try {
     const session = await getSessionFromApi();
     const userId = session?.user?.id;
-    if (!userId || postIds.length === 0) {
+    // A queued observation may outlive its session during account switching.
+    if (
+      !userId ||
+      postIds.length === 0 ||
+      ("viewerId" in body && body.viewerId !== userId)
+    ) {
       return Response.json({ results: {}, success: true });
     }
 

@@ -11,7 +11,8 @@ export function useWorldBookmarks() {
   return useQuery({
     queryKey: ["world-bookmarks", user?.id],
     enabled: Boolean(user),
-    queryFn: () => kyInstance.get("/api/world/bookmarks").json<WorldStory[]>(),
+    queryFn: () =>
+      kyInstance.get("/api/world/bookmarks?edition=2").json<WorldStory[]>(),
     staleTime: 30_000,
   });
 }

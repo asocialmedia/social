@@ -37,9 +37,9 @@ test("unsafe comment text or classified attachments become placeholders while sa
     url: "",
     userId,
   });
-  const comments = [image, text, reply];
+  const comments = [{ ...image, attachments: [{ id: "hidden" }] }, text, reply];
   expect(await commentsForReader(comments, false)).toEqual([
-    { ...image, content: "", deleted: true },
+    { ...image, content: "", deleted: true, attachments: [] },
     { ...text, content: "", deleted: true },
     reply,
   ]);

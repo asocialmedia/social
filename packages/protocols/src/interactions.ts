@@ -25,6 +25,7 @@ export function mutationForUri(uriSchema: z.ZodType<string>) {
     z
       .object({
         action: z.literal("comment"),
+        expectedViewerId: z.string().min(1).optional(),
         content: z.string().trim().min(1).max(1500),
         requestId: z.uuid(),
         parentId: z.uuid().optional(),

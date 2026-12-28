@@ -1,3 +1,6 @@
+import type { DecryptEntry } from "./decryptor";
+import type { MessageData } from "./types";
+
 // Delivery/read receipts for a message's options sheet.
 //
 // Receipts are watermark-based: the server stores one `lastDeliveredAt` and one
@@ -32,7 +35,7 @@ export const EMPTY_WATERMARKS: PeerWatermarks = {
 };
 
 function toTime(value: Date | string | null | undefined): number | null {
-  if (value === null || value === undefined) {
+  if (typeof value !== "string" && !(value instanceof Date)) {
     return null;
   }
   const date = typeof value === "string" ? new Date(value) : value;
@@ -103,33 +106,124 @@ const oldestWatermark = (values: (number | null)[]) =>
     ? null
     : Math.min(...values.filter((value): value is number => value !== null));
 
-// Reads the peer's watermarks out of the conversation member rows. Tolerant of
-// Date or ISO-string values (JSON responses stringify dates) and of a missing peer
-// (returns empty, which reports "sent" only).
+interface ReceiptMember {
+  lastDeliveredAt?: Date | string | null;
+  lastReadAt?: Date | string | null;
+  leftAt?: string | null;
+  userId: string;
+}
+
+function combine(peers: PeerWatermarks[]): PeerWatermarks {
+  if (!peers.length) {
+    return EMPTY_WATERMARKS;
+  }
+  return {
+    deliveredAt: oldestWatermark(peers.map((peer) => peer.deliveredAt)),
+    readAt: oldestWatermark(peers.map((peer) => peer.readAt)),
+  };
+}
+
+// Keep only peer IDs and their individual acknowledgements in memory. A
+// group receipt advances when its slowest active member catches up. A
+// membership change can lower that minimum, unlike a stale detail response.
+export class ConversationReceipts {
+  readonly #peers = new Map<string, PeerWatermarks>();
+  #owner = "";
+  #sequence = 0;
+
+  reconcile(owner: string, members: ReceiptMember[], sequence = 0) {
+    if (owner === this.#owner && sequence < this.#sequence) {
+      return;
+    }
+    if (owner !== this.#owner || sequence !== this.#sequence) {
+      this.#peers.clear();
+    }
+    this.#owner = owner;
+    this.#sequence = sequence;
+    const active = new Set<string>();
+    for (const member of members) {
+      if (member.userId === owner || member.leftAt) {
+        continue;
+      }
+      active.add(member.userId);
+      const current = this.#peers.get(member.userId);
+      this.#peers.set(member.userId, {
+        deliveredAt: advanceWatermark(
+          current?.deliveredAt ?? null,
+          toTime(member.lastDeliveredAt)
+        ),
+        readAt: advanceWatermark(
+          current?.readAt ?? null,
+          toTime(member.lastReadAt)
+        ),
+      });
+    }
+    for (const id of this.#peers.keys()) {
+      if (!active.has(id)) {
+        this.#peers.delete(id);
+      }
+    }
+  }
+
+  advance(
+    owner: string,
+    userId: string,
+    event: { readAt?: string; deliveredAt?: string }
+  ) {
+    const current = this.#peers.get(userId);
+    if (owner !== this.#owner || !current) {
+      return false;
+    }
+    const readAt = toTime(event.readAt);
+    current.readAt = advanceWatermark(current.readAt, readAt);
+    // A live read acknowledges delivery even when its delivery event was lost.
+    current.deliveredAt = advanceWatermark(
+      current.deliveredAt,
+      readAt ?? toTime(event.deliveredAt)
+    );
+    return true;
+  }
+
+  snapshot() {
+    return combine([...this.#peers.values()]);
+  }
+}
+
+// Both the ordinary transcript and the options sheet must wait for a confirmed,
+// decrypted row. A protected attachment has its own independent seen receipt.
+export function visibleMessageReceipt(
+  message: Pick<MessageData, "createdAt" | "senderId" | "deletedAt">,
+  entry: DecryptEntry | undefined,
+  owner: string | null,
+  watermarks: PeerWatermarks
+) {
+  if (
+    !owner ||
+    message.senderId !== owner ||
+    message.deletedAt ||
+    !entry ||
+    typeof entry !== "object" ||
+    (entry.type === "media" &&
+      "attachments" in entry &&
+      entry.attachments.some((attachment) => attachment.kind === "view-once"))
+  ) {
+    return null;
+  }
+  return getMessageReceipt({
+    createdAt: message.createdAt,
+    mine: true,
+    watermarks,
+  });
+}
+
 export function peerWatermarks(
-  members:
-    | {
-        lastDeliveredAt?: Date | string | null;
-        lastReadAt?: Date | string | null;
-        leftAt?: string | null;
-        userId: string;
-      }[]
-    | undefined,
+  members: ReceiptMember[] | undefined,
   myUserId: string | undefined
 ): PeerWatermarks {
   if (!members || !myUserId) {
     return EMPTY_WATERMARKS;
   }
-  const peers = members.filter(
-    (member) => member.userId !== myUserId && !member.leftAt
-  );
-  if (!peers.length) {
-    return EMPTY_WATERMARKS;
-  }
-  return {
-    deliveredAt: oldestWatermark(
-      peers.map((peer) => toTime(peer.lastDeliveredAt))
-    ),
-    readAt: oldestWatermark(peers.map((peer) => toTime(peer.lastReadAt))),
-  };
+  const receipts = new ConversationReceipts();
+  receipts.reconcile(myUserId, members);
+  return receipts.snapshot();
 }

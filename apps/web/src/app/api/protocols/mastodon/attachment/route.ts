@@ -1,4 +1,4 @@
-import { externalBlockIds, externalTargetHidden } from "@asm/db";
+import { externalTargetHidden } from "@asm/db";
 import {
   mastodonActorForPost,
   mastodonPostId,
@@ -7,15 +7,18 @@ import {
 } from "@asm/protocols/discovery";
 import { z } from "zod";
 
-import { getSessionFromApi } from "@/lib/auth/session";
 import { mastodonImage } from "@/lib/protocols/mastodon-image";
 import { mastodonMediaCurrent } from "@/lib/protocols/mastodon-media-current";
-import { readMastodonResource } from "@/lib/protocols/mastodon-service";
+import {
+  allowMastodonMedia,
+  readMastodonMediaStatus,
+} from "@/lib/protocols/mastodon-media-request";
 import {
   classifiedMastodonPhoto,
   classifiedMastodonClip,
   clipResponse,
 } from "@/lib/protocols/mastodon-video";
+import { feedTiming } from "@/lib/recommendations/feed-timing";
 
 const headers = {
   "Cache-Control": "private, no-store",
@@ -31,6 +34,12 @@ function unavailable() {
   return new Response(null, { headers, status: 404 });
 }
 export async function GET(request: Request) {
+  const timing = feedTiming(request);
+  return timing.finish(await deliver(request), "mastodon-attachment");
+}
+
+async function deliver(request: Request) {
+  const timing = feedTiming(request);
   const params = requestSchema.safeParse(
     Object.fromEntries(new URL(request.url).searchParams)
   ).data;
@@ -40,20 +49,15 @@ export async function GET(request: Request) {
   const { uri, revision } = params;
   const actor = mastodonActorForPost(uri);
   const index = Number(params.index);
-  const session = await getSessionFromApi();
-  const blocked = await externalBlockIds(session?.user.id);
   if (
     !actor ||
-    blocked.has(actor) ||
-    (await externalTargetHidden(actor)) ||
-    (await externalTargetHidden(uri))
+    !(await timing.measure("auth", () => allowMastodonMedia(actor, uri)))
   ) {
     return unavailable();
   }
-  const detail = await readMastodonResource(
-    { kind: "status", uri, media: "1" },
-    request.signal
-  ).catch(() => null);
+  const detail = await timing.measure("retrieval", () =>
+    readMastodonMediaStatus(uri, revision, request.signal).catch(() => null)
+  );
   const image = detail?.post?.media[index];
   const url = detail?.attachments?.[index];
   const host = mastodonMediaHost(mastodonInstance.parse(new URL(uri).hostname));
@@ -66,10 +70,11 @@ export async function GET(request: Request) {
   ) {
     return unavailable();
   }
+  const { post } = detail;
   if (image.type === "video") {
     const poster = Boolean(params.poster);
-    const video = await classifiedMastodonClip(detail.post, url, poster).catch(
-      () => null
+    const video = await timing.measure("safety", () =>
+      classifiedMastodonClip(post, url, poster).catch(() => null)
     );
     if (
       !video ||
@@ -88,16 +93,13 @@ export async function GET(request: Request) {
   if (params.poster || url.endsWith(".mp4")) {
     return unavailable();
   }
-  const bytes =
-    (await classifiedMastodonPhoto(detail.post, url, index).catch(
-      () => null
-    )) ??
-    (await mastodonImage(
-      actor,
-      url,
-      true,
-      `${detail.post.text}\n${image.alt}`
-    ));
+  const bytes = await timing.measure(
+    "safety",
+    async () =>
+      (await classifiedMastodonPhoto(post, url, index).catch(() => null)) ??
+      (await mastodonImage(actor, url, true, `${post.text}\n${image.alt}`))
+  );
+
   if (
     !bytes ||
     request.signal.aborted ||

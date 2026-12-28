@@ -1,7 +1,6 @@
 import {
   and,
   getCommentDataQuery,
-  invalidateFypProfile,
   mapCommentData,
   prisma,
   toPrismaDateTime,
@@ -28,22 +27,28 @@ export async function POST(
   const { postId } = await ctx.params;
   const body = (await request.json()) as {
     content?: string;
+    expectedViewerId?: string;
+    submissionId?: string;
     mediaIds?: string[];
     parentId?: string;
   };
 
+  if (
+    body.expectedViewerId !== undefined &&
+    body.expectedViewerId !== user.id
+  ) {
+    return Response.json({ error: "Account changed" }, { status: 409 });
+  }
+
   try {
     const comment = await createComment({
+      submissionId: body.submissionId,
       content: body.content ?? "",
       mediaIds: body.mediaIds,
       parentId: body.parentId,
       postId,
       userId: user.id,
     });
-    // Best-effort: the commenter's own new engagement should shape their next
-    // For-You load instead of aging out with the 15-minute profile TTL. Never
-    // rejects (internally swallowed), so fire-and-forget is safe.
-    void invalidateFypProfile(user.id);
     return Response.json(comment);
   } catch (error) {
     const message =
@@ -152,7 +157,9 @@ export async function GET(
 
   const response: CommentsPage = {
     comments: await commentsForReader(
-      [...page, ...descendants],
+      [...page, ...descendants].map((comment) =>
+        userId ? comment : { ...comment, attachments: [] }
+      ),
       await explicitContentEnabled(userId)
     ),
     previousCursor:

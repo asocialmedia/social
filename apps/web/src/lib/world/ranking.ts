@@ -12,10 +12,11 @@ import {
 } from "@asm/protocols/discovery";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
 import { uniqueArticles } from "@asm/ui/lib/world-stories";
-import type { WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
+import type { Outlet, WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
 
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
+import { coverageGroups, coverageScores, supportedCoverage } from "./coverage";
 import { isWorldPromotion } from "./promotion";
 import { boundedStories } from "./stories";
 
@@ -29,7 +30,7 @@ function metadataLabels(tags: string[]) {
   const labels = new Set<string>();
   for (const tag of tags) {
     labels.add(normalize(tag));
-    for (const part of tag.split(/\s+\/\s+|\s*>\s*/u)) {
+    for (const part of tag.split(/\s+[&/]\s+|\s*>\s*|\s*[,;|]\s*/u)) {
       labels.add(normalize(part));
     }
   }
@@ -111,7 +112,7 @@ function headlineWords(item: WorldStory) {
   let words = headlines.get(item);
   if (!words) {
     const parsed = tokens(item.title);
-    words = parsed.length >= 4 ? parsed : [];
+    words = parsed.length >= 3 ? parsed : [];
     headlines.set(item, words);
   }
   return words;
@@ -142,7 +143,6 @@ function headlineMatches(
 const indexes = new WeakMap<
   WorldStory[],
   {
-    keys: Map<string, WorldStory>;
     labels: Map<string, WorldStory[]>;
     titles: Map<string, WorldStory[]>;
   }
@@ -166,11 +166,9 @@ function inventory(items: WorldStory[]) {
   if (existing) {
     return existing;
   }
-  const keys = new Map<string, WorldStory>();
   const labels = new Map<string, WorldStory[]>();
   const titles = new Map<string, WorldStory[]>();
   for (const item of items.toSorted((a, b) => b.published - a.published)) {
-    keys.set(item.key, item);
     for (const label of labelsFor(item)) {
       indexStory(labels, label, item);
     }
@@ -178,25 +176,37 @@ function inventory(items: WorldStory[]) {
       indexStory(titles, word, item);
     }
   }
-  const index = { keys, labels, titles };
+  const index = { labels, titles };
   indexes.set(items, index);
   return index;
 }
 
+// Image lookups and cursors need no tokenization or publication-time sort.
+const byKey = new WeakMap<WorldStory[], Map<string, WorldStory>>();
+
 export function articleWindow(
   items: WorldStory[],
   keys: string[],
-  limit = keys.length
+  limit = keys.length,
+  offset = 0
 ) {
-  const lookup = inventory(items).keys;
+  let lookup = byKey.get(items);
+  if (!lookup) {
+    lookup = new Map();
+    for (const story of items) {
+      lookup.set(story.key, story);
+    }
+    byKey.set(items, lookup);
+  }
   const stories: WorldStory[] = [];
-  for (const key of keys) {
-    const story = lookup.get(key);
+  for (
+    let index = offset;
+    index < keys.length && stories.length < limit;
+    index += 1
+  ) {
+    const story = lookup.get(keys[index]);
     if (story) {
       stories.push(story);
-      if (stories.length === limit) {
-        break;
-      }
     }
   }
   return stories;
@@ -215,7 +225,8 @@ export function homeCandidates(
   items: WorldStory[],
   context: NetworkFeedContext | undefined,
   now: number,
-  sort: WorldSort = "Mixed"
+  sort: WorldSort = "Mixed",
+  muted: ReadonlySet<Outlet> = new Set()
 ) {
   const notBefore = homeHistoryStart(sort, now);
   const limit = 512;
@@ -228,18 +239,31 @@ export function homeCandidates(
     return [];
   }
   const inRange = (item: WorldStory) =>
-    item.published >= notBefore && item.published <= now + 300_000;
+    !muted.has(item.source) &&
+    item.published >= notBefore &&
+    item.published <= now + 300_000;
   const eligible = (item: WorldStory) =>
     inRange(item) && !isWorldPromotion(item);
+  // Reserve each matching publisher's newest article before filling a
+  // bounded head from high-volume feeds. Ranking still owns display order.
+  const reserveOutlets = (pool: WorldStory[]) => {
+    const leads = new Map<string, WorldStory>();
+    for (const item of pool) {
+      if (!leads.has(item.source) && eligible(item)) {
+        leads.set(item.source, item);
+      }
+    }
+    return [...leads.values()];
+  };
   if (!terms.size) {
     if (sort === "Trending") {
       return items.filter(inRange);
     }
-    return boundedStories(
-      items.toSorted((a, b) => b.published - a.published),
-      limit,
-      now,
-      eligible
+    const ordered = items.toSorted((a, b) => b.published - a.published);
+    const sampled = boundedStories(ordered, limit, now, eligible);
+    return [...new Set([...reserveOutlets(ordered), ...sampled])].slice(
+      0,
+      limit
     );
   }
   const { labels, titles } = inventory(items);
@@ -262,7 +286,9 @@ export function homeCandidates(
   const samples = groups.map((group) =>
     boundedStories(group, quota, now, eligible)
   );
-  const chosen = new Set<WorldStory>();
+  const chosen = new Set<WorldStory>(
+    reserveOutlets(groups.flat().toSorted((a, b) => b.published - a.published))
+  );
   for (const lists of [samples, groups]) {
     for (let i = 0; lists.length && chosen.size < limit; i += 1) {
       for (let j = lists.length - 1; j >= 0; j -= 1) {
@@ -281,6 +307,20 @@ export function homeCandidates(
   return [...chosen];
 }
 
+const explicit = new WeakMap<WorldStory, boolean>();
+function explicitStory(item: WorldStory, labels: string[]) {
+  const existing = explicit.get(item);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const result = blueskyMediaIsExplicit({
+    text: `${item.title} ${item.summary}`,
+    tags: labels,
+  });
+  explicit.set(item, result);
+  return result;
+}
+
 export function scoreArticles(
   items: WorldStory[],
   context: NetworkFeedContext | undefined,
@@ -290,7 +330,8 @@ export function scoreArticles(
   home: boolean,
   recent: ReadonlySet<string> = new Set(),
   sort: WorldSort = "Mixed",
-  search = false
+  search = false,
+  editionCoverage?: ReadonlyMap<string, number>
 ) {
   const notBefore = homeHistoryStart(sort, now);
   const topicScope = context?.topicScope;
@@ -320,11 +361,12 @@ export function scoreArticles(
     const points = hn ? (item.points ?? 0) : 0;
     const comments = hn ? (item.comments ?? 0) : 0;
     const engagement = Math.max(opened, points + comments);
+    const coverage = editionCoverage?.get(item.key) ?? 0;
     if (
       !search &&
       sort === "Trending" &&
       (!Number.isFinite(engagement) ||
-        engagement < MIN_BLUESKY_TRENDING_ENGAGEMENT)
+        (engagement < MIN_BLUESKY_TRENDING_ENGAGEMENT && !coverage))
     ) {
       continue;
     }
@@ -334,12 +376,14 @@ export function scoreArticles(
       labels.some(
         (label) => excluded.has(label) || (home && negative.has(label))
       ) ||
-      blueskyMediaIsExplicit({
-        text: `${item.title} ${item.summary}`,
-        tags: labels,
-      }) ||
+      explicitStory(item, labels) ||
       votes.get(item.key) === -1 ||
-      matchesAvoidedTopic(`${item.title} ${item.summary}`, item.tags, avoided)
+      (avoided.length &&
+        matchesAvoidedTopic(
+          `${item.title} ${item.summary}`,
+          item.tags,
+          avoided
+        ))
     ) {
       continue;
     }
@@ -386,7 +430,7 @@ export function scoreArticles(
         age
       );
       score =
-        Math.max(trendingStrength(opened, age), discussion) *
+        Math.max(trendingStrength(opened, age), discussion, coverage) *
         (1 + Math.min(2, affinity) * 0.15);
     } else {
       score =
@@ -420,6 +464,51 @@ export function scoreArticles(
       item,
     },
   }));
+}
+
+// Compute coverage from the eligible recent edition, never from a partial
+// continuation. Rebuild it on resume so withdrawals cannot sustain a trend.
+export async function editionTrends(
+  stories: WorldStory[],
+  context: NetworkFeedContext | undefined,
+  votes: Map<string, number>,
+  now: number,
+  home: boolean,
+  verify: (stories: WorldStory[]) => Promise<WorldStory[]>
+) {
+  const recent = stories.filter(
+    (item) =>
+      item.published >= now - 48 * 3_600_000 && item.published <= now + 60_000
+  );
+  const rows = scoreArticles(
+    recent,
+    context,
+    {},
+    votes,
+    now,
+    home,
+    new Set(),
+    "Latest"
+  );
+  const groups = coverageGroups(
+    rows.map(({ post }) => post.item),
+    now
+  );
+  // Singletons cannot establish coverage. Check each remaining story once,
+  // including corroborators that won't be chosen as a topic representative.
+  const candidates = new Set<string>();
+  for (const group of groups.values()) {
+    if (group.length > 1) {
+      for (const article of group) {
+        candidates.add(article.key);
+      }
+    }
+  }
+  const current = await verify(
+    recent.filter((item) => candidates.has(item.key))
+  );
+  const eligible = new Set(current.map((item) => item.key));
+  return coverageScores(supportedCoverage(groups, now, eligible));
 }
 
 export const articleDiversity = (home: boolean) => ({

@@ -35,6 +35,7 @@ let nativeKey: string;
 let variantKey: string;
 let posterKey: string;
 
+mock.module("server-only", () => ({}));
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () =>
     Promise.resolve(viewerId ? { user: { id: viewerId } } : null),
@@ -42,12 +43,12 @@ mock.module("@/lib/auth/session", () => ({
 const { GET } = await import("./route");
 const { GET: getOriginal } = await import("../../route");
 
-function variant(range?: string) {
+function variant(range?: string, name = "mp4-h264.mp4") {
   return GET(
-    new Request(`https://example.test/api/media/${mediaId}/v/mp4-h264.mp4`, {
+    new Request(`https://example.test/api/media/${mediaId}/v/${name}`, {
       headers: range ? { Range: range } : undefined,
     }),
-    { params: Promise.resolve({ mediaId, path: ["mp4-h264.mp4"] }) }
+    { params: Promise.resolve({ mediaId, path: [name] }) }
   );
 }
 
@@ -310,9 +311,102 @@ test("real RustFS ranges return exact partial bytes and reject unsatisfiable off
   expect(impossible.status).toBe(416);
 });
 
+test.each(["mp4-h264", "webm-av1", "mp4-h264.mp4", "webm-av1.webm"])(
+  "progressive playback preserves nonzero ranges and bypasses the shared cache for %s",
+  async (name) => {
+    viewerId = null;
+    await put(variantKey, bytes);
+    const result = await variant("bytes=2-5", name);
+    expect(result.status).toBe(206);
+    expect(result.headers.get("Content-Range")).toBe("bytes 2-5/2048");
+    expect(result.headers.get("Content-Type")).toBe("video/mp4");
+    expect(result.headers.get("CDN-Cache-Control")).toBe("no-store");
+    expect(result.headers.get("Cache-Control")).toBe(
+      "private, max-age=300, must-revalidate"
+    );
+    expect(await result.text()).toBe("rtia");
+    await media().updateFirst({ postId: null });
+    const denied = await variant("bytes=2-5", name);
+    expect(denied.ok).toBe(false);
+  }
+);
+
 test("deleted media rows are refused even when their storage object still exists", async () => {
   await put(variantKey, bytes);
   await media().updateFirst({ status: "DELETED" });
   const response = await variant("bytes=0-6");
   expect(response.status).toBe(404);
 });
+
+test.each([true, false])(
+  "comment media access is revoked in every route when viewer blocks author = %s",
+  async (viewerBlocksAuthor) => {
+    const commenter = crypto.randomUUID();
+    await prisma.orm.public.Users.create({
+      displayName: commenter,
+      id: commenter,
+      username: commenter,
+    });
+    const comment = await prisma.orm.public.Comments.create({
+      postId,
+      userId: commenter,
+      content: "Comment on a third party's post",
+    });
+    const { GET: getStatus } = await import("../../status/route");
+    const { GET: download } = await import("../../../download/[mediaId]/route");
+    const readStatus = () =>
+      getStatus(
+        new Request(`https://example.test/api/media/${mediaId}/status`),
+        { params: Promise.resolve({ mediaId }) }
+      );
+    viewerId = stranger;
+    try {
+      await media().updateFirst({
+        commentId: comment.id,
+        postId: null,
+        altText: "Comment metadata",
+      });
+      await Promise.all([put(nativeKey, bytes), put(variantKey, bytes)]);
+      const permitted = await Promise.all([
+        original(),
+        variant(),
+        readStatus(),
+      ]);
+      expect(permitted.map(({ status }) => status)).toEqual([200, 200, 200]);
+      for (const response of permitted) {
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      }
+      await Promise.all(permitted.map((response) => response.arrayBuffer()));
+
+      const block = viewerBlocksAuthor
+        ? { blockerId: stranger, blockedId: commenter }
+        : { blockerId: commenter, blockedId: stranger };
+      await prisma.orm.public.Blocks.create(block);
+      const denied = await Promise.all([
+        original(),
+        original({ poster: true }),
+        variant(),
+        readStatus(),
+        download(
+          new Request(`https://example.test/api/media/download/${mediaId}`),
+          { params: Promise.resolve({ mediaId }) }
+        ),
+      ]);
+      expect(denied.map(({ status }) => status)).toEqual([
+        404, 404, 404, 404, 404,
+      ]);
+
+      await prisma.orm.public.Blocks.where(block).deleteAndCount();
+      const restored = await readStatus();
+      expect(restored.status).toBe(200);
+      await prisma.orm.public.Comments.where({ id: comment.id }).updateFirst({
+        deleted: true,
+      });
+      const deleted = await Promise.all([original(), readStatus()]);
+      expect(deleted.map((response) => response.status)).toEqual([404, 404]);
+    } finally {
+      await media().updateFirst({ commentId: null });
+      await prisma.orm.public.Users.where({ id: commenter }).deleteAndCount();
+    }
+  }
+);

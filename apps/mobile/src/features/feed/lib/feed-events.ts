@@ -130,11 +130,19 @@ export function subscribeFeedReads(
   mode?: string
 ) {
   // A queued event may fire after the connection has gone to sleep.
-  const scheduler = createFeedReadScheduler(async () => {
-    if (AppState.currentState === "active") {
-      await read();
-    }
-  });
+  let nextEventAt = 0;
+  const scheduler = createFeedReadScheduler(
+    async () => {
+      if (AppState.currentState === "active") {
+        if (mode) {
+          nextEventAt = Date.now() + (mode === "latest" ? 6000 : 15_000);
+        }
+        await read();
+      }
+    },
+    () => Math.max(1500, nextEventAt - Date.now()),
+    mode ? 30_000 + Math.random() * 5000 : undefined
+  );
   const unsubscribe = subscribeFeedEvents(viewer, locale, (change) => {
     if (shouldReadFeed(change, source, mode)) {
       scheduler.schedule();

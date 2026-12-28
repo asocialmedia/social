@@ -200,7 +200,7 @@ describe("getSecureImageUrl & toAppProxyUrl", () => {
 
   test("video playback prefers the progressive MP4 derivative", () => {
     expect(getMediaVideoUrl("mediaVid")).toBe(
-      "/api/media/mediaVid/v/mp4-h264.mp4?d=4"
+      "/api/media/mediaVid/v/mp4-h264?d=4"
     );
     // Variant URLs are always safe: the route falls back to the published
     // original when the derivative has not been generated.

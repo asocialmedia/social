@@ -58,6 +58,7 @@ import type {
   ConversationDetailResponse,
   ConversationPrefs,
 } from "@/lib/messages/client";
+import { conversationDetailKey } from "@/lib/messages/conversation-receipts";
 import {
   CONVERSATION_THEMES,
   resolveConversationTheme,
@@ -178,6 +179,8 @@ export function ConversationDetailsBody({
   serverReadRefsPage,
 }: ConversationDetailsBodyProps) {
   const conversationId = detail.conversation.id;
+  const { user } = useSession();
+  const myUserId = user?.id ?? "";
   const queryClient = useQueryClient();
   // True while a tile is being jumped to, so the tabs can hold the panel rather
   // than let the user act on a list that is about to be replaced underneath them.
@@ -240,11 +243,11 @@ export function ConversationDetailsBody({
     (next: ConversationPrefs) => {
       setPrefs(next);
       queryClient.setQueryData<ConversationDetailResponse>(
-        ["message-conversation", conversationId],
+        conversationDetailKey(conversationId, myUserId),
         (old) => (old ? { ...old, prefs: next } : old)
       );
     },
-    [conversationId, queryClient]
+    [conversationId, myUserId, queryClient]
   );
 
   // Refetch after a failure that had no optimistic write to undo. The wallpaper
@@ -422,12 +425,12 @@ export function ConversationDetailsBody({
     (level: number) => {
       setPendingDim(level);
       queryClient.setQueryData<ConversationDetailResponse>(
-        ["message-conversation", conversationId],
+        conversationDetailKey(conversationId, myUserId),
         (old) =>
           old ? { ...old, prefs: { ...old.prefs, wallpaperDim: level } } : old
       );
     },
-    [conversationId, queryClient]
+    [conversationId, myUserId, queryClient]
   );
 
   // Called when the thumb is released, and once per keyboard step. Radix commits
@@ -517,8 +520,6 @@ export function ConversationDetailsBody({
     setSyncedConversationId(conversationId);
     setTab(defaultTab);
   }
-  const { user } = useSession();
-  const myUserId = user?.id ?? "";
   // The viewer's own row, and the `leftAt` on it. Read here rather than fetched:
   // the sheet is already holding the whole conversation, and this fact changes the
   // same way membershipSeq does - the stream announces a removal, the thread

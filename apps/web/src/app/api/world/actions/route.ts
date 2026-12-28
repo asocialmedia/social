@@ -1,11 +1,10 @@
 import { hasSafetyRestriction, prisma, visibleAccount } from "@asm/db";
-import { after } from "next/server";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { eddieKey, eddieScores } from "@/lib/world/eddie-votes";
-import { worldFeed } from "@/lib/world/feed";
 import { learnWorldAction } from "@/lib/world/feedback";
+import { lookupWorldStory } from "@/lib/world/lookup";
 import { enrich } from "@/lib/world/pages";
 import { worldLimit } from "@/lib/world/rate-limit";
 import { publicStory } from "@/lib/world/stories";
@@ -128,8 +127,10 @@ async function handle(request: Request) {
     }
     return new Response(null, { status: 204, headers });
   }
-  const feed = await worldFeed(after);
-  const story = feed.stories.find((item) => item.key === storyKey);
+  const story = await lookupWorldStory(storyKey);
+  if (story instanceof Response) {
+    return story;
+  }
   if (!story) {
     return new Response(null, { status: 404, headers });
   }

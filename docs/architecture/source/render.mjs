@@ -479,7 +479,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
 flow(
   "recommendation-system",
   "How a recommendation page is ranked",
-  "Web joins native candidates with Bluesky and Mastodon inventory  ·  Rust workers receive numeric features",
+  "Web mixes eligible native and network posts with RSS  ·  Rust workers receive numeric features",
   [
     [
       [
@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Starter Pack follows are local signals. Pinned generators skip ranking. Web ranks locally on late or invalid worker results.",
+      "Ranked feeds limit repeated authors and tags. Latest resumes both sources in time order across full pages.",
     ],
     [
       "purple",
@@ -565,14 +565,14 @@ flow(
 flow(
   "feed-delivery",
   "How posts reach the home feed",
-  "All networks combines native posts, Bluesky and Mastodon  ·  Each source can continue independently",
+  "Home combines native posts, Bluesky, Mastodon and RSS  ·  Each source can continue independently",
   [
     [
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Hydration and per-host budgets",
+        "Hydration and rotating public tags",
       ],
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
@@ -601,9 +601,9 @@ flow(
       [
         "PostgreSQL",
         "Native posts and permissions",
-        "Web checks visibility before serving",
+        "Web checks post and comment access",
       ],
-      ["feed", "Page assembly", "Apply viewer labels and visibility"],
+      ["feed", "Page assembly", "Check visibility and add eligible RSS"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -638,12 +638,12 @@ flow(
     [
       "green",
       "Media safety",
-      "Media checks final JPEGs and sampled clips. Mastodon checks revisions. Lemmy shares image checks outside Home.",
+      "Web queues media checks and serves video ranges. Clients prime nearby media and report visible native posts.",
     ],
     [
       "blue",
       "Active feeds",
-      "Seed servers refresh shared inventory. Live Mastodon search falls back to it. Pinned Bluesky feeds keep generator order.",
+      "World retries incomplete editions and checks trend evidence. Mastodon labels respect language and topic filters.",
     ],
     [
       "orange",
@@ -710,7 +710,7 @@ draw(
       "filter",
       "blue",
       "Image proxy",
-      "Check target, DNS and image size",
+      "Queue reads and recheck the target",
     ],
     [
       934,
@@ -748,7 +748,7 @@ draw(
     [
       "green",
       "Source isolation",
-      "The native request runs separately. No federated membership, Aura, voting or publishing is enabled.",
+      "The directory is viewer scoped. Sharing opens the ASM composer with a public link. Lemmy stays read-only.",
     ],
     [
       "blue",
@@ -886,7 +886,7 @@ draw(
     [
       "green",
       "Access",
-      "The server stores ciphertext and member wraps. Redis notifies devices about changes through server-sent events.",
+      "Redis fans out receipts. Web checks early events against active peers and keeps read positions across reopens.",
     ],
     [
       "purple",

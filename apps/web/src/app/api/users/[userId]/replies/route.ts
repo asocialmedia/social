@@ -10,7 +10,10 @@ import {
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
-import { postsForReader } from "@/lib/posts/reader-content-policy";
+import {
+  commentsForReader,
+  postsForReader,
+} from "@/lib/posts/reader-content-policy";
 import type { Media } from "@/lib/types";
 
 export type UserReplyData = ReturnType<typeof mapCommentData> & {
@@ -42,19 +45,6 @@ export async function GET(
   const { userId } = await ctx.params;
 
   let query = getCommentDataQuery(prisma.orm, user.id)
-    .include("postMedias", (media) =>
-      media.select(
-        "aiGenerated",
-        "altText",
-        "height",
-        "id",
-        "_type",
-        "mimeType",
-        "thumbnailKey",
-        "transcript",
-        "width"
-      )
-    )
     .include("parent", (parent) =>
       parent
         .select("id")
@@ -89,17 +79,7 @@ export async function GET(
     return [
       {
         ...mappedComment,
-        attachments: reply.postMedias.map((media) => ({
-          aiGenerated: media.aiGenerated,
-          altText: media.altText,
-          height: media.height,
-          id: media.id,
-          mimeType: media.mimeType,
-          thumbnailKey: media.thumbnailKey,
-          transcript: media.transcript,
-          type: media._type,
-          width: media.width,
-        })),
+        attachments: mappedComment.attachments ?? [],
         parent: reply.parent,
         post: mapPostData(reply.post),
         votes: mappedComment.vote,
@@ -111,7 +91,8 @@ export async function GET(
   );
 
   const allowExplicit = await explicitContentEnabled(user.id);
-  const repliesWithHydratedPosts = replies.flatMap((reply, index) => {
+  const visibleReplies = await commentsForReader(replies, allowExplicit);
+  const repliesWithHydratedPosts = visibleReplies.flatMap((reply, index) => {
     const [post] = postsForReader(
       [hydratedPosts[index] ?? reply.post],
       allowExplicit

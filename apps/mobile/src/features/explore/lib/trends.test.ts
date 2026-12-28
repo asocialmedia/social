@@ -1,6 +1,11 @@
 import { test, expect } from "bun:test";
 
-import { mergeTrends, trendLink, trendsSchema } from "./trends";
+import {
+  mergeTrends,
+  trendLink,
+  trendPreviewLimit,
+  trendsSchema,
+} from "./trends";
 
 test("trends route native tags, accounts and external searches without following arbitrary links", () => {
   const data = trendsSchema.parse({
@@ -64,4 +69,46 @@ test("partial trends retain only unavailable sources, prefer fresh rows and clea
   expect(
     mergeTrends(first, { items: [], topAura: [], unavailable: [] }).items
   ).toEqual([]);
+});
+
+test("Mastodon and RSS topics link to their evidence and reject non-HTTPS destinations", () => {
+  const item = {
+    type: "coverage_topic",
+    source: "mastodon",
+    topic: "anime",
+    displayName: "#anime",
+    description: "Mastodon · 3 authors",
+    link: "https://mastodon.social/@name/1",
+  };
+  const page = {
+    items: [
+      item,
+      {
+        ...item,
+        source: "rss",
+        link: "https://news.example/story",
+        description: "RSS · 4 stories",
+      },
+    ],
+    unavailable: [],
+    topAura: [],
+  };
+  const parsed = trendsSchema.parse(page);
+  expect(trendPreviewLimit([])).toBe(3);
+  expect(trendPreviewLimit(parsed.items)).toBe(4);
+  expect(
+    trendPreviewLimit([
+      ...parsed.items,
+      { type: "bluesky_topic", topic: "art" },
+    ])
+  ).toBe(6);
+  expect(parsed.items.map(trendLink).map((row) => row.target)).toEqual(
+    page.items.map((row) => row.link)
+  );
+  expect(
+    trendsSchema.safeParse({
+      ...page,
+      items: [{ ...item, link: "http://unsafe.example/post" }],
+    }).success
+  ).toBe(false);
 });

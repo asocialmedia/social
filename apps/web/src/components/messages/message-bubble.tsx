@@ -13,7 +13,6 @@ import {
 } from "@asm/ui/shadui/tooltip";
 import {
   Check,
-  Clock3,
   RotateCcw,
   Copy,
   MessageSquareQuote,
@@ -28,10 +27,12 @@ import { SharedPostText } from "@/components/messages/shared-post-text";
 import type { MessagePayload } from "@/lib/messages/crypto";
 import { isStickerMessagePayload } from "@/lib/messages/crypto";
 import { isWithinEditWindow } from "@/lib/messages/edit-window";
+import type { MessageReceipt } from "@/lib/messages/message-receipts";
 import { cn, formatRelativeDate } from "@/lib/utils";
 
 import { bubbleRoundingClasses } from "./message-bubble-shape";
 import type { BubblePosition } from "./message-bubble-shape";
+import { MessageDeliveryIndicator } from "./message-delivery-indicator";
 import { MessageLinkEmbed } from "./message-link-embed";
 import { MessageMediaAlbum } from "./message-media-album";
 import { PostEmbed } from "./post-embed";
@@ -39,6 +40,7 @@ import { SavableSticker } from "./savable-sticker";
 import { useBubbleEntrance } from "./use-bubble-entrance";
 
 interface MessageBubbleProps {
+  receipt?: MessageReceipt;
   deliveryState?: "sending" | "failed" | "acknowledged";
   onRetrySend?: () => void;
   entrances?: BubbleEntranceRegistry;
@@ -122,6 +124,7 @@ function ReadyMessageBubble(props: MessageBubbleProps) {
 }
 
 function MessageBubbleContent({
+  receipt,
   deliveryState,
   onRetrySend,
   entrance,
@@ -534,6 +537,7 @@ function MessageBubbleContent({
               {mine ? (
                 <MessageDeliveryIndicator
                   state={deliveryState}
+                  receipt={receipt}
                   className={
                     content?.type === "text" && !shared
                       ? "pointer-events-none absolute right-2 bottom-2"
@@ -595,35 +599,6 @@ function MessageBubbleContent({
         ) : null}
       </div>
     </div>
-  );
-}
-
-function MessageDeliveryIndicator({
-  state,
-  className,
-}: {
-  state: MessageBubbleProps["deliveryState"];
-  className?: string;
-}) {
-  let label = "Message sent";
-  let icon = <Check aria-hidden="true" className="size-3" />;
-  if (state === "sending") {
-    label = "Sending message";
-    icon = <Clock3 aria-hidden="true" className="size-3" />;
-  } else if (state === "failed") {
-    label = "Message not sent";
-    icon = <RotateCcw aria-hidden="true" className="size-3" />;
-  }
-  return (
-    <span
-      aria-label={label}
-      className={cn(
-        "msg-bubble-delivery inline-flex h-3.5 w-3.5 items-center justify-center align-middle opacity-70",
-        className
-      )}
-    >
-      {icon}
-    </span>
   );
 }
 

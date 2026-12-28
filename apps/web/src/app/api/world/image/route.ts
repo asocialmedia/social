@@ -1,8 +1,6 @@
 import { getClientIpFromRequest, hashViewerId } from "@asm/db";
-import { after } from "next/server";
 
-import { worldFeed } from "@/lib/world/feed";
-import { articleWindow } from "@/lib/world/ranking";
+import { lookupWorldStory } from "@/lib/world/lookup";
 import { worldLimit } from "@/lib/world/rate-limit";
 import { worldThumbnail } from "@/lib/world/thumbnails";
 
@@ -24,8 +22,10 @@ export async function GET(request: Request) {
   if (limited) {
     return limited;
   }
-  const feed = await worldFeed(after);
-  const [story] = articleWindow(feed.stories, [key]);
+  const story = await lookupWorldStory(key);
+  if (story instanceof Response) {
+    return story;
+  }
   const bytes = story && (await worldThumbnail(story));
   if (!bytes) {
     return missing();

@@ -15,7 +15,6 @@ import {
   worldLeadSlot,
 } from "@asm/ui/lib/world-stories";
 import type { WorldEntry } from "@asm/ui/lib/world-stories";
-import { Separator } from "@asm/ui/shadui/separator";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -28,6 +27,7 @@ import { useBoundedSourcePending } from "@/hooks/feed/use-bounded-source-pending
 import { useFeedExposures } from "@/hooks/feed/use-feed-exposures";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { useSession } from "@/lib/auth/session-context";
+import { observeFeedRow } from "@/lib/media/feed-lookahead";
 import {
   forceInvalidatePostFeeds,
   repairStalePostCaches,
@@ -47,6 +47,10 @@ import { isTrendingPost } from "@/lib/posts/trending-eligibility";
 import { groupPostsIntoThreads } from "./feed-thread-group";
 import PostCard from "./feedview/post-card";
 
+// A physical border stays visible at fractional zoom where a 1px-tall
+// child inside a paint-contained row can round to zero device pixels.
+const FEED_ROW =
+  "border-border/60 flex flex-col border-b [contain-intrinsic-block-size:auto_400px] [content-visibility:auto]";
 const EMPTY_WORLD: WorldEntry[] = [];
 const EMPTY_EXTERNAL_POSTS: ExternalPost[] = [];
 const DEFAULT_FEED_CACHE_KEY: QueryKey = ["post-feed", "for-you"];
@@ -500,7 +504,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 entry.value.externalLink?.url ?? "",
               ],
         () => true,
-        sortBy === "newest" ? (entry) => entry.createdAt : undefined
+        sortBy === "newest" ? (entry) => entry.createdAt : undefined,
+        (entry) => entry.kind
       ),
     [renderedGroups, worldStories, sortBy]
   );
@@ -560,68 +565,57 @@ export const FeedView: React.FC<FeedViewProps> = ({
         ) : null;
         if (entry.kind !== "asm") {
           return (
-            <div
-              className="flex flex-col [contain-intrinsic-block-size:auto_400px] [content-visibility:auto]"
-              key={entry.id}
-            >
-              <BlueskyPostCard
-                exposureFeed={String(cacheKey[1])}
-                isJoined={true}
-                post={entry.value}
-              />
-              {toggle}
-              <Separator className="bg-border/60" />
+            <React.Fragment key={entry.id}>
+              <div className={FEED_ROW} ref={observeFeedRow}>
+                <BlueskyPostCard
+                  exposureFeed={String(cacheKey[1])}
+                  isJoined={true}
+                  post={entry.value}
+                />
+                {toggle}
+              </div>
               {story && <HomeStory key={story.key} story={story} />}
-            </div>
+            </React.Fragment>
           );
         }
         const group = entry.value;
         return (
-          <div
-            className="flex flex-col [contain-intrinsic-block-size:auto_400px] [content-visibility:auto]"
-            key={group.id}
-          >
-            {group.posts.map((post, index) => {
-              const isFirst = index === 0;
-              const isLast = index === group.posts.length - 1;
-              const hasThreadParent = !isFirst;
-              const hasThreadChild = !isLast;
+          <React.Fragment key={group.id}>
+            <div className={FEED_ROW} ref={observeFeedRow}>
+              {group.posts.map((post, index) => {
+                const isFirst = index === 0;
+                const isLast = index === group.posts.length - 1;
+                const hasThreadParent = !isFirst;
+                const hasThreadChild = !isLast;
 
-              return (
-                <RecommendationTracker
-                  exposureFeed={String(cacheKey[1])}
-                  key={post.id}
-                  postId={post.id}
-                  networkToken={post.networkRecommendationToken}
-                  networkSource="asm"
-                  requestId={post.recommendation?.requestId}
-                >
-                  <MemoizedPostCard
-                    hasThreadChild={hasThreadChild}
-                    hasThreadParent={hasThreadParent}
-                    isJoined={true}
-                    post={post}
-                    showCommunity={showCommunity}
-                    showCommunityReason={showCommunityReason}
-                  />
-                </RecommendationTracker>
-              );
-            })}
-            {toggle}
-            <Separator className="bg-border/60" />
+                return (
+                  <RecommendationTracker
+                    exposureFeed={String(cacheKey[1])}
+                    key={post.id}
+                    postId={post.id}
+                    networkToken={post.networkRecommendationToken}
+                    networkSource="asm"
+                    requestId={post.recommendation?.requestId}
+                  >
+                    <MemoizedPostCard
+                      hasThreadChild={hasThreadChild}
+                      hasThreadParent={hasThreadParent}
+                      isJoined={true}
+                      post={post}
+                      showCommunity={showCommunity}
+                      showCommunityReason={showCommunityReason}
+                    />
+                  </RecommendationTracker>
+                );
+              })}
+              {toggle}
+            </div>
             {story && <HomeStory key={story.key} story={story} />}
-          </div>
+          </React.Fragment>
         );
       })}
       {(showWorldTail || !renderedGroups.length) &&
-        tail.map((story) => (
-          <div
-            className="[contain-intrinsic-block-size:auto_400px] [content-visibility:auto]"
-            key={story.key}
-          >
-            <HomeStory story={story} />
-          </div>
-        ))}
+        tail.map((story) => <HomeStory key={story.key} story={story} />)}
       {showEmpty && mixedGroups.length === 0 && !tail.length && (
         <div className="flex flex-col items-center justify-center py-6 sm:py-8">
           <p className="text-muted-foreground text-center text-sm sm:text-base">

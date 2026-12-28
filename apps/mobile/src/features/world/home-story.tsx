@@ -1,6 +1,8 @@
 import {
   outlets,
   homeStorySort,
+  worldHomeParams,
+  needsHomeStories,
   homeSlots,
   articleLinks,
   worldFeedPost,
@@ -41,6 +43,7 @@ import { openExternalUrl } from "@/lib/interaction/open-url";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { useOutletPrefs } from "./outlet-prefs";
 import { feedCache, useWorldPages, worldOptions } from "./use-world-pages";
 import {
   savedKey,
@@ -59,19 +62,30 @@ export function useWorldHome(
   enabled: boolean,
   variant: string
 ) {
+  const prefs = useOutletPrefs();
   const { data, more, failed, cacheKey, fresh, accept, reload } = useWorldPages(
-    `home=1&sort=${homeStorySort(variant)}&profile=${encodeURIComponent(profile)}`,
+    new URLSearchParams(
+      worldHomeParams(profile, homeStorySort(variant), prefs)
+    ).toString(),
     viewer,
     scope,
     locale,
-    enabled
+    enabled && prefs.ready
   );
   const stories = data?.stories;
+  const bluesky =
+    variant === "latest"
+      ? 0
+      : rows.filter((row) => row.kind === "bluesky").length;
   useEffect(() => {
-    if (!failed && stories && rows.length >= stories.length * 6 - 6) {
+    if (
+      !failed &&
+      stories &&
+      needsHomeStories(rows.length, stories.length, bluesky)
+    ) {
       void more();
     }
-  }, [more, rows.length, stories, failed]);
+  }, [more, rows.length, stories, failed, bluesky]);
   const { slots, tail } = useMemo(
     () =>
       homeSlots(
@@ -86,7 +100,8 @@ export function useWorldHome(
                 row.value.externalLink?.url ?? "",
               ],
         (row) => row.kind !== "asm" || !row.value.hasThreadChild,
-        variant === "latest" ? (row) => row.createdAt : undefined
+        variant === "latest" ? (row) => row.createdAt : undefined,
+        (row) => row.kind
       ),
     [rows, stories, variant]
   );

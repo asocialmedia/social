@@ -17,6 +17,7 @@
 // no place in a single column. Everything else this comment used to list as
 // missing is not: the more menu is the shared MoreMenu, the composer exists,
 // profile screens exist, and the thread carries id offsets for ?comment=.
+import { recordNativeCommunityPost } from "@asm/ui/lib/community-history";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -260,12 +261,13 @@ export function PostDetailScreen({
         setPost(detail.post);
         setAncestors(detail.ancestors.map(normalizePostData));
         setStatus("ready");
-        // Views include guests; visit history belongs only to a signed-in account.
-        viewBatcher.mark(detail.post.id, {
-          apiBase,
-          getCookie: authClient.getCookie,
-        });
         if (viewerId) {
+          viewBatcher.mark(detail.post.id, {
+            apiBase,
+            getCookie: authClient.getCookie,
+            viewerId,
+          });
+          recordNativeCommunityPost(viewerId, detail.post);
           void recordPostVisit(detail.post.id, { apiBase, cookie });
         }
       } catch (error) {

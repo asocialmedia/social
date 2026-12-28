@@ -3,6 +3,7 @@
 import type { PostData, UserData } from "@asm/db";
 import { MAX_POST_ATTACHMENTS } from "@asm/media";
 import { blueskyThread } from "@asm/protocols/contracts";
+import { containsLemmyShare } from "@asm/ui/lib/lemmy-share";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -363,7 +364,10 @@ export default function PostEditor({
   const worldStory = useComposerStore((state) => state.worldStory);
   const clearWorldStory = useComposerStore((state) => state.clearWorldStory);
   const isWorldSharing = Boolean(worldStory) && variant === "modal";
-  const isHnSharing = hnShareStore.isSharing && !isWorldSharing;
+  const lemmyUrl = useComposerStore((state) =>
+    variant === "modal" ? state.lemmyUrl : null
+  );
+  const isHnSharing = hnShareStore.isSharing && !isWorldSharing && !lemmyUrl;
 
   const composerMode = useComposerStore((state) => state.mode);
   const replyTo = useComposerStore((state) => state.replyTo);
@@ -883,6 +887,16 @@ export default function PostEditor({
   );
 
   useEffect(() => {
+    if (lemmyUrl && editor) {
+      if (!containsLemmyShare(editor.getText(), lemmyUrl)) {
+        editor.commands.insertContentAt(editor.state.doc.content.size, {
+          type: "paragraph",
+          content: [{ type: "text", text: lemmyUrl }],
+        });
+      }
+      editor.commands.focus("end");
+      return;
+    }
     if (isWorldSharing && editor) {
       editor.commands.focus("end");
       return;
@@ -894,7 +908,7 @@ export default function PostEditor({
         editor.commands.selectAll();
       }, 100);
     }
-  }, [isHnSharing, isWorldSharing, sharedHnStory, editor]);
+  }, [isHnSharing, isWorldSharing, sharedHnStory, editor, lemmyUrl]);
 
   // oxlint-disable react/preserve-manual-memoization -- onSubmit closes over the composer's whole mutable surface; the compiler infers every setter it can reach, far beyond the declared deps
   const onSubmit = useCallback(() => {

@@ -3,9 +3,9 @@ import { GetObjectCommand, S3ServiceException } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { authorizeMediaAccess } from "@/lib/media/authorize-media";
 import { recordDeliveryPayload } from "@/lib/media/delivery-metrics";
 import {
-  decideMediaAccess,
   isOwnedMediaDraft,
   resolveOwningCommunity,
 } from "@/lib/media/media-access";
@@ -220,8 +220,8 @@ export async function GET(
     return mediaError("Media not found", 404);
   }
 
-  // Authorization: post attachments are public, comment media needs a
-  // session, message attachments admit conversation members (see
+  // Authorization: post attachments are public, comment media needs an
+  // eligible reader, message attachments admit conversation members (see
   // media-access.ts), and drafts stay owner-only.
   // Ownership is read fresh (never cached) so a just-published post's
   // attachments become public immediately instead of serving a stale
@@ -269,7 +269,7 @@ export async function GET(
     isPrivateCommunityPost && owningCommunity
       ? await canViewCommunity(owningCommunity, viewer?.id ?? "")
       : false;
-  const decision = decideMediaAccess(
+  const decision = await authorizeMediaAccess(
     {
       commentId: ownership.commentId,
       isPrivateCommunityPost,

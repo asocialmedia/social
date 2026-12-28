@@ -7,11 +7,15 @@ import { createComment, softDeleteComment } from "./comment-service";
 export async function submitComment({
   post,
   content,
+  expectedViewerId,
+  submissionId,
   mediaIds,
   parentId,
 }: {
   post: PostData;
   content: string;
+  expectedViewerId?: string;
+  submissionId?: string;
   mediaIds?: string[];
   parentId?: string;
 }): Promise<CommentData> {
@@ -22,7 +26,15 @@ export async function submitComment({
     throw new Error("Unauthorized");
   }
 
+  if (
+    expectedViewerId !== undefined &&
+    expectedViewerId !== sessionData.user.id
+  ) {
+    throw new Error("Account changed");
+  }
+
   return await createComment({
+    submissionId,
     content,
     mediaIds,
     parentId,

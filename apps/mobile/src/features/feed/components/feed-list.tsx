@@ -69,8 +69,9 @@ import type { FeedVariant } from "../lib/feed-api";
 import {
   feedPrefetchStart,
   feedPrefetchUrls,
-  newPrefetchUrls,
+  createFeedPrefetchQueue,
 } from "../lib/feed-prefetch";
+import type { FeedPrefetchItem } from "../lib/feed-prefetch";
 import { incomingFeedRows } from "../lib/feed-rows";
 import { orderByIndex } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
@@ -494,6 +495,13 @@ export const FeedList = memo(
     // read through a ref.
     const enabledRef = useRef(isActive);
     const latestVisibleRef = useRef<ReadonlySet<string>>(new Set());
+    const latestNativeRef = useRef<ReadonlySet<string>>(new Set());
+    const markNativeViews = useCallback(() => {
+      viewBatcher.markVisible(latestNativeRef.current, userId, {
+        apiBase: getApiBaseUrl(),
+        getCookie: () => authClient.getCookie(),
+      });
+    }, [userId]);
     // The autoplay owner the last viewability pass nominated, retained for the
     // same reason as the ids: switching back to this tab restores playback
     // without waiting for a scroll event that may never come.
@@ -695,6 +703,9 @@ export const FeedList = memo(
         scrollActive.set(true);
         resetHeaderScroll(offset);
         const stored = latestVisibleRef.current;
+        // A pre-mounted tab may have reported its viewport while inactive.
+        // The list need not send a second visibility event on activation.
+        markNativeViews();
         setVisiblePostIds(stored);
         setAutoplayPostId(latestAutoplayRef.current);
         return () => {
@@ -708,6 +719,7 @@ export const FeedList = memo(
       }
     }, [
       isActive,
+      markNativeViews,
       memoryKey,
       scrollActive,
       scrollOffset,
@@ -739,26 +751,25 @@ export const FeedList = memo(
         // flushes, rather than storing an expiring cookie for this list's lifetime.
         if (ids.size > 0) {
           useFeedExposures.getState().remember(userId ?? "guest", [...ids]);
-          for (const id of ids) {
-            if (id.includes("://")) {
-              continue;
-            }
-            viewBatcher.mark(id, {
-              apiBase: getApiBaseUrl(),
-              getCookie: () => authClient.getCookie(),
-            });
-          }
+          markNativeViews();
         }
         setVisiblePostIds(new Set(ids));
         // Exactly one tile autoplays, the topmost visible video of this tab.
         setAutoplayPostId(autoplayPostId);
       },
-      [userId]
+      [markNativeViews, userId]
     );
 
     const prefetchStart = useRef(0);
     const schedulePrefetch = useRef<(() => void) | null>(null);
-    const previousMedia = useRef<string[]>([]);
+    const prefetch = useMemo(
+      () =>
+        createFeedPrefetchQueue((url) =>
+          Image.prefetch(url, { cachePolicy: "memory-disk" })
+        ),
+      []
+    );
+    useEffect(() => () => prefetch([]), [prefetch]);
     // FlashList tokens carry the same index/item shape orderByIndex needs.
     const handleViewableItemsChanged = useCallback(
       ({
@@ -767,6 +778,7 @@ export const FeedList = memo(
         viewableItems: { index?: number | null; item: HomeRow }[];
       }) => {
         const ids = new Set<string>();
+        const nativeIds = new Set<string>();
         let autoplayPostId: string | null = null;
         const ordered = orderByIndex(viewableItems);
         if (historyScope.current && enabledRef.current) {
@@ -795,11 +807,15 @@ export const FeedList = memo(
               : getExternalPostView(item.item.value);
           if (post) {
             ids.add(post.id);
+            if (item.item.kind === "asm") {
+              nativeIds.add(post.id);
+            }
             if (!autoplayPostId && hasVideoAttachment(post)) {
               autoplayPostId = post.id;
             }
           }
         }
+        latestNativeRef.current = nativeIds;
         publishVisibleIds(ids, autoplayPostId);
       },
       [publishVisibleIds]
@@ -1320,56 +1336,6 @@ export const FeedList = memo(
       motion,
     ]);
 
-    // Scrolling updates the next window without re-rendering the entire feed.
-    useEffect(() => {
-      if (!isActive || !enabled) {
-        previousMedia.current = [];
-        return;
-      }
-      // Keep one deadline while scrolling. Restarting the timer on every
-      // viewability change used to starve prefetch until the fling stopped.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const schedule = () => {
-        if (timer !== undefined) {
-          return;
-        }
-        timer = setTimeout(() => {
-          timer = undefined;
-          const start = prefetchStart.current;
-          const ahead = rows
-            .slice(start, start + 20)
-            .map((row) =>
-              row.kind === "asm"
-                ? row.value.post
-                : getExternalPostView(row.value)
-            );
-          const current = feedPrefetchUrls(ahead, getApiBaseUrl(), pixelWidth);
-          const urls = newPrefetchUrls(previousMedia.current, current);
-          previousMedia.current = current;
-          if (urls.length) {
-            const retry = () => {
-              if (previousMedia.current === current) {
-                previousMedia.current = [];
-              }
-            };
-            void Image.prefetch(urls, { cachePolicy: "memory-disk" })
-              .then((ok) => {
-                if (!ok) {
-                  retry();
-                }
-                return ok;
-              })
-              .catch(retry);
-          }
-        }, 200);
-      };
-      schedulePrefetch.current = schedule;
-      schedule();
-      return () => {
-        clearTimeout(timer);
-        schedulePrefetch.current = null;
-      };
-    }, [isActive, enabled, rows, pixelWidth]);
     const waitingForBluesky =
       source === "all" && !rows.length && Boolean(external.sourceStatus);
     const externalPending =
@@ -1558,6 +1524,55 @@ export const FeedList = memo(
         })),
       ];
     }, [rows, userId, worldTail, feedComplete]);
+    // Coalesce viewability changes without waiting for a fling to stop.
+    useEffect(() => {
+      if (!isActive || !enabled || offline) {
+        prefetch([]);
+        return;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const schedule = () => {
+        if (timer !== undefined) {
+          return;
+        }
+        timer = setTimeout(() => {
+          timer = undefined;
+          const start = prefetchStart.current;
+          const ahead: FeedPrefetchItem[] = [];
+          for (const row of listRows.slice(start, start + 20)) {
+            if (row.kind === "world") {
+              ahead.push({ worldKey: row.value.key });
+              continue;
+            }
+            ahead.push(
+              row.kind === "asm"
+                ? row.value.post
+                : getExternalPostView(row.value)
+            );
+            const story = slots.get(row.id);
+            if (story && userId) {
+              ahead.push({ worldKey: story.key });
+            }
+          }
+          prefetch(feedPrefetchUrls(ahead, getApiBaseUrl(), pixelWidth));
+        }, 48);
+      };
+      schedulePrefetch.current = schedule;
+      schedule();
+      return () => {
+        clearTimeout(timer);
+        schedulePrefetch.current = null;
+      };
+    }, [
+      isActive,
+      enabled,
+      offline,
+      listRows,
+      slots,
+      userId,
+      pixelWidth,
+      prefetch,
+    ]);
     // Keep retry separate from paging a healthy network during a partial outage.
     const fetchExternal = external.fetchNext;
     const continueAvailable = useCallback(() => {
@@ -1948,6 +1963,10 @@ export const FeedList = memo(
                     refreshing,
                   }).loadTail
                 ) {
+                  return;
+                }
+                if (feedComplete && worldHasMore && !worldFailed && !offline) {
+                  void moreWorld();
                   return;
                 }
                 if (

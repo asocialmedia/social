@@ -54,6 +54,7 @@ import {
   composerPlaceholder,
   replySenderFallbackName,
 } from "@/lib/messages/composer-copy";
+import { conversationDetailKey } from "@/lib/messages/conversation-receipts";
 import type { MessagePayload } from "@/lib/messages/crypto";
 import { messageDecryptor } from "@/lib/messages/decryptor";
 import type { MessageOutbox } from "@/lib/messages/outbox";
@@ -348,7 +349,7 @@ export function MessageComposer({
                   conversation.conversation.id
                 );
                 queryClient.setQueryData(
-                  ["message-conversation", conversation.conversation.id],
+                  conversationDetailKey(conversation.conversation.id, user.id),
                   fresh
                 );
                 return fresh.conversation;

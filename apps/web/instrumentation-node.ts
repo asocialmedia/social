@@ -55,6 +55,15 @@ export async function registerNodeInstrumentation() {
   }
   const { initWebTelemetry } = await import("./src/lib/otel");
   const shutdownTelemetry = await initWebTelemetry();
+  if (process.env.ASM_FEED_REFRESH === "1") {
+    const { startWorldRefresh } = await import("./src/lib/world/live");
+    startWorldRefresh();
+    if (process.env.ASM_MASTODON_READS !== "0") {
+      const { startMastodonReview } =
+        await import("./src/lib/protocols/mastodon-review");
+      startMastodonReview();
+    }
+  }
   if (shutdownTelemetry) {
     process.once("exit", () => {
       void shutdownTelemetry();

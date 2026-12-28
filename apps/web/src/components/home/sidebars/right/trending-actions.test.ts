@@ -124,6 +124,36 @@ describe("selectTopAuraUsers", () => {
 });
 
 describe("weaveTrendingItems", () => {
+  test("the seven visible slots include all three network sources even with a full local rail", () => {
+    const native = Array.from({ length: 10 }, (_, index) =>
+      hashtag(String(index))
+    );
+    const result = weaveTrendingItems(native, [
+      bskyTopic("games"),
+      {
+        type: "coverage_topic",
+        source: "mastodon",
+        topic: "art",
+        link: "https://mastodon.social/@example/1",
+        description: "Mastodon",
+        displayName: "#art",
+      },
+      {
+        type: "coverage_topic",
+        source: "rss",
+        topic: "animation",
+        link: "https://example.org/read",
+        description: "RSS",
+        displayName: "Animation",
+      },
+    ]);
+    expect(result.slice(0, 2)).toEqual(native.slice(0, 2));
+    expect(result).toHaveLength(7);
+    expect(
+      result.flatMap((row) => ("topic" in row ? [row.source] : []))
+    ).toEqual(["bluesky", "mastodon", "rss"]);
+  });
+
   test("interleaves Bluesky topics into ASM items without displacing top ASM items", () => {
     const asmItems = [
       hashtag("nextjs", 50),

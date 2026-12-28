@@ -97,7 +97,7 @@ import {
 import type { PendingMessageDelete } from "@/features/messages/lib/message-delete";
 import { getMessageGroupMeta } from "@/features/messages/lib/message-grouping";
 import type { MessageGroupMeta } from "@/features/messages/lib/message-grouping";
-import { getMessageReceipt } from "@/features/messages/lib/message-receipts";
+import { visibleMessageReceipt } from "@/features/messages/lib/message-receipts";
 import { messageReadRetryDelay } from "@/features/messages/lib/read-retry";
 import { senderRatchet } from "@/features/messages/lib/sender-ratchet";
 import { buildTranscriptRows } from "@/features/messages/lib/transcript-rows";
@@ -413,6 +413,9 @@ function NormalMessageThreadScreen({
         );
         setDetailError(false);
         setConversation(detail.conversation);
+        // The transcript can restore a warm page or open on a search anchor
+        // without fetching history. Its receipt state still needs live detail.
+        transcriptStore.reconcileReceipts(detail.conversation, userId);
         setPrefs(detail.prefs);
         setPeer({
           avatarUrl: peerMember?.user.avatarUrl ?? null,
@@ -1306,6 +1309,12 @@ function NormalMessageThreadScreen({
   );
   // ---- render ----------------------------------------------------------------
 
+  const receiptOwner = activeIncognito ? null : userId;
+  const listState = useMemo(
+    () => ({ selectedIds, watermarks: transcript.snapshot.peerWatermarks }),
+    [selectedIds, transcript.snapshot.peerWatermarks]
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: TranscriptItem }) => {
       if (item.kind === "incognito") {
@@ -1344,11 +1353,12 @@ function NormalMessageThreadScreen({
           quoteText = messageSummary(quoted);
         }
       }
-      const receipt = getMessageReceipt({
-        createdAt: message.createdAt,
-        mine,
-        watermarks: transcript.snapshot.peerWatermarks,
-      });
+      const receipt = visibleMessageReceipt(
+        message,
+        entry,
+        receiptOwner,
+        transcript.snapshot.peerWatermarks
+      );
       const group = groupMap.get(message.id) ?? SELF_GROUP;
       const denSenderName =
         isDen && !mine && group.isFirstInGroup
@@ -1391,7 +1401,7 @@ function NormalMessageThreadScreen({
           searchJump={search.activeId === message.id ? search.jump : 0}
           selected={selectedIds.has(message.id)}
           selectionActive={selectionActive}
-          showReceipt={group.isLastInGroup}
+          showReceipt={Boolean(receipt)}
           swipeId={swipeId}
           swipeX={swipeX}
           theme={chatTheme}
@@ -1416,6 +1426,7 @@ function NormalMessageThreadScreen({
       handleRetryRow,
       theme.dividerText,
       transcript.snapshot.peerWatermarks,
+      receiptOwner,
       userId,
       selectedIds,
       reactionPendingIds,
@@ -1690,7 +1701,7 @@ function NormalMessageThreadScreen({
                     style={{ flex: 1 }}
                     inverted
                     CellRendererComponent={CellRenderer}
-                    extraData={selectedIds}
+                    extraData={listState}
                     onContentSizeChange={handleContentSizeChange}
                     scrollEventThrottle={16}
                     onScroll={handleScroll}
@@ -1931,11 +1942,12 @@ function NormalMessageThreadScreen({
               setOptionsMessageId(null);
             }}
             reactionPending={reactionPendingIds.has(optionsMessage.id)}
-            receipt={getMessageReceipt({
-              createdAt: optionsMessage.createdAt,
-              mine: optionsMessage.senderId === userId,
-              watermarks: transcript.snapshot.peerWatermarks,
-            })}
+            receipt={visibleMessageReceipt(
+              optionsMessage,
+              decrypted.get(optionsMessage.id),
+              receiptOwner,
+              transcript.snapshot.peerWatermarks
+            )}
           />
         </MessageSheet>
       ) : null}

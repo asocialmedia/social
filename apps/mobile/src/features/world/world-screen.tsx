@@ -1,3 +1,4 @@
+import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
 import { worldSorts } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
 import {
@@ -16,7 +17,6 @@ import type {
 } from "@asm/ui/lib/world-stories";
 import { Image } from "expo-image";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import * as SecureStore from "expo-secure-store";
 import {
   ChartNoAxesColumn,
   Check,
@@ -26,7 +26,7 @@ import {
   Settings2,
   History,
 } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -55,6 +55,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { registerViewerCache } from "@/lib/offline/logout";
 import { useAppTheme } from "@/theme";
 
+import { useOutletPrefs, persistPrefs } from "./outlet-prefs";
 import { feedCache, useWorldPages } from "./use-world-pages";
 import { fetchSavedKeys, savedKey, setWorldBookmark } from "./world-api";
 import { WorldCard, logoFiles } from "./world-card";
@@ -81,11 +82,12 @@ onBookmarkChange(({ viewer, postId, saved }) => {
   }
   savedCache.setData(scope, next);
 });
-const PREFS_KEY = "asm-world-prefs-v1";
 const categoryDefinitions = worldCategories.map((value) => ({
   value,
   label: value,
 }));
+
+const StoryCard = memo(WorldCard);
 
 export function WorldScreen() {
   const { theme } = useAppTheme();
@@ -101,8 +103,7 @@ export function WorldScreen() {
     const initial = sources.find((item) => item === params.source);
     return initial ? categoryOfOutlet(initial) : "All";
   });
-  const [pinned, setPinned] = useState<Outlet[]>([]);
-  const [muted, setMuted] = useState<Outlet[]>([]);
+  const { pinned, muted, ready } = useOutletPrefs();
   const [sort, setSort] = useState<WorldSort>("Mixed");
   const router = useRouter();
   const [statsOpen, setStatsOpen] = useState(false);
@@ -112,57 +113,12 @@ export function WorldScreen() {
   const [height, setHeight] = useState(56);
   const [refreshing, setRefreshing] = useState(false);
   const pending = useRef(new Set<string>());
-  const prefsDirty = useRef(false);
   const list = useRef<FlatList<WorldEntry>>(null);
   const network = useNetworkSettings();
   const activeCategory: WorldCategory =
     selected === "all" ? category : categoryOfOutlet(selected);
   const categoryOutlets =
     activeCategory === "All" ? [] : outletsInCategory(activeCategory);
-
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const raw = await SecureStore.getItemAsync(PREFS_KEY);
-        if (!active || prefsDirty.current || !raw) {
-          return;
-        }
-        const parsed = JSON.parse(raw) as {
-          muted?: unknown;
-          pinned?: unknown;
-        };
-        const allowed = new Set<string>(sources);
-        const clean = (value: unknown) =>
-          Array.isArray(value)
-            ? value.filter(
-                (item): item is Outlet =>
-                  typeof item === "string" && allowed.has(item)
-              )
-            : [];
-        setPinned(clean(parsed.pinned));
-        setMuted(clean(parsed.muted));
-      } catch {
-        // Ignore unavailable secure store.
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const persistPrefs = useCallback(
-    (nextPinned: Outlet[], nextMuted: Outlet[]) => {
-      prefsDirty.current = true;
-      setPinned(nextPinned);
-      setMuted(nextMuted);
-      void SecureStore.setItemAsync(
-        PREFS_KEY,
-        JSON.stringify({ muted: nextMuted, pinned: nextPinned })
-      ).catch(() => null);
-    },
-    []
-  );
 
   const togglePin = useCallback(
     (outlet: Outlet) => {
@@ -172,7 +128,7 @@ export function WorldScreen() {
       const nextMuted = muted.filter((item) => item !== outlet);
       persistPrefs(nextPinned, nextMuted);
     },
-    [muted, persistPrefs, pinned]
+    [muted, pinned]
   );
 
   const toggleMute = useCallback(
@@ -183,30 +139,23 @@ export function WorldScreen() {
       const nextPinned = pinned.filter((item) => item !== outlet);
       persistPrefs(nextPinned, nextMuted);
     },
-    [muted, persistPrefs, pinned]
+    [muted, pinned]
   );
 
-  const queryParams = new URLSearchParams({
-    category: activeCategory,
-    source: selected,
-    sort,
-    q: query,
-  });
-  if (pinned.length) {
-    queryParams.set("pinned", pinned.join(","));
-  }
-  if (muted.length) {
-    queryParams.set("muted", muted.join(","));
-  }
+  const queryParams = worldBrowseParams(
+    { pinned, muted },
+    { category: activeCategory, source: selected, sort, query }
+  );
+  const enabled = ready && (network.ready || Boolean(network.error));
   const feed = useWorldPages(
-    queryParams.toString(),
+    queryParams,
     user?.id ?? "",
     network.scope,
     network.locale,
-    true,
+    enabled,
     focused
   );
-  const { cacheKey, load } = feed;
+  const { cacheKey } = feed;
   const stories = feed.data?.stories;
   const savedId = user && stories ? `${apiBase}:${user.id}` : null;
   const loadKeys = useCallback(
@@ -219,18 +168,17 @@ export function WorldScreen() {
   );
   const saved = useCachedResource(savedCache, savedId, loadKeys);
   useEffect(() => {
-    if (!focused) {
-      return;
+    if (focused) {
+      resetHeaderScroll();
     }
-    resetHeaderScroll();
-    function refreshStale() {
-      void feedCache.load(cacheKey, load);
-      if (savedId) {
-        void savedCache.load(savedId, loadKeys);
-      }
+  }, [focused]);
+  const displayed = useRef(cacheKey);
+  useEffect(() => {
+    if (displayed.current !== cacheKey) {
+      displayed.current = cacheKey;
+      list.current?.scrollToOffset({ offset: 0, animated: false });
     }
-    refreshStale();
-  }, [focused, cacheKey, load, savedId, loadKeys]);
+  }, [cacheKey]);
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 200);
     return () => clearTimeout(timer);
@@ -248,60 +196,66 @@ export function WorldScreen() {
       setCategory((current) => swipeTab(worldCategories, current, direction));
     }, [])
   );
-  async function toggle(story: WorldStory) {
-    const key = savedKey(story);
-    if (!user || !saved.data || pending.current.has(key)) {
-      return;
-    }
-    const save = !saved.data.has(key);
-    pending.current.add(key);
-    let ok = false;
-    try {
-      ok = await setWorldBookmark(story, save, {
-        apiBase,
-        cookie: await authClient.getCookie(),
-      });
-    } catch {
-      ok = false;
-    }
-    pending.current.delete(key);
-    if (ok) {
-      bookmarkChanged(user.id, `world:${key}`, save);
-    } else {
-      toast({
-        title: "Couldn’t update bookmark",
-        description: "Please try again.",
-        variant: "destructive",
-      });
-    }
-  }
+  const toggle = useCallback(
+    async (story: WorldStory) => {
+      const key = savedKey(story);
+      const keys = savedId && savedCache.read(savedId).data;
+      if (!user || !keys || pending.current.has(key)) {
+        return;
+      }
+      const save = !keys.has(key);
+      pending.current.add(key);
+      let ok = false;
+      try {
+        ok = await setWorldBookmark(story, save, {
+          apiBase,
+          cookie: await authClient.getCookie(),
+        });
+      } catch {
+        ok = false;
+      }
+      pending.current.delete(key);
+      if (ok) {
+        bookmarkChanged(user.id, `world:${key}`, save);
+      } else {
+        toast({
+          title: "Couldn’t update bookmark",
+          description: "Please try again.",
+          variant: "destructive",
+        });
+      }
+    },
+    [user, savedId, apiBase]
+  );
   async function refresh() {
     setRefreshing(true);
     await Promise.all([feed.reload(), saved.reload()]);
     setRefreshing(false);
   }
-  async function visit(story: WorldStory) {
-    const response = await fetch(`${apiBase}/api/world?open=${story.key}`, {
-      method: "POST",
-      headers: { Origin: apiBase },
-    }).catch(() => null);
-    if (!response?.ok) {
-      return;
-    }
-    const result = await response.json().catch(() => null);
-    const current = feedCache.read(cacheKey).data;
-    if (
-      current &&
-      Number.isFinite(result?.count) &&
-      current.opens[story.key] !== result.count
-    ) {
-      feedCache.setData(cacheKey, {
-        ...current,
-        opens: { ...current.opens, [story.key]: result.count },
-      });
-      feedCache.markStale(cacheKey);
-    }
-  }
+  const visit = useCallback(
+    async (story: WorldStory) => {
+      const response = await fetch(`${apiBase}/api/world?open=${story.key}`, {
+        method: "POST",
+        headers: { Origin: apiBase },
+      }).catch(() => null);
+      if (!response?.ok) {
+        return;
+      }
+      const result = await response.json().catch(() => null);
+      const current = feedCache.read(cacheKey).data;
+      if (
+        current &&
+        Number.isFinite(result?.count) &&
+        current.opens[story.key] !== result.count
+      ) {
+        feedCache.setData(cacheKey, {
+          ...current,
+          opens: { ...current.opens, [story.key]: result.count },
+        });
+      }
+    },
+    [apiBase, cacheKey]
+  );
   return (
     <View
       style={{
@@ -344,7 +298,10 @@ export function WorldScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: selected === "all" }}
-            onPress={() => setSelected("all")}
+            onPress={() => {
+              setCategory(activeCategory);
+              setSelected("all");
+            }}
             style={{
               alignItems: "center",
               backgroundColor:
@@ -378,7 +335,10 @@ export function WorldScreen() {
               accessibilityRole="button"
               accessibilityState={{ selected: selected === outlet }}
               key={outlet}
-              onPress={() => setSelected(outlet)}
+              onPress={() => {
+                setCategory(categoryOfOutlet(outlet));
+                setSelected(outlet);
+              }}
               style={{
                 alignItems: "center",
                 backgroundColor:
@@ -736,17 +696,9 @@ export function WorldScreen() {
           )}
           <FlatList
             ref={list}
-            key={JSON.stringify([
-              selected,
-              activeCategory,
-              sort,
-              query,
-              pinned.join(","),
-              muted.join(","),
-            ])}
             data={items}
             onEndReached={feed.failed ? undefined : feed.more}
-            onEndReachedThreshold={0.8}
+            onEndReachedThreshold={1.8}
             ListFooterComponent={
               feed.failed ? (
                 <Pressable onPress={refresh}>
@@ -782,13 +734,14 @@ export function WorldScreen() {
                 </Text>
               )
             }
-            renderItem={({ item }) => (
-              <WorldCard
+            renderItem={({ item, index }) => (
+              <StoryCard
                 story={item}
+                priority={index < 2}
                 now={feed.fetchedAt}
                 saved={saved.data?.has(savedKey(item))}
-                onSave={() => toggle(item)}
-                onVisit={() => visit(item)}
+                onSave={toggle}
+                onVisit={visit}
               />
             )}
           />

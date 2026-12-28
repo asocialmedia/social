@@ -1,5 +1,6 @@
 import { safetyTargetName, SafetyWorkflow, safetyRequest } from "@asm/messages";
 import type { SafetyTarget } from "@asm/messages";
+import { discardWarmDiscovery } from "@asm/protocols/discovery";
 import { useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import {
@@ -111,6 +112,7 @@ export function SafetyDialog({
               .exclude(user.id, `blocked:${id}`, active);
           }
           feedCache.setAuthorBlocked(id, active);
+          discardWarmDiscovery();
           clearExploreCache();
           if (active) {
             onBlocked?.();
@@ -122,6 +124,7 @@ export function SafetyDialog({
           }
           feedCache.setAuthorSuspended(id, suspended);
           feedCache.invalidateAll();
+          discardWarmDiscovery();
           clearExploreCache();
           clearPages();
         }

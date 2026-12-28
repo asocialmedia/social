@@ -85,6 +85,7 @@ export interface FeedUser {
 }
 
 export interface FeedCommunity {
+  mature?: boolean;
   accentColor?: string | null;
   id: string;
   name: string;

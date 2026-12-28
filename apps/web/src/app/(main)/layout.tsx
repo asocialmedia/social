@@ -47,9 +47,16 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 
   const session = await getSessionFromApi();
   const isLoggedIn = Boolean(session?.user);
+  const uploadEndpoint =
+    isLoggedIn && process.env.ASMOB_PUBLIC_ENDPOINT
+      ? URL.parse(process.env.ASMOB_PUBLIC_ENDPOINT)
+      : null;
   const currentSessionId = session?.session.id;
   return (
     <SessionProvider value={session}>
+      {uploadEndpoint?.protocol === "https:" ? (
+        <meta name="asm-upload-origin" content={uploadEndpoint.origin} />
+      ) : null}
       <ConnectionStatus />
       {session?.user.id ? (
         <MastodonSync key={session.user.id} viewer={session.user.id} />

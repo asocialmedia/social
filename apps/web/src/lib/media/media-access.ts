@@ -3,8 +3,7 @@
 //
 //  post-linked   (postId set)      -> public; posts are publicly viewable in
 //                                     feeds, so their attachments are too.
-//  comment-linked(commentId set)   -> signed-in users only; comment threads
-//                                     are only readable when authenticated.
+//  comment-linked(commentId set)   -> signed-in readers of that comment and post.
 //  message-linked(messageConver-   -> members of that conversation. Message
 //  sationId set)                      attachments are never linked to a
 //                                     post/comment by design; the sender binds
@@ -58,6 +57,7 @@ export function isOwnedMediaDraft(
 }
 
 export interface MediaAccessOptions {
+  canReadComment?: boolean;
   // Whether the viewer is a member of media.messageConversationId (and not
   // blocked). Resolved by the caller via message-media-access.ts.
   isConversationMember?: boolean;
@@ -78,6 +78,23 @@ export function decideMediaAccess(
   if (options.isConversationMember === false) {
     return { allowed: false, status: 404 };
   }
+  if (media.commentId) {
+    // A conflicting public or message link must not bypass comment access
+    // or make a viewer-specific response eligible for a shared cache.
+    if (
+      media.postId ||
+      media.messageConversationId ||
+      (media.isPrivateCommunityPost && (!viewer || !options.isCommunityMember))
+    ) {
+      return { allowed: false, status: 404 };
+    }
+    if (!viewer) {
+      return { allowed: false, status: 401 };
+    }
+    return options.canReadComment
+      ? { allowed: true }
+      : { allowed: false, status: 404 };
+  }
   if (media.postId) {
     if (
       media.isPrivateCommunityPost &&
@@ -86,20 +103,6 @@ export function decideMediaAccess(
       return { allowed: false, status: 404 };
     }
     return { allowed: true };
-  }
-
-  if (media.commentId) {
-    // Comment media on a PRIVATE community's post is members-only, exactly like
-    // the post's own media: the caller resolves the community from the comment's
-    // parent post and sets isPrivateCommunityPost. Without this, any signed-in
-    // user holding the id could read a private community's comment attachment.
-    if (
-      media.isPrivateCommunityPost &&
-      (!viewer || !options.isCommunityMember)
-    ) {
-      return { allowed: false, status: 404 };
-    }
-    return viewer ? { allowed: true } : { allowed: false, status: 401 };
   }
 
   if (media.messageConversationId) {

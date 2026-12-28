@@ -1,6 +1,5 @@
 // oxlint-disable react-compiler -- thumbnail components use local hooks/state that the React
 // Compiler would otherwise try to memoize across parent renders
-// oxlint-disable react/exhaustive-effect-dependencies -- cached image checks use media.id intentionally
 
 import { mediaAspect } from "@asm/ui/lib/post-preview-layout";
 import noMediaImage from "@assets/general/nomedia.png";
@@ -110,22 +109,10 @@ const getCommonClasses = (isSmall: boolean, isMobile: boolean) =>
     isSmall || isMobile ? "aspect-square" : "aspect-square sm:h-72"
   );
 
-// Bento tiles load images behind an internal skeleton and fade them in, so
-// grouped posts never show blank tiles that pop in when the bytes land.
-// Mirrors GridImagePreview's loading treatment but fills the bento cell.
+// Let the browser paint decoded images even before hydration. The reserved
+// frame and its background remain visible while bytes are in flight.
 const BentoImagePreview = ({ media }: { media: Media }) => {
-  const imgRef = useRef<HTMLImageElement>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [isFailed, setIsFailed] = useState(false);
-
-  // Handle cached images that are already complete before onLoad fires.
-  useEffect(() => {
-    const img = imgRef.current;
-    if (img && img.complete && img.naturalWidth > 0) {
-      setIsLoading(false);
-    }
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- media.id is stable, media object identity triggers correctly
-  }, [media.id]);
 
   if (isFailed) {
     return (
@@ -143,24 +130,15 @@ const BentoImagePreview = ({ media }: { media: Media }) => {
 
   return (
     <div className="relative h-full w-full">
-      {isLoading ? (
-        <div className="bg-muted/40 absolute inset-0 animate-pulse" />
-      ) : null}
       {/* eslint-disable-next-line @next/next/no-img-element -- bento tiles use direct proxy URL with srcSet */}
       <img
         alt={media.altText || "Attachment"}
-        className={cn(
-          "h-full w-full object-cover",
-          isLoading ? "opacity-0" : "asm-media-reveal"
-        )}
+        className="bg-muted/20 h-full w-full object-cover"
         decoding="async"
         loading="lazy"
         onError={() => {
           setIsFailed(true);
-          setIsLoading(false);
         }}
-        onLoad={() => setIsLoading(false)}
-        ref={imgRef}
         sizes="(max-width: 768px) 50vw, 33vw"
         src={getMediaProxyUrl(media)}
         srcSet={getMediaImageSrcSet(media)}
@@ -187,18 +165,7 @@ const GridImagePreview = ({
   isSmall: boolean;
   media: Media;
 }) => {
-  const imgRef = useRef<HTMLImageElement>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [isFailed, setIsFailed] = useState(false);
-
-  // Handle cached images that are already complete before onLoad fires.
-  useEffect(() => {
-    const img = imgRef.current;
-    if (img && img.complete && img.naturalWidth > 0) {
-      setIsLoading(false);
-    }
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- media.id is stable, media object identity triggers correctly
-  }, [media.id]);
 
   if (isFailed) {
     return (
@@ -226,25 +193,18 @@ const GridImagePreview = ({
         isSmall || isMobile ? "aspect-square" : "aspect-square sm:h-72"
       )}
     >
-      {isLoading ? (
-        <div className="bg-muted/40 absolute inset-0 animate-pulse" />
-      ) : null}
       {/* eslint-disable-next-line @next/next/no-img-element -- srcSet is required for responsive delivery; Next Image does not expose it with unoptimized proxy URLs */}
       <img
         alt={media.altText || "Attachment"}
         className={cn(
           getCommonClasses(isSmall, isMobile),
-          "absolute inset-0 h-full w-full object-cover",
-          isLoading ? "opacity-0" : "asm-media-reveal"
+          "absolute inset-0 h-full w-full object-cover"
         )}
         decoding="async"
         loading="lazy"
         onError={() => {
           setIsFailed(true);
-          setIsLoading(false);
         }}
-        onLoad={() => setIsLoading(false)}
-        ref={imgRef}
         sizes="(max-width: 768px) 50vw, 33vw"
         src={getMediaProxyUrl(media)}
         srcSet={getMediaImageSrcSet(media)}
@@ -285,18 +245,19 @@ export const VideoPreview = ({
   );
   const [isVideoActive, setIsVideoActive] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
-  // Set when the poster or the video itself fails to load, so a broken clip
-  // shows the nomedia placeholder instead of an empty black tile.
+  const [posterFailed, setPosterFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const missingPoster =
+    posterFailed || (media.id.startsWith("https://") && !media.thumbnailKey);
+  const progressivePreview = !media.hasHls && /^[A-Za-z0-9_-]+$/.test(media.id);
   useVideoDelivery(
     videoRef,
     media.id,
-    isHovered || autoPlay,
+    isHovered || autoPlay || (posterFailed && progressivePreview),
     media.hasHls,
     previewStartedRef
   );
 
-  const [isFailed, setIsFailed] = useState(false);
-  const [posterFailed, setPosterFailed] = useState(false);
   // Minimal hover controls: playback state, current time and clip duration.
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -451,6 +412,7 @@ export const VideoPreview = ({
   }, [autoPlay]);
 
   const handlePlaying = useCallback(() => {
+    setVideoFailed(false);
     setIsVideoActive(true);
   }, []);
 
@@ -478,7 +440,7 @@ export const VideoPreview = ({
   }, []);
 
   const handleVideoError = useCallback(() => {
-    setIsFailed(true);
+    setVideoFailed(true);
     setIsVideoActive(false);
   }, []);
 
@@ -584,38 +546,6 @@ export const VideoPreview = ({
     return () => cancelAnimationFrame(frame);
   }, [autoPlay, startPreview]);
 
-  if (isFailed) {
-    let failedSizeClasses = "max-h-[380px] w-full sm:max-h-[480px]";
-    if (fill) {
-      failedSizeClasses = "h-full w-full";
-    }
-
-    return (
-      <div
-        className={cn(
-          "bg-muted/20 relative overflow-hidden rounded-xl [--preview-max-height:380px] sm:[--preview-max-height:480px]",
-          failedSizeClasses
-        )}
-        style={
-          fill
-            ? undefined
-            : {
-                aspectRatio: aspect,
-                width: `min(100%, calc(var(--preview-max-height) * ${mediaAspect(videoDims ? { height: videoDims.h, width: videoDims.w } : media, 16 / 9)}))`,
-              }
-        }
-      >
-        <Image
-          alt="Video unavailable"
-          className="h-full w-full object-cover opacity-60"
-          fill
-          sizes="(max-width: 768px) 100vw, 640px"
-          src={noMediaImage}
-        />
-      </div>
-    );
-  }
-
   let containerClassName: string;
   let containerStyle: React.CSSProperties | undefined;
 
@@ -646,6 +576,7 @@ export const VideoPreview = ({
           fill ? "object-cover" : "object-contain"
         )}
         ref={videoRef}
+        data-feed-hls={media.hasHls || undefined}
         muted={isMuted}
         onDurationChange={handleDurationChange}
         onError={handleVideoError}
@@ -666,7 +597,9 @@ export const VideoPreview = ({
         playsInline
         preload={autoPlay || posterFailed ? "metadata" : "none"}
         src={
-          !media.hasHls && (isHovered || autoPlay)
+          !media.hasHls &&
+          !progressivePreview &&
+          (isHovered || autoPlay || posterFailed)
             ? getMediaVideoUrl(media.id)
             : undefined
         }
@@ -679,7 +612,16 @@ export const VideoPreview = ({
           />
         ) : null}
       </video>
-      {posterFailed ? null : (
+      {missingPoster && videoFailed ? (
+        <Image
+          alt="Video unavailable"
+          className="h-full w-full object-contain opacity-60"
+          fill
+          sizes="(max-width: 768px) 100vw, 640px"
+          src={noMediaImage}
+        />
+      ) : null}
+      {missingPoster ? null : (
         <Image
           alt="Video preview"
           className={cn(
@@ -687,7 +629,7 @@ export const VideoPreview = ({
             isVideoActive ? "opacity-0" : "opacity-100"
           )}
           fill
-          loading={media.id.startsWith("https://") ? "lazy" : "eager"}
+          loading={autoPlay ? "eager" : "lazy"}
           onError={handlePosterError}
           onLoad={(event) => {
             if (
@@ -832,17 +774,7 @@ const SingleImagePreview = ({
     hasStoredDims ? { h: storedH, w: storedW } : null
   );
   const animated = media.mimeType === "image/gif";
-  const singleImgRef = useRef<HTMLImageElement>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [isFailed, setIsFailed] = useState(false);
-
-  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- media.id is stable
-  useEffect(() => {
-    const el = singleImgRef.current;
-    if (el && el.complete && el.naturalWidth > 0) {
-      setIsLoading(false);
-    }
-  }, [media.id]);
 
   const dims = natural;
   const ratio = mediaAspect(
@@ -880,25 +812,17 @@ const SingleImagePreview = ({
       )}
       style={frameStyle}
     >
-      {isLoading ? (
-        <div className="bg-muted/40 absolute inset-0 animate-pulse rounded-xl" />
-      ) : null}
       {/* eslint-disable-next-line @next/next/no-img-element -- srcSet responsive delivery requires a plain img; Next Image does not expose it with unoptimized proxy URLs */}
       <img
         alt={media.altText || "Attachment"}
-        className={cn(
-          "block h-full w-full rounded-xl object-contain",
-          isLoading ? "opacity-0" : "asm-media-reveal"
-        )}
+        className="block h-full w-full rounded-xl object-contain"
         decoding="async"
         height={dims?.h ?? 600}
         loading="lazy"
         onError={() => {
           setIsFailed(true);
-          setIsLoading(false);
         }}
         onLoad={(e) => {
-          setIsLoading(false);
           if (!hasStoredDims && !natural && e.currentTarget.naturalWidth > 0) {
             setNatural({
               h: e.currentTarget.naturalHeight,
@@ -906,7 +830,6 @@ const SingleImagePreview = ({
             });
           }
         }}
-        ref={singleImgRef}
         sizes="(max-width: 768px) 100vw, 640px"
         src={getMediaImageUrl(media, "lg-webp.webp")}
         srcSet={getMediaImageSrcSet(media)}
@@ -1022,6 +945,7 @@ export const MediaPreviews = ({
 
   useEffect(() => {
     measureGridHeight();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Re-measure when the grid layout changes.
   }, [attachments.length, isMobile, measureGridHeight, showAll]);
 
   // "Show alt" from the post's more menu reveals uploader descriptions

@@ -17,11 +17,14 @@ const EMPTY: ResourceState = {
 const entries = new Map<string, ResourceState>();
 const listeners = new Map<string, Set<() => void>>();
 const requests = new Map<string, Promise<void>>();
+const expirations = new Map<string, ReturnType<typeof setTimeout>>();
 function update(key: string, patch: Partial<ResourceState>) {
   entries.set(key, { ...(entries.get(key) ?? EMPTY), ...patch });
   if (entries.size > 500) {
     for (const candidate of entries.keys()) {
       if (!listeners.get(candidate)?.size && !requests.has(candidate)) {
+        clearTimeout(expirations.get(candidate));
+        expirations.delete(candidate);
         entries.delete(candidate);
         break;
       }
@@ -51,9 +54,11 @@ export function useProtocolResource<T>(
     previous: T | undefined
   ) => Promise<T>,
   enabled = true,
-  staleMs = 30_000
+  staleMs = 30_000,
+  retainMs = 0
 ) {
   const ephemeral =
+    key.startsWith("community-directory:") ||
     key.startsWith("lemmy:") ||
     key.startsWith("mastodon-profile:") ||
     key.startsWith("mastodon-parent:") ||
@@ -67,6 +72,8 @@ export function useProtocolResource<T>(
           // A disabled view owns no subscription to release.
         };
       }
+      clearTimeout(expirations.get(key));
+      expirations.delete(key);
       const current = listeners.get(key) ?? new Set<() => void>();
       current.add(listener);
       listeners.set(key, current);
@@ -75,13 +82,21 @@ export function useProtocolResource<T>(
         if (!current.size) {
           listeners.delete(key);
           if (ephemeral) {
-            entries.delete(key);
-            requests.delete(key);
+            const release = () => {
+              entries.delete(key);
+              requests.delete(key);
+              expirations.delete(key);
+            };
+            if (retainMs) {
+              expirations.set(key, setTimeout(release, retainMs));
+            } else {
+              release();
+            }
           }
         }
       };
     },
-    [key, enabled, ephemeral]
+    [key, enabled, ephemeral, retainMs]
   );
   const snapshot = useCallback(() => entries.get(key) ?? EMPTY, [key]);
   const state = useSyncExternalStore(subscribe, snapshot, snapshot);

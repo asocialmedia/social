@@ -6,16 +6,21 @@ import {
   FeedReadError,
   readDiscoveryPage,
   readDiscoveryWindow,
+  initialDiscoveryPosition,
+  readProgressiveDiscovery,
 } from "@asm/protocols/discovery";
 import type {
   DiscoveryMode,
   DiscoveryPage,
+  DiscoveryPosition,
   FeedSourceStatus,
 } from "@asm/protocols/discovery";
 
 // Start times keep a delayed response from crossing a later block cutoff.
 export const receivedAt = new WeakMap<ExternalPost, number>();
 export interface BlueskyReadContext {
+  warmScope?: string;
+  maximumLevel?: 1 | 2;
   timeoutMs?: number;
   scope?: string;
   content?: "all" | "video";
@@ -31,7 +36,7 @@ interface DiscoveryState {
   error: string | null;
   loadingMore: boolean;
   refreshing: boolean;
-  pages: DiscoveryPage[];
+  pages: (DiscoveryPage & { nextPosition?: DiscoveryPosition | null })[];
   status: "loading" | "success" | "error";
   sourceStatus?: FeedSourceStatus;
 }
@@ -67,7 +72,11 @@ export function createBlueskyFeed(
   let retryAt = 0;
   let headRetryAt = 0;
   let headLoadedAt = 0;
-  let failedRead: { cursor: string | null; replace: boolean } | null = null;
+  let failedRead: {
+    cursor: string | null;
+    replace: boolean;
+    position?: DiscoveryPosition;
+  } | null = null;
   const listeners = new Set<() => void>();
   const update = (patch: Partial<DiscoveryState>) => {
     state = { ...state, ...patch };
@@ -75,7 +84,11 @@ export function createBlueskyFeed(
       listener();
     }
   };
-  async function load(cursor: string | null, replace: boolean) {
+  async function load(
+    cursor: string | null,
+    replace: boolean,
+    position = initialDiscoveryPosition
+  ) {
     if (controller) {
       return;
     }
@@ -85,6 +98,7 @@ export function createBlueskyFeed(
     let timedOut = false;
     let retryCursor = cursor;
     let retryReplace = replace;
+    let retryPosition = position;
     const timer = setTimeout(() => {
       timedOut = true;
       current.abort();
@@ -114,8 +128,22 @@ export function createBlueskyFeed(
       const knownIds = replace
         ? []
         : state.pages.flatMap((entry) => entry.items.map((item) => item.id));
-      const read = (async () => {
+      const read = (async (): Promise<DiscoveryState["pages"][number]> => {
         try {
+          if (
+            context.maximumLevel &&
+            !following &&
+            !context.mastodonOnly &&
+            mode !== "latest"
+          ) {
+            return await readProgressiveDiscovery(
+              options,
+              { ...position, cursor },
+              new Set(knownIds),
+              undefined,
+              context.maximumLevel
+            );
+          }
           return await readDiscoveryWindow(options, new Set(knownIds));
         } catch (error) {
           if (
@@ -138,8 +166,15 @@ export function createBlueskyFeed(
       }
       // A bounded window that still has no new rows must wait for an explicit
       // retry. Auto-paging it again can loop forever on repeated cursors.
-      if (!page.sourceStatus && page.items.length === 0 && page.cursor) {
-        retryCursor = page.cursor;
+      if (
+        !page.sourceStatus &&
+        page.items.length === 0 &&
+        (page.cursor || page.nextPosition)
+      ) {
+        retryPosition = page.nextPosition ?? position;
+        retryCursor = page.nextPosition
+          ? page.nextPosition.cursor
+          : page.cursor;
         retryReplace = replace || expired;
         throw new FeedReadError(502);
       }
@@ -186,7 +221,11 @@ export function createBlueskyFeed(
         (!current.signal.aborted || timedOut)
       ) {
         const failure = timedOut ? new FeedReadError(408) : error;
-        failedRead = { cursor: retryCursor, replace: retryReplace };
+        failedRead = {
+          cursor: retryCursor,
+          replace: retryReplace,
+          position: retryPosition,
+        };
         retryable = canRetryRead(failure);
         retryAt = nextReadRetryAt(failure);
         update({
@@ -322,7 +361,7 @@ export function createBlueskyFeed(
     }
     return failedRead.replace && state.pages.length > 0
       ? probe(true)
-      : load(failedRead.cursor, failedRead.replace);
+      : load(failedRead.cursor, failedRead.replace, failedRead.position);
   };
   return {
     acceptNew: () => {
@@ -367,9 +406,17 @@ export function createBlueskyFeed(
       });
     },
     fetchNext: () => {
-      const cursor = state.pages.at(-1)?.cursor;
-      if (cursor && !state.error && !state.sourceStatus) {
-        return load(cursor, false);
+      const tail = state.pages.at(-1);
+      if (
+        (tail?.cursor || tail?.nextPosition) &&
+        !state.error &&
+        !state.sourceStatus
+      ) {
+        return load(
+          tail.nextPosition ? tail.nextPosition.cursor : tail.cursor,
+          false,
+          tail.nextPosition ?? undefined
+        );
       }
       return Promise.resolve();
     },
@@ -388,7 +435,7 @@ export function createBlueskyFeed(
     // a failed later page re-reads its cursor and keeps the loaded pages.
     retry: () => {
       if (failedRead) {
-        return load(failedRead.cursor, failedRead.replace);
+        return load(failedRead.cursor, failedRead.replace, failedRead.position);
       }
       return load(null, true);
     },

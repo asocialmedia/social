@@ -36,6 +36,7 @@ import { after } from "next/server";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { getWebLogger } from "@/lib/otel";
 import {
   externalNetworkPostRecommended,
   externalNetworkInterestScore,
@@ -63,7 +64,9 @@ import {
 import { concurrentPublicRead } from "@/lib/protocols/public-read";
 import {
   boundDiscoveryPage,
+  diversifyDiscoverySources,
   isRelatedFeedPost,
+  localDiscoveryTopics,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
@@ -91,6 +94,12 @@ import {
   recordServedIds,
 } from "@/lib/recommendations/served-set";
 import { socialExternalRecommendations } from "@/lib/recommendations/social-external";
+
+// A paired nil UUID resumes a revision-fenced Mastodon tail after Bluesky is exhausted.
+const federatedTail = "00000000-0000-0000-0000-000000000000";
+
+// This reserved UUID pairs with a viewer-scoped window, never an upstream request.
+const latestOverflow = "ffffffff-ffff-4fff-bfff-ffffffffffff";
 
 const publicHead =
   concurrentPublicRead<Awaited<ReturnType<typeof readBlueskyDiscovery>>>();
@@ -203,6 +212,10 @@ export function GET(request: Request) {
       mixed &&
       query.get("federated") === "1" &&
       level.data === 0;
+    const resumeTail = federated && parts?.[0] === federatedTail;
+    const resumeLatest = parts?.[0] === latestOverflow;
+    const clips = query.get("clips") === "1";
+    const skipPrimary = mastodonOnly || resumeTail || resumeLatest;
     if (mastodonOnly && !federated) {
       return Response.json({ items: [], cursor: null, partial: false });
     }
@@ -251,8 +264,9 @@ export function GET(request: Request) {
         content.data
       ) + (advisory ? ":advisory" : "");
     const authority = await readFeedAuthority();
-    let sourceStatus = mixed && !mastodonOnly ? authority.bluesky : undefined;
+    let sourceStatus = mixed && !skipPrimary ? authority.bluesky : undefined;
     const refresh = query.get("refresh") === "1";
+    const prefetch = query.get("prefetch") === "1" && !cursor;
     const active =
       !advisory &&
       !mastodonOnly &&
@@ -429,7 +443,7 @@ export function GET(request: Request) {
       !sourceStatus;
     const graphSignal = AbortSignal.any([
       request.signal,
-      AbortSignal.timeout(1100),
+      AbortSignal.timeout(content.data === "video" ? 180 : 500),
     ]);
     const viewer = session?.user.id;
     const historySurface = `bluesky:${exploring ? "explore" : "home"}:${content.data}:${network.selected.id}`;
@@ -512,14 +526,38 @@ export function GET(request: Request) {
           redis
         )
       : undefined;
+    // Preserve the original read time across every split so a withdrawal or
+    // expiry always invalidates the remainder, including on a repeated cursor.
+    let primaryReadAt = Date.now();
+    const readPrimary = async () => {
+      if (!resumeLatest) {
+        const primary = skipPrimary ? deferredPage() : await readForViewer();
+        if (cached && primary === cached.page) {
+          primaryReadAt = cached.at;
+        }
+        return primary;
+      }
+      if (!window || mastodonOnly || !continuation || mode.data !== "latest") {
+        throw new ProtocolGatewayError(410, "expired_cursor");
+      }
+      const saved = await cachedDiscoveryHead(
+        window.primaryKey(continuation, clips),
+        includeExplicit
+      );
+      if (!saved) {
+        throw new ProtocolGatewayError(410, "expired_cursor");
+      }
+      primaryReadAt = saved.at;
+      return saved.page;
+    };
     const [adjacent, page, excluded, social, followed, history, mastodon] =
       await Promise.all([
-        mastodonOnly ? [] : readAdjacent().catch(() => []),
-        mastodonOnly ? deferredPage() : readForViewer(),
+        skipPrimary ? [] : readAdjacent().catch(() => []),
+        readPrimary(),
         viewer
           ? readExternalFeedback(viewer)
           : Promise.resolve(new Set<string>()),
-        viewer && !mastodonOnly && !sourceStatus
+        viewer && !skipPrimary && !sourceStatus && mode.data !== "latest"
           ? timing.measure("graph", () =>
               abortable(
                 socialExternalRecommendations(
@@ -532,7 +570,7 @@ export function GET(request: Request) {
               ).catch(() => null)
             )
           : null,
-        viewer && !mastodonOnly && !sourceStatus
+        viewer && !skipPrimary && !sourceStatus && mode.data !== "latest"
           ? timing.measure("graph", () =>
               abortable(
                 followedExternalRecommendations(
@@ -567,19 +605,18 @@ export function GET(request: Request) {
         .map((post) => post.id)
     );
     // Public inventory has no viewer terms. Apply the same learned topic gate locally.
-    if (rankedViewer && !cursor && !exploring && neighbors.length) {
-      const terms = neighbors.slice(0, 15);
+    if (rankedViewer && !exploring && mastodon.length) {
+      const terms = localDiscoveryTopics(network, neighbors);
       for (const post of mastodon) {
-        if (
-          !recentlyServed.has(post.id) &&
-          isRelatedFeedPost(post, network, terms)
-        ) {
+        if (isRelatedFeedPost(post, network, terms)) {
           relatedIds.add(post.id);
         }
       }
     }
+    // With an advancing but empty primary page, Math.min returns Infinity.
+    // Wait for the next timestamp before merging. Terminal pages have no floor.
     const oldest =
-      mode.data === "latest" && page.cursor && page.items.length
+      mode.data === "latest" && page.cursor
         ? Math.min(...page.items.map((post) => Date.parse(post.createdAt)))
         : 0;
     const candidates = [
@@ -589,8 +626,7 @@ export function GET(request: Request) {
           ...page.items,
           ...mastodon.filter(
             (post) =>
-              (query.get("clips") === "1" || post.media[0]?.type !== "video") &&
-              !recentlyServed.has(post.id) &&
+              (clips || post.media[0]?.type !== "video") &&
               Date.parse(post.createdAt) >= oldest
           ),
           ...(social?.items ?? []),
@@ -616,6 +652,17 @@ export function GET(request: Request) {
       !viewer ||
       mode.data === "trending" ||
       (mode.data !== "latest" && coldStart);
+    // A local short clip can have genuine endorsement on a small server
+    // without reaching the cross-network Trending threshold.
+    const allowLocalClip =
+      content.data === "video" && mode.data !== "trending" && !exploring;
+    // A signed-in reader explicitly following a topic need not wait for a
+    // small instance to accumulate votes on a fresh, reviewed original.
+    const allowFocusedOriginal =
+      viewer &&
+      !exploring &&
+      mode.data === "personalized" &&
+      network.selected.interests.length > 0;
     const matching = filterExternalRecommendations(
       candidates.filter(
         (post) => !hidden.has(post.id) && !hidden.has(post.author.id)
@@ -623,7 +670,17 @@ export function GET(request: Request) {
       excluded
     ).filter(
       (post) =>
-        (!requireEngagement || isExternalTrendingPost(post)) &&
+        (!requireEngagement ||
+          isExternalTrendingPost(post) ||
+          (allowFocusedOriginal &&
+            post.source === "mastodon" &&
+            now - Date.parse(post.createdAt) <= 48 * 3_600_000 &&
+            (post.media.length > 0 || post.text.length >= 80)) ||
+          (allowLocalClip &&
+            post.source === "mastodon" &&
+            now - Date.parse(post.createdAt) <= 7 * 86_400_000 &&
+            ((post.upstreamCounts.likes ?? 0) > 0 ||
+              (post.upstreamCounts.reposts ?? 0) > 0))) &&
         (content.data !== "video" ||
           (post.media.some((media) => media.type === "video") &&
             blueskyLabelDecision(post, network.preferences.blueskyLabels)
@@ -720,23 +777,18 @@ export function GET(request: Request) {
                 request.signal
               )
           );
-    if (exploring) {
+    if (exploring && mode.data !== "latest") {
       items = diversifyExploreCandidates(
         items,
         (post) => externalNetworkInterestScore(post, exploreSeeds) > 0
       );
     }
-    // Keep every primary result and admit competitive supplements up to the remaining page capacity.
-    const primaryCount = items.filter(
-      (post) => post.source === "bluesky"
-    ).length;
-    const competitive = new Set(
-      items
-        .slice(0, primaryCount ? primaryCount * 2 : items.length)
-        .map((post) => post.id)
-    );
+    // The primary cursor consumes every primary row. Never discard a safe
+    // supplement merely because a small primary window was ranked ahead of it.
+    if (mode.data !== "latest" && federated) {
+      items = diversifyDiscoverySources(items, policy.demoted);
+    }
     if (mastodonOnly && relatedIds.size) {
-      // Share the mixed page's limit on neighboring results without truncating direct continuations.
       const neighborsOnPage = new Set(
         items.filter((post) => relatedIds.has(post.id)).slice(0, 4)
       );
@@ -744,19 +796,15 @@ export function GET(request: Request) {
         (post) => !relatedIds.has(post.id) || neighborsOnPage.has(post)
       );
     }
-    const pending = mastodonOnly ? items.slice(25) : [];
-    items = mastodonOnly
-      ? items.slice(0, 25)
+    const bounded = mastodonOnly
+      ? { items: items.slice(0, 25), deferred: items.slice(25) }
       : boundDiscoveryPage(
-          items.filter(
-            (post) =>
-              post.source !== "mastodon" ||
-              relatedIds.has(post.id) ||
-              competitive.has(post.id)
-          ),
+          items,
           page.items,
-          relatedIds
+          relatedIds,
+          federated && mode.data === "latest" && !sourceStatus
         );
+    ({ items } = bounded);
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
         (a, b) =>
@@ -766,19 +814,51 @@ export function GET(request: Request) {
     if (mode.data !== "latest") {
       items = spaceRepeatedPrompts(items, (post) => post.text);
     }
+    // A late safety decision must never move Latest forward in time.
+    // Newer rows can return on refresh. Ranked pages can retry them.
+    const oldestEmitted =
+      mode.data === "latest" && items.length
+        ? Math.min(...items.map((post) => Date.parse(post.createdAt)))
+        : null;
+    const canResume = (post: { createdAt: string }) =>
+      oldestEmitted === null || Date.parse(post.createdAt) <= oldestEmitted;
     let nextCursor = page.cursor;
-    if (window && pending.length) {
-      nextCursor = await window.save(crypto.randomUUID(), pending, items);
-    } else if (page.cursor && window && page.cursor !== cursor) {
-      const boundary =
-        mode.data === "latest" && items.length
-          ? Math.min(...items.map((post) => Date.parse(post.createdAt)))
-          : Number.POSITIVE_INFINITY;
+    const deferredPrimary = bounded.deferred.filter(
+      (post) => post.source === "bluesky"
+    );
+    if (window && deferredPrimary.length) {
+      const remaining = page.cursor
+        ? mastodon.filter(canResume)
+        : bounded.deferred.filter((post) => post.source === "mastodon");
+      nextCursor = await window.save(latestOverflow, remaining, items);
+      // Use the same schema, invalidation fences and lifetime as a discovery head.
+      // Save only upstream rows, before annotations and signed observation tokens.
+      await abortable(
+        saveDiscoveryHead(
+          window.primaryKey(nextCursor, clips),
+          { ...page, items: deferredPrimary },
+          primaryReadAt
+        ),
+        AbortSignal.timeout(200)
+      ).catch(() => {
+        throw new ProtocolGatewayError(503, "continuation_unavailable");
+      });
+    } else if (window && page.cursor && page.cursor !== cursor) {
       nextCursor = await window.save(
         page.cursor,
-        mastodon.filter((post) => Date.parse(post.createdAt) <= boundary),
+        mastodon.filter(canResume),
         items
       );
+    } else if (window && !page.cursor && !sourceStatus) {
+      const pending = bounded.deferred.filter(
+        (post) =>
+          post.source === "mastodon" &&
+          !relatedIds.has(post.id) &&
+          canResume(post)
+      );
+      if (pending.length) {
+        nextCursor = await window.save(federatedTail, pending, items);
+      }
     }
     stopRanking();
     // A prepared page may contain counters sampled at several different times.
@@ -883,8 +963,10 @@ export function GET(request: Request) {
         page.partial || Boolean(social?.partial) || Boolean(followed?.partial),
     });
     stopSerialization();
-    for (const [stage, count] of Object.entries({
+    const counts = {
       mastodon_candidates: mastodon.length,
+      mastodon_clips: mastodon.filter((post) => post.media[0]?.type === "video")
+        .length,
       mastodon_matched: matching.filter((post) => post.source === "mastodon")
         .length,
       mastodon_eligible: filtered.filter((post) => post.source === "mastodon")
@@ -892,6 +974,7 @@ export function GET(request: Request) {
       mastodon_delivered: items.filter((post) => post.source === "mastodon")
         .length,
       primary: page.items.length,
+      primary_deferred: deferredPrimary.length,
       adjacent: adjacent.length,
       unique: candidates.length,
       visible: candidates.filter(
@@ -905,11 +988,25 @@ export function GET(request: Request) {
         ? filtered.filter((post) => trendGrowth.has(post.id)).length
         : 0,
       delivered: items.length,
+      ...(prefetch ? { prefetched: items.length } : {}),
       authors: new Set(items.map((post) => post.author.id)).size,
       related: items.filter((post) => relatedIds.has(post.id)).length,
-    })) {
+    };
+    if (federated && !cursor && !prefetch) {
+      getWebLogger()?.info(
+        {
+          event: "feed.discovery.coverage",
+          mode: mode.data,
+          content: content.data,
+          ...counts,
+        },
+        "Feed candidate counts"
+      );
+    }
+    for (const [stage, count] of Object.entries(counts)) {
       funnel.add(count, {
         stage,
+        content: content.data,
         mode: mode.data,
         page: cursor ? "continuation" : "head",
       });
@@ -932,8 +1029,8 @@ export function GET(request: Request) {
     })) {
       reportFeedServing({ ...report, mode: mode.data });
     }
-    // Badge probes can fetch posts that the viewer never opens.
-    if (rankedViewer && !refresh && !sourceStatus) {
+    // Probes and speculative navigation reads are not impressions.
+    if (rankedViewer && !refresh && !prefetch && !sourceStatus) {
       after(() =>
         recordServedIds(
           rankedViewer,

@@ -22,6 +22,7 @@ export const ATTACHMENT_DRAFTS_VERSION = 2;
 export interface StoredAttachment {
   altText?: string;
   audioOverlayId?: string;
+  expectedViewerId?: string;
   family: MediaFamily;
   gust?: boolean;
   mediaId: string;

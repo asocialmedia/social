@@ -1,12 +1,12 @@
 "use client";
 
 import type { CommunityData } from "@asm/db";
+import { useCommunityImage } from "@asm/ui/hooks/use-community-image";
 import { Badge } from "@asm/ui/shadui/badge";
 import { formatDate } from "date-fns";
 import { ArrowUpRight, Flame, LayoutGrid, Users } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { AsmMark } from "@/components/protocols/source-options";
@@ -45,7 +45,7 @@ export function CommunityCardFrame({
   prefetch?: boolean;
   slug: string;
 }) {
-  const [bannerFailed, setBannerFailed] = useState(false);
+  const banner = useCommunityImage(bannerUrl);
 
   return (
     <Link
@@ -66,12 +66,12 @@ export function CommunityCardFrame({
           scaled down a notch (banner, mark and padding all step up at `sm`) so a
           single-column card does not dominate the phone viewport. */}
       <div className="relative h-28 w-full shrink-0 overflow-hidden sm:h-36">
-        {bannerUrl && !bannerFailed ? (
+        {bannerUrl && !banner.failed ? (
           <Image
             alt=""
             className="object-cover"
             fill
-            onError={() => setBannerFailed(true)}
+            onError={banner.handleError}
             sizes="(max-width: 640px) 100vw, 420px"
             src={bannerUrl}
             unoptimized

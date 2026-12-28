@@ -2,6 +2,8 @@
 
 import { clientLog } from "@asm/config/debug";
 import type { CommentData, PostData } from "@asm/db";
+import { firstEddieChange } from "@asm/ui/lib/eddie-outbox";
+import { eddieSessionSignal } from "@asm/ui/lib/eddie-session";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import { MessageCirclePlus, MessageCircleX } from "lucide-react";
@@ -10,9 +12,11 @@ import { createElement } from "react";
 import { useToast } from "@/lib/gooey-toast";
 import { applyCommentCountDeltaToCaches } from "@/lib/posts/cache-sync";
 
+import { eddieReceipts } from "../thread/use-comments-realtime";
 import { deleteComment, submitComment } from "./actions";
 
 interface SubmitCommentInput {
+  expectedViewerId: string;
   content: string;
   mediaIds?: string[];
   parentId?: string;
@@ -37,18 +41,32 @@ export function useSubmitCommentMutation(
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: async (input: SubmitCommentInput) => {
-      const { content, mediaIds, parentId, post } = input;
-      return await submitComment({ content, mediaIds, parentId, post });
-    },
-    onError(error) {
+    retry: false,
+    networkMode: "always",
+    mutationFn: async (input: SubmitCommentInput) =>
+      await eddieReceipts.publish(
+        {
+          mediaId: input.mediaIds?.[0],
+          postId,
+          viewerId: input.expectedViewerId,
+          parentId: input.parentId,
+        },
+        (submissionId) => submitComment({ ...input, submissionId })
+      ),
+    onError(error, input) {
+      if (eddieSessionSignal(input.expectedViewerId).aborted) {
+        return;
+      }
       clientLog.error(error);
       toast({
         description: "Couldn't post your eddie, give it another try?",
         variant: "destructive",
       });
     },
-    onSuccess: (newComment) => {
+    onSuccess: (newComment, input) => {
+      if (eddieSessionSignal(input.expectedViewerId).aborted) {
+        return;
+      }
       applyCreated(newComment);
 
       // Reconcile any in-flight server pages with the new comment and drop
@@ -56,7 +74,9 @@ export function useSubmitCommentMutation(
       const queryKey: QueryKey = ["comments", postId];
       queryClient.invalidateQueries({ queryKey });
 
-      bumpCommentCount(queryClient, postId, 1);
+      if (firstEddieChange(newComment.id, 1)) {
+        bumpCommentCount(queryClient, postId, 1);
+      }
 
       toast({
         description: "Your eddie is live, nice one!",
@@ -90,7 +110,9 @@ export function useDeleteCommentMutation(
     },
     onSuccess: (deletedComment) => {
       applyDeleted(deletedComment);
-      bumpCommentCount(queryClient, deletedComment.postId, -1);
+      if (firstEddieChange(deletedComment.id, -1)) {
+        bumpCommentCount(queryClient, deletedComment.postId, -1);
+      }
 
       toast({
         description: "Your eddie is gone",

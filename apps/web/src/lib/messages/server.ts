@@ -53,6 +53,7 @@ function loadConversationRow(conversationId: string) {
           "leftAt",
           "role",
           "lastReadAt",
+          "lastDeliveredAt",
           "mutedAt",
           "themeKey",
           "wallpaperDim",
@@ -97,6 +98,9 @@ function mapConversationRow(row: ConversationRow) {
       }
       return {
         ...member,
+        lastDeliveredAt: member.lastDeliveredAt
+          ? fromPrismaDateTime(member.lastDeliveredAt)
+          : null,
         lastReadAt: member.lastReadAt
           ? fromPrismaDateTime(member.lastReadAt)
           : null,

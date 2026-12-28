@@ -12,6 +12,7 @@ import { context, metrics, propagation } from "@opentelemetry/api";
 
 import type { ProtocolLogger } from "../runtime/observability";
 import { fetchMastodon } from "./mastodon-read";
+import { mastodonSubjectPages, subjectDepthHeader } from "./mastodon-subjects";
 import type { ReadWorkerNode } from "./read-worker-config";
 import {
   createGeneratorBackoff,
@@ -26,6 +27,12 @@ type PublicFetch = (url: string, init: RequestInit) => Promise<Response>;
 function readResourceKey(target: URL, operation: string, search: boolean) {
   if (search) {
     return `${operation}:${target.searchParams}`;
+  }
+  // A single slow tag should not block every topic on the same seed. Only
+  // the fixed public schedule gets separate keys. Origin throttles still win.
+  const subject = mastodonSubjectPages(target);
+  if (subject) {
+    return subject.legacy;
   }
   const feed = target.searchParams.get("feed");
   if (target.pathname === "/xrpc/app.bsky.feed.getFeed" && feed) {
@@ -270,7 +277,14 @@ export function createReadWorkerPool(options: {
         const headers = publicReadHeaders(mastodon ? undefined : init.headers);
         let url = raw;
         if (node.url) {
-          url = `${node.url}/v1/worker/read?${new URLSearchParams({ url: raw })}`;
+          // Older readers recognize the 20-row target and ignore the hint.
+          // Upgraded readers reconstruct the approved 40-row target locally.
+          const subject = mastodonSubjectPages(target);
+          if (subject?.full === raw) {
+            url = subject.legacy;
+            headers.set(subjectDepthHeader, "40");
+          }
+          url = `${node.url}/v1/worker/read?${new URLSearchParams({ url })}`;
           headers.set("authorization", `Bearer ${node.token}`);
           headers.set("x-asm-worker-envelope", "1");
           if (mastodon) {

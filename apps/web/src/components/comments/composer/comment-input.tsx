@@ -20,26 +20,18 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import LinkEmbedComposer from "@/components/posts/editor/link-embed-composer";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
-import { useToast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
-import { watchPublished } from "@/lib/media/watch-published";
 import { cn } from "@/lib/utils";
 
-import { useSubmitCommentMutation } from "../data/mutations";
-import {
-  clearCommentDraft,
-  getCommentDraft,
-  saveCommentDraft,
-} from "./comment-draft-store";
 import KlipyGifPicker from "./klipy-gif-picker";
 import type { KlipyGif } from "./klipy-gif-picker";
-import { useCommentAttachments } from "./use-comment-attachments";
+import { useCommentSender } from "./use-comment-sender";
 
 const InlineRichEditor = dynamic(
   async () => {
@@ -103,31 +95,28 @@ export default function CommentInput({
 }: CommentInputProps) {
   const { user } = useSession();
   const { goToLogin } = useRequireAuth();
-  const [input, setInput] = useState(() => {
-    const draft = getCommentDraft(post.id, parentId);
-    if (draft && (draft.parentId ?? undefined) === (parentId ?? undefined)) {
-      return draft.content;
-    }
-    return "";
-  });
   const [dismissedEmbedUrls, setDismissedEmbedUrls] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<Editor | null>(null);
 
-  const { toast } = useToast();
-
-  const mutation = useSubmitCommentMutation(post.id, applyCreated);
-  const pending = controller?.pending ?? mutation.isPending;
-  const maxChars = controller?.maxLength ?? MAX_COMMENT_CHARS;
-
+  const sender = useCommentSender({
+    postId: post.id,
+    viewerId: user?.id ?? "",
+    applyCreated,
+    replyingTo,
+    parentId,
+  });
   const {
     attachments,
     isUploading,
-    mediaIds,
-    removeAttachment,
-    reset,
+    startGif,
     startUpload,
-  } = useCommentAttachments();
+    removeAttachment,
+    input,
+    setInput,
+  } = sender;
+  const pending = controller?.pending ?? sender.pending;
+  const maxChars = controller?.maxLength ?? MAX_COMMENT_CHARS;
 
   const { data: userData } = useQuery({
     enabled: Boolean(user),
@@ -143,19 +132,9 @@ export default function CommentInput({
     wordCount >= MAX_COMMENT_WORDS * 0.8 || input.length >= maxChars * 0.8;
 
   const canSubmit =
-    (input.trim().length > 0 ||
-      attachments.length > 0 ||
-      mediaIds.length > 0) &&
-    !isLengthExceeded;
-
-  // Persist draft to storage whenever input changes
-  useEffect(() => {
-    saveCommentDraft(post.id, {
-      content: input,
-      parentId,
-      replyingTo,
-    });
-  }, [input, parentId, post.id, replyingTo]);
+    (input.trim().length > 0 || attachments.length > 0) &&
+    !isLengthExceeded &&
+    !pending;
 
   async function onSubmit(e?: React.FormEvent) {
     e?.preventDefault();
@@ -165,14 +144,13 @@ export default function CommentInput({
       return;
     }
 
-    if (!canSubmit || pending || isUploading) {
+    if (!canSubmit || pending) {
       return;
     }
 
     if (controller) {
       if (await controller.submit(input.trim())) {
-        clearCommentDraft(post.id, parentId);
-        setInput("");
+        sender.clear();
         editorRef.current?.commands.clearContent();
         onSubmitted?.();
       }
@@ -181,27 +159,10 @@ export default function CommentInput({
     if (!("content" in post)) {
       return;
     }
-    mutation.mutate(
-      {
-        content: input.trim(),
-        mediaIds,
-        parentId,
-        post,
-      },
-      {
-        onSuccess: () => {
-          for (const id of mediaIds) {
-            void watchPublished(id);
-          }
-          clearCommentDraft(post.id, parentId);
-          setInput("");
-          setDismissedEmbedUrls([]);
-          editorRef.current?.commands.clearContent();
-          reset();
-          onSubmitted?.();
-        },
-      }
-    );
+    if (await sender.send(post)) {
+      setDismissedEmbedUrls([]);
+      onSubmitted?.();
+    }
   }
 
   const handleFilesSelected = useCallback(
@@ -223,30 +184,24 @@ export default function CommentInput({
 
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
 
-  const handleGifSelect = useCallback(
-    async (gif: KlipyGif) => {
-      setGifPickerOpen(false);
-      try {
-        const blob = await fetch(gif.url).then((r) => {
-          if (!r.ok) {
-            throw new Error("Failed to fetch GIF");
-          }
-          return r.blob();
-        });
-        const file = new File([blob], `${gif.slug || "gif"}.gif`, {
-          type: "image/gif",
-        });
-        await startUpload([file]);
-      } catch {
-        toast({
-          description: "Couldn't add that GIF, try another?",
-          title: "GIF Failed",
-          variant: "destructive",
-        });
-      }
-    },
-    [startUpload, toast]
-  );
+  const handleGifSelect = (gif: KlipyGif) => {
+    setGifPickerOpen(false);
+
+    startGif(gif);
+  };
+
+  if (sender.pending) {
+    return (
+      <output
+        className={cn(
+          "text-muted-foreground py-2 text-sm",
+          hideOnMobile && "hidden lg:block"
+        )}
+      >
+        Sending Eddie…
+      </output>
+    );
+  }
 
   if (!user) {
     // Guests read eddies but can't post: show a login CTA instead of the composer.
@@ -313,6 +268,7 @@ export default function CommentInput({
               autoFocus={autoFocus}
               editorClassName="max-h-40 min-h-6 w-full overflow-y-auto py-2 text-sm leading-relaxed"
               editorRef={editorRef}
+              key={sender.scope}
               initialContent={input}
               onChange={setInput}
               onSubmit={onSubmit}
@@ -394,9 +350,9 @@ export default function CommentInput({
                     className={cn(
                       "flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-linear-to-b from-[#ff9500] to-[#e65500] px-4 text-sm font-semibold text-white transition-all duration-200 hover:brightness-110 active:translate-y-px",
                       SEND_BTN_SHADOW,
-                      (!canSubmit || pending || isUploading) && "opacity-50"
+                      (!canSubmit || pending) && "opacity-50"
                     )}
-                    disabled={!canSubmit || pending || isUploading}
+                    disabled={!canSubmit || pending}
                     type="submit"
                   >
                     {pending ? (
@@ -419,7 +375,7 @@ export default function CommentInput({
                     <div
                       className={cn(
                         "group relative overflow-hidden rounded-xl border border-black/10 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.3),0_1px_3px_rgba(0,0,0,0.1)] dark:border-white/15 dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1),0_2px_6px_rgba(0,0,0,0.3)]",
-                        attachment.file?.type === "image/gif"
+                        attachment.gif || attachment.file?.type === "image/gif"
                           ? "flex h-36 w-auto max-w-xs items-center justify-center sm:h-44 sm:max-w-sm"
                           : "h-24 w-24"
                       )}
@@ -429,14 +385,24 @@ export default function CommentInput({
                         alt="Attachment preview"
                         className={cn(
                           "h-full w-full",
-                          attachment.file?.type === "image/gif"
+                          attachment.gif ||
+                            attachment.file?.type === "image/gif"
                             ? "object-contain"
                             : "object-cover"
                         )}
                         fill
+                        unoptimized
                         src={attachment.objectUrl}
                       />
                       <div className="pointer-events-none absolute inset-0 rounded-xl shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1px_2px_rgba(255,255,255,0.3)] dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1),inset_0_1px_2px_rgba(255,255,255,0.06)]" />
+                      {!attachment.isUploading && !attachment.mediaId ? (
+                        <span
+                          className="absolute inset-x-0 bottom-0 bg-black/70 p-1 text-center text-xs text-white"
+                          role="alert"
+                        >
+                          Send to retry
+                        </span>
+                      ) : null}
                       {attachment.isUploading ? (
                         <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-xs">
                           <Loader2 className="size-5 animate-spin text-white" />
@@ -476,9 +442,9 @@ export default function CommentInput({
                     className={cn(
                       "flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-linear-to-b from-[#ff9500] to-[#e65500] px-4 text-sm font-semibold text-white transition-all duration-200 hover:brightness-110 active:translate-y-px",
                       SEND_BTN_SHADOW,
-                      (!canSubmit || pending || isUploading) && "opacity-50"
+                      (!canSubmit || pending) && "opacity-50"
                     )}
-                    disabled={!canSubmit || pending || isUploading}
+                    disabled={!canSubmit || pending}
                     type="submit"
                   >
                     {pending ? (

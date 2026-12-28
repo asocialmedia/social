@@ -1,3 +1,4 @@
+import { getCommentDataQuery, mapCommentData, prisma } from "@asm/db";
 import { z } from "zod";
 
 import { explicitContentEnabled } from "./explicit-content-enabled";
@@ -12,20 +13,60 @@ const contentSchema = z.looseObject({
   semanticTags: z.array(z.string()).nullable().optional(),
 });
 
+const commentNotification = z.object({
+  id: z.string().min(1),
+  submissionId: z.unknown().optional(),
+});
+const receipt = z.uuidv4();
+
+interface CommentEvent {
+  kind: "comment.created" | "comment.deleted";
+  postId: string;
+}
+
+async function commentForSubscriber(
+  payload: unknown,
+  viewerId: string,
+  event: CommentEvent
+) {
+  // A publisher's projection carries its own votes, relationships and media.
+  // Only use its ID to retrieve the current row through the list's visibility query.
+  const notification = commentNotification.safeParse(payload);
+  if (!notification.success || !viewerId) {
+    return null;
+  }
+  const row = await getCommentDataQuery(prisma.orm, viewerId)
+    .where({ id: notification.data.id, postId: event.postId })
+    .first();
+  if (!row || row.deleted !== (event.kind === "comment.deleted")) {
+    return null;
+  }
+  const [comment] = await commentsForReader(
+    [mapCommentData(row)],
+    await explicitContentEnabled(viewerId)
+  );
+  if (event.kind === "comment.created" && comment.userId === viewerId) {
+    const submissionId = receipt.safeParse(notification.data.submissionId);
+    if (submissionId.success) {
+      return { ...comment, submissionId: submissionId.data };
+    }
+  }
+  return comment;
+}
+
 export async function threadStreamContent(
   payload: unknown,
   viewerId: string,
-  comment: boolean
+  comment: CommentEvent | false
 ) {
+  if (comment) {
+    return commentForSubscriber(payload, viewerId, comment);
+  }
   const parsed = contentSchema.safeParse(payload);
   if (!parsed.success) {
     return null;
   }
   const includeExplicit = await explicitContentEnabled(viewerId);
-  if (comment) {
-    const comments = await commentsForReader([parsed.data], includeExplicit);
-    return comments[0];
-  }
   const parentPost = contentSchema
     .nullable()
     .optional()

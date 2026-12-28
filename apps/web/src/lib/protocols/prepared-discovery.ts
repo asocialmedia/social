@@ -42,8 +42,10 @@ const meter = metrics.getMeter("asm-web");
 const lookups = meter.createCounter("asm.feed.prepared.lookups");
 const age = meter.createHistogram("asm.feed.prepared.age", { unit: "ms" });
 const ids = z.array(z.string().min(1).max(2300));
-const legacyReferenceLimit =
-  legacyMastodonOriginLimit * mastodonDiscoveryInstances.length;
+// Preserve the wire limits of the two previous three-origin deployments.
+const legacyReferenceLimit = legacyMastodonOriginLimit * 3;
+const previousReferenceLimit = 40 * 3;
+const referenceLimit = mastodonOriginLimit * mastodonDiscoveryInstances.length;
 const preparedReferences = z.array(
   z.object({
     source: z.literal("mastodon"),
@@ -56,10 +58,10 @@ const snapshot = z.object({
   primary: ids.max(20),
   federated: preparedReferences.max(legacyReferenceLimit).default([]),
   additionalFederated: preparedReferences
-    .max(
-      (mastodonOriginLimit - legacyMastodonOriginLimit) *
-        mastodonDiscoveryInstances.length
-    )
+    .max(previousReferenceLimit - legacyReferenceLimit)
+    .default([]),
+  extendedFederated: preparedReferences
+    .max(Math.max(0, referenceLimit - previousReferenceLimit))
     .default([]),
   related: ids.max(236),
   cursor: z.uuid().nullable(),
@@ -207,7 +209,11 @@ async function load(
   }
   return {
     at: saved.at,
-    federated: [...saved.federated, ...saved.additionalFederated],
+    federated: [
+      ...saved.federated,
+      ...saved.additionalFederated,
+      ...saved.extendedFederated,
+    ],
     page: { items, cursor: saved.cursor, partial: saved.partial },
     related: posts.filter((post) => !primary.has(post.id)),
     relatedPartial:
@@ -291,7 +297,9 @@ export async function prepareDiscovery(options: RefreshOptions) {
     ),
     load(options, context, 236).catch(() => null),
     options.bluesky.federated
-      ? mastodonSource.discover(undefined, { signal: AbortSignal.timeout(100) })
+      ? mastodonSource
+          .discover(undefined, { signal: AbortSignal.timeout(250) })
+          .catch(() => null)
       : null,
   ]);
   const federated = supplement?.items ?? [];
@@ -387,7 +395,11 @@ export async function prepareDiscovery(options: RefreshOptions) {
       .map((post) => post.id),
     // Older web readers ignore the extra field and can still hydrate the primary page.
     federated: references.slice(0, legacyReferenceLimit),
-    additionalFederated: references.slice(legacyReferenceLimit),
+    additionalFederated: references.slice(
+      legacyReferenceLimit,
+      previousReferenceLimit
+    ),
+    extendedFederated: references.slice(previousReferenceLimit),
     cursor: page.cursor,
     partial: page.partial,
     relatedPartial: extra.some((batch) => !batch || batch.partial),

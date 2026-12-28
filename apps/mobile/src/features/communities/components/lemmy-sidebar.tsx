@@ -2,6 +2,7 @@ import type { LemmyCommunity } from "@asm/protocols/contracts";
 import { splitLemmySidebar } from "@asm/protocols/contracts";
 import { PanelRight, X } from "lucide-react-native";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import {
   Pressable,
   ScrollView,
@@ -116,21 +117,43 @@ export function LemmySidebarButton({
 }: {
   community: LemmyCommunity;
 }) {
-  const { theme } = useAppTheme();
   const wide = useLemmySidebar();
-  const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
   if (wide) {
     return null;
   }
+  return (
+    <CommunitySidebarButton title={community.title} label="About and rules">
+      {() => <LemmySidebarCards community={community} />}
+    </CommunitySidebarButton>
+  );
+}
+
+export function CommunitySidebarButton({
+  title,
+  label,
+  onOpenChange,
+  children,
+}: {
+  title: string;
+  label: string;
+  onOpenChange?: (open: boolean) => void;
+  children: (close: () => void) => ReactNode;
+}) {
+  const { theme } = useAppTheme();
+  const [open, setOpen] = useState(false);
+  const changeOpen = (value: boolean) => {
+    setOpen(value);
+    onOpenChange?.(value);
+  };
+  const close = () => changeOpen(false);
   return (
     <>
       <IconButton3D
         icon={PanelRight}
         size={36}
         iconSize={18}
-        accessibilityLabel="About and rules"
-        onPress={() => setOpen(true)}
+        accessibilityLabel={label}
+        onPress={() => changeOpen(true)}
       />
       {open ? (
         <MotionModal
@@ -163,7 +186,7 @@ export function LemmySidebarButton({
                   numberOfLines={1}
                   style={{ color: theme.inputText }}
                 >
-                  {community.title}
+                  {title}
                 </Text>
                 <IconButton3D
                   icon={X}
@@ -173,9 +196,7 @@ export function LemmySidebarButton({
                   onPress={close}
                 />
               </View>
-              <ScrollView>
-                <LemmySidebarCards community={community} />
-              </ScrollView>
+              <ScrollView>{children(close)}</ScrollView>
             </SafeAreaView>
           </View>
         </MotionModal>

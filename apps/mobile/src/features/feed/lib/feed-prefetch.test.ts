@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { feedAvatar } from "./feed-avatar";
 import {
+  createFeedPrefetchQueue,
   feedPrefetchStart,
   feedPrefetchUrls,
   newPrefetchUrls,
@@ -72,7 +73,7 @@ describe("feed image prefetch", () => {
 
 test("prefetch windows move with the visible tail, including deep scrolls", () => {
   expect([-1, 0, 5, 6, 11, 120].map(feedPrefetchStart)).toEqual([
-    0, 0, 0, 6, 6, 120,
+    0, 1, 6, 7, 12, 121,
   ]);
 });
 
@@ -131,4 +132,52 @@ test("prefetch and display use the same avatar thumbnail and responsive image", 
   expect(
     feedAvatar({ id: "asm", avatarUrl: "/avatars/a.png" }, API).thumbnail
   ).toBe(`${API}/avatars/a.png`);
+});
+
+test("a dense window starts after the last visible grid and includes guarded RSS thumbnails", () => {
+  const grids = Array.from({ length: 8 }, (_, row) =>
+    post(
+      String(row),
+      Array.from({ length: 4 }, (_cell, column) => ({
+        id: `${row}-${column}`,
+        type: "IMAGE" as const,
+      }))
+    )
+  );
+  const key = "f".repeat(64);
+  const urls = feedPrefetchUrls(
+    [{ worldKey: key }, ...grids.slice(feedPrefetchStart(5))],
+    API
+  );
+  expect(urls[0]).toBe(`${API}/api/world/image?key=${key}`);
+  expect(urls[1]).toContain("/media/6-0/");
+  expect(urls).toHaveLength(9);
+});
+
+test("flings replace pending work, deduplicate overlaps and only retry failed URLs", async () => {
+  const calls: string[] = [];
+  const pending = new Map<string, (ok: boolean) => void>();
+  const prefetch = createFeedPrefetchQueue((url) => {
+    calls.push(url);
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    pending.set(url, resolve);
+    return promise;
+  });
+  prefetch(["a", "b", "c", "d", "obsolete"]);
+  expect(calls).toEqual(["a", "b", "c", "d"]);
+  prefetch(["b", "c", "next", "last"]);
+  pending.get("a")?.(true);
+  pending.get("b")?.(false);
+  await Bun.sleep(0);
+  expect(calls).toEqual(["a", "b", "c", "d", "next", "last"]);
+  pending.get("c")?.(true);
+  pending.get("d")?.(true);
+  await Bun.sleep(0);
+  prefetch(["b", "c", "next", "last"]);
+  expect(calls.slice(6)).toEqual(["b"]);
+  prefetch(["u", "v", "w", "x"]);
+  prefetch([]);
+  pending.get("next")?.(true);
+  await Bun.sleep(0);
+  expect(calls.at(-1)).toBe("u");
 });

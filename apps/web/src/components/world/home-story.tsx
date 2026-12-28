@@ -4,14 +4,16 @@ import type { ExternalComment } from "@asm/protocols/discovery";
 import {
   outlets,
   homeStorySort,
+  worldHomeParams,
+  needsHomeStories,
   readWorldPage,
+  WorldOrderChangedError,
   uniqueArticles,
   worldRevision,
   worldImageUrl,
 } from "@asm/ui/lib/world-stories";
 import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import { DropdownMenuItem } from "@asm/ui/shadui/dropdown-menu";
-import { Separator } from "@asm/ui/shadui/separator";
 import {
   useInfiniteQuery,
   useMutation,
@@ -20,7 +22,6 @@ import {
 import { Info, Globe, ExternalLink, Copy, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, useEffect } from "react";
-import { useInView } from "react-intersection-observer";
 
 import { useSession } from "@/app/(main)/session-provider";
 import PostCard from "@/components/home/feedview/post-card";
@@ -30,10 +31,12 @@ import { embedImageProxyUrl } from "@/components/posts/embeds/embed-utils";
 import { DiscussionView } from "@/components/protocols/external-discussion";
 import { toast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
+import { observeFeedRow } from "@/lib/media/feed-lookahead";
 import { worldPostView } from "@/lib/posts/presentation";
 import { useComposerStore } from "@/store/composer-store";
 
 import { useSaveStory, useWorldBookmarkKeys } from "./bookmarks";
+import { useOutletPrefs } from "./outlet-prefs";
 import { useWorldUpdates } from "./use-world-updates";
 import { logos } from "./world-card";
 
@@ -43,15 +46,18 @@ export function useHomeStories(
   scope: string,
   profile: string,
   count: number,
-  variant = "personalized"
+  variant = "personalized",
+  bluesky = 0
 ) {
   const sort = homeStorySort(variant);
-  const queryKey = ["world-home", viewer, scope, profile, sort];
+  const prefs = useOutletPrefs();
+  const params = worldHomeParams(profile, sort, prefs);
+  const queryKey = ["world-home", viewer, scope, profile, sort, prefs];
   const updates = useWorldUpdates(
     enabled,
     viewer,
     queryKey,
-    `home=1&sort=${sort}&profile=${encodeURIComponent(profile)}`
+    new URLSearchParams(params).toString()
   );
   const query = useInfiniteQuery({
     queryKey,
@@ -65,9 +71,7 @@ export function useHomeStories(
             retry: 0,
             throwHttpErrors: false,
             searchParams: {
-              home: 1,
-              sort,
-              profile,
+              ...params,
               ...(cursor ? { cursor } : {}),
             },
           }),
@@ -97,13 +101,14 @@ export function useHomeStories(
       hasNextPage &&
       !isFetching &&
       !isError &&
-      count >= stories.length * 6 - 6
+      needsHomeStories(count, stories.length, bluesky)
     ) {
       void fetchNextPage();
     }
   }, [
     enabled,
     count,
+    bluesky,
     stories.length,
     hasNextPage,
     isFetching,
@@ -114,7 +119,10 @@ export function useHomeStories(
     stories,
     ...updates,
     hasMore: enabled && hasNextPage,
-    more: fetchNextPage,
+    more:
+      query.error instanceof WorldOrderChangedError
+        ? query.refetch
+        : fetchNextPage,
     loadingMore: isFetching,
     failed: isError,
   };
@@ -212,9 +220,8 @@ export function HomeStory({ story }: { story: WorldEntry }) {
       : (keys.data?.includes(key) ?? Boolean(story.saved)),
   };
   const bookmark = useSaveStory(story, saved.isBookmarkedByUser);
-  const { ref, inView } = useInView({ rootMargin: "400px", triggerOnce: true });
-  const image = inView ? worldImageUrl(key) : undefined;
-  const thumbnail = image ? embedImageProxyUrl(image) : undefined;
+  const image = worldImageUrl(key);
+  const thumbnail = embedImageProxyUrl(image);
   if (state.vote === -1) {
     return (
       <div className="text-muted-foreground flex justify-between border-b p-4 text-sm">
@@ -235,7 +242,10 @@ export function HomeStory({ story }: { story: WorldEntry }) {
     `/world/${logos[source]}`
   );
   return (
-    <div ref={ref}>
+    <div
+      className="border-border/60 border-b [contain-intrinsic-block-size:auto_400px] [content-visibility:auto]"
+      ref={observeFeedRow}
+    >
       <PostCard
         isJoined
         post={{
@@ -336,7 +346,6 @@ export function HomeStory({ story }: { story: WorldEntry }) {
           },
         }}
       />
-      <Separator className="bg-border/60" />
     </div>
   );
 }

@@ -1,77 +1,89 @@
 "use client";
 
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
+import { viewCountKey } from "@/lib/posts/cache-sync";
 import { useIncrementViewMutation } from "@/posts/view/mutations";
 
 interface ViewTrackerProps {
   postId: string;
+  viewerId: string;
 }
 
-// The marker element must stay geometrically visible to IntersectionObserver:
-// a visually-hidden-but-unclipped 1x1px marker is detected the moment it
-// enters the viewport, whereas `sr-only` clips the element (clip-path) down
-// to zero area, so the observer can never report it as intersecting.
-const MARKER_CLASS = "pointer-events-none block h-px w-px opacity-0";
+export function usePostViewCount(postId: string | null, fallback: number) {
+  const { data } = useQuery<number>({
+    queryFn: skipToken,
+    queryKey: viewCountKey(postId),
+  });
+  return Math.max(fallback, data ?? 0);
+}
 
-// Single shared observer instance for all view tracking across the application
+// Observe the article itself. On restored scroll positions the top marker
+// can be offscreen while the reader is looking at most of a tall post.
+const markerClass = "pointer-events-none block h-px w-px opacity-0";
 let sharedObserver: IntersectionObserver | null = null;
-const observerHandlers = new Map<Element, (target: Element) => void>();
+const handlers = new Map<Element, () => void>();
 
-function getSharedObserver(): IntersectionObserver | null {
-  if (!sharedObserver && typeof window !== "undefined") {
-    sharedObserver = new IntersectionObserver(
+function recheckVisibility() {
+  if (!document.hidden) {
+    for (const target of handlers.keys()) {
+      sharedObserver?.unobserve(target);
+      sharedObserver?.observe(target);
+    }
+  }
+}
+
+function detach(target: Element) {
+  handlers.delete(target);
+  sharedObserver?.unobserve(target);
+  if (!handlers.size) {
+    document.removeEventListener("visibilitychange", recheckVisibility);
+  }
+}
+
+export default function ViewTracker({ postId, viewerId }: ViewTrackerProps) {
+  const { mutate } = useIncrementViewMutation(viewerId);
+  const markerRef = useRef<HTMLSpanElement>(null);
+  const lastObserved = useRef<string | null>(null);
+  useEffect(() => {
+    const marker = markerRef.current;
+    const key = JSON.stringify([viewerId, postId]);
+    if (
+      !marker ||
+      !viewerId ||
+      lastObserved.current === key ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const target = marker.closest("article[data-post-id]") ?? marker;
+    sharedObserver ??= new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const handler = observerHandlers.get(entry.target);
-            if (handler) {
-              observerHandlers.delete(entry.target);
-              sharedObserver?.unobserve(entry.target);
-              handler(entry.target);
-            }
+          if (
+            entry.isIntersecting &&
+            entry.intersectionRatio > 0 &&
+            !document.hidden
+          ) {
+            const handler = handlers.get(entry.target);
+            detach(entry.target);
+            handler?.();
           }
         }
       },
-      {
-        rootMargin: "0px",
-        threshold: 0.5,
-      }
+      { threshold: [0, 0.01] }
     );
-  }
-  return sharedObserver;
-}
-
-export default function ViewTracker({ postId }: ViewTrackerProps) {
-  const incrementViewMutation = useIncrementViewMutation();
-  const markerRef = useRef<HTMLSpanElement>(null);
-  const hasIncrementedRef = useRef(false);
-
-  useEffect(() => {
-    const el = markerRef.current;
-    if (!el || hasIncrementedRef.current) {
-      return;
+    if (!handlers.size) {
+      document.addEventListener("visibilitychange", recheckVisibility);
     }
-
-    const observer = getSharedObserver();
-    if (!observer) {
-      return;
-    }
-
-    observerHandlers.set(el, () => {
-      if (!hasIncrementedRef.current) {
-        hasIncrementedRef.current = true;
-        incrementViewMutation.mutate(postId);
-      }
+    handlers.set(target, () => {
+      lastObserved.current = key;
+      mutate(postId);
     });
+    sharedObserver.observe(target);
+    return () => detach(target);
+  }, [mutate, postId, viewerId]);
 
-    observer.observe(el);
-
-    return () => {
-      observerHandlers.delete(el);
-      observer.unobserve(el);
-    };
-  }, [postId, incrementViewMutation]);
-
-  return <span aria-hidden="true" className={MARKER_CLASS} ref={markerRef} />;
+  return <span aria-hidden="true" className={markerClass} ref={markerRef} />;
 }

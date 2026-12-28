@@ -130,6 +130,15 @@ export interface InitiatedUpload {
   uploadUrl: string | null;
 }
 
+async function readStorageBytes(userId: string) {
+  try {
+    return Number((await redis.get(`user:storage:${userId}`)) ?? 0);
+  } catch {
+    // The lazy Redis client may fail during initialization or during GET.
+    return 0;
+  }
+}
+
 export async function createInitiatedUpload(input: {
   /** When set (gust sound), the uploaded AUDIO media id whose track replaces
    * the video's own audio during pipeline processing. */
@@ -290,9 +299,14 @@ export async function createInitiatedUpload(input: {
 
   // One account may not occupy every processing slot; drafts that were never
   // finalized are excluded because they hold no worker resources.
-  const activeJobs = await prisma.orm.public.PostMedia.where((media) =>
-    and(media.status.in(["SCANNING", "PROCESSING"]), media.userId.eq(userId))
-  ).aggregate((aggregate) => ({ count: aggregate.count() }));
+  // Both reads are independent. An unavailable byte counter still fails open,
+  // while a failed processing-limit query must stop the upload.
+  const [activeJobs, used] = await Promise.all([
+    prisma.orm.public.PostMedia.where((media) =>
+      and(media.status.in(["SCANNING", "PROCESSING"]), media.userId.eq(userId))
+    ).aggregate((aggregate) => ({ count: aggregate.count() })),
+    readStorageBytes(userId),
+  ]);
   if (activeJobs.count >= MEDIA_LIMITS.maxConcurrentProcessingPerUser) {
     throw new UploadPolicyError(
       "Too many uploads are still processing. Try again shortly.",
@@ -300,21 +314,11 @@ export async function createInitiatedUpload(input: {
     );
   }
 
-  // Lifetime storage quota (Redis byte counter maintained by finalize and the
-  // deletion cascade). Fails open when Redis is unavailable rather than
-  // blocking uploads during an outage.
-  try {
-    const used = Number((await redis.get(`user:storage:${userId}`)) ?? 0);
-    if (
-      Number.isFinite(used) &&
-      used + fileSize > MEDIA_LIMITS.maxUserStorageBytes
-    ) {
-      throw new UploadPolicyError("Storage quota exceeded", 507);
-    }
-  } catch (error) {
-    if (error instanceof UploadPolicyError) {
-      throw error;
-    }
+  if (
+    Number.isFinite(used) &&
+    used + fileSize > MEDIA_LIMITS.maxUserStorageBytes
+  ) {
+    throw new UploadPolicyError("Storage quota exceeded", 507);
   }
 
   const extensionGuess = fileName.includes(".")
@@ -708,10 +712,15 @@ export async function createInitiatedUpload(input: {
     }
   }
 
-  let media;
+  // Allocate the same UUID as the schema default before insertion. This
+  // commits the key and ownership together without a second database trip.
+  const mediaId = crypto.randomUUID();
+  const originalKey = quarantineKey(mediaId, extensionGuess);
   try {
-    media = await prisma.orm.public.PostMedia.select("id").create({
+    await prisma.orm.public.PostMedia.select("id").create({
       _type: mediaType,
+      id: mediaId,
+      originalKey,
       claimedMime: declaredMime.toLowerCase(),
       key: "",
       mimeType: declaredMime.toLowerCase(),
@@ -742,18 +751,11 @@ export async function createInitiatedUpload(input: {
     throw error;
   }
 
-  // The quarantine key embeds the generated id, so patch the row once with
-  // its final key. Keys stay deterministic and content-free.
-  const originalKey = quarantineKey(media.id, extensionGuess);
-  await prisma.orm.public.PostMedia.where({ id: media.id }).updateFirst({
-    originalKey,
-  });
-
   // Message attachments live inside encrypted payloads; the server can
   // never link them to posts, so orphan cleanup does not apply to them.
   if (purpose !== "message") {
     try {
-      await scheduleMediaCleanup(media.id);
+      await scheduleMediaCleanup(mediaId);
     } catch (error) {
       console.error("Failed to schedule media cleanup:", error);
     }
@@ -785,7 +787,7 @@ export async function createInitiatedUpload(input: {
     );
     return {
       extension: sanitizeExtension(extensionGuess),
-      mediaId: media.id,
+      mediaId,
       multipartUpload: {
         partSize: MULTIPART_UPLOAD_PART_SIZE_BYTES,
         partUrls,
@@ -807,7 +809,7 @@ export async function createInitiatedUpload(input: {
 
   return {
     extension: sanitizeExtension(extensionGuess),
-    mediaId: media.id,
+    mediaId,
     uploadUrl,
   };
 }

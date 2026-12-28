@@ -69,6 +69,16 @@ const insertMember = (left: boolean) =>
     userId,
   });
 
+test("a queued comment upload cannot allocate media after switching accounts", async () => {
+  const response = await initiate({
+    ...base,
+    expectedViewerId: "previous-viewer",
+    purpose: "comment",
+  });
+  expect(response.status).toBe(409);
+  expect(await tables.PostMedia.where({ userId }).all()).toEqual([]);
+});
+
 test("a conversation is required for message attachments", async () => {
   const response = await initiate(base);
   expect(response.status).toBe(400);

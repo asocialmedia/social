@@ -270,11 +270,11 @@ export function FloatingEddieBar({
     gifOpen ||
     sender.attachments.length > 0 ||
     sender.text.trim().length > 0;
-  const busy = sender.isBusy || sender.sending;
+  const busy = sender.isBusy || sender.sending || !sender.canAttach;
   const handleChangeText = (value: string) => sender.setText(value);
   const submit = async () => {
     const created = await sender.send();
-    if (created) {
+    if (created && useEddieComposerStore.getState().replyingTo === replyingTo) {
       setGifOpen(false);
       setReplyingTo(null);
       fieldRef.current?.blur();

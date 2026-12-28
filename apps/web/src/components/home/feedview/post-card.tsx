@@ -35,7 +35,9 @@ import { RespondAction } from "@/components/posts/actions/respond-action";
 import ExplicitContentGate from "@/components/posts/content/explicit-content-gate";
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
-import ViewTracker from "@/components/posts/effects/view-counter";
+import ViewTracker, {
+  usePostViewCount,
+} from "@/components/posts/effects/view-counter";
 import {
   embedImageProxyUrl,
   youtubeEmbedThumbnail,
@@ -437,6 +439,10 @@ const PostContent: React.FC<PostContentProps> = ({
   showCommunity = true,
   showCommunityReason = false,
 }) => {
+  const views = usePostViewCount(
+    post.external || post.world ? null : post.id,
+    post.viewCount ?? 0
+  );
   const contentRef = useRef<HTMLDivElement>(null);
   const isOverflowing = useContentOverflow(
     contentRef,
@@ -806,7 +812,7 @@ const PostContent: React.FC<PostContentProps> = ({
               >
                 <Eye className="size-4" />
                 <span className="text-xs tabular-nums">
-                  {formatNumber(post.viewCount ?? 0)}
+                  {formatNumber(views)}
                 </span>
               </span>
             )}
@@ -886,7 +892,7 @@ const PostContent: React.FC<PostContentProps> = ({
                 >
                   <Eye className="size-4.5" />
                   <span className="text-[13px] tabular-nums">
-                    {formatNumber(post.viewCount)}
+                    {formatNumber(views)}
                   </span>
                 </span>
               )}
@@ -1260,8 +1266,8 @@ const PostCard: React.FC<PostCardProps> = ({
       onKeyDown={handleCardKeyDown}
       tabIndex={detail ? -1 : 0}
     >
-      {preview || post.external || post.world ? null : (
-        <ViewTracker postId={post.id} />
+      {preview || post.external || post.world || !currentUserId ? null : (
+        <ViewTracker postId={post.id} viewerId={currentUserId} />
       )}
       {isJoined ? (
         <div className="group/post relative rounded-none bg-[hsl(var(--background-alt))]">

@@ -198,3 +198,55 @@ test("the media sidebar selects one attachment, keeps the post actions and omits
     dom.close();
   }
 });
+
+test("single and bento images can paint before hydration and video feeds only request the poster", () => {
+  const client = new QueryClient();
+  const dom = new Window();
+  try {
+    for (const count of [1, 2, 4]) {
+      const media = Array.from({ length: count }, (_, index) => ({
+        alt: "Feed image",
+        type: "image" as const,
+        url: `https://cdn.bsky.app/photo/${index}`,
+      }));
+      dom.document.body.innerHTML = renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <PostCard post={externalPostView({ ...source, media })} isJoined />
+        </QueryClientProvider>
+      );
+      const images = dom.document.querySelectorAll('img[alt="Feed image"]');
+      expect(images.length).toBeGreaterThan(0);
+      for (const image of images) {
+        expect(image.classList.contains("opacity-0")).toBe(false);
+      }
+    }
+    const clip = {
+      alt: "Clip",
+      type: "video" as const,
+      url: "https://video.bsky.app/test/playlist.m3u8",
+      thumbnailUrl: "https://video.bsky.app/test/poster.jpg",
+    };
+    dom.document.body.innerHTML = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PostCard
+          post={externalPostView({ ...source, media: [clip] })}
+          isJoined
+        />
+      </QueryClientProvider>
+    );
+    expect(
+      dom.document
+        .querySelector('img[alt="Video preview"]')
+        ?.getAttribute("src")
+    ).toBe(clip.thumbnailUrl);
+    expect(
+      dom.document
+        .querySelector("video[data-feed-hls]")
+        ?.getAttribute("preload")
+    ).toBe("none");
+    expect(dom.document.querySelector("video")?.getAttribute("src")).toBeNull();
+  } finally {
+    client.clear();
+    dom.close();
+  }
+});

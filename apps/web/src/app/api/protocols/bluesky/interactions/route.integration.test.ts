@@ -247,6 +247,21 @@ function detail(kind?: string) {
   return call(params.toString());
 }
 
+test("a queued external comment cannot publish after switching accounts", async () => {
+  const response = await mutate({
+    action: "comment",
+    content: "Previous viewer's draft",
+    expectedViewerId: "previous-viewer",
+    requestId: crypto.randomUUID(),
+    uri: external.id,
+  });
+  expect(response.status).toBe(409);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(
+    await tables.ExternalComments.where({ userId: account }).all()
+  ).toEqual([]);
+});
+
 test("local eddie votes on Bluesky can be switched and removed", async () => {
   const created = await mutate({
     action: "comment",

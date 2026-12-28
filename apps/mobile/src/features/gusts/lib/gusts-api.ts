@@ -276,18 +276,4 @@ export function gustShareUrl(origin: string, postId: string): string {
   return `${origin.replace(/\/+$/, "")}/gusts?id=${encodeURIComponent(postId)}`;
 }
 
-// Web streams the published original on the gusts page (Range support), not
-// the HLS ladder or the mp4 derivative the feed tiles use.
-export function gustVideoUrl(
-  apiBase: string,
-  mediaId: string,
-  hasHls = false
-): string {
-  if (mediaId.startsWith("/api/protocols/mastodon/attachment?")) {
-    return new URL(mediaId, apiBase).href;
-  }
-  if (mediaId.startsWith("https://")) {
-    return mediaId;
-  }
-  return `${apiBase.replace(/\/+$/, "")}/api/media/${mediaId}/v/${hasHls ? "hls/master.m3u8" : "mp4-h264.mp4"}?d=4`;
-}
+export { mediaVideoUrl as gustVideoUrl } from "@/features/feed/lib/media-url";

@@ -306,7 +306,7 @@ export async function getCommunityCreationQuota(
     canCreate:
       !maxed &&
       nextRequirement !== null &&
-      standing.standing >= nextRequirement,
+      (nextRequirement === 0 || standing.standing >= nextRequirement),
     maxed,
     nextBonus: communityFoundingBonus(ownedCount),
     nextRequirement,
@@ -373,15 +373,17 @@ export async function createCommunity(
       );
     }
 
-    const standing = await computeStandingForUser(
-      transaction.orm,
-      input.ownerId
-    );
-    if (standing.standing < requirement) {
-      throw new CommunityError(
-        "AURA_TOO_LOW",
-        `Founding this community needs ${requirement} standing. You have ${standing.standing}.`
+    if (requirement > 0) {
+      const standing = await computeStandingForUser(
+        transaction.orm,
+        input.ownerId
       );
+      if (standing.standing < requirement) {
+        throw new CommunityError(
+          "AURA_TOO_LOW",
+          `Founding this community needs ${requirement} standing. You have ${standing.standing}.`
+        );
+      }
     }
 
     let created: CommunityData;

@@ -71,6 +71,10 @@ export async function GET(
       ...conversation,
       members: conversation.members.map((member) => ({
         ...member,
+        // A departed member cannot see subsequent delivery or read activity.
+        ...(myMember?.leftAt && member.userId !== user.id
+          ? { lastDeliveredAt: null, lastReadAt: null }
+          : {}),
         membershipWindows:
           conversation.type === "DEN"
             ? readerMessageWindows({

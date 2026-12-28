@@ -732,3 +732,34 @@ test("a partial continuation retains returned posts and its original recovery cu
   ]);
   store.dispose();
 });
+
+test("mobile Gusts paint sparse exact matches immediately and continue into the active profile's related inventory", async () => {
+  const queries: URLSearchParams[] = [];
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    (url) => {
+      const query = new URL(url).searchParams;
+      queries.push(query);
+      const id = query.has("level") ? "neighbor" : "exact";
+      return Promise.resolve(
+        Response.json({ ...page, cursor: null, items: [external(id)] })
+      );
+    },
+    false,
+    { content: "video", maximumLevel: 1 }
+  );
+  await store.refresh();
+  expect(queries).toHaveLength(1);
+  expect(store.snapshot().pages[0]?.nextPosition?.level).toBe(1);
+  await store.fetchNext();
+  await store.fetchNext();
+  expect(queries).toHaveLength(2);
+  expect(queries[1]?.get("level")).toBe("1");
+  expect(
+    store
+      .snapshot()
+      .pages.flatMap((entry) => entry.items.map((item) => item.id))
+  ).toEqual([external("exact").id, external("neighbor").id]);
+  store.dispose();
+});

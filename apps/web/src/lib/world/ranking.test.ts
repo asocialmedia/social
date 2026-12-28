@@ -5,11 +5,17 @@ import {
   freshWorldStories,
   worldLeadSlot,
   homeSlots,
+  needsHomeStories,
+  parseOutletPrefs,
+  worldHomeParams,
   uniqueArticles,
+  sources,
 } from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
-import { homeCandidates, rankArticles } from "./ranking";
+import { recentCoverage } from "./coverage";
+import { publisherEdition } from "./editions";
+import { editionTrends, homeCandidates, rankArticles } from "./ranking";
 
 const now = Date.UTC(2026, 11, 27, 12);
 function article(
@@ -96,7 +102,7 @@ test("outlet mirrors, tracking links and shared posts do not consume extra slots
     (id) => (id === "0" ? [copy.url] : []),
     (id) => id !== "3"
   );
-  expect([...slots.keys()]).toEqual(["4", "10"]);
+  expect([...slots.keys()]).toEqual(["2", "7"]);
   expect([...slots.values()].map((item) => item.key)).toEqual(["3", "5"]);
 });
 
@@ -611,4 +617,258 @@ test("a large HN reply count alone cannot outrank sustained endorsements", () =>
       "Trending"
     ).map((story) => story.key)
   ).toEqual(["endorsed", "argument"]);
+});
+
+test("Home reserves a candidate for every matching publisher in a crowded window", () => {
+  const stories = Array.from({ length: 1000 }, (_, index) =>
+    article(String(index), ["anime"])
+  );
+  for (const source of sources) {
+    stories.push({
+      ...article(source, ["anime"], source),
+      published: now - 60_000,
+    });
+  }
+  const pool = homeCandidates(stories, context, now);
+  expect(pool).toHaveLength(512);
+  expect(new Set(pool.map((row) => row.source)).size).toBe(sources.length);
+});
+
+const approved = (items: WorldStory[]) => Promise.resolve(items);
+test("coverage needs distinct articles, ages out and reserves one example per outlet", async () => {
+  const rows = [
+    article("first", ["anime"]),
+    {
+      ...article("second", ["anime"], "verge"),
+      title: "Anime studio opens in Tokyo",
+    },
+  ];
+  const coverage = await editionTrends(
+    rows,
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
+  expect([...coverage.keys()].toSorted()).toEqual(["first", "second"]);
+  const voted = await editionTrends(
+    rows,
+    context,
+    new Map([["second", -1]]),
+    now,
+    true,
+    approved
+  );
+  expect(voted.size).toBe(0);
+  const aged = await editionTrends(
+    rows,
+    context,
+    new Map(),
+    now + 49 * 3_600_000,
+    true,
+    approved
+  );
+  expect(aged.size).toBe(0);
+  const duplicate = await editionTrends(
+    [rows[0], { ...rows[1], title: rows[0].title }],
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
+  expect(duplicate.size).toBe(0);
+  expect(
+    rankArticles(
+      rows,
+      context,
+      {},
+      new Map(),
+      now,
+      true,
+      new Set(),
+      "Trending",
+      false,
+      coverage
+    )
+  ).toHaveLength(2);
+});
+
+test("coverage verifies only potential evidence, including repeated updates from the same publisher", async () => {
+  const rows = [
+    { ...article("lead", ["Robotics"]), title: "First observation" },
+    { ...article("second", ["Robotics"]), title: "Second observation" },
+    { ...article("third", ["Robotics"]), title: "Third observation" },
+    { ...article("alone", ["Geology"]), title: "A different subject" },
+    { ...article("generic", ["Science"]), title: "Generic category" },
+    {
+      ...article("expired", ["Robotics"]),
+      title: "Old news",
+      published: now - 49 * 3_600_000,
+    },
+  ];
+  const scores = await editionTrends(
+    rows,
+    undefined,
+    new Map(),
+    now,
+    false,
+    (evidence) => {
+      expect(evidence.map((item) => item.key)).toEqual([
+        "lead",
+        "second",
+        "third",
+      ]);
+      return Promise.resolve(evidence.filter((item) => item.key !== "third"));
+    }
+  );
+  expect(scores.size).toBe(0);
+});
+
+test("a one-interest profile admits actual publisher subjects and short informative titles, never source branding alone", () => {
+  const selected = {
+    ...context,
+    selected: { ...context.selected, interests: ["anime"] },
+  };
+  const entries = [
+    article("combo", ["Anime & Manga"], "variety"),
+    { ...article("title", [], "guardian"), title: "Anime releases delayed" },
+    { ...article("nothing", []), title: "The latest gaming reviews" },
+    article("avoid", ["Anime; Sports"], "variety"),
+    article("unrelated", ["Animation"], "bbc"),
+  ];
+  const pool = homeCandidates(entries, selected, now);
+  expect(
+    rankArticles(pool, selected, {}, new Map(), now, true)
+      .map((item) => item.key)
+      .toSorted()
+  ).toEqual(["combo", "title"]);
+  const muted = homeCandidates(
+    entries,
+    selected,
+    now,
+    "Mixed",
+    new Set(["variety"])
+  );
+  expect(muted.map((item) => item.key)).toEqual(["title"]);
+  expect(
+    homeCandidates(
+      entries,
+      {
+        ...selected,
+        preferences: { ...selected.preferences, contentLanguages: ["fr"] },
+      },
+      now
+    )
+  ).toEqual([]);
+});
+
+test("both Home clients carry validated preferences and reserve five stories among twenty complete threads", () => {
+  const prefs = parseOutletPrefs(
+    JSON.stringify({
+      muted: ["bbc", "bbc", "unknown"],
+      pinned: ["nasa", "bbc"],
+    })
+  );
+  expect(worldHomeParams("everyday", "Mixed", prefs)).toEqual({
+    home: "1",
+    edition: "2",
+    profile: "everyday",
+    sort: "Mixed",
+    muted: "bbc",
+    pinned: "nasa",
+  });
+  expect(parseOutletPrefs("{broken")).toEqual({ muted: [], pinned: [] });
+  const rows = Array.from({ length: 20 }, (_, i) => i);
+  const articles = rows.map((i) => article(String(i), ["Anime"]));
+  const result = homeSlots(
+    rows,
+    articles,
+    String,
+    () => [],
+    () => true
+  );
+  expect([...result.slots.keys()]).toEqual(["2", "6", "10", "14", "18"]);
+  expect(needsHomeStories(36, 10)).toBe(true);
+  expect(needsHomeStories(35, 10)).toBe(false);
+});
+
+test("sustained RSS reporting admits distinct updates but cannot manufacture a parent topic", async () => {
+  const stories = Array.from({ length: 12 }, (_, hours) => ({
+    ...article(String(hours), ["Anime"]),
+    published: now - hours * 3_600_000,
+    title: `Studio dispatch number ${hours}`,
+    matched: ["Technology"],
+  }));
+  expect(recentCoverage(stories, now).map(({ topic }) => topic)).toEqual([
+    "anime",
+  ]);
+  const sustained = await editionTrends(
+    stories,
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
+  expect([...sustained.keys()]).toEqual(["0", "3", "6"]);
+  const quieter = await editionTrends(
+    stories.slice(0, 5),
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
+  expect(quieter.size).toBe(1);
+  const burst = await editionTrends(
+    stories.map((item) => ({ ...item, published: now })),
+    context,
+    new Map(),
+    now,
+    true,
+    approved
+  );
+  expect(burst.size).toBe(1);
+});
+
+test("ranked Home interrupts Bluesky runs with eligible news while preserving sparse tails and chronological Latest", () => {
+  const rows = Array.from({ length: 20 }, (_, i) => i);
+  const articles = rows
+    .slice(0, 10)
+    .map((i) =>
+      article(String(i), ["anime"], i % 2 ? "animecorner" : "anitrendz")
+    );
+  const place = (news: WorldStory[], chronological = false) =>
+    homeSlots(
+      rows,
+      news,
+      String,
+      () => [],
+      () => true,
+      chronological ? () => new Date(now + 3_600_000).toISOString() : undefined,
+      () => "bluesky"
+    );
+  const mixed = place(articles);
+  expect([...mixed.slots.keys()]).toEqual([
+    "1",
+    "3",
+    "5",
+    "7",
+    "9",
+    "11",
+    "13",
+    "15",
+    "17",
+    "19",
+  ]);
+  expect(mixed.tail).toHaveLength(0);
+  expect(place(articles.slice(0, 2)).slots.size).toBe(2);
+  expect(place(articles, true).slots.size).toBe(0);
+  expect(needsHomeStories(18, 10, 18)).toBe(true);
+  const legacy = [...articles, article("original", ["Anime"])];
+  expect(publisherEdition(legacy, null)).toEqual([legacy.at(-1)]);
+  expect(publisherEdition(legacy, null)).toBe(publisherEdition(legacy, "1"));
+  expect(publisherEdition(legacy, "2")).toBe(legacy);
 });

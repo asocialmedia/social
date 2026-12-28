@@ -1,3 +1,4 @@
+import { useEddieSession } from "@asm/ui/lib/eddie-session";
 import * as Linking from "expo-linking";
 // Session state for the native app. better-auth owns storage (SecureStore)
 // and sliding server refresh (updateAge); this provider only shapes it for
@@ -216,6 +217,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const { user: authenticatedUser } = data ?? {};
   const authenticatedUserId = (authenticatedUser as SessionUser | undefined)
     ?.id;
+  useEddieSession(authenticatedUserId);
+  useEffect(() => {
+    viewBatcher.syncViewer(authenticatedUserId);
+  }, [authenticatedUserId]);
   useEffect(() => {
     if (!authenticatedUserId) {
       return;

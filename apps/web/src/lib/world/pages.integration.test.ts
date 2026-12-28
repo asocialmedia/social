@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import { recordPromotionObservations } from "@asm/db";
+import { defaultNetworkPreferences } from "@asm/protocols/discovery";
+import { sources } from "@asm/ui/lib/world-stories";
 
 import { nextRotationState, worldPage } from "./pages";
 import { worldPromotionPost } from "./promotion";
@@ -86,6 +88,49 @@ integration(
 );
 
 integration(
+  "a late promotion verdict cannot corroborate another publisher on Trending or a saved continuation",
+  async () => {
+    const trending = { ...options, sort: "Trending" as const };
+    const inventory = edition(40).map((item, index) => ({
+      ...item,
+      source: index % 2 ? ("verge" as const) : ("bbc" as const),
+      tags: [`Robotics ${Math.floor(index / 2)}`],
+      summary: index % 2 ? "Shop our new designs today" : item.summary,
+    }));
+    const head = await worldPage(inventory, trending, null);
+    expect(head?.nextCursor).toBeTruthy();
+    expect(head?.total).toBe(40);
+    const shown = new Set(head?.stories.map((item) => item.key));
+    const index = inventory.findIndex(
+      (item, i) =>
+        i % 2 === 0 && !shown.has(item.key) && !shown.has(inventory[i + 1].key)
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    const rows = inventory.slice(index, index + 2);
+    const [report, offer] = rows;
+    const before = await worldPage(rows, trending, null);
+    expect(before?.stories).toHaveLength(2);
+    await recordPromotionObservations([
+      {
+        post: worldPromotionPost(offer),
+        model: {
+          commercial: 0.99,
+          solicitation: 0.99,
+          creative: 0.99,
+          editorial: 0.01,
+        },
+      },
+    ]);
+    const next = await worldPage(inventory, trending, head?.nextCursor ?? null);
+    expect(next?.stories.some((item) => item.key === report.key)).toBe(false);
+    const tail = await worldPage(inventory, trending, next?.nextCursor ?? null);
+    expect(tail?.stories.some((item) => item.key === report.key)).toBe(false);
+    const after = await worldPage(rows, trending, null);
+    expect(after?.stories).toEqual([]);
+  }
+);
+
+integration(
   "directory Trending rechecks engagement on continuation and never pads with quiet stories",
   async () => {
     const items = edition(60);
@@ -167,3 +212,192 @@ test("rotation state decays prior counts before adding the served page", () => {
   expect(decayed?.recentCategories).toEqual({ Science: 2, World: 2 });
   expect(nextRotationState(decayed, [])).toBeUndefined();
 });
+
+integration(
+  "focused Home applies outlet mutes before sampling, boosts pinned matches and isolates cursors",
+  async () => {
+    const items = edition(15).map((entry, index): WorldStory => ({
+      ...entry,
+      source: index < 2 ? "guardian" : "anime",
+      tags: ["Anime"],
+    }));
+    const scope: Parameters<typeof worldPage>[1] = {
+      ...options,
+      home: true,
+      viewer: crypto.randomUUID(),
+      sort: "Mixed",
+      live: true,
+      context: {
+        selected: { id: "default", interests: ["anime"], name: "Everyday" },
+        preferences: defaultNetworkPreferences(),
+        profile: { tagWeights: { anime: 1 } },
+        topicScope: undefined,
+        revision: 1,
+      },
+    };
+    const pinned = await worldPage(
+      items,
+      { ...scope, pinned: ["anime"] },
+      null
+    );
+    expect(pinned?.stories[0]?.source).toBe("anime");
+    const muted = await worldPage(
+      items,
+      { ...scope, muted: ["guardian"] },
+      null
+    );
+    expect(muted?.stories).toHaveLength(10);
+    expect(muted?.stories.every((entry) => entry.source === "anime")).toBe(
+      true
+    );
+    expect(muted?.nextCursor).toBeTruthy();
+    expect(await worldPage(items, scope, muted?.nextCursor ?? null)).toBeNull();
+    const rest = await worldPage(
+      items,
+      { ...scope, muted: ["guardian"] },
+      muted?.nextCursor ?? null
+    );
+    expect(rest?.stories).toHaveLength(3);
+    expect(rest?.nextCursor).toBeNull();
+    const chronological = await worldPage(
+      items,
+      { ...scope, sort: "Latest", pinned: ["anime"] },
+      null
+    );
+    expect(chronological?.stories[0]?.source).toBe("guardian");
+  }
+);
+
+integration(
+  "Mixed page one and live probes share a stable order and preserve publisher filters",
+  async () => {
+    const rows = edition(384).map((item, index) => ({
+      ...item,
+      source: sources[index % sources.length],
+    }));
+    const opts = {
+      ...options,
+      sort: "Mixed" as const,
+      rotationScope: crypto.randomUUID(),
+    };
+    const first = await worldPage(rows, opts, null);
+    const live = await worldPage(rows, { ...opts, live: true }, null);
+    const repeated = await worldPage(rows, opts, null);
+    expect(first?.stories).toHaveLength(18);
+    expect(live?.stories).toEqual(first?.stories);
+    expect(repeated?.stories).toEqual(first?.stories);
+    expect(repeated?.nextCursor).toBe(first?.nextCursor);
+    const muted = first?.stories[0].source ?? "bbc";
+    const changed = await worldPage(rows, { ...opts, muted: [muted] }, null);
+    expect(changed?.stories.some((story) => story.source === muted)).toBe(
+      false
+    );
+    expect(
+      changed?.overview?.popular.some((story) => story.source === muted)
+    ).toBe(false);
+    expect(
+      await worldPage(
+        rows,
+        { ...opts, muted: [muted] },
+        first?.nextCursor ?? null
+      )
+    ).toBeNull();
+    const next = await worldPage(
+      [...edition(2), ...rows],
+      opts,
+      first?.nextCursor ?? null
+    );
+    const previous = new Set(first?.stories.map((story) => story.key));
+    expect(next?.stories).toHaveLength(18);
+    expect(next?.stories.every((story) => !previous.has(story.key))).toBe(true);
+  }
+);
+
+integration(
+  "a cached directory and sidebar recheck promotions and pick up replacements",
+  async () => {
+    const rows = edition(80);
+    const [offer] = rows;
+    offer.summary = "Shop our new designs today";
+    const first = await worldPage(rows, options, null);
+    expect(first?.stories[0].key).toBe(offer.key);
+    expect(first?.overview?.popular[0].key).toBe(offer.key);
+    await recordPromotionObservations([
+      {
+        post: worldPromotionPost(offer),
+        model: {
+          commercial: 0.99,
+          solicitation: 0.99,
+          creative: 0.99,
+          editorial: 0.01,
+        },
+      },
+    ]);
+    const refreshed = await worldPage(rows, options, null);
+    expect(refreshed?.stories).toHaveLength(18);
+    expect(refreshed?.stories[0].key).toBe(rows[1].key);
+    expect(refreshed?.overview?.popular[0].key).toBe(rows[1].key);
+    const updated = [
+      { ...offer, summary: "A new discovery" },
+      ...rows.slice(1),
+    ];
+    const edited = await worldPage(updated, options, null);
+    expect(edited?.stories[0].key).toBe(offer.key);
+  }
+);
+
+const sampleStats = ([cold, ...warm]: number[]) => {
+  warm.sort((a, b) => a - b);
+  return { cold, p50: warm[6], p95: warm[11] };
+};
+
+test.skipIf(
+  process.env.ASM_TEST_CONTAINERS !== "1" || process.env.ASM_WORLD_BENCH !== "1"
+)(
+  "benchmark World directory reads against local Redis",
+  async () => {
+    const rows = edition(12_000).map((item, index) => ({
+      ...item,
+      source: sources[index % sources.length],
+      title: `Science dispatch ${index} reveals new findings about region ${index % 89}`,
+      summary:
+        "Scientists released a new set of public measurements from the study.",
+      tags: ["Science", "Research"],
+      published: item.published - index * 30_000,
+    }));
+    const measure = async (sort: "Mixed" | "Latest" | "Trending") => {
+      const opts = { ...options, sort, rotationScope: crypto.randomUUID() };
+      const heads = new Set<string>();
+      const initial: number[] = [];
+      const continuation: number[] = [];
+      for (let sample = 0; sample < 13; sample += 1) {
+        const start = performance.now();
+        // oxlint-disable-next-line no-await-in-loop -- Measure serial requests without queueing.
+        const page = await worldPage(rows, opts, null);
+        const afterFirst = performance.now();
+        expect(page?.nextCursor).toBeTruthy();
+        heads.add(JSON.stringify(page?.stories.map(({ key }) => key)));
+        // oxlint-disable-next-line no-await-in-loop -- Use the cursor from this specific read.
+        const more = await worldPage(rows, opts, page?.nextCursor ?? null);
+        continuation.push(performance.now() - afterFirst);
+        initial.push(afterFirst - start);
+        expect(more?.stories).toHaveLength(18);
+      }
+      expect(heads.size).toBe(1);
+      console.info(
+        JSON.stringify({
+          event: "world_bench",
+          sort,
+          rows: rows.length,
+          heads: heads.size,
+          initial: sampleStats(initial),
+          continuation: sampleStats(continuation),
+        })
+      );
+    };
+    await measure("Mixed");
+    await measure("Latest");
+    await measure("Trending");
+  },
+  120_000
+);

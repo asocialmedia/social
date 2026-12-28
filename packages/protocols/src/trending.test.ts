@@ -47,3 +47,29 @@ test("external trend evidence uses bounded integer counts and a finite age on th
   expect(externalTrendEvidence(counts, -3)).toEqual([0, 0, 7, 0, 2 ** 32 - 1]);
   expect(externalTrendEvidence(counts, Number.NaN)[0]).toBe(93 * 24);
 });
+
+test("small-network trend evidence needs timely endorsements and ignores replies alone", () => {
+  const sample = {
+    source: "mastodon" as const,
+    createdAt: "2026-10-18T10:00:00Z",
+    countersObservedAt: Date.parse("2026-10-18T18:00:00Z"),
+    upstreamCounts: { likes: 1, reposts: 1, quotes: 0, replies: 0 },
+  };
+  expect(isExternalTrendingPost(sample)).toBe(true);
+  expect(isExternalTrendingPost({ ...sample, source: "bluesky" })).toBe(false);
+  expect(
+    isExternalTrendingPost({
+      ...sample,
+      upstreamCounts: { ...sample.upstreamCounts, reposts: 0, replies: 6 },
+    })
+  ).toBe(false);
+  expect(
+    isExternalTrendingPost({
+      ...sample,
+      countersObservedAt: sample.countersObservedAt + 86_400_000,
+    })
+  ).toBe(false);
+  expect(isExternalTrendingPost({ ...sample, createdAt: "invalid" })).toBe(
+    false
+  );
+});

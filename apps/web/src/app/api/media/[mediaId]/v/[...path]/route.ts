@@ -8,12 +8,13 @@ import {
   selectImageDerivative,
 } from "@asm/media";
 import { GetObjectCommand, S3ServiceException } from "@aws-sdk/client-s3";
+import { metrics } from "@opentelemetry/api";
 import { NextResponse } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { authorizeMediaAccess } from "@/lib/media/authorize-media";
 import { recordDeliveryPayload } from "@/lib/media/delivery-metrics";
 import {
-  decideMediaAccess,
   isOwnedMediaDraft,
   resolveOwningCommunity,
 } from "@/lib/media/media-access";
@@ -38,6 +39,10 @@ import {
 import { mediaRequestWasCancelled } from "@/lib/media/request-cancellation";
 import { getWebLogger } from "@/lib/otel";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
+
+const progressiveRequests = metrics
+  .getMeter("asm-web")
+  .createCounter("asm.media.progressive.requests");
 
 // Serves pipeline-generated derivatives: /api/media/{id}/v/{name}
 //   images    thumb-webp, thumb-jpg, sm-webp, md-webp, lg-webp, orig-img-webp
@@ -192,7 +197,7 @@ export async function GET(
     isPrivateCommunityPost && owningCommunity
       ? await canViewCommunity(owningCommunity, viewer?.id ?? "")
       : false;
-  const decision = decideMediaAccess(
+  const decision = await authorizeMediaAccess(
     {
       commentId: mappedOwnership.commentId,
       isPrivateCommunityPost,
@@ -214,6 +219,14 @@ export async function GET(
   if (!parsed) {
     return mediaError("Not found", 404);
   }
+  const progressive =
+    "kind" in parsed && (parsed.kind === "mp4" || parsed.kind === "webm");
+  const ranged = request.headers.has("range");
+  const recordPlayback = (status: number) => {
+    if (progressive) {
+      progressiveRequests.add(1, { ranged, status });
+    }
+  };
 
   try {
     let objectKey: string | null = null;
@@ -335,6 +348,12 @@ export async function GET(
         ? "public, max-age=15, must-revalidate"
         : "public, max-age=300, must-revalidate";
     }
+    // A CDN caching a streamed 200 without Content-Length can replay the
+    // entire clip for every seek. Keep browser caching for public video.
+    if (progressive) {
+      headers.set("CDN-Cache-Control", "no-store");
+      cacheControl = cacheControl.replace(/^public,/, "private,");
+    }
     headers.set("Cache-Control", cacheControl);
     // HLS playlists must not be cached aggressively by shared caches so
     // takedowns propagate quickly; segments are content-addressed anyway. Only
@@ -365,6 +384,7 @@ export async function GET(
     if (range) {
       const upstream = await fetchRange(objectKey, range, request.signal);
       if (upstream.status === 416) {
+        recordPlayback(416);
         return buildRangeNotSatisfiable(upstream.headers.get("content-range"));
       }
       const contentRange = upstream.headers.get("content-range");
@@ -376,6 +396,7 @@ export async function GET(
         // <video> sends, so every seek on a lost object looked like a server
         // fault instead of a missing asset.
         if (upstream.status === 404) {
+          recordPlayback(404);
           return mediaError("Not found", 404);
         }
         throw new Error(
@@ -398,6 +419,7 @@ export async function GET(
         { abortSignal: request.signal }
       );
       if (!response.Body) {
+        recordPlayback(404);
         return mediaError("Not found", 404);
       }
       if (response.ContentLength) {
@@ -428,11 +450,13 @@ export async function GET(
     void recordDeliveryPayload(
       Number(headers.get("Content-Length")) || undefined
     );
+    recordPlayback(status);
     return new NextResponse(body, { headers, status });
   } catch (error) {
     // Client disconnected mid-stream (seek, scroll away, close): the request
     // is already gone, so answer with a bare 499 instead of a scary 500.
     if (mediaRequestWasCancelled(error, request.signal)) {
+      recordPlayback(499);
       return new Response(null, { status: 499 });
     }
     // A READY row whose fallback/original bytes are gone from storage (crash
@@ -440,8 +464,10 @@ export async function GET(
     // asset, not a server fault - clients get the same shape as an unknown
     // media id.
     if (isObjectNotFoundError(error)) {
+      recordPlayback(404);
       return mediaError("Not found", 404);
     }
+    recordPlayback(500);
     const logger = getWebLogger();
     if (logger) {
       logger.error({ error, mediaId }, "variant proxy error");

@@ -19,7 +19,7 @@ export function CommunityCreationGate({
   return (
     <View style={styles.root}>
       <Text style={[styles.hint, { color: theme.dividerText }]}>
-        Standing grows with what you contribute.
+        Your first community is free. Earn standing to create more.
       </Text>
       <View style={styles.row}>
         <View style={styles.row}>
@@ -47,7 +47,7 @@ export function CommunityCreationGate({
               Your {ordinal} community
             </Text>
             <Text style={[styles.hint, { color: theme.inputText }]}>
-              bar {requirement.toLocaleString()}
+              Required standing {requirement.toLocaleString()}
             </Text>
           </View>
           <View style={[styles.track, { backgroundColor: theme.cardBorder }]}>
@@ -62,8 +62,8 @@ export function CommunityCreationGate({
           </View>
           <Text style={[styles.hint, { color: theme.dividerText }]}>
             {remaining
-              ? `${remaining.toLocaleString()} standing to the bar.`
-              : "You’ve cleared the bar."}
+              ? `${remaining.toLocaleString()} more standing needed.`
+              : "You can create this community."}
           </Text>
         </>
       )}

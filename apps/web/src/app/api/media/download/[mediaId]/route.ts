@@ -4,9 +4,9 @@ import { GetObjectCommand, S3ServiceException } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { authorizeMediaAccess } from "@/lib/media/authorize-media";
 import { downloadBlueskyMedia } from "@/lib/media/bluesky-download";
 import { downloadBudgets } from "@/lib/media/download-policy";
-import { decideMediaAccess } from "@/lib/media/media-access";
 import { mediaContentIsExplicit } from "@/lib/media/media-content-policy";
 import { mediaError, mediaJsonError } from "@/lib/media/media-responses";
 import {
@@ -142,7 +142,7 @@ export async function GET(
   }
   const community = media.post?.community ?? media.comment?.post?.community;
   const isPrivateCommunityPost = community?._type === "PRIVATE";
-  const decision = decideMediaAccess(
+  const decision = await authorizeMediaAccess(
     { ...media, isPrivateCommunityPost },
     user,
     {

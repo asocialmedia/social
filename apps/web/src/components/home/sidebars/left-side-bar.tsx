@@ -10,6 +10,7 @@ import {
   TooltipTrigger,
 } from "@asm/ui/shadui/tooltip";
 import asmLogo from "@assets/asm.png";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   Bookmark,
@@ -39,6 +40,7 @@ import { JoinedCommunitiesRail } from "@/components/communities/rails/joined-com
 import { LinkStatusHint } from "@/components/layouts/feedback/link-status-hint";
 import { RecentChatsRail } from "@/components/messages/recent-chats-rail";
 import { useSpotlight } from "@/components/search/spotlight-provider";
+import { warmWorld } from "@/components/world/world-browse";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useUnreadNotificationCount } from "@/hooks/notifications/use-unread-notification-count";
 import { useBookmarkCount } from "@/hooks/posts/use-bookmark-count";
@@ -171,6 +173,8 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { user } = useSession();
+  const queryClient = useQueryClient();
+  const handleWorldIntent = () => warmWorld(queryClient, user?.id ?? "");
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
   const { resolvedTheme, setTheme } = useTheme();
@@ -281,7 +285,14 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
       <Link
         className={className}
         href={href}
-        prefetch={href === "/" ? null : false}
+        onFocus={href === "/world" && !isActive ? handleWorldIntent : undefined}
+        onPointerEnter={
+          href === "/world" && !isActive ? handleWorldIntent : undefined
+        }
+        onPointerDown={
+          href === "/world" && !isActive ? handleWorldIntent : undefined
+        }
+        prefetch={href === "/" || href === "/world" ? null : false}
         onNavigate={(event) =>
           reselectFeedNavigation(href, pathname, event, searchParams)
         }
@@ -339,7 +350,16 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
           aria-label={label}
           className={className}
           href={href}
-          prefetch={href === "/" ? null : false}
+          onFocus={
+            href === "/world" && !isActive ? handleWorldIntent : undefined
+          }
+          onPointerEnter={
+            href === "/world" && !isActive ? handleWorldIntent : undefined
+          }
+          onPointerDown={
+            href === "/world" && !isActive ? handleWorldIntent : undefined
+          }
+          prefetch={href === "/" || href === "/world" ? null : false}
           onNavigate={(event) =>
             reselectFeedNavigation(href, pathname, event, searchParams)
           }

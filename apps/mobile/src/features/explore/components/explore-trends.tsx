@@ -19,14 +19,19 @@ import { withAuthHeaders } from "@/lib/network/auth-headers";
 import { useAppTheme } from "@/theme";
 
 import type { Trends } from "../lib/trends";
-import { mergeTrends, trendLink, trendsSchema } from "../lib/trends";
+import {
+  mergeTrends,
+  trendLink,
+  trendPreviewLimit,
+  trendsSchema,
+} from "../lib/trends";
 
 function useTrends(part: "asm" | "bluesky", scope: string) {
   return useProtocolResource<Trends>(
     `trends:${scope}:${part}`,
     async (signal, force, previous) => {
       const response = await fetch(
-        `${getApiBaseUrl()}/api/recommendations/trending?part=${part}${force ? "&refresh=1" : ""}`,
+        `${getApiBaseUrl()}/api/recommendations/trending?part=${part === "asm" ? "asm" : "network"}${force ? "&refresh=1" : ""}`,
         { headers: withAuthHeaders({}, await authClient.getCookie()), signal }
       );
       if (!response.ok) {
@@ -45,10 +50,8 @@ export function ExploreTrends({ scope }: { scope: string }) {
   const surface = panel3d(isDark);
   const local = useTrends("asm", scope);
   const remote = useTrends("bluesky", scope);
-  const tags =
-    local.data?.items.filter((item) => item.type !== "bluesky_topic") ?? [];
-  const topics =
-    remote.data?.items.filter((item) => item.type === "bluesky_topic") ?? [];
+  const tags = local.data?.items.filter((item) => !("topic" in item)) ?? [];
+  const topics = remote.data?.items.filter((item) => "topic" in item) ?? [];
   const leaders = local.data?.topAura ?? [];
   const items = Array.from(
     { length: Math.max(tags.length, topics.length) },
@@ -66,7 +69,8 @@ export function ExploreTrends({ scope }: { scope: string }) {
   if (!items.length && !leaders.length && !failed) {
     return null;
   }
-  const showMore = items.length > 3 || leaders.length > 3;
+  const previewLimit = trendPreviewLimit(topics);
+  const showMore = items.length > previewLimit || leaders.length > 3;
   const label = {
     color: theme.inputText,
     fontFamily: "SofiaProBold",
@@ -112,7 +116,7 @@ export function ExploreTrends({ scope }: { scope: string }) {
           Some trends couldn’t load. Tap refresh to retry.
         </Text>
       ) : null}
-      {(expanded ? items : items.slice(0, 3)).map((item) => (
+      {(expanded ? items : items.slice(0, previewLimit)).map((item) => (
         <Pressable
           key={item.kind + item.target}
           accessibilityRole="link"

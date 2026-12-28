@@ -3,7 +3,7 @@
 import { Button } from "@asm/ui/shadui/button";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Flame, Hash, RefreshCw, TrendingUp } from "lucide-react";
+import { Flame, Hash, RefreshCw, Rss, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import type React from "react";
 
@@ -11,6 +11,7 @@ import { useSession } from "@/app/(main)/session-provider";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import { BlueskyIcon } from "@/components/protocols/bluesky-icon";
+import { MastodonIcon } from "@/components/protocols/mastodon-icon";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { getAuraFlameClass } from "@/lib/aura/aura";
 import { CARD_QUERY_POLICY } from "@/lib/cards/query-policy";
@@ -56,7 +57,7 @@ async function readTrending(
 ): Promise<TrendingFeed> {
   const timeout = AbortSignal.timeout(8000);
   const response = await fetch(
-    `/api/recommendations/trending?part=${part}${refresh ? "&refresh=1" : ""}`,
+    `/api/recommendations/trending?part=${part === "asm" ? "asm" : "network"}${refresh ? "&refresh=1" : ""}`,
     {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     }
@@ -84,8 +85,8 @@ function getTrendingItemKey(item: TrendingItem): string {
   if (item.type === "hashtag") {
     return item.hashtag;
   }
-  if (item.type === "bluesky_topic") {
-    return `bsky-${item.topic}`;
+  if ("topic" in item) {
+    return `${item.source}-${item.topic}`;
   }
   return item.userId;
 }
@@ -142,6 +143,36 @@ const TrendingRow: React.FC<TrendingRowProps> = ({ item }) => {
     );
   }
 
+  if (item.type === "coverage_topic") {
+    const mastodon = item.source === "mastodon";
+    return (
+      <a
+        className={cn(
+          "group flex items-center gap-2.5 rounded-lg px-2.5 py-2",
+          ROW_HOVER_CLASS
+        )}
+        href={item.link}
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        <span className="chip-3d flex size-8 shrink-0 items-center justify-center rounded-full!">
+          {mastodon ? (
+            <MastodonIcon />
+          ) : (
+            <Rss className="size-4 text-orange-500" />
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">
+            {item.displayName}
+          </span>
+          <span className="text-muted-foreground block truncate text-xs">
+            {item.description}
+          </span>
+        </span>
+      </a>
+    );
+  }
   if (item.type === "bluesky_topic") {
     const href = getBlueskyTopicHref(item);
 
@@ -229,8 +260,10 @@ const TrendingTopics: React.FC<{ mediaQuery?: string }> = ({ mediaQuery }) => {
   const network = useQuery(queryOptions("bluesky"));
 
   const items = weaveTrendingItems(
-    native.data?.items.filter((item) => item.type !== "bluesky_topic") ?? [],
-    network.data?.items.filter((item) => item.type === "bluesky_topic") ?? []
+    native.data?.items.filter(
+      (item) => item.type === "mention" || item.type === "hashtag"
+    ) ?? [],
+    network.data?.items.filter((item) => "topic" in item) ?? []
   );
   const topAura = native.data?.topAura ?? [];
 

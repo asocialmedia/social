@@ -11,6 +11,7 @@ import {
 import {
   boundDiscoveryPage,
   discoveryTopics,
+  diversifyDiscoverySources,
   isRetrievalTopic,
   rankExternalForViewer,
   scheduleExternalForViewer,
@@ -683,7 +684,7 @@ test.each([26, 28, 30, 50])(
     const social = makePosts("social", count);
     const related = makePosts("related", 4);
     const ids = new Set(related.map((item) => item.id));
-    const result = boundDiscoveryPage(
+    const { items: result } = boundDiscoveryPage(
       [...related, ...social, ...primary],
       primary,
       ids
@@ -712,11 +713,34 @@ test("a viral related copy cannot displace cursor-consumed content on a full pag
   expect(ranked).toContain(original);
   expect(ranked).not.toContain(copy);
   for (const candidates of [pool, ranked]) {
-    const page = boundDiscoveryPage(candidates, primary, new Set([copy.id]));
+    const { items: page } = boundDiscoveryPage(
+      candidates,
+      primary,
+      new Set([copy.id])
+    );
     expect(page).toHaveLength(50);
     expect(page).toContain(original);
     expect(page).not.toContain(copy);
   }
+});
+
+test("deferred mixed pages retain the overflow without resurrecting duplicated content", () => {
+  const primary = makePosts("primary", 20);
+  const original = post(
+    "original",
+    "A unique detailed account of the telescope project and its latest discoveries in astronomy."
+  );
+  const copy = { ...post("copy", original.text), source: "mastodon" as const };
+  const overflow = {
+    ...post("overflow", "overflow"),
+    source: "mastodon" as const,
+  };
+  const { deferred } = boundDiscoveryPage(
+    [...primary, original, ...makePosts("social", 29), copy, overflow],
+    [...primary, original],
+    new Set()
+  );
+  expect(deferred).toEqual([overflow]);
 });
 
 test("large external reranks send numeric groups only and preserve local order on failure", async () => {
@@ -927,4 +951,63 @@ test("a second active post beats stale backfill, while a third waits for other a
     now,
   });
   expect(result.map((entry) => entry.id)).toEqual(["0", "1", "3", "2"]);
+});
+
+test("ranked discovery bounds source runs without disturbing chronology within each source", () => {
+  const now = Date.now();
+  const fresh = { createdAt: new Date(now).toISOString() };
+  const first = makePosts("primary", 20).map((item) => ({ ...item, ...fresh }));
+  const second = makePosts("supplement", 6).map((item) => ({
+    ...item,
+    ...fresh,
+    source: "mastodon" as const,
+  }));
+  const ranked = diversifyDiscoverySources(
+    [...first, ...second],
+    new Set(),
+    now
+  );
+  expect(ranked.filter((item) => item.source === "bluesky")).toEqual(first);
+  expect(ranked.filter((item) => item.source === "mastodon")).toEqual(second);
+  expect(
+    ranked.slice(0, 20).filter((item) => item.source === "mastodon")
+  ).toHaveLength(5);
+  expect(
+    diversifyDiscoverySources(
+      [...first, ...second],
+      new Set(second.map((item) => item.id)),
+      now
+    )
+  ).toEqual([...first, ...second]);
+  expect(
+    diversifyDiscoverySources(
+      [...first, ...second],
+      new Set(),
+      now + 49 * 3_600_000
+    )
+  ).toEqual([...first, ...second]);
+});
+
+test("an engaged word salad cannot crowd out a specific post in ranked feeds", () => {
+  const meaningful = {
+    ...post(
+      "original",
+      "Anime background painting process and detailed perspective study"
+    ),
+    upstreamCounts: { likes: 20, replies: 0, reposts: 0, quotes: 0 },
+  };
+  const noisy = {
+    ...meaningful,
+    id: "unfocused",
+    text: "#anime #food #coupon #promo #movies #sport #sale #art #random",
+    upstreamCounts: { ...meaningful.upstreamCounts, likes: 60 },
+  };
+  for (const mode of ["trending", "personalized"] as const) {
+    const ranked = rankExternalForViewer([noisy, meaningful], profile, {
+      mode,
+      interests: ["anime"],
+      now: Date.parse("2026-10-18T12:00:00Z"),
+    });
+    expect(ranked.map((item) => item.id)).toEqual(["original", "unfocused"]);
+  }
 });

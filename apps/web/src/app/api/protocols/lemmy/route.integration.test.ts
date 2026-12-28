@@ -240,14 +240,31 @@ test("private directory, signed navigation, partial discussion and withdrawal th
   const { key } = mediaSafetyInput([reference], "");
   try {
     await cacheRedis.set(key, "safe", "EX", 60);
+    const burst = await Promise.all(
+      Array.from({ length: 24 }, () => loadImage(new Request(icon)))
+    );
+    expect(burst.every((entry) => entry.status === 200)).toBe(true);
+    expect(download).toHaveBeenCalledTimes(1);
     const safe = await loadImage(new Request(icon));
     expect(safe.headers.get("content-type")).toBe("image/jpeg");
     expect(safe.headers.get("cache-control")).toBe("private, no-store");
     expect(Buffer.from(await safe.arrayBuffer())).toEqual(normalized);
     expect(download).toHaveBeenCalledWith(community.icon, 0);
+    // Simulate independent eviction after the download lock expires.
+    const pointer = createHash("sha256")
+      .update(JSON.stringify([community.icon, false, false]))
+      .digest("hex");
+    await redis.del(`asm:lemmy:asset:${pointer}:lock`);
+    await cacheRedis.del(`asm:thumbnail:${reference}`);
+    const restored = await loadImage(new Request(icon));
+    expect(restored.status).toBe(200);
+    expect(download).toHaveBeenCalledTimes(2);
     await cacheRedis.set(key, "explicit", "EX", 60);
     const unsafe = await loadImage(new Request(icon));
     expect(unsafe.status).toBe(404);
+    await cacheRedis.set(key, "uncertain", "EX", 60);
+    const uncertain = await loadImage(new Request(icon));
+    expect(uncertain.status).toBe(404);
     await cacheRedis.set(key, "safe", "EX", 60);
     community.nsfw = true;
     expect(await payload("")).toMatchObject({ communities: [] });
@@ -255,7 +272,7 @@ test("private directory, signed navigation, partial discussion and withdrawal th
     const stale = await loadImage(new Request(icon));
     expect(stale.status).toBe(404);
     expect(await status(path)).toBe(404);
-    expect(download).toHaveBeenCalledTimes(1);
+    expect(download).toHaveBeenCalledTimes(2);
   } finally {
     await cacheRedis.del(key, `asm:thumbnail:${reference}`);
   }

@@ -40,6 +40,8 @@ function LemmyAvatar({
   const { theme } = useAppTheme();
   return (
     <View
+      accessible
+      accessibilityLabel={`${community.title} community`}
       className="items-center justify-center overflow-hidden rounded-xl"
       style={{ backgroundColor: theme.cardBg, width: size, height: size }}
     >

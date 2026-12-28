@@ -99,28 +99,82 @@ export function advanceWatermark(
   return Math.max(current, next);
 }
 
-// Reads the peer's watermarks out of the conversation member rows. Tolerant of
-// Date or ISO-string values (JSON responses stringify dates) and of a missing
-// peer (returns empty, which reports "sent" only).
-export function peerWatermarks(
-  members:
-    | {
-        lastDeliveredAt?: Date | string | null;
-        lastReadAt?: Date | string | null;
-        userId: string;
-      }[]
-    | undefined,
-  myUserId: string | undefined
-): PeerWatermarks {
-  if (!members || !myUserId) {
+interface Member {
+  lastDeliveredAt?: Date | string | null;
+  lastReadAt?: Date | string | null;
+  leftAt?: Date | string | null;
+  userId: string;
+}
+
+export type ReceiptRoster = ReadonlyMap<string, PeerWatermarks>;
+
+// Keep independent high water marks. A stale detail must not retract a live
+// receipt and a newly joined member must not inherit another member's read.
+export function mergeReceiptRoster(
+  members: readonly Member[] | undefined,
+  myUserId: string | undefined,
+  previous: ReceiptRoster = new Map()
+): ReceiptRoster {
+  const next = new Map<string, PeerWatermarks>();
+  if (!myUserId) {
+    return next;
+  }
+  for (const member of members ?? []) {
+    if (member.leftAt || member.userId === myUserId) {
+      continue;
+    }
+    const prior = previous.get(member.userId) ?? EMPTY_WATERMARKS;
+    next.set(member.userId, {
+      deliveredAt: advanceWatermark(
+        prior.deliveredAt,
+        toTime(member.lastDeliveredAt)
+      ),
+      readAt: advanceWatermark(prior.readAt, toTime(member.lastReadAt)),
+    });
+  }
+  return next;
+}
+
+export function applyReceipt(
+  roster: ReceiptRoster,
+  userId: string,
+  timestamp: string,
+  read: boolean
+): ReceiptRoster {
+  const current = roster.get(userId);
+  const at = toTime(timestamp);
+  if (!current || at === null) {
+    return roster;
+  }
+  const deliveredAt = advanceWatermark(current.deliveredAt, at);
+  const readAt = read ? advanceWatermark(current.readAt, at) : current.readAt;
+  if (deliveredAt === current.deliveredAt && readAt === current.readAt) {
+    return roster;
+  }
+  return new Map(roster).set(userId, { deliveredAt, readAt });
+}
+
+export function receiptFloor(roster: ReceiptRoster): PeerWatermarks {
+  if (!roster.size) {
     return EMPTY_WATERMARKS;
   }
-  const peer = members.find((member) => member.userId !== myUserId);
-  if (!peer) {
-    return EMPTY_WATERMARKS;
-  }
-  return {
-    deliveredAt: toTime(peer.lastDeliveredAt),
-    readAt: toTime(peer.lastReadAt),
+  const floor = (field: keyof PeerWatermarks) => {
+    let earliest = Infinity;
+    for (const peer of roster.values()) {
+      const mark = peer[field];
+      if (mark === null) {
+        return null;
+      }
+      earliest = Math.min(earliest, mark);
+    }
+    return earliest;
   };
+  return { deliveredAt: floor("deliveredAt"), readAt: floor("readAt") };
+}
+
+export function peerWatermarks(
+  members: readonly Member[] | undefined,
+  myUserId?: string
+): PeerWatermarks {
+  return receiptFloor(mergeReceiptRoster(members, myUserId));
 }

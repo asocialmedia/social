@@ -14,9 +14,29 @@ export function externalTrendingEngagement(
 }
 
 export function isExternalTrendingPost(
-  post: Pick<ExternalPost, "upstreamCounts">
+  post: Pick<ExternalPost, "upstreamCounts"> &
+    Partial<Pick<ExternalPost, "source" | "createdAt" | "countersObservedAt">>
 ): boolean {
-  return externalTrendingEngagement(post) >= MIN_BLUESKY_TRENDING_ENGAGEMENT;
+  if (externalTrendingEngagement(post) >= MIN_BLUESKY_TRENDING_ENGAGEMENT) {
+    return true;
+  }
+  // Local counters omit many remote reactions. Use the observation time so
+  // the API and both clients evaluate the same evidence even with clock skew.
+  if (
+    post.source !== "mastodon" ||
+    !post.createdAt ||
+    !post.countersObservedAt
+  ) {
+    return false;
+  }
+  const age = post.countersObservedAt - Date.parse(post.createdAt);
+  if (!(age >= -60_000 && age <= 72 * 3_600_000)) {
+    return false;
+  }
+  const endorsements =
+    boundedCount(post.upstreamCounts.likes) +
+    boundedCount(post.upstreamCounts.reposts);
+  return endorsements >= (age <= 24 * 3_600_000 ? 2 : 4);
 }
 
 function boundedCount(value?: number) {

@@ -28,6 +28,9 @@ export function useWorldUpdates(
   const key = useMemo(() => JSON.parse(scope) as QueryKey, [scope]);
   const read = useCallback(
     async (signal?: AbortSignal) => {
+      if (document.visibilityState === "hidden") {
+        return;
+      }
       const before = client.getQueryData<InfiniteData<WorldPage>>(key);
       const first = before?.pages[0];
       if (!first || client.isFetching({ queryKey: key, exact: true })) {
@@ -55,17 +58,23 @@ export function useWorldUpdates(
       return;
     }
     const controller = new AbortController();
+    const browse = key[0] === "world-feed";
     const scheduler = createFeedReadScheduler(
       () => read(controller.signal),
-      1200 + Math.random() * 1800
+      1200 + Math.random() * 1800,
+      browse ? 90_000 : undefined
     );
+    const updated = client.getQueryState(key)?.dataUpdatedAt;
+    if (browse && updated && Date.now() - updated > 15_000) {
+      scheduler.schedule();
+    }
     schedule.current = scheduler.schedule;
     return () => {
       controller.abort();
       scheduler.stop();
       schedule.current = null;
     };
-  }, [enabled, read]);
+  }, [enabled, read, key, client]);
   useFeedEvents(enabled, (change) => {
     if (change.source === "network" && viewer) {
       const query = ["network-settings", viewer];

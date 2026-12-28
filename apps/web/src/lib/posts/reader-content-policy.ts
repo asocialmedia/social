@@ -79,8 +79,13 @@ export async function findReadableThreadAnchor(
 export async function commentsForReader<
   T extends { id: string; content: string; deleted: boolean },
 >(comments: T[], includeExplicit: boolean): Promise<T[]> {
-  if (includeExplicit || !comments.length) {
-    return comments;
+  const visible = comments.map((comment) =>
+    comment.deleted && "attachments" in comment
+      ? { ...comment, attachments: [] }
+      : comment
+  );
+  if (includeExplicit || !visible.length) {
+    return visible;
   }
   const media = await prisma.orm.public.PostMedia.where((item) =>
     item.commentId.in(comments.map((comment) => comment.id))
@@ -90,9 +95,14 @@ export async function commentsForReader<
   const hidden = new Set(
     media.filter(mediaContentIsExplicit).map((item) => item.commentId)
   );
-  return comments.map((comment) =>
+  return visible.map((comment) =>
     hidden.has(comment.id) || postHasExplicitMedia(comment)
-      ? { ...comment, content: "", deleted: true }
+      ? {
+          ...comment,
+          content: "",
+          deleted: true,
+          ...("attachments" in comment ? { attachments: [] } : {}),
+        }
       : comment
   );
 }

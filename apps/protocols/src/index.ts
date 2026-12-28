@@ -200,7 +200,9 @@ export async function startProtocols() {
     INVENTORY_EVENTS_CHANNEL,
     PROTOCOL_INVALIDATIONS_CHANNEL,
   } = await import("@asm/protocols/discovery");
-  // Advisory reads never share cached posts or cursors with conservative or adult-only reads.
+  const { advisoryDiscovery } = await import("./discovery/advisory-inventory");
+  const inventoryStore = redis ? new RedisInventoryStore(redis) : undefined;
+  // No advisory result or cursor can be reused by more restrictive readers.
   function createAdvisoryReader(allowExplicit: boolean) {
     const key = allowExplicit ? "advisory-adult" : "advisory";
     const reader = createCachedBlueskyClient(
@@ -227,7 +229,23 @@ export async function startProtocols() {
           })
         : new MemoryDiscoveryStore(),
     });
-    return { client: reader, discovery };
+    const scoped = redis
+      ? new RedisInventoryStore(redis, `asm:protocols:{inventory:${key}:v1}`)
+      : undefined;
+    const read =
+      redis && scoped && inventoryStore
+        ? advisoryDiscovery(
+            inventoryStore,
+            scoped,
+            new RedisDiscoveryStore(redis, {
+              ...inventoryCursorCapacity,
+              scope: `asm:protocols:{inventory-cursors:${key}:v1}`,
+            }),
+            discovery.read.bind(discovery),
+            allowExplicit
+          )
+        : discovery.read.bind(discovery);
+    return { client: reader, read, scoped };
   }
   const advisorySafe = createAdvisoryReader(false);
   const advisoryAdult = createAdvisoryReader(true);
@@ -257,7 +275,6 @@ export async function startProtocols() {
       ? new RedisDiscoveryStore(redis, discoveryStoreCapacity)
       : new MemoryDiscoveryStore(),
   });
-  const inventoryStore = redis ? new RedisInventoryStore(redis) : undefined;
   // Keep background Jetstream hydration bounded so interactive reads retain headroom.
   const hydrationReads =
     inventoryStore && redis
@@ -491,7 +508,7 @@ export async function startProtocols() {
       await import("./discovery/discovery-warmup");
     const { DISCOVERY_WATCH_CHANNEL, mastodonDiscoveryInstances } =
       await import("@asm/protocols/discovery");
-    const { createMastodonRefresh, mastodonCandidates } =
+    const { createMastodonRefresh, mastodonCandidates, mastodonRefreshSlot } =
       await import("./discovery/mastodon-inventory");
     const { mastodonReconciliation } =
       await import("./discovery/mastodon-resource");
@@ -534,15 +551,22 @@ export async function startProtocols() {
             pool?.fetch,
             instance,
             since,
-            Date.now() < mastodonVideoUntil,
-            previous
+            config.jetstreamEnabled || Date.now() < mastodonVideoUntil,
+            previous,
+            (stats) =>
+              logger.info(
+                { event: "discovery.mastodon.stages", instance, ...stats },
+                "Mastodon verification stages"
+              )
           ),
         instance,
         pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
       )
     );
     const refreshMastodon = () =>
-      Promise.allSettled(mastodonRefreshers.map((refresh) => refresh()));
+      mastodonRefreshers[
+        mastodonRefreshSlot(Date.now(), mastodonRefreshers.length)
+      ]?.();
     const publisher = redis;
     const reportWarmupFailure = createDiscoveryWarmupFailureReporter(logger);
     const runWarmup = createDiscoveryWarmupRunner();
@@ -631,6 +655,8 @@ export async function startProtocols() {
             explicitClient.invalidate(target);
             advisorySafe.client.invalidate(target);
             advisoryAdult.client.invalidate(target);
+            void advisorySafe.scoped?.invalidate(target).catch(() => null);
+            void advisoryAdult.scoped?.invalidate(target).catch(() => null);
             void explicitInventoryStore?.invalidate(target).catch(() => null);
           }
         } catch {
@@ -796,7 +822,12 @@ export async function startProtocols() {
           });
         }
       }
-      if (Date.now() < mastodonActiveUntil) {
+      // Cold readers need a verified head before their first watch arrives.
+      // The coordinator lease limits each origin to one shared refresh per minute.
+      if (
+        process.env.ASM_MASTODON_READS !== "0" &&
+        (config.jetstreamEnabled || Date.now() < mastodonActiveUntil)
+      ) {
         void refreshMastodon();
       }
       void live.tick().catch(() => {
@@ -838,12 +869,12 @@ export async function startProtocols() {
       (explicit) => (mode, cursor, locale, topics, content, inventoryOnly) =>
         inventoryOnly
           ? discover(mode, cursor, locale, topics, content, true)
-          : advisoryReader(explicit).discovery.read(
+          : advisoryReader(explicit).read(
               mode,
               cursor,
-              locale,
-              topics,
-              content
+              locale ?? "",
+              topics ?? [],
+              content ?? "all"
             ),
     health: () => ({
       ...health,

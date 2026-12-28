@@ -2,7 +2,7 @@ import { prisma } from "@asm/db";
 import { NextResponse } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
-import { decideMediaAccess } from "@/lib/media/media-access";
+import { authorizeMediaAccess } from "@/lib/media/authorize-media";
 import { mediaJsonError } from "@/lib/media/media-responses";
 import {
   resolveDenWallpaperConversationId,
@@ -22,26 +22,28 @@ export async function GET(
     return mediaJsonError("Media ID is required", 400);
   }
 
-  const media = await prisma.orm.public.PostMedia.select(
-    "altText",
-    "commentId",
-    "failureCode",
-    "id",
-    "messageConversationId",
-    "mimeType",
-    "postId",
-    "rejectedReason",
-    "safety",
-    "status",
-    "userId"
-  )
-    .where({ id: mediaId })
-    .first();
+  const [media, session] = await Promise.all([
+    prisma.orm.public.PostMedia.select(
+      "altText",
+      "commentId",
+      "failureCode",
+      "id",
+      "messageConversationId",
+      "mimeType",
+      "postId",
+      "rejectedReason",
+      "safety",
+      "status",
+      "userId"
+    )
+      .where({ id: mediaId })
+      .first(),
+    getSessionFromApi(),
+  ]);
   if (!media) {
     return mediaJsonError("Media not found", 404);
   }
 
-  const session = await getSessionFromApi();
   const viewer = session?.user ?? null;
   if (
     !media.postId &&
@@ -59,25 +61,30 @@ export async function GET(
     mediaId,
     { allowProcessing: true }
   );
-  const decision = decideMediaAccess(media, viewer, { isConversationMember });
+  const decision = await authorizeMediaAccess(media, viewer, {
+    isConversationMember,
+  });
   if (!decision.allowed) {
     return mediaJsonError("Media not found", decision.status);
   }
 
-  return NextResponse.json({
-    altText: media.altText ?? null,
-    explicit:
-      session?.user && session.user.id === media.userId
-        ? ((media.safety as { explicit?: boolean } | null)?.explicit ?? null)
-        : null,
-    failureCode: media.failureCode ?? null,
-    mediaId: media.id,
-    // Rejected rows report their reason only to the owner, who is the only
-    // viewer at that stage anyway.
-    rejectedReason:
-      session?.user && session.user.id === media.userId
-        ? (media.rejectedReason ?? null)
-        : null,
-    status: media.status,
-  });
+  return NextResponse.json(
+    {
+      altText: media.altText ?? null,
+      explicit:
+        session?.user && session.user.id === media.userId
+          ? ((media.safety as { explicit?: boolean } | null)?.explicit ?? null)
+          : null,
+      failureCode: media.failureCode ?? null,
+      mediaId: media.id,
+      // Rejected rows report their reason only to the owner, who is the only
+      // viewer at that stage anyway.
+      rejectedReason:
+        session?.user && session.user.id === media.userId
+          ? (media.rejectedReason ?? null)
+          : null,
+      status: media.status,
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }

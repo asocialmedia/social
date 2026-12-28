@@ -18,7 +18,7 @@ export function NetworkSettingsSync() {
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const trendingKey = trendingFeedQueryKey(userId);
-    const refresh = (learned: boolean) => {
+    const refresh = (learned: boolean, reread = true) => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         void client.invalidateQueries({
@@ -28,13 +28,16 @@ export function NetworkSettingsSync() {
           void client.invalidateQueries({ queryKey: trendingKey });
         }
       }, 800);
-      void client.invalidateQueries({
-        queryKey: ["network-settings", userId],
-      });
+      if (reread) {
+        void client.invalidateQueries({
+          queryKey: ["network-settings", userId],
+        });
+      }
     };
     const interestsLearned = () => refresh(true);
-    const settingsChanged = () => {
-      refresh(false);
+    const settingsChanged = (event: Event) => {
+      // Local saves install the confirmed settings before notifying listeners.
+      refresh(false, event.type === "message");
       void client.resetQueries({ queryKey: trendingKey });
       for (const key of [
         "explore-feed",

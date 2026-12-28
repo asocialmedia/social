@@ -3,6 +3,7 @@
 import {
   externalSubscription,
   readDiscoveryPage,
+  warmDiscoveryHead,
   readDiscoveryWindow,
   isExternalTrendingPost,
 } from "@asm/protocols/discovery";
@@ -103,6 +104,7 @@ export function useBlueskyFeed(
     ]
   );
   const recoveryScope = JSON.stringify(queryKey);
+  const warmScope = JSON.stringify([viewer, network.scope]);
   const [recovery, setRecovery] = useState<{
     pageStatus?: DiscoveryPage["sourceStatus"];
     scope: string;
@@ -130,6 +132,7 @@ export function useBlueskyFeed(
       signal,
     }): Promise<DiscoveryPage & Partial<ProgressiveDiscoveryPage>> => {
       const options = {
+        warmScope,
         content,
         cursor: pageParam.cursor,
         following,
@@ -206,6 +209,60 @@ export function useBlueskyFeed(
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const deferredHead = query.data?.pages[0]?.sourceStatus;
+  useEffect(() => {
+    if (
+      !enabled ||
+      !ready ||
+      !network.ready ||
+      !query.isSuccess ||
+      content !== "all" ||
+      following ||
+      surface !== "home" ||
+      deferredHead
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      const { connection } = navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      };
+      if (
+        document.visibilityState === "hidden" ||
+        navigator.onLine === false ||
+        connection?.saveData ||
+        connection?.effectiveType?.includes("2g")
+      ) {
+        return;
+      }
+      warmDiscoveryHead({
+        content: "video",
+        locale,
+        mixed,
+        federated: mixed,
+        mastodonOnly,
+        mode: viewer === "guest" ? "latest" : "personalized",
+        profile,
+        warmScope,
+      });
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [
+    enabled,
+    ready,
+    network.ready,
+    query.isSuccess,
+    deferredHead,
+    content,
+    following,
+    surface,
+    locale,
+    mixed,
+    mastodonOnly,
+    viewer,
+    profile,
+    warmScope,
+  ]);
   useFeedRecovery({
     enabled:
       enabled && ready && Boolean(query.data) && Boolean(query.hasNextPage),

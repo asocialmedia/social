@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
   clearCommentDraft,
   getCommentDraft,
+  getCommentReplyTarget,
   getCommentDraftKey,
   saveCommentDraft,
 } from "./comment-draft-store";
@@ -104,4 +105,21 @@ describe("comment-draft-store", () => {
     clearCommentDraft("post-1");
     expect(getCommentDraft("post-1")).toBeNull();
   });
+});
+
+it("a completed reply never removes a different draft or its active target", () => {
+  saveCommentDraft("target", { content: "original" });
+  saveCommentDraft("target", {
+    content: "first reply",
+    parentId: "one",
+    replyingTo: { username: "first" },
+  });
+  saveCommentDraft("target", {
+    content: "second reply",
+    parentId: "two",
+    replyingTo: { username: "second" },
+  });
+  clearCommentDraft("target", "one");
+  expect(getCommentDraft("target")?.content).toBe("original");
+  expect(getCommentReplyTarget("target")?.commentId).toBe("two");
 });

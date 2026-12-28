@@ -1,8 +1,9 @@
 "use client";
 
+import { worldPhotoLayout } from "@asm/ui/lib/world-feed-client";
 import { Button } from "@asm/ui/shadui/button";
 import { Card } from "@asm/ui/shadui/card";
-import { useQuery } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNowStrict } from "date-fns";
 import {
   ArrowUpRight,
@@ -14,8 +15,7 @@ import {
   Repeat2,
 } from "lucide-react";
 import Image from "next/image";
-import { useState } from "react";
-import { useInView } from "react-intersection-observer";
+import { useState, useMemo } from "react";
 
 import ShareButton from "@/components/home/feedview/share-button";
 import {
@@ -24,7 +24,7 @@ import {
 } from "@/components/posts/embeds/embed-utils";
 import { ORANGE_GRADIENT_CLASS } from "@/components/settings/settings-section-card";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
-import { linkPreviewQueryOptions } from "@/lib/link-embeds/preview-query";
+import type { LinkEmbed } from "@/lib/link-embeds/shared";
 import { cn, formatNumber } from "@/lib/utils";
 import { outlets, outletThemes, worldImageUrl } from "@/lib/world/stories";
 import type { Outlet, WorldStory } from "@/lib/world/stories";
@@ -54,6 +54,8 @@ export const logos: Record<Outlet, string> = {
   variety: "variety.png",
   science: "science.ico",
   anime: "anime.ico",
+  animecorner: "animecorner.png",
+  anitrendz: "anitrendz.png",
   lobsters: "lobsters.png",
   hackernews: "hackernews.svg",
   arstechnica: "arstechnica.png",
@@ -132,12 +134,23 @@ export function OutletMark({
 
 function PhotoLayer({
   url,
-  onError,
+  source,
+  priority,
 }: {
   url: string;
-  onError: (url: string) => void;
+  source: Outlet;
+  priority: boolean;
 }) {
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <span className="text-muted-foreground absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs">
+        <OutletMark medium source={source} />
+        <span className="max-w-full truncate px-1">{outlets[source]}</span>
+      </span>
+    );
+  }
   return (
     <>
       {!ready && (
@@ -147,19 +160,14 @@ function PhotoLayer({
       <img
         alt=""
         className={cn(
-          "absolute inset-0 size-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
+          "absolute inset-0 size-full object-cover transition-opacity duration-100 motion-reduce:transition-none",
           ready ? "opacity-100" : "opacity-0"
         )}
-        loading="lazy"
+        loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : "auto"}
         decoding="async"
-        onLoad={(event) => {
-          const element = event.currentTarget;
-          void element
-            .decode()
-            .catch(() => null)
-            .then(() => setReady(true));
-        }}
-        onError={() => onError(url)}
+        onLoad={() => setReady(true)}
+        onError={() => setFailed(true)}
         referrerPolicy="no-referrer"
         src={embedImageProxyUrl(url)}
       />
@@ -169,13 +177,13 @@ function PhotoLayer({
 
 function StoryBody({
   story,
-  pending,
-  onImageError,
+  compact,
+  priority,
   onVisit,
 }: {
   story: WorldStory;
-  pending: boolean;
-  onImageError: (url: string) => void;
+  compact: boolean;
+  priority: boolean;
   onVisit?: (event: React.MouseEvent) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -184,18 +192,38 @@ function StoryBody({
 
   return (
     <div className="space-y-2.5">
-      <h2 className="text-foreground text-[1.05rem] leading-snug font-bold tracking-tight text-balance sm:text-[1.125rem]">
-        <a
-          className="transition-opacity hover:opacity-80"
-          onClick={onVisit}
-          onAuxClick={onVisit}
-          href={story.url}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          {title}
-        </a>
-      </h2>
+      <div className="flex items-start gap-3">
+        <h2 className="text-foreground min-w-0 flex-1 text-[1.05rem] leading-snug font-bold tracking-tight text-balance sm:text-[1.125rem]">
+          <a
+            className="transition-opacity hover:opacity-80"
+            onClick={onVisit}
+            onAuxClick={onVisit}
+            href={story.url}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            {title}
+          </a>
+        </h2>
+        {compact && image ? (
+          <a
+            href={story.url}
+            className="embed-panel-3d bg-muted relative size-20 shrink-0 overflow-hidden rounded-xl!"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={title}
+            onClick={onVisit}
+            onAuxClick={onVisit}
+          >
+            <PhotoLayer
+              key={image}
+              url={image}
+              source={story.source}
+              priority={priority}
+            />
+          </a>
+        ) : null}
+      </div>
 
       {summary ? (
         <p className="text-muted-foreground text-[15px] leading-relaxed">
@@ -215,33 +243,24 @@ function StoryBody({
         </p>
       ) : null}
 
-      <div
-        className={cn(
-          "grid w-full min-w-0 transition-[grid-template-rows] duration-300 motion-reduce:transition-none",
-          image || pending ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-        )}
-      >
-        <div className="min-h-0 overflow-hidden">
-          <a
-            href={image ? story.url : undefined}
-            aria-label={title}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-hidden={!image}
-            tabIndex={image ? 0 : -1}
-            onClick={onVisit}
-            onAuxClick={onVisit}
-            className="embed-panel-3d bg-muted relative block aspect-video w-full overflow-hidden rounded-xl!"
-          >
-            {pending && (
-              <span className="bg-foreground/5 absolute inset-0 motion-safe:animate-pulse" />
-            )}
-            {image && (
-              <PhotoLayer key={image} url={image} onError={onImageError} />
-            )}
-          </a>
-        </div>
-      </div>
+      {image && !compact ? (
+        <a
+          href={story.url}
+          aria-label={title}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={onVisit}
+          onAuxClick={onVisit}
+          className="embed-panel-3d bg-muted relative block aspect-video w-full overflow-hidden rounded-xl!"
+        >
+          <PhotoLayer
+            key={image}
+            url={image}
+            source={story.source}
+            priority={priority}
+          />
+        </a>
+      ) : null}
 
       {visibleTags.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -281,9 +300,11 @@ export function WorldCard({
   story,
   saved,
   joined = false,
+  priority = false,
   onOpen,
 }: {
   joined?: boolean;
+  priority?: boolean;
   onOpen?: (story: WorldStory) => void;
   story: WorldStory;
   saved?: boolean;
@@ -294,40 +315,19 @@ export function WorldCard({
   const shareStory = useComposerStore((state) => state.shareStory);
   const name = outlets[source];
   const { accent } = outletThemes[source];
-  const { ref, inView } = useInView({
-    rootMargin: "1000px",
-    triggerOnce: true,
-  });
-  const [failedImages, setFailedImages] = useState<string[]>([]);
-  const preferPreview = source === "bbc" || source === "atlantic";
-  const imageMissing = story.imageStatus === "missing";
-  const imageReady = story.imageStatus === "ready";
-  const needsImageProbe = !imageMissing && (preferPreview || !story.image);
-  const preview = useQuery({
-    ...linkPreviewQueryOptions(url),
-    enabled:
-      inView &&
-      (needsImageProbe ||
-        story.summary.length < 100 ||
-        (!imageMissing && failedImages.length > 0)),
-  });
-  const alternative =
-    preview.data?.imageUrl ?? youtubeEmbedThumbnail(preview.data?.videoId);
-  const guarded = worldImageUrl(story.key);
-  const image =
-    !imageMissing &&
-    (imageReady || story.image || alternative) &&
-    !failedImages.includes(guarded)
-      ? guarded
-      : undefined;
-  // Only reserve a skeleton when RSS or the thumbnail cache confirms an image
-  // exists; text-only posts stay compact until a real preview image arrives.
-  const pending =
-    !image &&
-    !imageMissing &&
-    !failedImages.includes(guarded) &&
-    (imageReady || (Boolean(story.image) && preview.isPending));
-  const description = preview.data?.description
+  // Only use metadata that is already present at first paint. Discovery and
+  // safety checks both belong to the single guarded World thumbnail request.
+  const client = useQueryClient();
+  const preview = useMemo(
+    () => client.getQueryData<LinkEmbed>(["link-preview", url]),
+    [client, url]
+  );
+  const layout = worldPhotoLayout(
+    story,
+    Boolean(preview?.imageUrl || youtubeEmbedThumbnail(preview?.videoId))
+  );
+  const image = layout === "none" ? undefined : worldImageUrl(story.key);
+  const description = preview?.description
     ?.replaceAll("&#x27;", "'")
     .replaceAll(" // ", ". ");
   const summary =
@@ -355,7 +355,6 @@ export function WorldCard({
           : "rounded-2xl! sm:p-5"
       )}
       data-source={source}
-      ref={ref}
     >
       {/* Absolute left accent rail matches HN & community posts on the main
           feed without shifting avatar alignment down the column. */}
@@ -410,10 +409,8 @@ export function WorldCard({
         <StoryBody
           story={{ ...story, image, summary }}
           onVisit={visit}
-          pending={pending}
-          onImageError={(failed) =>
-            setFailedImages((previous) => [...previous, failed])
-          }
+          compact={layout === "compact"}
+          priority={priority}
         />
 
         {media && (

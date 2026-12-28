@@ -11,15 +11,9 @@ import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
-import {
-  clearCommentDraft,
-  getCommentDraft,
-  saveCommentDraft,
-} from "@/components/comments/composer/comment-draft-store";
 import KlipyGifPicker from "@/components/comments/composer/klipy-gif-picker";
 import type { KlipyGif } from "@/components/comments/composer/klipy-gif-picker";
-import { useCommentAttachments } from "@/components/comments/composer/use-comment-attachments";
-import { useSubmitCommentMutation } from "@/components/comments/data/mutations";
+import { useCommentSender } from "@/components/comments/composer/use-comment-sender";
 import { useCommentsRealtimeValue } from "@/components/comments/thread/comments-realtime-context";
 import { useCommentsRealtime } from "@/components/comments/thread/use-comments-realtime";
 import type { LiveCommentStore } from "@/components/comments/thread/use-comments-realtime";
@@ -28,9 +22,7 @@ import UserAvatar from "@/components/layouts/user/user-avatar";
 import { InlineRichEditor } from "@/components/posts/editor/inline-rich-editor";
 import LinkEmbedComposer from "@/components/posts/editor/link-embed-composer";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
-import { useToast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
-import { watchPublished } from "@/lib/media/watch-published";
 import { cn } from "@/lib/utils";
 
 const SEND_BTN_SHADOW =
@@ -56,30 +48,35 @@ interface FloatingPostEditorProps {
 const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
   const { user } = useSession();
   const { goToLogin } = useRequireAuth();
-  const { toast } = useToast();
-  const shared = useCommentsRealtimeValue();
+
+  const shared = useCommentsRealtimeValue(post.id);
   const replyingTo = shared?.replyingTo;
   const ownStoreRef = useRef<LiveCommentStore>(new Map());
   const ownRealtime = useCommentsRealtime(post.id, ownStoreRef, !shared);
   const applyCreated = shared?.applyCreated ?? ownRealtime.applyCreated;
-  const mutation = useSubmitCommentMutation(post.id, applyCreated);
-  const [input, setInput] = useState(
-    () => getCommentDraft(post.id)?.content ?? ""
-  );
   const [dismissedEmbedUrls, setDismissedEmbedUrls] = useState<string[]>([]);
   const [isExpanded, setIsExpanded] = useState(false);
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<Editor | null>(null);
 
+  const sender = useCommentSender({
+    postId: post.id,
+    viewerId: user?.id ?? "",
+    applyCreated,
+    replyingTo,
+    parentId: replyingTo?.commentId,
+  });
   const {
     attachments,
     isUploading,
-    mediaIds,
-    removeAttachment,
-    reset,
+    startGif,
     startUpload,
-  } = useCommentAttachments();
+    removeAttachment,
+    input,
+    setInput,
+  } = sender;
+  const { pending } = sender;
 
   const { data: userData } = useQuery({
     enabled: Boolean(user),
@@ -87,15 +84,6 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
     queryKey: ["user", user?.id],
     staleTime: 1000 * 60 * 5,
   });
-
-  // Persist draft to storage whenever input or replying target changes
-  useEffect(() => {
-    saveCommentDraft(post.id, {
-      content: input,
-      parentId: replyingTo?.commentId,
-      replyingTo,
-    });
-  }, [input, post.id, replyingTo]);
 
   // Focus the editor whenever a reply target is chosen
   useEffect(() => {
@@ -139,56 +127,29 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
     input.length >= MAX_COMMENT_CHARS * 0.8;
 
   const canSubmit =
-    (input.trim().length > 0 ||
-      attachments.length > 0 ||
-      mediaIds.length > 0) &&
-    !isLengthExceeded;
+    (input.trim().length > 0 || attachments.length > 0) &&
+    !isLengthExceeded &&
+    !pending;
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = async () => {
     if (!user) {
       goToLogin();
       return;
     }
-    if (!canSubmit || mutation.isPending || isUploading) {
+    if (!canSubmit) {
       return;
     }
-    mutation.mutate(
-      {
-        content: input.trim(),
-        mediaIds,
-        parentId: replyingTo?.commentId,
-        post,
-      },
-      {
-        onSuccess: () => {
-          for (const id of mediaIds) {
-            void watchPublished(id);
-          }
-          clearCommentDraft(post.id, replyingTo?.commentId);
-          setInput("");
-          setDismissedEmbedUrls([]);
-          editorRef.current?.commands.clearContent();
-          editorRef.current?.commands.blur();
-          reset();
-          setGifPickerOpen(false);
-          setIsExpanded(false);
-          shared?.setReplyingTo(null);
-        },
-      }
-    );
-  }, [
-    canSubmit,
-    goToLogin,
-    input,
-    isUploading,
-    mediaIds,
-    mutation,
-    post,
-    replyingTo?.commentId,
-    reset,
-    shared,
-    user,
-  ]);
+    if (await sender.send(post)) {
+      setDismissedEmbedUrls([]);
+      setGifPickerOpen(false);
+      setIsExpanded(false);
+      shared?.setReplyingTo((current) =>
+        current === replyingTo ? null : current
+      );
+    } else {
+      setIsExpanded(true);
+    }
+  };
 
   const handleFocus = useCallback(() => {
     setIsExpanded(true);
@@ -220,31 +181,19 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
     [handleFilesSelected]
   );
 
-  const handleGifSelect = useCallback(
-    async (gif: KlipyGif) => {
-      setGifPickerOpen(false);
-      setIsExpanded(true);
-      try {
-        const blob = await fetch(gif.url).then((r) => {
-          if (!r.ok) {
-            throw new Error("Failed to fetch GIF");
-          }
-          return r.blob();
-        });
-        const file = new File([blob], `${gif.slug || "gif"}.gif`, {
-          type: "image/gif",
-        });
-        await startUpload([file]);
-      } catch {
-        toast({
-          description: "Couldn't add that GIF, try another?",
-          title: "GIF Failed",
-          variant: "destructive",
-        });
-      }
-    },
-    [startUpload, toast]
-  );
+  const handleGifSelect = (gif: KlipyGif) => {
+    setGifPickerOpen(false);
+    setIsExpanded(true);
+    startGif(gif);
+  };
+
+  if (sender.pending) {
+    return (
+      <output className="bg-background text-muted-foreground fixed inset-x-0 bottom-0 z-40 p-3 text-center text-sm lg:hidden">
+        Sending Eddie…
+      </output>
+    );
+  }
 
   return (
     <div
@@ -293,6 +242,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
             className="premium-input min-h-10 min-w-0 flex-1 rounded-xl px-3 text-sm"
             editorClassName="max-h-28 min-h-6 overflow-y-auto py-2 leading-relaxed"
             editorRef={editorRef}
+            key={sender.scope}
             initialContent={input}
             onChange={setInput}
             onFocus={handleFocus}
@@ -319,7 +269,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                 transition={{ duration: 0.15 }}
                 type="button"
               >
-                {mutation.isPending ? (
+                {pending ? (
                   <Spinner3D className="size-4" />
                 ) : (
                   <SendHorizonal className="size-4" />
@@ -354,7 +304,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                     <div
                       className={cn(
                         "group relative overflow-hidden rounded-xl border border-black/10 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.3),0_1px_3px_rgba(0,0,0,0.1)] dark:border-white/15 dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1),0_2px_6px_rgba(0,0,0,0.3)]",
-                        attachment.file?.type === "image/gif"
+                        attachment.gif || attachment.file?.type === "image/gif"
                           ? "flex h-36 w-56 items-center justify-center sm:h-44 sm:w-64"
                           : "h-20 w-20"
                       )}
@@ -364,9 +314,18 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                         alt="Attachment preview"
                         className="h-full w-full object-cover"
                         fill
+                        unoptimized
                         src={attachment.objectUrl}
                       />
                       <div className="pointer-events-none absolute inset-0 rounded-xl shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1px_2px_rgba(255,255,255,0.3)] dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1),inset_0_1px_2px_rgba(255,255,255,0.06)]" />
+                      {!attachment.isUploading && !attachment.mediaId ? (
+                        <span
+                          className="absolute inset-x-0 bottom-0 bg-black/70 p-1 text-center text-xs text-white"
+                          role="alert"
+                        >
+                          Send to retry
+                        </span>
+                      ) : null}
                       {attachment.isUploading ? (
                         <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-xs">
                           <Spinner3D className="size-5" />
@@ -395,9 +354,9 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                         className={cn(
                           ICON_BTN_BASE,
                           ICON_BTN_HOVER,
-                          (isUploading || mutation.isPending) && "opacity-50"
+                          (isUploading || pending) && "opacity-50"
                         )}
-                        disabled={isUploading || mutation.isPending}
+                        disabled={isUploading || pending}
                         onClick={() => fileInputRef.current?.click()}
                         type="button"
                       >
@@ -408,9 +367,9 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                         className={cn(
                           ICON_BTN_BASE,
                           gifPickerOpen ? ICON_BTN_PURPLE : ICON_BTN_HOVER,
-                          (isUploading || mutation.isPending) && "opacity-50"
+                          (isUploading || pending) && "opacity-50"
                         )}
-                        disabled={isUploading || mutation.isPending}
+                        disabled={isUploading || pending}
                         onClick={() => setGifPickerOpen((prev) => !prev)}
                         type="button"
                       >
@@ -442,7 +401,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                   onClick={handleSubmit}
                   type="button"
                 >
-                  {mutation.isPending ? (
+                  {pending ? (
                     <Spinner3D className="size-4" />
                   ) : (
                     <SendHorizonal className="size-4" />
