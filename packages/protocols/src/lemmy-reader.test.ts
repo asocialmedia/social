@@ -165,6 +165,7 @@ test("v4 items and v3 named listings use the same canonical identity despite dif
     score: 82,
     comments: 2,
     author: "@reader@piefed.social",
+    authorId: creator.ap_id,
   });
   const v4Post = parseLemmyPost({
     post_view: view,
@@ -176,6 +177,7 @@ test("v4 items and v3 named listings use the same canonical identity despite dif
     score: -10,
     comments: 3,
     image: post.url,
+    authorId: creator.ap_id,
   });
   const page = parseLemmyPosts(
     {
@@ -244,6 +246,8 @@ test("deleted, banned and removed authors or content cannot surface in posts or 
     { creator: { ...creator, deleted: true } },
     { creator_banned: undefined },
     { creator: { ...creator, id: 1 } },
+    { creator: { ...creator, ap_id: undefined } },
+    { creator: { ...creator, ap_id: "https://192.168.0.1/users/reader" } },
     { post: { ...post, removed: true } },
     { post: { ...post, deleted: true } },
     { post: { ...post, federation_pending: true } },
@@ -344,6 +348,9 @@ test("reconstructs only complete branches, caps depth and length, and skips malf
     ["Reply 3", 2],
   ]);
   expect(parseLemmyComments({ items }, postId, true)).toHaveLength(5);
+  expect(parseLemmyComments({ items }, postId)[0]?.authorId).toBe(
+    creator.ap_id
+  );
   expect(
     parseLemmyComments({ items }, "https://piefed.social/post/99")
   ).toEqual([]);
@@ -362,6 +369,7 @@ test("reconstructs only complete branches, caps depth and length, and skips malf
     },
   };
   const [first] = parseLemmyComments({ comments: [v3] }, postId);
+  expect(first?.authorId).toBe(creator.ap_id);
   expect(first?.score).toBe(82);
   expect(first?.body).toHaveLength(4000);
 });

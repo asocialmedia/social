@@ -281,7 +281,10 @@ function author(
   ) {
     return null;
   }
-  return `@${view.creator.name}@${new URL(id).hostname}`;
+  return {
+    author: `@${view.creator.name}@${new URL(id).hostname}`,
+    authorId: id,
+  };
 }
 
 const creation = {
@@ -323,11 +326,11 @@ function readPost(
   const view = parsed.data;
   const item = view.post;
   const published = item.published_at ?? item.published;
-  const handle = author(view, item.creator_id);
+  const byline = author(view, item.creator_id);
   const group = communityCard({ community: view.community });
   if (
     !published ||
-    !handle ||
+    !byline ||
     !group ||
     item.community_id !== view.community.id ||
     (typeof parent === "string"
@@ -347,7 +350,7 @@ function readPost(
     ref: String(item.id),
     title: item.name,
     published,
-    author: handle,
+    ...byline,
     body: (item.body ?? "").slice(0, 16_000),
     url,
     image: item.thumbnail_url ?? (image ? url : null),
@@ -419,12 +422,12 @@ export function parseLemmyComments(
     }
     const view = parsed.data;
     const item = view.comment;
-    const handle = author(view, item.creator_id);
+    const byline = author(view, item.creator_id);
     const published = item.published_at ?? item.published;
     const group = communityCard({ community: view.community });
     if (
       !published ||
-      !handle ||
+      !byline ||
       !group ||
       view.post.ap_id !== postId ||
       item.post_id !== view.post.id ||
@@ -448,7 +451,7 @@ export function parseLemmyComments(
       path: item.path,
       card: {
         id: item.ap_id,
-        author: handle,
+        ...byline,
         body: item.content.slice(0, 4000),
         score: item.score ?? view.counts?.score ?? 0,
         depth: 0,
