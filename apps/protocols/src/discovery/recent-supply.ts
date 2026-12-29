@@ -9,6 +9,7 @@ import {
 } from "@asm/protocols/discovery";
 import type { z } from "zod";
 
+import { verifyDiscoveryAuthors } from "./discovery-ingestion";
 import { matchesInventoryWatch } from "./discovery-inventory";
 import type { InventoryStore } from "./discovery-inventory-store";
 import type { discoveryWatchSchema } from "./discovery-live";
@@ -76,7 +77,7 @@ export function recentSupplyPlan(
 // Use one scheduled read in place of a head refresh. Share the budget across
 // modes and replicas. Keep the rest of the page for other views and rechecks.
 export async function refreshRecentSupply(options: {
-  client: Pick<BlueskyClient, "searchPosts">;
+  client: Pick<BlueskyClient, "searchPosts" | "allowsRecommendations">;
   acquire: (key: string) => Promise<boolean>;
   inventory: Pick<InventoryStore, "put">;
   watch: Watch;
@@ -125,18 +126,24 @@ export async function refreshRecentSupply(options: {
     authors.set(post.author.id, count + 1);
     accepted.push(post);
   }
-  if (accepted.length) {
-    await options.inventory.put(accepted, now);
+  const { permitted, failure } = await verifyDiscoveryAuthors(
+    options.client,
+    accepted
+  );
+  if (permitted.length) {
+    await options.inventory.put(permitted, now);
   }
   return {
     kind: plan.kind,
     hours: plan.hours,
     received: page.items.length,
-    eligible: accepted.length,
-    authors: authors.size,
-    underHour: accepted.filter(
+    eligible: permitted.length,
+    policyWithheld: accepted.length - permitted.length,
+    policyIncomplete: Boolean(failure),
+    authors: new Set(permitted.map((post) => post.author.id)).size,
+    underHour: permitted.filter(
       (post) => now - Date.parse(post.createdAt) < hour
     ).length,
-    trending: accepted.filter((post) => isExternalTrendingPost(post)).length,
+    trending: permitted.filter((post) => isExternalTrendingPost(post)).length,
   };
 }

@@ -76,6 +76,7 @@ function scenario(items: ExternalPost[]) {
     head: [],
     now,
     client: {
+      allowsRecommendations: () => Promise.resolve(true),
       searchPosts: (...params) => {
         calls.push(params);
         return Promise.resolve({ items, cursor: null });
@@ -192,4 +193,46 @@ test("permissive watches share the strict supply lease without republishing rest
   });
   expect(result?.eligible).toBe(1);
   expect(sample.retained).toEqual([safe]);
+});
+
+test("refill withholds opt-outs and unresolved authors, preserves allowed items and probes an author only once", async () => {
+  const entries = Array.from({ length: 9 }, (_, i) =>
+    inventoryPost(i + 1, topic)
+  );
+  const sample = scenario([
+    ...entries,
+    { ...inventoryPost(30, topic), author: inventoryPost(1, topic).author },
+  ]);
+  const checked: string[] = [];
+  sample.options.client.allowsRecommendations = (did) => {
+    checked.push(did);
+    if (did === entries[2]?.author.id) {
+      return Promise.reject(new Error("timeout"));
+    }
+    return Promise.resolve(did !== entries[1]?.author.id);
+  };
+  const report = await refreshRecentSupply(sample.options);
+  expect(report).toMatchObject({
+    authors: 4,
+    eligible: 5,
+    policyWithheld: 5,
+    policyIncomplete: true,
+  });
+  expect(checked).toEqual(entries.slice(0, 6).map((entry) => entry.author.id));
+  expect(sample.retained.map((post) => post.id)).toEqual(
+    [1, 4, 5, 6, 30].map((index) => inventoryPost(index, topic).id)
+  );
+});
+
+test("an opted out author never reaches inventory even on an otherwise successful refill", async () => {
+  const sample = scenario([inventoryPost(2, topic, 100)]);
+  sample.options.client.allowsRecommendations = () => Promise.resolve(false);
+  expect(await refreshRecentSupply(sample.options)).toMatchObject({
+    eligible: 0,
+    authors: 0,
+    policyWithheld: 1,
+    policyIncomplete: false,
+    trending: 0,
+  });
+  expect(sample.retained).toEqual([]);
 });

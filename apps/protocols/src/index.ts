@@ -695,10 +695,15 @@ export async function startProtocols() {
         if (
           inventoryStore &&
           liveInventory &&
+          hydrationReads &&
           process.env.ASM_RECENT_SUPPLY !== "0"
         ) {
           const sampled = await refreshRecentSupply({
-            client: effectiveClient,
+            client: {
+              searchPosts: effectiveClient.searchPosts.bind(effectiveClient),
+              allowsRecommendations:
+                hydrationReads.client.allowsRecommendations,
+            },
             acquire: async (key) =>
               (await publisher.set(key, "1", "EX", 75, "NX")) === "OK",
             inventory: inventoryStore,

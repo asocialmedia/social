@@ -1,6 +1,7 @@
+import type { BlueskyClient } from "@asm/protocols/bluesky";
 // Hydration batches finish before their successor starts; the socket handler only enqueues IDs.
 // oxlint-disable no-await-in-loop
-import type { BlueskyClient } from "@asm/protocols/bluesky";
+import type { ExternalPost } from "@asm/protocols/contracts";
 import { ProtocolError } from "@asm/protocols/contracts";
 import { BoundedReadQueue } from "@asm/protocols/discovery";
 import { jetstreamRecordUri } from "@asm/protocols/jetstream";
@@ -50,14 +51,12 @@ export function createHydrationReader(
   };
 }
 
-export async function hydrateDiscoveryBatch(
-  options: DiscoveryHydrationOptions,
-  ids: string[],
-  startedAt: number
-): Promise<number> {
-  funnel.add(ids.length, { stage: "requested" });
-  const posts = await options.client.getPosts(ids);
-  funnel.add(posts.length, { stage: "hydrated" });
+// All writes to shared recommendation inventory need the author's current
+// permission. Stop on a failed batch and keep only the verified subset.
+export async function verifyDiscoveryAuthors(
+  client: Pick<BlueskyClient, "allowsRecommendations">,
+  posts: readonly ExternalPost[]
+) {
   const allowed = new Set<string>();
   const authors = [...new Set(posts.map((post) => post.author.id))];
   let failure: PromiseRejectedResult | undefined;
@@ -66,7 +65,7 @@ export async function hydrateDiscoveryBatch(
       authors
         .slice(offset, offset + 6)
         .map(async (did) =>
-          (await options.client.allowsRecommendations(did)) ? did : null
+          (await client.allowsRecommendations(did)) ? did : null
         )
     );
     for (const result of checks) {
@@ -86,6 +85,21 @@ export async function hydrateDiscoveryBatch(
     }
   }
   const permitted = posts.filter((post) => allowed.has(post.author.id));
+  return { permitted, failure };
+}
+
+export async function hydrateDiscoveryBatch(
+  options: DiscoveryHydrationOptions,
+  ids: string[],
+  startedAt: number
+): Promise<number> {
+  funnel.add(ids.length, { stage: "requested" });
+  const posts = await options.client.getPosts(ids);
+  funnel.add(posts.length, { stage: "hydrated" });
+  const { permitted, failure } = await verifyDiscoveryAuthors(
+    options.client,
+    posts
+  );
   funnel.add(permitted.length, { stage: "author_allowed" });
   if (permitted.length || !failure) {
     await options.store.put(permitted, startedAt);

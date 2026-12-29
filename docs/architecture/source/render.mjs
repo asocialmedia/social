@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Plan by age and verify originals",
+        "Verify authors on stream and refill",
       ],
       ["Bluesky worker", "Protocols worker", "Verify arrivals and recheck IDs"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
