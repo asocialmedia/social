@@ -14,6 +14,7 @@ import {
 } from "@tanstack/react-query";
 import { Compass, Search, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -60,8 +61,8 @@ import {
 import type { ExploreTab } from "@/store/tab-store";
 
 import { ExploreGuestSearch } from "./explore-guest-search";
-import { ExploreGustsGrid } from "./explore-gusts-grid";
 import { ExploreGustsRail } from "./explore-gusts-rail";
+import { ExploreGustsSkeleton } from "./explore-gusts-skeleton";
 import { ExploreMasonry } from "./explore-masonry";
 import ExploreMasonrySkeleton from "./explore-masonry-skeleton";
 import {
@@ -76,10 +77,22 @@ import {
   PeopleSearchField,
   PeopleSourceSplitPanel,
 } from "./people/explore-people-rail";
-import {
-  ExplorePeopleBoard,
-  useExplorePeople,
-} from "./people/explore-people-view";
+import { ExplorePeopleDirectorySkeleton } from "./people/explore-people-skeleton";
+import { useExplorePeople } from "./people/use-explore-people";
+
+// Keep the controller mounted across switches to preserve filters and search.
+const ExplorePeopleBoard = dynamic(
+  () =>
+    import("./people/explore-people-view").then(
+      (module) => module.ExplorePeopleBoard
+    ),
+  { loading: () => <ExplorePeopleDirectorySkeleton /> }
+);
+const ExploreGustsGrid = dynamic(
+  () =>
+    import("./explore-gusts-grid").then((module) => module.ExploreGustsGrid),
+  { loading: () => <ExploreGustsSkeleton count={8} /> }
+);
 
 const TAB_META: Record<ExploreTab, string> = {
   "for-you": "For you",

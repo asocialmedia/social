@@ -32,8 +32,8 @@ mock.module("./explore-people-dialog", () => ({
   ExplorePeopleDialog: () => null,
 }));
 
-const { useExplorePeople, ExplorePeopleBoard } =
-  await import("./explore-people-view");
+const { useExplorePeople } = await import("./use-explore-people");
+const { ExplorePeopleBoard } = await import("./explore-people-view");
 const { PeopleNewJoinsPanel } = await import("./explore-people-rail");
 
 function Directory() {
