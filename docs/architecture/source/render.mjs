@@ -490,7 +490,7 @@ flow(
       [
         "ASM Web",
         "Web prepares candidates",
-        "Apply blocks, label rules and safety",
+        "Public vectors and safety checks",
       ],
       ["Worker link server", "Permanent ranking link", "Private tunnel to Web"],
       [
@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Trending can lift three competitive recent authors. Latest keeps time order. RSS matches subjects in editorial labels.",
+      "Growth and audience size inform trends. Public topic links and vectors expand discovery. Latest keeps time order.",
     ],
     [
       "purple",
@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Counter checks and public tags",
+        "Public trends and creator checks",
       ],
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Check visibility and add eligible RSS"],
+      ["feed", "Page assembly", "Check visibility and mix related RSS"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Visible tabs probe quiet feeds. Trending admits rising posts. Mastodon and RSS still require topic and safety checks.",
+      "Newly approved candidates wake active readers. Visible tabs recheck the feed and recover missed updates.",
     ],
     [
       "orange",
