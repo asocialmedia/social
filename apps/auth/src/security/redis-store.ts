@@ -77,7 +77,7 @@ function withRateLimitTimeout<T>(operation: Promise<T>): Promise<T> {
 // strict, anon/auth) in Redis so budgets survive restarts and are shared by
 // every replica.
 //
-// Mirror this instance's hits in the same fixed window. If a command times
+// Mirror the highest observed count in the same fixed window. If a command times
 // out it might still execute, so never replay increments during recovery.
 export function createRedisRateLimitStore(
   getClient: () => IoRedis
@@ -90,6 +90,7 @@ export function createRedisRateLimitStore(
         const value = await withRateLimitTimeout(
           getClient().get(`authsec:${key}:${bucket}`)
         );
+        local.observe(key, Number(value), (bucket + 1) * windowMs, now);
         if (Number(value) >= max) {
           return {
             hit: true,
@@ -125,11 +126,13 @@ export function createRedisRateLimitStore(
           !results ||
           results[0]?.[0] ||
           results[1]?.[0] ||
+          results[1]?.[1] !== 1 ||
           !Number.isSafeInteger(count) ||
           count < 1
         ) {
           throw new Error("Invalid Redis rate-limit result");
         }
+        local.observe(key, count, (bucket + 1) * windowMs, now);
         if (count <= max) {
           return shadow;
         }

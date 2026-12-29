@@ -69,6 +69,26 @@ export class InMemoryRateLimitStore implements AsyncRateLimitStore {
   >();
   private lastPrune = Date.now();
 
+  // Remote counts include this instance. A late reply must never lower the
+  // observed count or overwrite a newer window.
+  observe(key: string, count: number, resetAt: number, now: number) {
+    if (!Number.isSafeInteger(count) || count < 1 || resetAt <= now) {
+      return;
+    }
+    if (now - this.lastPrune > 60_000) {
+      pruneStore(this.entries, now);
+      this.lastPrune = now;
+    }
+    const current = this.entries.get(key);
+    if (
+      !current ||
+      current.resetAt < resetAt ||
+      (current.resetAt === resetAt && current.count < count)
+    ) {
+      this.entries.set(key, { count, resetAt });
+    }
+  }
+
   inspect(
     key: string,
     _windowMs: number,
