@@ -694,8 +694,7 @@ export async function startProtocols() {
           .catch(() => null);
         if (
           inventoryStore &&
-          inventory &&
-          !explicit &&
+          liveInventory &&
           process.env.ASM_RECENT_SUPPLY !== "0"
         ) {
           const sampled = await refreshRecentSupply({
@@ -715,7 +714,7 @@ export async function startProtocols() {
             // Re-read through all watch gates. A rising candidate can enter
             // Latest immediately but cannot enter Trending until it qualifies.
             const updated = sampled.eligible
-              ? await inventory.read(
+              ? await liveInventory.read(
                   mode,
                   undefined,
                   locale,

@@ -24,7 +24,7 @@ const video = {
 
 test("only focused public shortfalls borrow a scheduled refresh", () => {
   expect(
-    recentSupplyPlan({ ...watch, explicit: true }, [], now)
+    recentSupplyPlan({ ...watch, explicit: true, topics: ["nsfw"] }, [], now)
   ).toBeUndefined();
   expect(recentSupplyPlan({ ...watch, topics: [] }, [], now)).toBeUndefined();
   expect(
@@ -176,4 +176,20 @@ test("when the source fails no historical page or watch is rewritten", async () 
   await expect(refreshRecentSupply(sample.options)).rejects.toThrow("cooldown");
   expect(sample.retained).toEqual([]);
   expect(await refreshRecentSupply(sample.options)).toBeUndefined();
+});
+
+test("permissive watches share the strict supply lease without republishing restricted media", async () => {
+  const permissive = { ...video, explicit: true, topics: ["nsfw", topic] };
+  expect(recentSupplyPlan(permissive, [], now)).toEqual(
+    recentSupplyPlan(video, [], now)
+  );
+  const safe = inventoryPost(2, topic);
+  const flagged = { ...inventoryPost(4, topic), labels: ["porn"] };
+  const sample = scenario([safe, flagged]);
+  const result = await refreshRecentSupply({
+    ...sample.options,
+    watch: permissive,
+  });
+  expect(result?.eligible).toBe(1);
+  expect(sample.retained).toEqual([safe]);
 });

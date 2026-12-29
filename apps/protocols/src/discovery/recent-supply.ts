@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 
 import type { BlueskyClient } from "@asm/protocols/bluesky";
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { isExternalTrendingPost } from "@asm/protocols/discovery";
+import {
+  isExternalTrendingPost,
+  isExplicitTagOrTopic,
+  blueskyMediaIsExplicit,
+} from "@asm/protocols/discovery";
 import type { z } from "zod";
 
 import { matchesInventoryWatch } from "./discovery-inventory";
@@ -19,9 +23,12 @@ export function recentSupplyPlan(
   head: ExternalPost[],
   now: number
 ) {
-  const { mode, content, explicit, topics, locale } = watch;
+  const { mode, content, locale } = watch;
+  // A permissive reader can use strict inventory. A permissive result must
+  // never be written back to it, even on a cache hit.
+  const topics = watch.topics.filter((topic) => !isExplicitTagOrTopic(topic));
   const clips = content === "video";
-  if (explicit || !topics.length || (!clips && mode === "latest")) {
+  if (!topics.length || (!clips && mode === "latest")) {
     return;
   }
   const minute = Math.floor(now / 60_000);
@@ -32,6 +39,9 @@ export function recentSupplyPlan(
   const recent = new Set<string>();
   const active = new Set<string>();
   for (const post of head) {
+    if (blueskyMediaIsExplicit(post)) {
+      continue;
+    }
     const age = now - Date.parse(post.createdAt);
     if (age < hour) {
       active.add(post.author.id);
@@ -92,7 +102,12 @@ export async function refreshRecentSupply(options: {
   const seen = new Set<string>();
   const authors = new Map<string, number>();
   const accepted: ExternalPost[] = [];
-  const expected = { ...watch, mode: "latest" as const, topics: [plan.topic] };
+  const expected = {
+    ...watch,
+    explicit: false,
+    mode: "latest" as const,
+    topics: [plan.topic],
+  };
   for (const post of page.items.slice(0, 50)) {
     const count = authors.get(post.author.id) ?? 0;
     const published = Date.parse(post.createdAt);
