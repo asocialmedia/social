@@ -9,7 +9,12 @@ import {
 } from "@/lib/media/video-observation";
 import { getMediaVariantUrl, getMediaVideoUrl } from "@/lib/utils/image-url";
 
-import { hlsPlaybackMode, watchAdaptiveStall } from "./hls-playback";
+import {
+  guardAdaptiveRamp,
+  retryAdaptiveSegment,
+  hlsPlaybackMode,
+  watchAdaptiveStall,
+} from "./hls-playback";
 
 async function resumeVideo(video: HTMLVideoElement) {
   try {
@@ -118,7 +123,7 @@ export function useVideoDelivery(
             Hls.isSupported(),
             Boolean(video.canPlayType("application/vnd.apple.mpegurl"))
           );
-          if (compatible && mode !== "unsupported") {
+          if (compatible && mode === "native") {
             stopAdaptive = watchAdaptiveStall(video, switchToCompatible);
           }
           if (mode === "native") {
@@ -144,6 +149,24 @@ export function useVideoDelivery(
             abrBandWidthUpFactor: 0.6,
           });
           hls = instance;
+          if (compatible) {
+            stopAdaptive = watchAdaptiveStall(
+              video,
+              switchToCompatible,
+              4500,
+              () => retryAdaptiveSegment(instance, video.currentTime)
+            );
+            instance.on(Hls.Events.FRAG_LOADED, (_event, { frag }) => {
+              if (frag.type === "main" && frag.sn !== "initSegment") {
+                guardAdaptiveRamp(
+                  instance,
+                  frag.end,
+                  video.currentTime,
+                  frag.duration
+                );
+              }
+            });
+          }
           instance.on(
             Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED,
             observation.aborted

@@ -32,6 +32,8 @@ import {
 } from "@/components/media/video-transcript-drawer";
 import type { TranscriptCue } from "@/components/media/video-transcript-drawer";
 import {
+  guardAdaptiveRamp,
+  retryAdaptiveSegment,
   hlsPlaybackMode,
   watchAdaptiveStall,
   watchProgressiveStall,
@@ -391,7 +393,9 @@ export const CustomVideoPlayer = ({
         progressive(resume, shouldPlay, true);
       };
       if (mode !== "unsupported" && src.startsWith("/api/media/")) {
-        stopAdaptive = watchAdaptiveStall(video, fallback);
+        stopAdaptive = watchAdaptiveStall(video, fallback, 4500, () =>
+          retryAdaptiveSegment(hls, video.currentTime)
+        );
       }
       if (mode === "native") {
         video.addEventListener("error", fallback, {
@@ -426,6 +430,11 @@ export const CustomVideoPlayer = ({
         }
       });
       hls.on(hlsJs.Events.FRAG_LOAD_EMERGENCY_ABORTED, observation.aborted);
+      hls.on(hlsJs.Events.FRAG_LOADED, (_event, { frag }) => {
+        if (hls && frag.type === "main" && frag.sn !== "initSegment") {
+          guardAdaptiveRamp(hls, frag.end, video.currentTime, frag.duration);
+        }
+      });
       hls.on(hlsJs.Events.MANIFEST_PARSED, (_event, data) => {
         if (
           data.sessionData?.[provisionalMaster] &&

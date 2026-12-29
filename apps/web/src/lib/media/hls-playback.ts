@@ -100,9 +100,11 @@ export function watchProgressiveStall(
 export function watchAdaptiveStall(
   video: HTMLVideoElement,
   recover: () => void,
-  delay = 4500
+  delay = 4500,
+  retry?: () => boolean
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let retried = false;
   const active = () => !video.paused && !video.ended && !video.seeking;
   const clear = () => {
     clearTimeout(timer);
@@ -122,6 +124,11 @@ export function watchAdaptiveStall(
         video.readyState < 3 &&
         Math.abs(position - video.currentTime) < 0.05
       ) {
+        if (!retried && retry?.()) {
+          retried = true;
+          check();
+          return;
+        }
         stop();
         recover();
       } else if (video.readyState < 3) {
@@ -152,4 +159,44 @@ export function watchAdaptiveStall(
     check();
   }
   return stop;
+}
+
+// Cached fragments can look like unlimited bandwidth. Build a short runway
+// before upgrading, without pinning quality once playback has caught up.
+export function guardAdaptiveRamp(
+  player: { autoLevelEnabled: boolean; nextAutoLevel: number },
+  bufferedUntil: number,
+  currentTime: number,
+  duration: number
+) {
+  if (
+    player.autoLevelEnabled &&
+    bufferedUntil - currentTime < Math.min(5, 2 * duration)
+  ) {
+    player.nextAutoLevel = 0;
+  }
+}
+
+export function retryAdaptiveSegment(
+  player:
+    | {
+        levels: unknown[];
+        stopLoad: () => void;
+        nextAutoLevel: number;
+        startLoad: (position: number, skipSeek: boolean) => void;
+      }
+    | undefined,
+  position: number
+) {
+  if (!player?.levels.length) {
+    return false;
+  }
+  try {
+    player.stopLoad();
+    player.nextAutoLevel = 0;
+    player.startLoad(position, true);
+    return true;
+  } catch {
+    return false;
+  }
 }

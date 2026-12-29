@@ -1,6 +1,11 @@
 import { expect, mock, spyOn, test } from "bun:test";
 
-import { watchAdaptiveStall, watchProgressiveStall } from "./hls-playback";
+import {
+  guardAdaptiveRamp,
+  retryAdaptiveSegment,
+  watchAdaptiveStall,
+  watchProgressiveStall,
+} from "./hls-playback";
 
 const player = () =>
   Object.assign(new EventTarget(), {
@@ -78,5 +83,34 @@ test("silent HLS starvation falls back once at the stalled position, ignoring pl
     for (const stop of cleanups) {
       stop();
     }
+  }
+});
+
+test("retry one low fragment at the stalled position before abandoning adaptive playback", async () => {
+  const video = Object.assign(player(), { currentTime: 4.1, seeking: false });
+  const hls = {
+    levels: [{}, {}],
+    autoLevelEnabled: true,
+    nextAutoLevel: 1,
+    stopLoad: mock(),
+    startLoad: mock(),
+  };
+  guardAdaptiveRamp(hls, 6, 4.1, 2);
+  expect(hls.nextAutoLevel).toBe(0);
+  hls.nextAutoLevel = 1;
+  guardAdaptiveRamp(hls, 10, 4.1, 2);
+  expect(hls.nextAutoLevel).toBe(1);
+  const fallback = mock();
+  const stop = watchAdaptiveStall(video, fallback, 15, () =>
+    retryAdaptiveSegment(hls, video.currentTime)
+  );
+  try {
+    await Bun.sleep(70);
+    expect(hls.startLoad).toHaveBeenCalledWith(4.1, true);
+    expect(hls.stopLoad).toHaveBeenCalledTimes(1);
+    expect(hls.nextAutoLevel).toBe(0);
+    expect(fallback).toHaveBeenCalledTimes(1);
+  } finally {
+    stop();
   }
 });
