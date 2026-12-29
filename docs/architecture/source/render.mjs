@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Caption evidence and public neighbors inform ranking. Trending checks pace. Mixed balances outlets. Latest keeps time order.",
+      "Captions and public neighbors inform ranking. Isolated skips lower scores. Explicit exclusions still apply.",
     ],
     [
       "purple",
@@ -647,8 +647,8 @@ flow(
     ],
     [
       "orange",
-      "Read failures",
-      "Missing vectors leave normal retrieval available. Expired posts require fresh source and visibility checks.",
+      "Local checks",
+      "Weak skips only affect local ranking. Expired posts need fresh source checks. Missing vectors leave ordinary reads available.",
     ],
   ]
 );

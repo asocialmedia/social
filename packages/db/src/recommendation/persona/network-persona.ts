@@ -369,6 +369,7 @@ const personaSnapshotSchema = z.object({
       .optional(),
     negativeAuthorWeights: weightsSchema.optional(),
     negativeTagWeights: weightsSchema.optional(),
+    incidentalSkips: z.array(z.string()).optional(),
     sessionExposure: z
       .object({
         authors: weightsSchema,
@@ -655,6 +656,10 @@ async function buildNetworkPersona(
       negativeAuthorWeights: strongestWeights(
         base.negativeAuthorWeights,
         profile.negativeAuthorWeights
+      ),
+      incidentalSkips: profile.incidentalSkips?.filter(
+        (tag) =>
+          !base.negativeTagWeights?.[tag] || base.incidentalSkips?.includes(tag)
       ),
       negativeTagWeights: strongestWeights(
         base.negativeTagWeights,

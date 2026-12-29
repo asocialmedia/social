@@ -317,3 +317,21 @@ test("repeating the same topic in one day does not manufacture a persistent sear
     ).tagWeights.f1
   ).toBe(buildUserProfile([query], { now }).tagWeights.f1);
 });
+
+test("weak skips keep a penalty without blocking local discovery", () => {
+  const skip: ProfileSignal = {
+    authorId: "a",
+    kind: "skip",
+    tags: ["fixture"],
+  };
+  const weak = buildUserProfile([skip]);
+  expect(weak.incidentalSkips).toEqual(["fixture"]);
+  expect(weak.negativeTagWeights?.fixture).toBeGreaterThan(0);
+  const repeated = buildUserProfile(Array.from({ length: 8 }, () => skip));
+  expect(repeated.incidentalSkips).toEqual([]);
+  for (const kind of ["downvote", "hide", "notInterested"] as const) {
+    expect(buildUserProfile([skip, { ...skip, kind }]).incidentalSkips).toEqual(
+      []
+    );
+  }
+});

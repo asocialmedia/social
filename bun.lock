@@ -220,7 +220,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.13.96",
+      "version": "1.13.97",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -379,7 +379,7 @@
     },
     "packages/db": {
       "name": "@asm/db",
-      "version": "1.4.36",
+      "version": "1.4.37",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/logger": "workspace:*",

@@ -76,6 +76,7 @@ import {
   isRelatedFeedPost,
   explorationBudget,
   localDiscoveryTopics,
+  locallyRejectedTopics,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
@@ -652,16 +653,14 @@ export function GET(request: Request) {
             AbortSignal.any([request.signal, AbortSignal.timeout(90)])
           ).catch(() => []),
     ]);
+    const rejected = locallyRejectedTopics(profile);
     const supported = captions.filter(
       (post) =>
         externalNetworkInterestScore(
           post,
           network.selected.interests,
           network.topicScope
-        ) === 0 &&
-        !externalPostTopics(post).some(
-          (tag) => (profile.negativeTagWeights?.[tag] ?? 0) > 0
-        )
+        ) === 0 && !externalPostTopics(post).some((tag) => rejected.has(tag))
     );
     const adjacent = [
       ...new Map(
@@ -701,9 +700,7 @@ export function GET(request: Request) {
               network.selected.interests,
               network.topicScope
             ) === 0 &&
-            !externalPostTopics(post).some(
-              (tag) => (profile.negativeTagWeights?.[tag] ?? 0) > 0
-            ))
+            !externalPostTopics(post).some((tag) => rejected.has(tag)))
         ) {
           relatedIds.add(post.id);
         }
@@ -1107,7 +1104,17 @@ export function GET(request: Request) {
       primary_deferred: deferredPrimary.length,
       adjacent: adjacent.length,
       caption_anchors: catalog?.edges.length ?? 0,
+      caption_links: captionEvidence.related.length,
       caption_matches: captionEvidence.candidates.length,
+      caption_direct: captions.filter(
+        (post) =>
+          externalNetworkInterestScore(
+            post,
+            network.selected.interests,
+            network.topicScope
+          ) > 0
+      ).length,
+      adjacent_learned: neighbors.length,
       caption_restored: captions.length,
       caption_related: supported.length,
       caption_ranked: items.filter(

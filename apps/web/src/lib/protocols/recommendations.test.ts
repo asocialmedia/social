@@ -1104,3 +1104,49 @@ test("public neighbors stay inventory-only and profile controls respect avoidanc
     replaceAssociations("fixture", []);
   }
 });
+
+test("a passive skip cannot erase a public neighbor or authorize a remote search", () => {
+  const root = "publicroot";
+  const candidate = "fixtureterm";
+  const preferences = defaultNetworkPreferences();
+  const viewer = {
+    ...profile,
+    negativeTagWeights: { [candidate]: 0.02, blocked: 0.01 },
+    incidentalSkips: [candidate],
+  };
+  const context = {
+    preferences,
+    profile: viewer,
+    selected: { id: "default", name: "Sample", interests: [root] },
+    revision: 1,
+    topicScope: undefined,
+  };
+  expect(
+    viewerDiscoveryTopics([root], undefined, viewer, [], [candidate])
+  ).toEqual([]);
+  expect(
+    localDiscoveryTopics(context, [], [root], [candidate, "blocked"])
+  ).toEqual([candidate]);
+  expect(
+    localDiscoveryTopics(
+      {
+        ...context,
+        preferences: { ...preferences, avoidedTopics: [candidate] },
+      },
+      [],
+      [root],
+      [candidate]
+    )
+  ).toEqual([]);
+  expect(
+    localDiscoveryTopics(
+      {
+        ...context,
+        profile: { ...viewer, incidentalSkips: [] },
+      },
+      [],
+      [root],
+      [candidate]
+    )
+  ).toEqual([]);
+});

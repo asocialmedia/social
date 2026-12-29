@@ -138,6 +138,17 @@ export function publicNeighbors(roots: readonly string[]) {
   ];
 }
 
+// This distinction applies only to inventory we already hold. The list of
+// topics that can leave Web on a protocol request stays conservative.
+export function locallyRejectedTopics(profile: UserProfile) {
+  const weak = new Set(profile.incidentalSkips);
+  return new Set(
+    Object.entries(profile.negativeTagWeights ?? {})
+      .filter(([term, weight]) => weight > 0 && !weak.has(term))
+      .map(([term]) => term)
+  );
+}
+
 export function localDiscoveryTopics(
   context: NetworkFeedContext,
   learned: readonly string[],
@@ -153,9 +164,7 @@ export function localDiscoveryTopics(
       ...(context.topicScope?.avoided[term] ?? []),
     ]),
     ...("persona" in context ? context.persona.avoidedTopics : []),
-    ...Object.keys(context.profile.negativeTagWeights ?? {}).filter(
-      (key) => (context.profile.negativeTagWeights?.[key] ?? 0) > 0
-    ),
+    ...locallyRejectedTopics(context.profile),
   ];
   const roots = normalizeDiscoveryTopics(interests);
   const neighbors = normalizeDiscoveryTopics([
