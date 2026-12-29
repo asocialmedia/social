@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { growthBoost } from "./trend-growth";
+import { growthWindow, growthBoost } from "./trend-growth";
 
 test("measured growth discounts popularity, isolated reactions, age and slow changes", () => {
   const normal = growthBoost(20, 60, 300, 0);
@@ -16,4 +16,15 @@ test("measured growth discounts popularity, isolated reactions, age and slow cha
   expect(growthBoost(20, 20, 300, 0)).toBe(0);
   expect(growthBoost(20, 15, 300, 0)).toBe(0);
   expect(growthBoost(Number.NaN, 15, 300, 0)).toBe(0);
+});
+
+test("a deep primary batch cannot monopolize the growth observation window", () => {
+  const posts = [
+    ...Array.from({ length: 70 }, () => ({ source: "first" })),
+    { source: "second" },
+  ];
+  const results = growthWindow(posts, 32);
+  expect(results).toHaveLength(32);
+  expect(results[1]?.source).toBe("second");
+  expect(growthWindow([], 32)).toEqual([]);
 });

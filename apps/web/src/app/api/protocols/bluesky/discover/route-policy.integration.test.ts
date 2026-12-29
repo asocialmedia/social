@@ -2048,3 +2048,60 @@ test("cold Gusts allows endorsed recent local clips only after review and never 
   expect(explore.items).toEqual([]);
   expect(home.items).toEqual([]);
 });
+
+test("an empty primary does not hide verified arrivals and reordered snapshots cannot announce them twice", async () => {
+  const { discoveryActivity, prepareDiscovery, preparedDiscovery } =
+    await import("@/lib/protocols/prepared-discovery");
+  const { preparationKey } = await import("@asm/db");
+  const { FEED_EVENTS_CHANNEL } = await import("@asm/protocols/discovery");
+  const context = await networkFeedContext(viewerId);
+  const activity = discoveryActivity(
+    viewerId,
+    context,
+    "en",
+    "all",
+    "personalized",
+    true
+  );
+  const key = `${preparationKey(activity)}:bluesky`;
+  for (const name of [
+    key,
+    `${key}:lease`,
+    `${key}:accepted`,
+    mastodonInventoryKey,
+  ]) {
+    keys.add(name);
+  }
+  upstream = { items: [], cursor: null, partial: false };
+  const first = federated("dev", "Software debugging with a profiler", 581);
+  const next = federated("maker", "Software builds and reproducibility", 582);
+  const scopedSubscriber = redis.duplicate();
+  const events: string[] = [];
+  scopedSubscriber.on("message", (_, raw) => {
+    if (raw.includes(viewerId)) {
+      events.push(raw);
+    }
+  });
+  await scopedSubscriber.subscribe(FEED_EVENTS_CHANNEL);
+  const prepare = async (items: ExternalPost[]) => {
+    await redis.del(`${key}:lease`);
+    await redis.set(mastodonInventoryKey, JSON.stringify(items), "EX", 90);
+    expect(await prepareDiscovery(activity)).toBe(true);
+  };
+  try {
+    await prepare([first]);
+    const snapshot = await preparedDiscovery(activity, context);
+    expect(snapshot?.federated.map((row) => row.id)).toEqual([first.id]);
+    await prepare([next, first]);
+    await prepare([first, next]);
+    await scopedSubscriber.ping();
+    expect(events).toHaveLength(1);
+    expect(JSON.parse(events[0])).toMatchObject({
+      viewerId,
+      mode: "personalized",
+    });
+    expect(events[0]).not.toContain(first.id);
+  } finally {
+    await scopedSubscriber.quit();
+  }
+});

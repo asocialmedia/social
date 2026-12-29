@@ -10,6 +10,8 @@ import {
 } from "./progressive-discovery";
 import {
   boundDiscoveryPage,
+  relativeMomentum,
+  explorationBudget,
   discoveryTopics,
   diversifyDiscoverySources,
   isRetrievalTopic,
@@ -1010,4 +1012,27 @@ test("an engaged word salad cannot crowd out a specific post in ranked feeds", (
     });
     expect(ranked.map((item) => item.id)).toEqual(["original", "unfocused"]);
   }
+});
+
+test("unfamiliar subjects adapt to feedback and small communities can outperform the audience baseline", () => {
+  const term = crypto.randomUUID();
+  expect(explorationBudget(profile, [term])).toBe(4);
+  expect(
+    explorationBudget({ ...profile, negativeTagWeights: { [term]: 100 } }, [
+      term,
+    ])
+  ).toBeLessThan(4);
+  expect(
+    explorationBudget({ ...profile, tagWeights: { [term]: 100 } }, [term])
+  ).toBeGreaterThan(4);
+  const rows = [100, 10_000, 100_000, 0].map((followers, i) => {
+    const item = post(String(i), "topic");
+    item.author.upstreamCounts.followers = followers;
+    item.upstreamCounts.likes = 20;
+    return item;
+  });
+  const scores = relativeMomentum(rows, Date.parse(rows[0].createdAt));
+  expect(scores.get("0")).toBeGreaterThan(0);
+  expect(scores.has("3")).toBe(false);
+  expect(scores.has("2")).toBe(false);
 });

@@ -66,6 +66,7 @@ import {
   boundDiscoveryPage,
   diversifyDiscoverySources,
   isRelatedFeedPost,
+  explorationBudget,
   localDiscoveryTopics,
   relatedFeedTopics,
   scheduleExternalForViewer,
@@ -805,9 +806,19 @@ export function GET(request: Request) {
     if (mode.data !== "latest" && federated) {
       items = diversifyDiscoverySources(items, policy.demoted);
     }
+    const exploration = relatedIds.size
+      ? explorationBudget(profile, [
+          ...new Set([
+            ...neighbors,
+            ...items
+              .filter((post) => relatedIds.has(post.id))
+              .flatMap(externalPostTopics),
+          ]),
+        ])
+      : 0;
     if (mastodonOnly && relatedIds.size) {
       const neighborsOnPage = new Set(
-        items.filter((post) => relatedIds.has(post.id)).slice(0, 4)
+        items.filter((post) => relatedIds.has(post.id)).slice(0, exploration)
       );
       items = items.filter(
         (post) => !relatedIds.has(post.id) || neighborsOnPage.has(post)
@@ -819,7 +830,8 @@ export function GET(request: Request) {
           items,
           page.items,
           relatedIds,
-          federated && mode.data === "latest" && !sourceStatus
+          federated && mode.data === "latest" && !sourceStatus,
+          exploration
         );
     ({ items } = bounded);
     if (mode.data !== "latest" && policy.demoted.size) {
@@ -996,6 +1008,8 @@ export function GET(request: Request) {
         .length,
       mastodon_eligible: filtered.filter((post) => post.source === "mastodon")
         .length,
+      exploration,
+      growth_signals: trendGrowth?.size ?? 0,
       mastodon_delivered: items.filter((post) => post.source === "mastodon")
         .length,
       primary: page.items.length,

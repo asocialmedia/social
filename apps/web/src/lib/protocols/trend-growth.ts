@@ -4,7 +4,7 @@ import type { cacheRedis } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { abortable, externalTrendEvidence } from "@asm/protocols/discovery";
 
-type Observation = Pick<
+type Observation = { source?: ExternalPost["source"] } & Pick<
   ExternalPost,
   "id" | "revision" | "upstreamCounts" | "countersObservedAt"
 >;
@@ -52,6 +52,38 @@ for i,key in ipairs(KEYS) do
 end
 return 1`;
 
+// Interleave sources before applying the Redis I/O bound. Preserve the full
+// allowance for one source when the other has fewer observations.
+export function growthWindow<T extends { source?: string }>(
+  posts: readonly T[],
+  limit: number
+) {
+  const groups = new Map<string, T[]>();
+  for (const post of posts) {
+    const key = post.source ?? "";
+    const group = groups.get(key) ?? [];
+    if (group.length < limit) {
+      group.push(post);
+    }
+    groups.set(key, group);
+  }
+  const result: T[] = [];
+  for (let i = 0; i < limit; i += 1) {
+    const before = result.length;
+    for (const group of groups.values()) {
+      if (group[i]) {
+        result.push(group[i]);
+      }
+      if (result.length >= limit) {
+        return result;
+      }
+    }
+    if (before === result.length) {
+      break;
+    }
+  }
+  return result;
+}
 export async function recordTrendGrowth(
   store: Pick<typeof cacheRedis, "eval">,
   posts: readonly Observation[]
@@ -60,7 +92,7 @@ export async function recordTrendGrowth(
     return;
   }
   try {
-    const rows = posts.slice(0, 32).flatMap((post) => {
+    const rows = growthWindow(posts, 32).flatMap((post) => {
       const at = post.countersObservedAt;
       return at !== undefined && Number.isSafeInteger(at)
         ? [{ ...sample(post), at: Math.floor(at / 1000) }]
@@ -118,7 +150,8 @@ export async function readTrendGrowth(
     return result;
   }
   try {
-    const rows = posts.slice(0, 64).map(sample);
+    const window = growthWindow(posts, 64);
+    const rows = window.map(sample);
     const values = await abortable(
       store.mget(...rows.map((row) => row.key)),
       AbortSignal.timeout(25)
@@ -142,7 +175,7 @@ export async function readTrendGrowth(
         Math.floor(now / 1000) - peak
       );
       if (boost > 0) {
-        result.set(posts[i].id, boost);
+        result.set(window[i].id, boost);
       }
     }
   } catch {

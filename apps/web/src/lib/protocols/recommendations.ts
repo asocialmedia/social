@@ -267,6 +267,54 @@ export function discoveryTopics(
   return related ? [...direct.slice(0, 4), related] : direct.slice(0, 5);
 }
 
+// Shrink small samples towards neutral and compare endorsement rates within
+// each network. Missing audience data and reply-only activity earn no bonus.
+export function relativeMomentum(posts: readonly ExternalPost[], now: number) {
+  const cohorts = new Map<
+    string,
+    { id: string; rate: number; confidence: number }[]
+  >();
+  for (const post of posts) {
+    const { followers } = post.author.upstreamCounts;
+    const { likes, reposts, quotes } = post.upstreamCounts;
+    const endorsements = (likes ?? 0) + 2 * (reposts ?? 0) + (quotes ?? 0);
+    const age = (now - Date.parse(post.createdAt)) / 3_600_000;
+    if (
+      !followers ||
+      followers < 1 ||
+      !Number.isFinite(followers) ||
+      !(endorsements > 0) ||
+      !(age >= 0)
+    ) {
+      continue;
+    }
+    const group = cohorts.get(post.source) ?? [];
+    group.push({
+      id: post.id,
+      rate:
+        Math.log1p(endorsements) /
+        (Math.log1p(followers + endorsements) * Math.sqrt(1 + age)),
+      confidence: endorsements / (endorsements + 5),
+    });
+    cohorts.set(post.source, group);
+  }
+  const boosts = new Map<string, number>();
+  for (const group of cohorts.values()) {
+    if (group.length < 3) {
+      continue;
+    }
+    const ordered = group.map((row) => row.rate).toSorted((a, b) => a - b);
+    const center = ordered[Math.floor(ordered.length / 2)];
+    for (const row of group) {
+      const lift = (row.rate - center) / (row.rate + center);
+      if (lift > 0) {
+        boosts.set(row.id, lift * row.confidence);
+      }
+    }
+  }
+  return boosts;
+}
+
 function scoreExternalForViewer(
   posts: ExternalPost[],
   profile: UserProfile,
@@ -287,6 +335,8 @@ function scoreExternalForViewer(
   } = {}
 ) {
   const now = options.now ?? Date.now();
+  const relative =
+    options.mode === "trending" ? relativeMomentum(posts, now) : undefined;
   const interests = options.interests ?? [];
   const positive = mergeTopicWeights(
     profile.tagWeights,
@@ -366,7 +416,11 @@ function scoreExternalForViewer(
       const credit =
         (hasEndorsement ? 1 : 0.25) / (1 + Math.max(0, hours - 6) / 24);
       const prior =
-        Math.min(0, affinity) + Math.max(0, affinity) * credit + growth - seen;
+        Math.min(0, affinity) +
+        Math.max(0, affinity) * credit +
+        growth +
+        (relative?.get(post.id) ?? 0) -
+        seen;
       return {
         prior,
         hours,
@@ -632,12 +686,38 @@ export function diversifyDiscoverySources(
   });
 }
 
+// Estimate a related-content budget from the balance of positive and negative
+// evidence for nearby subjects. Never reserve space when the pool is empty.
+export function explorationBudget(
+  profile: UserProfile,
+  terms: readonly string[]
+) {
+  if (!terms.length) {
+    return 4;
+  }
+  const positive = mergeTopicWeights(
+    profile.tagWeights,
+    profile.topicAffinities,
+    profile.sessionTagWeights
+  );
+  const negative = mergeTopicWeights(profile.negativeTagWeights);
+  const total = (weights: Record<string, number>) =>
+    terms.reduce(
+      (sum, term) => sum + Math.log1p(Math.max(0, weights[term] ?? 0)),
+      0
+    );
+  const likes = total(positive);
+  const skips = total(negative);
+  return Math.round((6 * (2 + likes)) / (3 + likes + skips));
+}
+
 // Ranked feeds consume the primary cursor immediately. Latest can resume both sources.
 export function boundDiscoveryPage(
   ranked: ExternalPost[],
   primary: ExternalPost[],
   relatedIds: ReadonlySet<string>,
-  chronological = false
+  chronological = false,
+  exploration = 4
 ) {
   const limit = 50;
   const consumed = new Set(primary.map((post) => post.id));
@@ -675,9 +755,13 @@ export function boundDiscoveryPage(
     .slice(0, limit);
   const related = unique
     .filter((post) => relatedIds.has(post.id))
-    .slice(0, Math.min(4, limit - result.length));
+    .slice(0, Math.min(exploration, limit - result.length));
   for (const [index, item] of related.entries()) {
-    result.splice(index * 5 + 4, 0, item);
+    result.splice(
+      Math.floor(((index + 1) * 20) / Math.max(1, exploration)) - 1,
+      0,
+      item
+    );
   }
   return { items: result, deferred };
 }

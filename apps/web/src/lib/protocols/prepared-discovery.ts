@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 
 import {
+  hiddenExternalTargets,
+  filterExternalMediaSafety,
+  networkLanguageMatches,
   preparationKey,
   promotionPolicy,
   redis,
@@ -9,6 +12,7 @@ import {
 import type { RefreshOptions } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
+  FEED_EVENTS_CHANNEL,
   abortable,
   discoveryContentSchema,
   discoveryLocaleSchema,
@@ -208,7 +212,10 @@ async function load(
     context.preferences.showExplicitContent
   );
   const items = posts.filter((post) => primary.has(post.id));
-  if (!items.length || items.length !== primary.size) {
+  if (
+    (!items.length && !saved.federated.length) ||
+    items.length !== primary.size
+  ) {
     return null;
   }
   return {
@@ -309,7 +316,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
   ]);
   const federated = supplement?.items ?? [];
   if (
-    !page.items.length ||
+    (!page.items.length && !federated.length) ||
     (page.partial && previous && page.items.length < previous.page.items.length)
   ) {
     return false;
@@ -352,7 +359,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
   const primary = primaryPosts
     .filter((post) => !suppressed.has(post.id))
     .map((post) => post.id);
-  if (!primary.length) {
+  if (!primary.length && !federated.length) {
     return false;
   }
   const ordered = await scheduleExternalForViewer(
@@ -392,6 +399,38 @@ export async function prepareDiscovery(options: RefreshOptions) {
   const references = ordered
     .filter((post) => post.source === "mastodon")
     .map(({ id, source, revision }) => ({ id, source, revision }));
+  if (!primary.length && !references.length) {
+    return false;
+  }
+  // This is a wake-up signal only. The normal route owns the final count.
+  // Never enqueue media work or announce withheld rows from a background probe.
+  const pending = [...primaryPosts, ...ordered.slice(0, 40)].filter(
+    (post) =>
+      !suppressed.has(post.id) &&
+      (content !== "video" ||
+        post.media.some((asset) => asset.type === "video")) &&
+      networkLanguageMatches(
+        post.text,
+        post.languages,
+        context.preferences.contentLanguages ?? [context.preferences.language]
+      ) &&
+      externalNetworkPostRecommended(
+        post,
+        context.preferences,
+        context.selected.interests,
+        context.topicScope
+      )
+  );
+  const approved = await Promise.all([
+    hiddenExternalTargets(pending.flatMap((post) => [post.id, post.author.id])),
+    filterExternalMediaSafety(pending, { enqueue: false, feed: true }),
+  ])
+    .then(([hidden, visible]) =>
+      visible
+        .filter((post) => !hidden.has(post.id) && !hidden.has(post.author.id))
+        .map((post) => createHash("sha256").update(post.id).digest("base64url"))
+    )
+    .catch(() => null);
   const value = snapshot.parse({
     at,
     primary,
@@ -418,13 +457,35 @@ export async function prepareDiscovery(options: RefreshOptions) {
       `
 if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
 redis.call('SET',KEYS[2],ARGV[2],'EX',90)
+if ARGV[3]~='' then
+ local current=cjson.decode(ARGV[3])
+ local initialized=redis.call('EXISTS',KEYS[3])==1
+ local arrivals=0
+ for _,id in ipairs(current) do
+  if redis.call('ZSCORE',KEYS[3],id)==false then arrivals=arrivals+1 end
+  redis.call('ZADD',KEYS[3],ARGV[6],id)
+ end
+ redis.call('ZREMRANGEBYRANK',KEYS[3],0,-201)
+ redis.call('EXPIRE',KEYS[3],180)
+ if initialized and arrivals>0 then redis.call('PUBLISH',ARGV[4],ARGV[5]) end
+end
 redis.call('EXPIRE',KEYS[1],5)
 return 1`,
-      2,
+      3,
       lease,
       key,
+      `${key}:accepted`,
       owner,
-      JSON.stringify(value)
+      JSON.stringify(value),
+      approved ? JSON.stringify(approved) : "",
+      FEED_EVENTS_CHANNEL,
+      JSON.stringify({
+        source: "bluesky",
+        mode,
+        locale,
+        viewerId: options.userId,
+      }),
+      at
     )) === 1
   );
 }
