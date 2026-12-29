@@ -90,16 +90,17 @@ test("retry one low fragment at the stalled position before abandoning adaptive 
   const video = Object.assign(player(), { currentTime: 4.1, seeking: false });
   const hls = {
     levels: [{}, {}],
-    autoLevelEnabled: true,
-    nextAutoLevel: 1,
+    loadLevel: 0,
     stopLoad: mock(),
     startLoad: mock(),
   };
-  guardAdaptiveRamp(hls, 6, 4.1, 2);
-  expect(hls.nextAutoLevel).toBe(0);
-  hls.nextAutoLevel = 1;
-  guardAdaptiveRamp(hls, 10, 4.1, 2);
-  expect(hls.nextAutoLevel).toBe(1);
+  let end = 6;
+  const buffer = { length: 1, start: () => 4, end: () => end };
+  guardAdaptiveRamp(hls, { currentTime: 4.1, buffered: buffer }, 2);
+  expect(hls.loadLevel).toBe(0);
+  end = 10;
+  guardAdaptiveRamp(hls, { currentTime: 4.1, buffered: buffer }, 2);
+  expect(hls.loadLevel).toBe(-1);
   const fallback = mock();
   const stop = watchAdaptiveStall(video, fallback, 15, () =>
     retryAdaptiveSegment(hls, video.currentTime)
@@ -108,8 +109,37 @@ test("retry one low fragment at the stalled position before abandoning adaptive 
     await Bun.sleep(70);
     expect(hls.startLoad).toHaveBeenCalledWith(4.1, true);
     expect(hls.stopLoad).toHaveBeenCalledTimes(1);
-    expect(hls.nextAutoLevel).toBe(0);
+    expect(hls.loadLevel).toBe(0);
     expect(fallback).toHaveBeenCalledTimes(1);
+  } finally {
+    stop();
+  }
+});
+
+test("a growing contiguous buffer delays the stall deadline without counting a gap", async () => {
+  let end = 0;
+  const video = Object.assign(player(), {
+    currentTime: 0,
+    seeking: false,
+    buffered: { length: 1, start: () => 0, end: () => end },
+  });
+  const recover = mock();
+  const stop = watchAdaptiveStall(video, recover, 50);
+  try {
+    end = 2;
+    await Bun.sleep(65);
+    expect(recover).not.toHaveBeenCalled();
+    video.dispatchEvent(new Event("playing"));
+    const hls = { loadLevel: 0 };
+    guardAdaptiveRamp(
+      hls,
+      {
+        currentTime: 0,
+        buffered: { length: 1, start: () => 3, end: () => 11 },
+      },
+      2
+    );
+    expect(hls.loadLevel).toBe(0);
   } finally {
     stop();
   }

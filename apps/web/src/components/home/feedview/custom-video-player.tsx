@@ -430,12 +430,15 @@ export const CustomVideoPlayer = ({
         }
       });
       hls.on(hlsJs.Events.FRAG_LOAD_EMERGENCY_ABORTED, observation.aborted);
-      hls.on(hlsJs.Events.FRAG_LOADED, (_event, { frag }) => {
+      hls.on(hlsJs.Events.FRAG_BUFFERED, (_event, { frag }) => {
         if (hls && frag.type === "main" && frag.sn !== "initSegment") {
-          guardAdaptiveRamp(hls, frag.end, video.currentTime, frag.duration);
+          guardAdaptiveRamp(hls, video, frag.duration);
         }
       });
       hls.on(hlsJs.Events.MANIFEST_PARSED, (_event, data) => {
+        if (hls && url.startsWith("/api/media/") && hls.levels.length > 1) {
+          hls.loadLevel = 0;
+        }
         if (
           data.sessionData?.[provisionalMaster] &&
           url.startsWith("/api/media/")

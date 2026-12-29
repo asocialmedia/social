@@ -110,11 +110,23 @@ export function watchAdaptiveStall(
     clearTimeout(timer);
     timer = undefined;
   };
+  const bufferedThrough = () => {
+    for (let i = 0; i < (video.buffered?.length ?? 0); i += 1) {
+      if (
+        video.buffered.start(i) <= video.currentTime + 0.1 &&
+        video.buffered.end(i) >= video.currentTime
+      ) {
+        return video.buffered.end(i);
+      }
+    }
+    return 0;
+  };
   function check() {
     if (timer !== undefined || !active()) {
       return;
     }
     const position = video.currentTime;
+    const end = bufferedThrough();
     timer = setTimeout(() => {
       timer = undefined;
       if (!active()) {
@@ -122,7 +134,8 @@ export function watchAdaptiveStall(
       }
       if (
         video.readyState < 3 &&
-        Math.abs(position - video.currentTime) < 0.05
+        Math.abs(position - video.currentTime) < 0.05 &&
+        bufferedThrough() <= end + 0.05
       ) {
         if (!retried && retry?.()) {
           retried = true;
@@ -161,19 +174,27 @@ export function watchAdaptiveStall(
   return stop;
 }
 
-// Cached fragments can look like unlimited bandwidth. Build a short runway
-// before upgrading, without pinning quality once playback has caught up.
+// A cache hit can make the first fragment appear to have unlimited bandwidth.
+// Hold the first rendition across multiple requests, then hand selection back
+// to ABR as soon as the decoder has a contiguous buffer.
 export function guardAdaptiveRamp(
-  player: { autoLevelEnabled: boolean; nextAutoLevel: number },
-  bufferedUntil: number,
-  currentTime: number,
+  player: { loadLevel: number },
+  video: Pick<HTMLVideoElement, "buffered" | "currentTime">,
   duration: number
 ) {
-  if (
-    player.autoLevelEnabled &&
-    bufferedUntil - currentTime < Math.min(5, 2 * duration)
-  ) {
-    player.nextAutoLevel = 0;
+  if (player.loadLevel !== 0 || !(duration > 0)) {
+    return;
+  }
+  const ranges = video.buffered;
+  for (let i = 0; i < ranges.length; i += 1) {
+    const end = ranges.end(i);
+    if (
+      ranges.start(i) <= video.currentTime + 0.1 &&
+      end - video.currentTime >= Math.min(5, 2.5 * duration)
+    ) {
+      player.loadLevel = -1;
+      return;
+    }
   }
 }
 
@@ -182,7 +203,7 @@ export function retryAdaptiveSegment(
     | {
         levels: unknown[];
         stopLoad: () => void;
-        nextAutoLevel: number;
+        loadLevel: number;
         startLoad: (position: number, skipSeek: boolean) => void;
       }
     | undefined,
@@ -193,7 +214,7 @@ export function retryAdaptiveSegment(
   }
   try {
     player.stopLoad();
-    player.nextAutoLevel = 0;
+    player.loadLevel = 0;
     player.startLoad(position, true);
     return true;
   } catch {

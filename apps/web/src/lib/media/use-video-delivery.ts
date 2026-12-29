@@ -156,14 +156,9 @@ export function useVideoDelivery(
               4500,
               () => retryAdaptiveSegment(instance, video.currentTime)
             );
-            instance.on(Hls.Events.FRAG_LOADED, (_event, { frag }) => {
+            instance.on(Hls.Events.FRAG_BUFFERED, (_event, { frag }) => {
               if (frag.type === "main" && frag.sn !== "initSegment") {
-                guardAdaptiveRamp(
-                  instance,
-                  frag.end,
-                  video.currentTime,
-                  frag.duration
-                );
+                guardAdaptiveRamp(instance, video, frag.duration);
               }
             });
           }
@@ -172,6 +167,9 @@ export function useVideoDelivery(
             observation.aborted
           );
           instance.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+            if (compatible && instance.levels?.length > 1) {
+              instance.loadLevel = 0;
+            }
             if (localId && data?.sessionData?.[provisionalMaster]) {
               stopRevision?.();
               stopRevision = watchMasterRevision(video, playlist, () =>
