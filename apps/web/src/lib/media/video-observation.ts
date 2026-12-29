@@ -69,8 +69,30 @@ export function observeVideo(
   let waitingMs = 0;
   let reported = false;
   let aborted = 0;
+  let frame: number | undefined;
+  const cancelFrame = () => {
+    if (frame !== undefined) {
+      video.cancelVideoFrameCallback?.(frame);
+      frame = undefined;
+    }
+  };
+  const sampleFrame = () => {
+    if (frame !== undefined || !video.requestVideoFrameCallback) {
+      return;
+    }
+    frame = video.requestVideoFrameCallback(() => {
+      frame = undefined;
+      if (!video.paused && !reported) {
+        first ??= performance.now();
+        resume();
+      }
+    });
+  };
   const begin = () => {
     started ??= performance.now();
+    if (first === undefined) {
+      sampleFrame();
+    }
   };
   const resume = () => {
     if (stalled !== undefined) {
@@ -92,6 +114,7 @@ export function observeVideo(
     ) {
       stalls += 1;
       stalled = performance.now();
+      sampleFrame();
     }
   };
   const report = () => {
@@ -104,6 +127,7 @@ export function observeVideo(
       return;
     }
     reported = true;
+    cancelFrame();
     resume();
     const quality = video.getVideoPlaybackQuality?.();
     const payload = {
@@ -141,6 +165,7 @@ export function observeVideo(
       for (const [event, fn] of Object.entries(handlers)) {
         video.removeEventListener(event, fn);
       }
+      cancelFrame();
       window.removeEventListener("pagehide", report);
       report();
     },

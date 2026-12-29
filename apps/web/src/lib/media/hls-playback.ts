@@ -105,6 +105,16 @@ export function watchAdaptiveStall(
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retried = false;
+  // Chromium can keep currentTime fixed at a waiting event even as the
+  // compositor presents frames. Only retry a decoder that actually stopped.
+  const presented = () => {
+    const quality = video.getVideoPlaybackQuality?.();
+    return quality ? quality.totalVideoFrames - quality.droppedVideoFrames : 0;
+  };
+  const playing = () => {
+    retried = false;
+    clear();
+  };
   const active = () => !video.paused && !video.ended && !video.seeking;
   const clear = () => {
     clearTimeout(timer);
@@ -127,16 +137,24 @@ export function watchAdaptiveStall(
     }
     const position = video.currentTime;
     const end = bufferedThrough();
+    const frames = presented();
     timer = setTimeout(() => {
       timer = undefined;
       if (!active()) {
         return;
       }
       if (
-        video.readyState < 3 &&
-        Math.abs(position - video.currentTime) < 0.05 &&
-        bufferedThrough() <= end + 0.05
+        video.readyState >= 3 ||
+        presented() > frames ||
+        Math.abs(position - video.currentTime) >= 0.05
       ) {
+        retried = false;
+        if (video.readyState < 3) {
+          check();
+        }
+        return;
+      }
+      if (bufferedThrough() <= end + 0.05) {
         if (!retried && retry?.()) {
           retried = true;
           check();
@@ -144,7 +162,7 @@ export function watchAdaptiveStall(
         }
         stop();
         recover();
-      } else if (video.readyState < 3) {
+      } else {
         check();
       }
     }, delay);
@@ -154,7 +172,7 @@ export function watchAdaptiveStall(
     stalled: check,
     play: check,
     seeked: check,
-    playing: clear,
+    playing,
     ended: clear,
     pause: clear,
     seeking: clear,

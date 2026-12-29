@@ -144,3 +144,32 @@ test("a growing contiguous buffer delays the stall deadline without counting a g
     stop();
   }
 });
+
+test("advancing frames protect a frozen clock and recovery is per stall", async () => {
+  let frames = 0;
+  const video = Object.assign(player(), {
+    currentTime: 0,
+    seeking: false,
+    getVideoPlaybackQuality: () => ({
+      totalVideoFrames: frames,
+      droppedVideoFrames: 0,
+    }),
+  });
+  const fallback = mock();
+  const retry = mock(() => true);
+  const stop = watchAdaptiveStall(video, fallback, 60, retry);
+  try {
+    frames = 20;
+    await Bun.sleep(75);
+    expect(retry).not.toHaveBeenCalled();
+    await Bun.sleep(60);
+    expect(retry).toHaveBeenCalledTimes(1);
+    video.dispatchEvent(new Event("playing"));
+    video.dispatchEvent(new Event("waiting"));
+    await Bun.sleep(75);
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(fallback).not.toHaveBeenCalled();
+  } finally {
+    stop();
+  }
+});
