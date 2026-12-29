@@ -36,9 +36,9 @@ import {
   explainPost,
   FeedExplanationContext,
 } from "@/components/home/feed-explanation";
+import { SafetyDialog } from "@/components/lazy-safety-dialog";
 import { ExternalPostMenu } from "@/components/protocols/external-post-controls";
 import { markRecommendationNotInterested } from "@/components/recommendations/recommendation-tracker";
-import { SafetyDialog } from "@/components/safety-dialog";
 import { PostMetaEditorDialog } from "@/components/tags/post-meta-editor-dialog";
 import { useToast } from "@/lib/gooey-toast";
 import { canModeratePost } from "@/lib/moderation/moderation";

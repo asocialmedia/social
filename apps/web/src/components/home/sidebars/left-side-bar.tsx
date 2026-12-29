@@ -37,7 +37,7 @@ import { JoinedCommunitiesRail } from "@/components/communities/rails/joined-com
 import { LinkStatusHint } from "@/components/layouts/feedback/link-status-hint";
 import { RecentChatsRail } from "@/components/messages/recent-chats-rail";
 import { useSpotlight } from "@/components/search/spotlight-provider";
-import { warmWorld } from "@/components/world/world-browse";
+import { warmWorldOnIntent } from "@/components/world/world-intent";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useUnreadNotificationCount } from "@/hooks/notifications/use-unread-notification-count";
 import { useBookmarkCount } from "@/hooks/posts/use-bookmark-count";
@@ -171,7 +171,8 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
   const searchParams = useSearchParams();
   const { user } = useSession();
   const queryClient = useQueryClient();
-  const handleWorldIntent = () => warmWorld(queryClient, user?.id ?? "");
+  const handleWorldIntent = () =>
+    warmWorldOnIntent(queryClient, user?.id ?? "");
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
   const { data: bookmarkCount } = useBookmarkCount();

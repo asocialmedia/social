@@ -15,6 +15,9 @@ const nextConfig: NextConfig = withStreamConfig({
     "onnxruntime-node",
   ],
   deploymentId: process.env.NEXT_DEPLOYMENT_ID,
+  // Content-addressed Turbopack assets can outlive a release. Keep the
+  // deployment ID on navigations so stale clients still detect version skew.
+  supportsImmutableAssets: true,
   // The floating badge overlaps the sidebar theme control and mobile dock.
   devIndicators: false,
   distDir: process.env.ASM_NEXT_DIST_DIR ?? config.distDir,

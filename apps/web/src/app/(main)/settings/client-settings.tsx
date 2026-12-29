@@ -2,6 +2,7 @@
 
 import { visibleTabScrollOffset } from "@asm/ui/lib/tab-scroll";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@asm/ui/shadui/tabs";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -9,13 +10,11 @@ import { TAB_TRIGGER_CLASS } from "@/components/home/feedview/tab-trigger-class"
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
 import type { AccountLinkingReadiness } from "@/components/settings/linked-accounts";
-import NetworkSettings from "@/components/settings/network-settings";
 import {
   getNetworkSubpage,
   networkSubpageForSection,
 } from "@/components/settings/network-subpages";
 import type { NetworkSubpage } from "@/components/settings/network-subpages";
-import PersonalizationSettings from "@/components/settings/personalization-settings";
 import SettingsSearch from "@/components/settings/settings-search";
 import type { SettingsTab } from "@/components/settings/settings-search";
 import SettingsSidebar from "@/components/settings/settings-sidebar";
@@ -30,11 +29,22 @@ import { useHorizontalDragScroll } from "@/hooks/use-horizontal-drag-scroll";
 import { writeSettingsSearchParam } from "@/hooks/use-settings-search-param";
 import type { PrivateUserData } from "@/hooks/users/use-user-data";
 
-import AccountSettings from "./tabs/account-settings";
-import PrivacySettings from "./tabs/privacy-settings";
 import ProfileSettings from "./tabs/profile-settings";
-import SecuritySettings from "./tabs/security-settings";
 import type { SecurityPasskey, SecurityState } from "./tabs/security-settings";
+
+const SecuritySettings = dynamic(() => import("./tabs/security-settings"));
+
+const PrivacySettings = dynamic(() => import("./tabs/privacy-settings"));
+
+const NetworkSettings = dynamic(
+  () => import("@/components/settings/network-settings")
+);
+
+const PersonalizationSettings = dynamic(
+  () => import("@/components/settings/personalization-settings")
+);
+
+const AccountSettings = dynamic(() => import("./tabs/account-settings"));
 
 interface ClientSettingsProps {
   accountLinkingReadiness: AccountLinkingReadiness;

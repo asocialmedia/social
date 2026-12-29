@@ -9,7 +9,7 @@ import {
 import { Ban, Flag, MoreHorizontal, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 
-import { SafetyDialog } from "@/components/safety-dialog";
+import { SafetyDialog } from "@/components/lazy-safety-dialog";
 import { setPopupOpen } from "@/lib/popup-tracker";
 import { cn } from "@/lib/utils";
 
