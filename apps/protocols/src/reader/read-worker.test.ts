@@ -7,6 +7,7 @@ import type { ProtocolDiagnostic } from "@asm/protocols/contracts";
 
 import { readConfig } from "../runtime/config";
 import { fetchMastodon } from "./mastodon-read";
+import { approvePublicSubjects } from "./mastodon-subjects";
 import { createReadWorkerApp } from "./read-worker";
 import { publicReadTarget } from "./read-worker-policy";
 import { createReadWorkerPool } from "./read-worker-pool";
@@ -1668,6 +1669,7 @@ const fullSubject =
 const legacySubject = fullSubject.replace("limit=40", "limit=20");
 
 test("only canonical public subject timelines on the approved seed have deeper pages", () => {
+  approvePublicSubjects(["anime", "art", "manga", "music"]);
   expect(publicReadTarget(fullSubject)?.href).toBe(fullSubject);
   for (const url of [
     fullSubject.replace("mastodon.social", "mastodon.online"),
@@ -1685,6 +1687,7 @@ test("only canonical public subject timelines on the approved seed have deeper p
 });
 
 test("new schedulers send legacy tag URLs and only upgraded readers expand the private hint", async () => {
+  approvePublicSubjects(["anime", "art", "manga", "music"]);
   const upstream: string[] = [];
   const worker = createReadWorkerApp({
     token,
@@ -1736,6 +1739,7 @@ test("new schedulers send legacy tag URLs and only upgraded readers expand the p
 });
 
 test("one timed-out scheduled subject leaves unrelated tags available but throttling pauses the whole seed", async () => {
+  approvePublicSubjects(["anime", "art", "manga", "music"]);
   const calls: string[] = [];
   const pool = createReadWorkerPool({
     nodes: [],

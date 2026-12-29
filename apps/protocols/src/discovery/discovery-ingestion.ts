@@ -12,6 +12,7 @@ import {
   hydrationRetryDelay,
 } from "../ingestion/hydration-retry";
 import type { InventoryStore } from "./discovery-inventory";
+import { PublicSampling } from "./public-sampling";
 
 const funnel = metrics
   .getMeter("asm-protocols")
@@ -114,6 +115,7 @@ export function createDiscoveryIngestion(options: {
   };
 }) {
   const now = options.now ?? Date.now;
+  const publicSampling = new PublicSampling();
   const watches = new Map<
     string,
     { topics: string[]; expires: number; patterns: RegExp[] }
@@ -136,6 +138,7 @@ export function createDiscoveryIngestion(options: {
   let nextGeneralAt = 0;
   let pausedUntil = 0;
   return {
+    publicSubjects: () => publicSampling.subjects(now()),
     async event(event: JetstreamEvent) {
       if (event.kind !== "commit") {
         if (event.kind !== "sync") {
@@ -187,6 +190,13 @@ export function createDiscoveryIngestion(options: {
               .slice(0, 8)
               .filter((tag): tag is string => typeof tag === "string")
           : [];
+      if (
+        event.commit.operation === "create" &&
+        !("reply" in record) &&
+        Math.abs(now() - Date.parse(event.time)) <= 120_000
+      ) {
+        publicSampling.observe(event.did, text, tags, now());
+      }
       const searchable = [text, ...tags].join(" ").toLowerCase();
       const active = [...watches.values()].filter(
         (watch) => watch.expires > now()

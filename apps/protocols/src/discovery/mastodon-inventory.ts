@@ -20,8 +20,7 @@ import { z } from "zod";
 import { mastodonUrl, fetchMastodon } from "../reader/mastodon-read";
 import type { MastodonRead } from "../reader/mastodon-read";
 import {
-  companionSubjects,
-  publicSubjects,
+  approvePublicSubjects,
   mastodonSubjectPages,
 } from "../reader/mastodon-subjects";
 import {
@@ -34,60 +33,9 @@ import {
   normalizeMastodonStatus,
   mastodonAttachmentSources,
 } from "./mastodon-status";
+import { scheduledTags } from "./public-sampling";
 
 const tag = z.object({ name: z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u) });
-
-function scheduledSubjects(instance: MastodonInstance, minute: number) {
-  const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
-  const position = origins.indexOf(instance);
-  if (position === -1) {
-    return [];
-  }
-  if (instance === "sakurajima.moe") {
-    return ["anime", "manga", "gaming"];
-  }
-  const slot = (minute + position * 2) % publicSubjects.length;
-  return publicSubjects[slot] ?? [];
-}
-
-function readsCompanion(instance: MastodonInstance) {
-  return instance === "mastodon.social" || instance === "mastodon.online";
-}
-
-function publicTags(
-  instance: MastodonInstance,
-  minute: number,
-  trends: string[]
-) {
-  const subjects = scheduledSubjects(instance, minute);
-  if (!subjects.length) {
-    return [];
-  }
-  // Read the less frequent subject before the optional tail of the batch.
-  const slots =
-    trends.length === 2
-      ? [subjects[2], subjects[0], subjects[1]]
-      : subjects.slice(0, 2);
-  const names = new Map<string, string>();
-  const extra = readsCompanion(instance)
-    ? [
-        companionSubjects[
-          (minute + (instance === "mastodon.social" ? 0 : 4)) %
-            companionSubjects.length
-        ],
-      ]
-    : [];
-  for (const name of [...slots, ...extra, ...trends]) {
-    if (!name) {
-      continue;
-    }
-    const key = name.toLowerCase();
-    if (!names.has(key)) {
-      names.set(key, name);
-    }
-  }
-  return [...names.values()].slice(0, 2 + trends.length + extra.length);
-}
 
 const maxAgeMs = 7 * 86_400_000;
 const recentSnapshot = z.array(mastodonPostSchema).max(mastodonOriginLimit);
@@ -110,44 +58,21 @@ function endorsedClip(post: ExternalPost) {
   );
 }
 
-// Keep two independent authors per recent subject in contention. Include
-// the current rotation so a failed tag read cannot evict both originals.
-// Only IDs carry forward. The batch must confirm each before publication.
-function returningSubjects(
-  posts: ExternalPost[],
-  instance: MastodonInstance,
-  minute: number
-) {
-  const remaining = new Set(posts);
-  const groups: ExternalPost[][] = [];
-  const subjects = new Set(
-    [1, 2, 0].flatMap((age) => [
-      ...scheduledSubjects(instance, minute - age),
-      ...publicTags(instance, minute - age, []),
-    ])
-  );
-  // A companion runs only once per nine minutes. Keep one author in
-  // contention between samples, including while a media verdict is pending.
-  const topics = readsCompanion(instance)
-    ? new Set([...subjects, ...companionSubjects])
-    : subjects;
-  for (const name of topics) {
-    const limit = subjects.has(name) ? 2 : 1;
-    const representatives: ExternalPost[] = [];
-    for (const post of remaining) {
-      if (post.tags?.some((tagName) => tagName.toLowerCase() === name)) {
-        representatives.push(post);
-        remaining.delete(post);
-        if (representatives.length === limit) {
-          break;
-        }
-      }
-    }
-    if (representatives.length) {
-      groups.push(representatives);
-    }
+// Carry representatives of the least represented subjects first. Only
+// identities are retained and every author must pass verification again.
+function returningSubjects(posts: ExternalPost[]) {
+  const groups = new Map<string, ExternalPost[]>();
+  for (const post of posts) {
+    const key = post.tags?.[0]?.toLowerCase() ?? "";
+    const rows = groups.get(key) ?? [];
+    rows.push(post);
+    groups.set(key, rows);
   }
-  return [...groups, [...remaining]];
+  const ordered = [...groups.values()].toSorted((a, b) => a.length - b.length);
+  return [
+    ordered.flatMap((rows) => rows.slice(0, 1)),
+    ordered.flatMap((rows) => rows.slice(1)),
+  ];
 }
 
 function localTimeline(instance: MastodonInstance) {
@@ -211,7 +136,7 @@ export async function mastodonCandidates(
     directoryAuthors: number;
     extraVerified: number;
   }) => void,
-  plan?: { account?: string }
+  plan?: { account?: string; local?: string[]; global?: string[] }
 ) {
   const started = Date.now();
   let backoff = 0;
@@ -283,19 +208,16 @@ export async function mastodonCandidates(
   if (localTimeline(instance)) {
     initial.push({ kind: "public", since });
   }
-  if (videoActive) {
-    const rotation = ["animation", "gamedev", "video"] as const;
-    const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
-    const slot = minute + Math.max(0, origins.indexOf(instance));
-    initial.push({
-      kind: "clips",
-      tag: rotation[slot % rotation.length] ?? "animation",
-    });
-  }
-
-  // Keep both slots busy even when one timeline stalls. The base subjects
-  // need no trend response. A late tag list only adds missing public reads.
-  let subjects = publicTags(instance, minute, []);
+  const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
+  const position = Math.max(0, origins.indexOf(instance));
+  const subjects = scheduledTags(
+    plan?.local ?? previous.flatMap((post) => post.tags ?? []),
+    plan?.global ?? [],
+    minute,
+    position
+  );
+  approvePublicSubjects(subjects);
+  let sampledMedia = false;
   const requested = new Set<string>();
   let directoryRead = false;
   let directoryAuthors = 0;
@@ -304,6 +226,14 @@ export async function mastodonCandidates(
     const first = initial.shift();
     if (first) {
       return first;
+    }
+    const clipSubject = subjects[(minute + position) % subjects.length];
+    if (videoActive && !sampledMedia && clipSubject) {
+      sampledMedia = true;
+      return {
+        kind: "clips",
+        tag: clipSubject,
+      };
     }
     for (const name of subjects) {
       const key = name.toLowerCase();
@@ -345,7 +275,8 @@ export async function mastodonCandidates(
         const selected = [
           ...new Set([...names.slice(offset), ...names.slice(0, offset)]),
         ].slice(0, 2);
-        subjects = publicTags(instance, minute, selected);
+        approvePublicSubjects(selected);
+        subjects.push(...selected);
       } else if (operation.kind === "trends" && operation.offset === 0) {
         accept(entry.rows);
         if (entry.rows.length === 40 && authors.size < 8) {
@@ -480,11 +411,7 @@ export async function mastodonCandidates(
       : [first, newest, ...rest.filter((post) => post !== newest)];
   });
   const selectedPosts = verificationWindow(
-    [
-      ...freshGroups,
-      returningClips,
-      ...returningSubjects(others, instance, minute),
-    ],
+    [...freshGroups, returningClips, ...returningSubjects(others)],
     plan ? mastodonOriginLimit : 40
   );
   const batches = Array.from(
@@ -575,7 +502,8 @@ export function createMastodonRefresh(
     signal: AbortSignal,
     since: string | undefined,
     previous: readonly ExternalPost[],
-    account?: string
+    account?: string,
+    local?: string[]
   ) => ReturnType<typeof mastodonCandidates>,
   instance: MastodonInstance = "mastodon.social",
   reconcile?: (signal: AbortSignal, owner: string) => Promise<void>
@@ -621,7 +549,16 @@ export function createMastodonRefresh(
         signal,
         since,
         prior,
-        selectCreator(directory, Date.now())?.id
+        selectCreator(directory, Date.now())?.id,
+        directory
+          .toSorted(
+            (a, b) =>
+              Number(b.endorsed) - Number(a.endorsed) ||
+              b.publications - a.publications
+          )
+          .map((row) => row.topic)
+          .filter(Boolean)
+          .slice(0, 128)
       );
       const { items, failed, backoff, cursor, clips } = snapshot;
       // Cancellation vetoes publication, but the current owner still owes the server its pause.

@@ -1,35 +1,22 @@
-// Sample the same public subjects for all readers. The minute and origin are the
-// only inputs, so neither the choice nor timing of a tag can reveal a profile.
-// The third column uses one of the two rotating trend slots when available.
-// Shorter gaps help sparse topics whose authors seldom appear in global trends.
-export const publicSubjects = [
-  ["photography", "programming", "illustration"],
-  ["art", "science", "anime"],
-  ["music", "opensource", "manga"],
-  ["gaming", "nature", "fanart"],
-  ["anime", "technology", "pixelart"],
-  ["books", "linux", "manga"],
-  ["movies", "space", "indiedev"],
-  ["gamedev", "travel", "anime"],
-  ["manga", "design", "animation"],
-] as const;
-
-// This extra lane is fixed and independent of demand, including on cold start.
-export const companionSubjects = [
-  "fanart",
-  "cosplay",
-  "animation",
-  "animeart",
-  "illustration",
-  "indiegames",
-  "streetphotography",
-  "astronomy",
-  "visualnovel",
-] as const;
-const approved = new Set<string>([
-  ...publicSubjects.flat(),
-  ...companionSubjects,
-]);
+// The coordinator grants a short-lived depth capability only to sampled
+// public names. A worker can receive it on an authenticated legacy request.
+const approved = new Map<string, number>();
+export function approvePublicSubjects(subjects: readonly string[]) {
+  const now = Date.now();
+  for (const [name, expires] of approved) {
+    if (expires <= now) {
+      approved.delete(name);
+    }
+  }
+  for (const name of subjects.slice(0, 8)) {
+    if (/^[\p{L}\p{N}_]{1,64}$/u.test(name) && approved.size < 256) {
+      approved.set(encodeURIComponent(name), now + 120_000);
+    }
+  }
+}
+export function scheduledSubject(encoded: string) {
+  return (approved.get(encoded) ?? 0) > Date.now();
+}
 export const subjectDepthHeader = "x-asm-mastodon-depth";
 
 // Only scheduled local subjects on the largest seed can use the deeper page.
@@ -40,7 +27,7 @@ export function mastodonSubjectPages(target: URL) {
     return;
   }
   const name = target.pathname.split("/").at(-1);
-  if (!name || !approved.has(name)) {
+  if (!name || !scheduledSubject(name)) {
     return;
   }
   const base = `https://mastodon.social/api/v1/timelines/tag/${name}?local=true&limit=`;

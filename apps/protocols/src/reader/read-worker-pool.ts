@@ -29,7 +29,7 @@ function readResourceKey(target: URL, operation: string, search: boolean) {
     return `${operation}:${target.searchParams}`;
   }
   // A single slow tag should not block every topic on the same seed. Only
-  // the fixed public schedule gets separate keys. Origin throttles still win.
+  // the current public schedule gets separate keys. Origin throttles still win.
   const subject = mastodonSubjectPages(target);
   if (subject) {
     return subject.legacy;
@@ -283,6 +283,15 @@ export function createReadWorkerPool(options: {
           if (subject?.full === raw) {
             url = subject.legacy;
             headers.set(subjectDepthHeader, "40");
+          }
+          // A legacy reader can return the standard local page. The coordinator
+          // applies the clip filter and verifies each selected status separately.
+          if (
+            mastodon &&
+            target.pathname.startsWith("/api/v1/timelines/tag/") &&
+            target.searchParams.get("only_media") === "true"
+          ) {
+            url = raw.replace("&only_media=true&limit=40", "&limit=20");
           }
           url = `${node.url}/v1/worker/read?${new URLSearchParams({ url })}`;
           headers.set("authorization", `Bearer ${node.token}`);

@@ -788,7 +788,7 @@ test("rotating public tag results survive a refresh only after successful origin
             }
             return Promise.resolve(
               Response.json(
-                pass === 0 && request.pathname.includes("/timelines/tag/")
+                pass === 0 && request.pathname.includes("/trends/statuses")
                   ? [row]
                   : []
               )
