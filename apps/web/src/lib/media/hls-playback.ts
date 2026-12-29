@@ -8,3 +8,88 @@ export function hlsPlaybackMode(
   }
   return nativeSupported ? "native" : "unsupported";
 }
+
+export function playbackUpgrade(
+  state: { hls?: boolean; progressive?: boolean },
+  retriedMp4: boolean
+) {
+  if (state.hls === true) {
+    return "hls";
+  }
+  if (!retriedMp4 && state.progressive === true) {
+    return "mp4";
+  }
+  return null;
+}
+
+// Only probe a stalled, playing native upload. Never poll healthy videos,
+// paused tabs or third-party sources. A probe does not pull original bytes.
+export function watchProgressiveStall(
+  video: HTMLVideoElement,
+  src: string,
+  upgrade: (kind: "mp4" | "hls") => void
+) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let pending = false;
+  let retriedMp4 = false;
+  let attempts = 0;
+  const stalled = () =>
+    !signal.aborted && !video.paused && !video.ended && video.readyState < 3;
+  const clear = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const schedule = () => {
+    if (timer || pending || attempts >= 9 || !stalled()) {
+      return;
+    }
+    timer = setTimeout(probe, Math.min(3000 * 2 ** attempts, 30_000));
+  };
+  async function probe() {
+    clear();
+    if (!stalled()) {
+      return;
+    }
+    attempts += 1;
+    pending = true;
+    try {
+      const url = new URL(src, location.origin);
+      url.searchParams.set("availability", "1");
+      const response = await fetch(url, {
+        cache: "no-store",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+      });
+      if (!response.ok) {
+        return;
+      }
+      const kind = playbackUpgrade(await response.json(), retriedMp4);
+      if (!kind || !stalled()) {
+        return;
+      }
+      if (kind === "hls") {
+        controller.abort();
+      } else {
+        retriedMp4 = true;
+      }
+      upgrade(kind);
+    } catch {
+      // A transient probe failure leaves the active decoder untouched.
+    } finally {
+      pending = false;
+      schedule();
+    }
+  }
+  for (const event of ["play", "waiting", "stalled"]) {
+    video.addEventListener(event, schedule, { signal });
+  }
+  for (const event of ["playing", "pause", "ended", "canplay"]) {
+    video.addEventListener(event, clear, { signal });
+  }
+  schedule();
+  return () => {
+    clear();
+    controller.abort();
+  };
+}

@@ -11,6 +11,12 @@ Fleets and Gusts share the post attachment pipeline. The composer enforces the G
 | Scan | The media worker streams private bytes through Rust to disk and ClamAV in one pass. It checks the actual file type, size and scanner verdict. | A failed scan keeps bytes private. A detected threat rejects the upload. |
 | Publish | The worker applies metadata and provenance rules, hashes the resulting bytes and stores the playable original. Derivatives and analysis run separately. | Check the media status before investigating encoding. A missing derivative and a failed transfer have different recovery paths. |
 
+## Video playback during processing
+
+After the poster, the worker publishes the lowest HLS rendition before the progressive MP4. A generation uses up to four concurrent object writes. Each master is written last, after its referenced playlists and segments. The first publication commits the master row and playback flag together. An upgrade keeps the existing ladder available until the replacement is complete. Failure cleanup checks the master reference for every child in that generation. Compare the first and final `media.hls.published` events by media ID, level count and elapsed milliseconds.
+
+A stalled Web viewer asks the H.264 variant route for availability, using the same visibility and membership checks as playback. The response contains only two booleans and is never cached. On a new rendition the player resumes at its previous position. Probes stop on pause or recovery and are limited to nine per player. A fatal adaptive playback error falls back to H.264.
+
 ## Small images and GIFs
 
 When an authenticated user starts an upload, the web client asks the browser to open an anonymous connection to the configured public HTTPS storage origin while it hashes the file and requests a signature. The hint contains only the origin. It is omitted when the public endpoint is unset. A browser can ignore it without changing the signed PUT.

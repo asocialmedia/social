@@ -12,6 +12,7 @@ import { isTerminalStatus, MEDIA_PIPELINE_VERSION } from "@asm/media";
 import { mediaLogger, withSpan } from "../../observability/log";
 import { resolveWorkerMediaLimits } from "../../runtime/env";
 import { getS3 } from "../../storage/s3";
+import { derivativeReferenceKey } from "./hls-publication";
 import { processMediaAudio } from "./process-audio";
 import { processMediaImage } from "./process-image";
 import { processMediaVideo } from "./process-video";
@@ -23,11 +24,17 @@ async function removePartialDerivatives(
   uploadedKeys: string[]
 ): Promise<void> {
   const s3 = getS3();
+  const live = new Set<string>();
+  let removed = 0;
   for (const key of uploadedKeys) {
+    const reference = derivativeReferenceKey(key);
+    if (live.has(reference)) {
+      continue;
+    }
     let referenced;
     try {
       referenced = await prisma.orm.public.PostMediaDerivatives.where({
-        key,
+        key: reference,
       }).first();
     } catch (error) {
       mediaLogger.warn(
@@ -37,11 +44,13 @@ async function removePartialDerivatives(
       continue;
     }
     if (referenced) {
+      live.add(reference);
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- bounded sequential deletes
     try {
       await s3.delete(key);
+      removed += 1;
     } catch (error) {
       mediaLogger.warn(
         { error: String(error), key },
@@ -49,9 +58,9 @@ async function removePartialDerivatives(
       );
     }
   }
-  if (uploadedKeys.length > 0) {
+  if (removed > 0) {
     mediaLogger.info(
-      { count: uploadedKeys.length, mediaId },
+      { count: removed, mediaId },
       "removed partial derivative objects after failure"
     );
   }

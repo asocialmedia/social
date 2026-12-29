@@ -113,6 +113,8 @@ On Web, Gusts plays the clip under the scroll container’s midpoint. Each scrol
 
 Web primes images, posters, avatars and the video player module up to 2,400 pixels ahead when the connection permits. Mobile keeps a bounded queue after the visible rows, with four concurrent requests and at most sixteen targets. Both paths use the same assets and eligibility checks as visible cards. Neither requires a lower resolution rendition. Mastodon routes expose server timing and the `asm.feed.stage.duration` histogram for image and attachment reads.
 
+A new adaptive video can play as soon as its lowest rendition is complete. The Web media viewer starts at that level and adapts to measured throughput. During a stall on a native upload it checks for a newly published stream through the same access controls, keeping the playback position.
+
 Progressive playback uses extensionless H.264 and AV1 URLs with shared caching disabled so byte ranges reach the media route. A two-byte request should return HTTP 206 and exactly two bytes. Check `asm.media.progressive.requests` alongside client playback errors. Web retries compatible H.264 and then the playable original when a derivative fails. A valid poster stays visible while playback recovers. Caption failures leave healthy playback alone. The [upload guide](uploads.md) covers direct transfer, local Eddie previews and comment receipt recovery.
 
 ## Comment delivery

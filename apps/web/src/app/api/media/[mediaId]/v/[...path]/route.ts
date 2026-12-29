@@ -229,6 +229,30 @@ export async function GET(
   };
 
   try {
+    if (
+      "kind" in parsed &&
+      parsed.kind === "mp4" &&
+      parsed.variant === "h264" &&
+      new URL(request.url).searchParams.get("availability") === "1"
+    ) {
+      const rows = await prisma.orm.public.PostMediaDerivatives.select(
+        "kind",
+        "variant"
+      )
+        .where({ mediaId })
+        .all();
+      return Response.json(
+        {
+          hls: rows.some(
+            (row) => row.kind === "hls" && row.variant === "master"
+          ),
+          progressive: rows.some(
+            (row) => row.kind === "mp4" && row.variant === "h264"
+          ),
+        },
+        { headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
     let objectKey: string | null = null;
     let derivativeMime: string | undefined;
     let isFallback = false;
