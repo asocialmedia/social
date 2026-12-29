@@ -13,14 +13,8 @@ import {
   useNativePostPreviews,
   visibleCommunityHistory,
 } from "@asm/ui/lib/community-history";
-import {
-  Sheet,
-  SheetClose,
-  SheetTitle,
-  SheetTrigger,
-} from "@asm/ui/shadui/sheet";
 import { formatDistanceToNow } from "date-fns";
-import { Clock, Flame, PanelRight, TrendingUp, Users, X } from "lucide-react";
+import { Clock, Flame, TrendingUp, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
@@ -28,8 +22,8 @@ import type React from "react";
 
 import CommunityAvatar from "@/components/communities/card/community-avatar";
 import { lemmyImage } from "@/components/communities/lemmy/community";
+import { RightSidebarDrawer } from "@/components/layouts/navigation/right-sidebar-drawer";
 import SearchField from "@/components/layouts/navigation/search-field";
-import SidebarRevealContent from "@/components/layouts/navigation/sidebar-reveal-content";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useSidebarSwipe } from "@/hooks/use-sidebar-swipe";
 import type { CommunitySidebarPayload } from "@/lib/communities/client";
@@ -373,41 +367,14 @@ export default function CommunitiesRightRail({
   );
   if (compact) {
     return (
-      <Sheet open={open && !wide} onOpenChange={setOpen}>
-        <SheetTrigger asChild>
-          <button
-            type="button"
-            aria-label="Community stats and history"
-            className="icon-btn-3d flex size-9 items-center justify-center xl:hidden"
-          >
-            <PanelRight className="size-4" aria-hidden />
-          </button>
-        </SheetTrigger>
-        <SidebarRevealContent
-          side="right"
-          host={host}
-          aria-describedby={undefined}
-        >
-          <SheetTitle className="sr-only">
-            Community stats and history
-          </SheetTitle>
-          <div className="flex shrink-0 items-center gap-2 px-3 py-3">
-            <SearchField
-              placeholder="Search"
-              onAfterSearch={() => setOpen(false)}
-            />
-            <SheetClose
-              aria-label="Close"
-              className="icon-btn-3d flex size-10 shrink-0 items-center justify-center"
-            >
-              <X className="size-4" />
-            </SheetClose>
-          </div>
-          <div className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+1rem)] [&>*]:shrink-0">
-            {cards}
-          </div>
-        </SidebarRevealContent>
-      </Sheet>
+      <RightSidebarDrawer
+        host={host}
+        title="Community stats and history"
+        open={open && !wide}
+        setOpen={setOpen}
+      >
+        {cards}
+      </RightSidebarDrawer>
     );
   }
   return (

@@ -32,6 +32,7 @@ import { UserAvatar } from "@/components/avatar/user-avatar";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { btnGray } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
@@ -51,8 +52,6 @@ import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
-  BTN_3D_GRAY_SHADOWS,
-  BTN_3D_GRAY_SHADOWS_DARK,
   EDIT_PROFILE_SHADOWS,
   EDIT_PROFILE_SHADOWS_DARK,
   ICON_BUTTON_SHADOWS_DARK,
@@ -144,18 +143,6 @@ function followLabel(pending: boolean, following: boolean): string {
   return following ? "Following" : "Follow";
 }
 
-// `.btn-3d-gray`: the neutral pill web puts on the Message button.
-function getGrayButtonStyles(isDark: boolean) {
-  return {
-    colors: (isDark ? ["#4a4a4a", "#333333"] : ["#f7f8fa", "#e4e7ec"]) as [
-      string,
-      string,
-    ],
-    shadow: isDark ? BTN_3D_GRAY_SHADOWS_DARK : BTN_3D_GRAY_SHADOWS,
-    textColor: isDark ? "#ffffff" : "#1f2430",
-  };
-}
-
 // Web's EditProfileButton, light + dark.
 function getEditButtonStyles(isDark: boolean) {
   return isDark
@@ -211,7 +198,7 @@ export function ProfileHeader({
   const providerName = external?.source === "mastodon" ? "Mastodon" : "Bluesky";
   const joined = external ? "" : formatJoinedDate(profile.createdAt);
   const followStyles = getFollowButtonStyles(isDark, isFollowing);
-  const grayStyles = getGrayButtonStyles(isDark);
+  const grayStyles = btnGray(isDark).resting;
   const editStyles = getEditButtonStyles(isDark);
   const openSocial = useCallback(async (href: string) => {
     await openExternalUrl(href);
@@ -273,11 +260,11 @@ export function ProfileHeader({
     >
       <Gradient3D
         colors={grayStyles.colors}
-        shadows={grayStyles.shadow}
+        shadows={grayStyles.shadows}
         style={styles.messageButton}
       >
-        <MessageCircle color={grayStyles.textColor} size={16} />
-        <Text style={[styles.messageText, { color: grayStyles.textColor }]}>
+        <MessageCircle color={grayStyles.text} size={16} />
+        <Text style={[styles.messageText, { color: grayStyles.text }]}>
           Message
         </Text>
       </Gradient3D>
@@ -851,7 +838,7 @@ const styles = StyleSheet.create({
     height: 36,
     paddingHorizontal: 14,
   },
-  messageText: { fontFamily: "SofiaProBold", fontSize: 13 },
+  messageText: { fontFamily: "SofiaProMed", fontSize: 13 },
   meta: { fontFamily: "SofiaProReg", fontSize: 13 },
   metaRow: {
     alignItems: "center",

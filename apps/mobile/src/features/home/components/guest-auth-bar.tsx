@@ -34,7 +34,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { ORANGE_GRADIENT } from "@/components/surface/recipes";
+import { btnGray, ORANGE_GRADIENT } from "@/components/surface/recipes";
 import { subscribeHeaderVisibility } from "@/features/feed/lib/header-visibility";
 
 const BANNER_SHADOWS =
@@ -43,11 +43,7 @@ const BANNER_SHADOWS =
 const WHITE_PILL_SHADOWS =
   "inset 0 0 0 1px rgba(255, 255, 255, 0.9), inset 0 1.5px 2px rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.5), 0 1px 1px rgba(0, 0, 0, 0.18), 0 2px 5px rgba(0, 0, 0, 0.18)";
 
-const GRAY_3D_SHADOWS =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1.5px 2px rgba(255, 255, 255, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 1px rgba(255, 255, 255, 0.35), 0 3px 5px rgba(0, 0, 0, 0.12), 0 8px 16px -4px rgba(0, 0, 0, 0.2)";
-
-const GRAY_3D_PRESSED_SHADOWS =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 2px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 2px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.12)";
+const signupButton = btnGray(true);
 
 // Web's border-t is border-[hsl(var(--primary)/0.25)], and --primary is
 // 22.93 92.59% 52.35% - that is #f66b15, not the #ff9500 the gradient
@@ -56,7 +52,6 @@ const GRAY_3D_PRESSED_SHADOWS =
 const BANNER_BORDER = "rgba(246, 107, 21, 0.25)";
 
 const LOGIN_PILL_GRADIENT = ["#ffffff", "#ececec"] as const;
-const SIGNUP_PILL_GRADIENT = ["#4a4a4a", "#333333"] as const;
 
 // Web's motion transition for the banner: 0.24s on ease [0.32, 0.72, 0, 1].
 const SLIDE_MS = 240;
@@ -124,8 +119,16 @@ export function GuestAuthBar() {
             <Pressable onPress={() => router.push("/(auth)/signup")}>
               {({ pressed }) => (
                 <Gradient3D
-                  colors={SIGNUP_PILL_GRADIENT}
-                  shadows={pressed ? GRAY_3D_PRESSED_SHADOWS : GRAY_3D_SHADOWS}
+                  colors={
+                    pressed
+                      ? signupButton.pressed.colors
+                      : signupButton.resting.colors
+                  }
+                  shadows={
+                    pressed
+                      ? signupButton.pressed.shadows
+                      : signupButton.resting.shadows
+                  }
                   style={[styles.pill, pressed && styles.pressedShift]}
                 >
                   <Text style={styles.signupBtnText}>Sign up</Text>
@@ -180,7 +183,7 @@ const styles = StyleSheet.create({
   },
   signupBtnText: {
     color: "#ffffff",
-    fontFamily: "SofiaProBold",
+    fontFamily: "SofiaProMed",
     fontSize: 14,
     fontWeight: "normal",
   },

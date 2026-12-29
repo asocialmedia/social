@@ -1,118 +1,83 @@
 "use client";
 
 import type { CommunityCreationQuota } from "@asm/db";
-import { COMMUNITY_MAX_OWNED } from "@asm/db/communities";
-import { Flame, Lock } from "lucide-react";
+import { communityCreationProgress } from "@asm/ui/lib/community-creation-progress";
+import { Flame } from "lucide-react";
+import { useId } from "react";
 
-import { getAuraFlameClass } from "@/lib/aura/aura";
-import { cn, formatNumber } from "@/lib/utils";
-
-const ORDINALS = ["1st", "2nd", "3rd", "4th"] as const;
-
-function ordinal(index: number): string {
-  return ORDINALS[index] ?? `${index + 1}th`;
-}
-
-// The gate behind community creation. It is a standing rule about the account
-// rather than a step of the wizard, so it is surfaced next to whichever control
-// opens the wizard (the right rail's (i) on desktop, the mobile (i) when the
-// account is not yet eligible). Presentational only - the service re-checks the
-// gate atomically at write time.
-//
-// Two numbers are shown on purpose. Aura is the reward score (flame colour,
-// leaderboards) and stays uncapped so a viral post pays off fully. Standing is
-// the credential the bar actually reads: the same earned aura, but with
-// attention-milestone aura (views, shares) counted only up to an allowance, so
-// one lucky post cannot clear a permanent bar. See COMMUNITY_REACH_ALLOWANCE.
 export default function CommunityCreationGate({
   quota,
 }: {
   quota: CommunityCreationQuota;
 }) {
-  const requirement = quota.maxed ? null : quota.nextRequirement;
-  const eligible = quota.canCreate;
-  const remaining =
-    requirement === null ? 0 : Math.max(0, requirement - quota.standing);
-  // Only rendered while an unmet requirement exists, where `requirement` is a
-  // real positive number, so the ratio cannot divide by zero.
-  const progress =
-    requirement === null || requirement <= 0
-      ? 1
-      : Math.min(1, quota.standing / requirement);
-  // Reach was earned but clipped by the allowance - worth saying, so a viral
-  // author understands why their aura is higher than their standing.
-  const reachCapped = quota.reachAura > quota.reachCounted;
+  const { arc, title, detail, remaining, allowance } =
+    communityCreationProgress(quota);
+  const gradientId = useId();
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-0.5">
-        <p className="text-foreground text-sm font-semibold">
-          Creating communities
-        </p>
-        <p className="text-muted-foreground text-xs">
-          Your first community is free. Earn standing to create more.
-        </p>
-      </div>
-
-      <dl className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-3">
-          <dt className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
-            <Flame
-              aria-hidden="true"
-              className={cn("size-3.5", getAuraFlameClass(quota.aura))}
-              fill="currentColor"
+    <div className="surface-3d w-full rounded-2xl! p-3">
+      <div className="flex items-center gap-3">
+        <div
+          aria-hidden="true"
+          className="well-3d relative grid size-16 shrink-0 place-items-center rounded-full!"
+        >
+          <svg
+            viewBox="0 0 64 64"
+            className="absolute inset-0 size-full"
+            fill="none"
+          >
+            <defs>
+              <linearGradient id={gradientId} x1="0" x2="1" y1="0" y2="0">
+                <stop stopColor="#ffba47" />
+                <stop offset="1" stopColor="#f56a14" />
+              </linearGradient>
+            </defs>
+            <circle
+              cx="32"
+              cy="32"
+              r="26"
+              stroke="currentColor"
+              strokeOpacity=".1"
+              strokeWidth="7"
             />
-            Aura
-          </dt>
-          <dd className="text-muted-foreground text-xs font-medium tabular-nums">
-            {formatNumber(quota.aura)}
-          </dd>
+            {arc[0] > 0 && (
+              <circle
+                cx="32"
+                cy="32"
+                r="26"
+                stroke={`url(#${gradientId})`}
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={arc.join(" ")}
+                transform="rotate(-90 32 32)"
+              />
+            )}
+          </svg>
+          <span className="disc-3d size-[38px] rounded-full" />
         </div>
-        <div className="flex items-center justify-between gap-3">
-          <dt className="text-foreground text-xs font-medium">Standing</dt>
-          <dd className="text-foreground text-sm font-semibold tabular-nums">
-            {formatNumber(quota.standing)}
-          </dd>
-        </div>
-      </dl>
-
-      {quota.maxed ? (
-        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-          <Lock aria-hidden="true" className="size-3.5 shrink-0" />
-          You have founded all {COMMUNITY_MAX_OWNED} communities.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-baseline justify-between gap-3">
-            <span className="text-muted-foreground text-xs">
-              Your {ordinal(quota.owned)} community
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-foreground text-sm font-medium">{title}</p>
+          <p className="text-muted-foreground text-[13px] tabular-nums">
+            {detail}
+          </p>
+          <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs tabular-nums">
+            {remaining && (
+              <span className="text-foreground">{remaining} to go</span>
+            )}
+            <span className="inline-flex items-center gap-1">
+              <Flame
+                aria-hidden
+                className="size-3.5 text-orange-500"
+                fill="currentColor"
+              />
+              {quota.aura.toLocaleString("en-US")} aura
             </span>
-            <span className="text-foreground text-xs font-semibold tabular-nums">
-              Required standing {formatNumber(requirement ?? 0)}
-            </span>
-          </div>
-          {/* A single tonal meter to the next threshold, flat and unlit. The
-              width is the value itself, not an animation. */}
-          <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
-            <div
-              className="bg-primary h-full rounded-full"
-              style={{ width: `${progress * 100}%` }}
-            />
-          </div>
-          <p className="text-muted-foreground text-xs">
-            {eligible
-              ? "You can create this community."
-              : `${formatNumber(remaining)} more standing needed.`}
           </p>
         </div>
+      </div>
+      {allowance && (
+        <p className="text-muted-foreground mt-2 text-xs">{allowance}</p>
       )}
-
-      {reachCapped ? (
-        <p className="text-muted-foreground border-border/60 border-t pt-2 text-xs">
-          Reach from views and shares counts up to{" "}
-          {formatNumber(quota.reachCounted)} toward standing.
-        </p>
-      ) : null}
     </div>
   );
 }

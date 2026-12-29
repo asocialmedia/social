@@ -4,7 +4,14 @@ import {
   POST_TEXT_LIMIT,
   REPLY_OPTIONS,
 } from "@asm/config/post-controls";
-import { Pencil, ShieldCheck, Trash2 } from "lucide-react-native";
+import {
+  Globe2,
+  Users,
+  MessageCircleOff,
+  Pencil,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react-native";
 import type * as React from "react";
 import { useState } from "react";
 import {
@@ -30,9 +37,9 @@ import { MotionModal } from "@/components/surface/motion-modal";
 import { APPLE_PANEL_TOKENS, themeText } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
+import { SettingsChoice } from "@/features/settings/components/settings-choice";
 import {
   SettingsInput,
-  SettingsButton,
   SettingsSwitch,
 } from "@/features/settings/components/settings-ui";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
@@ -75,6 +82,11 @@ const DELETE_SHADOWS =
 const TILE_GRADIENT = ["#fbbf24", "#f97316"] as const;
 const TILE_SHADOWS =
   "inset 0 0 0 1px rgba(255,255,255,0.25), inset 0 1.5px 2px rgba(255,255,255,0.5), 0 0 0 1px rgba(146,64,14,0.95), 0 1px 1px rgba(255,255,255,0.4), 0 3px 5px rgba(0,0,0,0.12)";
+const replyIcons = {
+  everyone: Globe2,
+  followers: Users,
+  closed: MessageCircleOff,
+};
 const APPLY_GRADIENT = ["#ff9500", "#e65500"] as const;
 const APPLY_SHADOWS =
   "inset 0 0 0 1px rgba(255,255,255,0.25), inset 0 1.5px 2px rgba(255,255,255,0.5), 0 0 0 1px rgba(170,60,0,0.95), 0 1px 1px rgba(255,255,255,0.4), 0 3px 5px rgba(0,0,0,0.12)";
@@ -479,6 +491,7 @@ export function PostControlsDialog({
   const request = useSettingsRequest();
   const { theme } = useAppTheme();
   const [busy, setBusy] = useState(false);
+  const max = post.isGust ? 900 : POST_TEXT_LIMIT;
   const [text, setText] = useState(post.content ?? "");
   const [policy, setPolicy] = useState(post.replyPolicy ?? "everyone");
   const [error, setError] = useState("");
@@ -523,7 +536,7 @@ export function PostControlsDialog({
       busy={busy}
       description={
         reason ??
-        `You have ${MAX_POST_EDITS - (post.editCount ?? 0)} edits left in the first 24 hours. Changes show an Edited label.`
+        `${MAX_POST_EDITS - (post.editCount ?? 0)} of ${MAX_POST_EDITS} edits left in the first 24 hours.`
       }
       icon={<Pencil color="white" size={14} />}
       tile={{ colors: TILE_GRADIENT, shadows: TILE_SHADOWS }}
@@ -534,28 +547,56 @@ export function PostControlsDialog({
         contentContainerStyle={[styles.body, { gap: 12 }]}
       >
         {!reason && (
-          <SettingsInput
-            label="Post text"
-            multiline
-            value={text}
-            maxLength={post.isGust ? 900 : POST_TEXT_LIMIT}
-            onChangeText={setText}
-          />
+          <View className="gap-2">
+            <SettingsInput
+              editable={!busy}
+              label="Post text"
+              multiline
+              value={text}
+              maxLength={max}
+              onChangeText={setText}
+            />
+            <View className="flex-row justify-between gap-2">
+              <Text
+                className="font-sofiaProSoft flex-1 text-xs"
+                style={{ color: theme.dividerText }}
+              >
+                Changes add an Edited label to your post.
+              </Text>
+              <Text
+                className="font-sofiaProSoft text-xs"
+                style={{ color: theme.dividerText }}
+              >
+                {text.length} / {max}
+              </Text>
+            </View>
+          </View>
         )}
-        <Text style={[styles.bodyText, { color: theme.inputText }]}>
+        <Text
+          style={[
+            styles.bodyText,
+            { color: theme.inputText, fontFamily: "SofiaProBold" },
+          ]}
+        >
           Who can reply or leave an Eddie?
         </Text>
         {REPLY_OPTIONS.map((option) => (
-          <SettingsButton
-            selected={policy === option.value}
+          <SettingsChoice
+            icon={replyIcons[option.value]}
+            checked={policy === option.value}
             disabled={busy}
             label={option.label}
             key={option.value}
-            tone={policy === option.value ? "primary" : "gray"}
+
             onPress={() => setPolicy(option.value)}
           />
         ))}
-        <Text style={[styles.bodyText, { color: theme.dividerText }]}>
+        <Text
+          style={[
+            styles.bodyText,
+            { color: error ? theme.errorBannerText : theme.dividerText },
+          ]}
+        >
           {error ||
             "Existing replies stay visible. You can change this anytime."}
         </Text>

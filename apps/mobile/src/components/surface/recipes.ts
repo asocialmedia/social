@@ -238,40 +238,8 @@ export function hnLink(isDark: boolean) {
   return isDark ? "#fdba74" : "#c2410c";
 }
 
-// `.btn-3d-gray` resting + pressed, light + dark. The neutral 3D pill: the
-// HackerNews filter trigger is this, not the orange primary.
-export function btnGray(isDark: boolean) {
-  if (isDark) {
-    return {
-      pressed: {
-        colors: ["#333333", "#2a2a2a"] as const,
-        shadows:
-          "inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 2px rgba(255, 255, 255, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 2px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.12)",
-        text: "#ffffff",
-      },
-      resting: {
-        colors: ["#4a4a4a", "#333333"] as const,
-        shadows:
-          "inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1.5px 2px rgba(255, 255, 255, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 1px rgba(255, 255, 255, 0.35), 0 3px 5px rgba(0, 0, 0, 0.12), 0 8px 16px -4px rgba(0, 0, 0, 0.2)",
-        text: "#ffffff",
-      },
-    };
-  }
-  return {
-    pressed: {
-      colors: ["#dfe3e9", "#cdd2da"] as const,
-      shadows:
-        "inset 0 0 0 1px rgba(255, 255, 255, 0.6), inset 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.06)",
-      text: "#1f2430",
-    },
-    resting: {
-      colors: ["#f7f8fa", "#e4e7ec"] as const,
-      shadows:
-        "inset 0 0 0 1px rgba(255, 255, 255, 0.85), inset 0 1.5px 2px rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.1), 0 1px 1px rgba(255, 255, 255, 0.6), 0 1px 2px rgba(0, 0, 0, 0.06)",
-      text: "#1f2430",
-    },
-  };
-}
+// Gray and surface buttons share the same bevel and theme colors.
+export const btnGray = btnSurface;
 
 // `.btn-3d-surface` resting + pressed, light + dark. Clean dual-border neutral
 // control with the solid-gray 3D hover/press recipe.

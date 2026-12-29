@@ -436,7 +436,7 @@ export default function ClientWorld() {
                   <div className="flex shrink-0 items-center gap-2 p-3">
                     <button
                       type="button"
-                      className="btn-3d-gray flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl! px-3 text-sm font-semibold"
+                      className="btn-3d-gray flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl! px-3 text-sm"
                       aria-expanded={tuning}
                       onClick={() => setTuning((value) => !value)}
                     >

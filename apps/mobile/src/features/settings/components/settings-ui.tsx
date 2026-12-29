@@ -364,7 +364,6 @@ export function SettingsButton({
             <Text
               style={[
                 styles.buttonText,
-                tone === "surface" ? styles.buttonTextSurface : null,
                 compact && tone === "surface"
                   ? styles.buttonTextSurfaceSm
                   : null,
@@ -697,14 +696,10 @@ const styles = StyleSheet.create({
   buttonSm: { minHeight: 36, paddingHorizontal: 18, paddingVertical: 8 },
   buttonText: {
     flexShrink: 1,
-    fontFamily: "SofiaProBold",
+    fontFamily: "SofiaProMed",
     fontSize: 14,
     fontWeight: "normal",
     textAlign: "center",
-  },
-  buttonTextSurface: {
-    fontFamily: "SofiaProMed",
-    fontSize: 14,
   },
   buttonTextSurfaceSm: {
     fontSize: 12,

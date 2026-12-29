@@ -19,10 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import CommunityCard from "@/components/communities/card/community-card";
-import {
-  CommunityCreateButton,
-  CommunityCreationInfo,
-} from "@/components/communities/create/community-create-button";
+import { CommunityCreateButton } from "@/components/communities/create/community-create-button";
 import CreateCommunityDialog from "@/components/communities/create/create-community-dialog";
 import {
   LemmyCommunityCard,
@@ -411,10 +408,12 @@ export default function ClientComm() {
               directory is reachable without scrolling a full screen. It reads
               off the scroller-level wash above - no local art layer, so the
               type always sits on a clean field with no vignette behind it. */}
-            <header className="relative flex min-w-0 flex-col gap-5 px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6 @min-[42rem]:flex-row @min-[42rem]:items-center @min-[42rem]:justify-between">
-              <div className="min-w-0">
-                <h1 className="text-foreground flex flex-col items-start text-[clamp(1.75rem,8.4vw,2.25rem)] leading-[1.06] font-extrabold tracking-tight sm:text-4xl lg:text-5xl">
-                  <span>Discover your</span>
+            <header className="relative flex min-w-0 flex-col gap-5 px-4 pt-6 pb-4 sm:px-6 sm:pt-8 sm:pb-6 @min-[48rem]:flex-row @min-[48rem]:items-start @min-[48rem]:justify-between">
+              <div className="min-w-0 @min-[48rem]:flex-1">
+                <h1 className="text-foreground flex flex-col items-start text-[clamp(1.75rem,8.4vw,2.25rem)] leading-[1.06] font-extrabold tracking-tight sm:text-4xl @min-[52rem]:text-5xl">
+                  <span className="pr-12 xl:pr-0 @min-[48rem]:pr-0">
+                    Discover your
+                  </span>
                   <span className="flex items-center gap-[0.16em]">
                     <span>next</span>
                     <Image
@@ -432,25 +431,33 @@ export default function ClientComm() {
                     : "Read public communities from across the Fediverse via Lemmy."}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 @min-[42rem]:w-52 @min-[42rem]:shrink-0 @min-[42rem]:flex-col @min-[42rem]:items-end @min-[42rem]:gap-2.5">
+              <div
+                className={cn(
+                  "flex flex-wrap items-center gap-2.5 @min-[48rem]:shrink-0 @min-[48rem]:flex-col @min-[48rem]:items-end",
+                  showNative &&
+                    creationQuota.data &&
+                    !creationQuota.data.canCreate
+                    ? "@min-[48rem]:w-72"
+                    : "@min-[48rem]:w-52"
+                )}
+              >
                 {showNative ? (
-                  <>
-                    <CommunityCreateButton
-                      className="min-w-fit flex-1 rounded-xl! px-3 text-sm @min-[42rem]:flex-none"
-                      onCreate={handleCreate}
-                      quota={creationQuota.data}
-                    />
-                    <CommunityCreationInfo quota={creationQuota.data} />
-                  </>
-                ) : null}
-                <div className="flex items-center gap-2">
-                  <CommunitySourceMenu value={source} onChange={setSource} />
-                  <CommunitiesRightRail
-                    {...railProps}
-                    compact
-                    host={revealHost}
+                  <CommunityCreateButton
+                    className="min-w-fit flex-1 rounded-xl px-3 text-sm @min-[48rem]:flex-none"
+                    onCreate={handleCreate}
+                    quota={creationQuota.data}
                   />
+                ) : null}
+                <div className="min-w-fit flex-1 @min-[48rem]:w-full @min-[48rem]:flex-none">
+                  <CommunitySourceMenu value={source} onChange={setSource} />
                 </div>
+              </div>
+              <div className="absolute top-6 right-4 shrink-0 sm:top-8 sm:right-6 xl:hidden @min-[48rem]:static">
+                <CommunitiesRightRail
+                  {...railProps}
+                  compact
+                  host={revealHost}
+                />
               </div>
             </header>
 

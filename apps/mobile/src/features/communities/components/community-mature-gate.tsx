@@ -10,7 +10,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import errorImage from "@/assets/images/error.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { APPLE_PANEL_TOKENS } from "@/components/surface/recipes";
+import { btnGray, APPLE_PANEL_TOKENS } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
 
 import type { CommunityData } from "../lib/communities-api";
@@ -26,6 +26,7 @@ export function CommunityMatureGate({
   onLeave: () => void;
 }) {
   const { isDark, theme } = useAppTheme();
+  const gray = btnGray(isDark);
   const panel = isDark ? APPLE_PANEL_TOKENS.dark : APPLE_PANEL_TOKENS.light;
   return (
     <View style={styles.root}>
@@ -83,18 +84,19 @@ export function CommunityMatureGate({
           >
             {({ pressed }) => (
               <Gradient3D
-                colors={
-                  isDark ? ["#4a4a4a", "#333333"] : ["#f7f8fa", "#e4e7ec"]
-                }
+                colors={pressed ? gray.pressed.colors : gray.resting.colors}
                 radius={9999}
-                shadows={
-                  isDark
-                    ? "inset 0 0 0 1px rgba(255,255,255,0.18), inset 0 1.5px 2px rgba(255,255,255,0.35), 0 0 0 1px rgba(0,0,0,0.7)"
-                    : "inset 0 0 0 1px rgba(255,255,255,0.85), inset 0 1.5px 2px rgba(255,255,255,0.95), 0 0 0 1px rgba(0,0,0,0.1), 0 1px 1px rgba(0,0,0,0.03), 0 2px 4px rgba(0,0,0,0.06)"
-                }
+                shadows={pressed ? gray.pressed.shadows : gray.resting.shadows}
                 style={[styles.pill, pressed && styles.pressed]}
               >
-                <Text style={styles.secondaryText}>Go back</Text>
+                <Text
+                  style={[
+                    styles.secondaryText,
+                    { color: pressed ? gray.pressed.text : gray.resting.text },
+                  ]}
+                >
+                  Go back
+                </Text>
               </Gradient3D>
             )}
           </Pressable>
@@ -172,7 +174,6 @@ const styles = StyleSheet.create({
   },
   scrim: { bottom: 0, left: 0, position: "absolute", right: 0, top: 0 },
   secondaryText: {
-    color: "#1f2430",
     fontFamily: "SofiaProMed",
     fontSize: 14,
   },

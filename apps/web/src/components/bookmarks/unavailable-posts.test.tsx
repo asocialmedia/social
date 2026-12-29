@@ -1,6 +1,6 @@
 import { afterAll, expect, mock, test } from "bun:test";
 
-import { unavailablePostNotice } from "@asm/protocols/discovery";
+import { unavailablePostDetails } from "@asm/protocols/discovery";
 import { Window } from "happy-dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -40,7 +40,7 @@ test("Retry reloads once, Dismiss hides the notice and a changed count is announ
     act(() =>
       root.render(
         <UnavailablePosts
-          message={unavailablePostNotice({
+          notice={unavailablePostDetails({
             unavailableBluesky: count,
             unavailableMastodon: mastodon,
           })}
@@ -51,6 +51,9 @@ test("Retry reloads once, Dismiss hides the notice and a changed count is announ
     );
   try {
     await render(2);
+    expect(host.querySelector("aside")?.className).toContain(
+      "bluesky-3d-surface"
+    );
     expect(host.textContent).toContain("2 Bluesky posts are unavailable.");
     const button = (name: string) =>
       [...host.querySelectorAll("button")].find(
@@ -60,18 +63,22 @@ test("Retry reloads once, Dismiss hides the notice and a changed count is announ
     expect(retry).toHaveBeenCalledTimes(1);
     await render(2, true);
     expect(button("Retrying…")?.disabled).toBe(true);
-    await act(() => button("Dismiss")?.click());
+    await act(() => host.querySelector("button[aria-label=Dismiss]")?.click());
     await render(2);
     expect(host.textContent).toBe("");
     expect(retry).toHaveBeenCalledTimes(1);
     await render(1);
     expect(host.textContent).toContain("1 Bluesky post is unavailable.");
     await render(0, false, 1);
+    expect(host.querySelector("aside")?.className).toContain(
+      "mastodon-3d-surface"
+    );
     expect(host.textContent).toContain("1 Mastodon post is unavailable.");
     await render(1, false, 2);
-    expect(host.textContent).toContain(
-      "1 Bluesky post is unavailable. 2 Mastodon posts are unavailable."
-    );
+    expect(host.querySelector("aside")?.className).toContain("bg-linear-to-r!");
+    expect(host.querySelectorAll("output svg")).toHaveLength(2);
+    expect(host.textContent).toContain("1 Bluesky post is unavailable.");
+    expect(host.textContent).toContain("2 Mastodon posts are unavailable.");
     await render(0);
     expect(host.textContent).toBe("");
   } finally {

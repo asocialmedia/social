@@ -1,7 +1,10 @@
 import { Image } from "expo-image";
+import { ChevronDown } from "lucide-react-native";
 import { Text, View } from "react-native";
 
 import asmLogo from "@/assets/images/asm.png";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import { btnGray } from "@/components/surface/recipes";
 import {
   SourceMenu,
   SourceRow,
@@ -20,6 +23,8 @@ export function CommunitySourceMenu({
   source: CommunitySource;
   onChange: (source: CommunitySource) => void;
 }) {
+  const { isDark } = useAppTheme();
+  const button = btnGray(isDark);
   const current = COMMUNITY_SOURCES.find((option) => option.value === source);
   return (
     <SourceMenu
@@ -27,6 +32,51 @@ export function CommunitySourceMenu({
       title="Community source"
       label={`Community source, ${current?.label ?? "All"}`}
       onReset={() => onChange("all")}
+      renderTrigger={(pressed) => {
+        const tone = pressed ? button.pressed : button.resting;
+        return (
+          <Gradient3D
+            colors={tone.colors}
+            shadows={tone.shadows}
+            radius={12}
+            style={{
+              minHeight: 40,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              gap: 8,
+              flexDirection: "row",
+              alignItems: "center",
+            }}
+          >
+            <View className="flex-row items-center">
+              {source !== "lemmy" && (
+                <View className="size-6 items-center justify-center rounded-full bg-white/15">
+                  <Image
+                    source={asmLogo}
+                    contentFit="contain"
+                    style={{ width: 16, height: 16 }}
+                  />
+                </View>
+              )}
+              {source !== "asm" && (
+                <View
+                  className="size-6 items-center justify-center rounded-full border border-white/25 bg-zinc-800"
+                  style={{ marginLeft: source === "all" ? -4 : 0 }}
+                >
+                  <LemmyIcon reversed size={16} />
+                </View>
+              )}
+            </View>
+            <Text
+              className="font-sofiaProSoftMed flex-1 text-sm"
+              style={{ color: tone.text }}
+            >
+              {source === "all" ? "All sources" : current?.label}
+            </Text>
+            <ChevronDown size={14} color={tone.text} />
+          </Gradient3D>
+        );
+      }}
     >
       {(close) => (
         <View className="gap-1.5">

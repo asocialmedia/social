@@ -333,7 +333,7 @@
 
   .btn-3d-white {
     color: #0866df;
-    font-weight: 700;
+    font-weight: 500;
     background: linear-gradient(to bottom, #ffffff, #eaf2fd);
     border-radius: 12px;
     box-shadow:
@@ -423,7 +423,7 @@
 
   .btn-3d {
     font-size: 18px;
-    font-weight: 600;
+    font-weight: 500;
     color: #ffffff;
     letter-spacing: -0.3px;
     text-shadow: 0 1px 1px rgba(0, 0, 0, 0.2);
@@ -1616,6 +1616,13 @@
     margin-top: 0.6rem;
   }
 
+  .btn-3d-gray {
+    border-radius: 9999px;
+    font-weight: 500;
+  }
+
+  .disc-3d,
+  .btn-3d-gray,
   .btn-3d-surface {
     color: hsl(var(--foreground));
     background: linear-gradient(to bottom, #ffffff, #eef0f4);
@@ -1631,6 +1638,7 @@
       transform 0.15s ease-out;
   }
 
+  .btn-3d-gray:hover:not(:disabled),
   .btn-3d-surface:hover:not(:disabled) {
     color: #1c1f26;
     background: linear-gradient(to bottom, #e4e7ec, #c6ccd5);
@@ -1642,6 +1650,7 @@
       0 3px 6px rgba(0, 0, 0, 0.08);
   }
 
+  .btn-3d-gray:active:not(:disabled),
   .btn-3d-surface:active:not(:disabled) {
     background: linear-gradient(to bottom, #d8dce3, #c0c6d0);
     box-shadow:
@@ -1652,6 +1661,8 @@
     transform: translateY(1px);
   }
 
+  .dark .disc-3d,
+  .dark .btn-3d-gray,
   .dark .btn-3d-surface {
     color: hsl(var(--foreground));
     background: linear-gradient(to bottom, #343434, #262626);
@@ -1662,6 +1673,7 @@
       0 1px 2px rgba(0, 0, 0, 0.28);
   }
 
+  .dark .btn-3d-gray:hover:not(:disabled),
   .dark .btn-3d-surface:hover:not(:disabled) {
     color: #ffffff;
     background: linear-gradient(to bottom, #8f96a3, #5c6370);
@@ -1673,6 +1685,7 @@
       0 3px 5px rgba(0, 0, 0, 0.12);
   }
 
+  .dark .btn-3d-gray:active:not(:disabled),
   .dark .btn-3d-surface:active:not(:disabled) {
     color: #ffffff;
     background: linear-gradient(to bottom, #5c6370, #464c57);
@@ -1955,81 +1968,6 @@
       0 1px 1px rgba(255, 255, 255, 0.04),
       0 3px 6px rgba(0, 0, 0, 0.3);
     transition: all 0.25s cubic-bezier(0.25, 1, 0.5, 1);
-  }
-
-  .btn-3d-gray {
-    font-size: 16px;
-    font-weight: 600;
-    color: #ffffff;
-    letter-spacing: -0.3px;
-    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.2);
-    outline: none;
-    background: linear-gradient(to bottom, #4a4a4a, #333333);
-    border-radius: 9999px;
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.18),
-      inset 0 1.5px 2px rgba(255, 255, 255, 0.35),
-      0 0 0 1px rgba(0, 0, 0, 0.7),
-      0 1px 1px rgba(255, 255, 255, 0.35),
-      0 3px 5px rgba(0, 0, 0, 0.12),
-      0 8px 16px -4px rgba(0, 0, 0, 0.2);
-    transition: all 0.25s cubic-bezier(0.25, 1, 0.5, 1);
-  }
-
-  .btn-3d-gray:hover {
-    background: linear-gradient(to bottom, #555555, #3a3a3a);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.22),
-      inset 0 2px 3px rgba(255, 255, 255, 0.4),
-      0 0 0 1px rgba(0, 0, 0, 0.7),
-      0 2px 2px rgba(255, 255, 255, 0.4),
-      0 5px 8px rgba(0, 0, 0, 0.14),
-      0 12px 20px -4px rgba(0, 0, 0, 0.25);
-    transform: translateY(-1px);
-  }
-
-  .btn-3d-gray:active {
-    background: linear-gradient(to bottom, #333333, #2a2a2a);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-      inset 0 1px 2px rgba(0, 0, 0, 0.25),
-      0 0 0 1px rgba(0, 0, 0, 0.7),
-      0 1px 2px rgba(0, 0, 0, 0.08),
-      0 2px 4px -2px rgba(0, 0, 0, 0.12);
-    transform: translateY(1px);
-  }
-
-  :root:not(.dark) .btn-3d-gray {
-    color: #1f2430;
-    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
-    background: linear-gradient(to bottom, #f7f8fa, #e4e7ec);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.85),
-      inset 0 1.5px 2px rgba(255, 255, 255, 0.95),
-      0 0 0 1px rgba(0, 0, 0, 0.1),
-      0 1px 1px rgba(255, 255, 255, 0.6),
-      0 1px 2px rgba(0, 0, 0, 0.06);
-  }
-
-  :root:not(.dark) .btn-3d-gray:hover {
-    color: #111827;
-    background: linear-gradient(to bottom, #eef0f4, #d8dce3);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.9),
-      inset 0 2px 3px rgba(255, 255, 255, 1),
-      0 0 0 1px rgba(0, 0, 0, 0.14),
-      0 2px 3px rgba(0, 0, 0, 0.07),
-      0 4px 8px -3px rgba(0, 0, 0, 0.1);
-  }
-
-  :root:not(.dark) .btn-3d-gray:active {
-    color: #1f2430;
-    background: linear-gradient(to bottom, #dfe3e9, #cdd2da);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.6),
-      inset 0 1px 3px rgba(0, 0, 0, 0.12),
-      0 0 0 1px rgba(0, 0, 0, 0.12),
-      0 1px 2px rgba(0, 0, 0, 0.06);
   }
 
   .orange-3d-surface {

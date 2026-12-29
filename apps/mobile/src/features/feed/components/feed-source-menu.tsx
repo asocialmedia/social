@@ -391,6 +391,7 @@ export function SourceMenu({
   onReset,
   source,
   title,
+  renderTrigger,
   rail = false,
 }: {
   children: (close: () => void) => ReactNode;
@@ -398,6 +399,7 @@ export function SourceMenu({
   onReset: () => void;
   source: FeedSource | "lemmy";
   title: string;
+  renderTrigger?: (pressed: boolean) => ReactNode;
   rail?: boolean;
 }) {
   const { isDark, theme } = useAppTheme();
@@ -442,7 +444,7 @@ export function SourceMenu({
   );
 
   return (
-    <View>
+    <View style={renderTrigger ? { flex: 1 } : undefined}>
       <Pressable
         accessibilityLabel={label}
         accessibilityRole="button"
@@ -455,23 +457,33 @@ export function SourceMenu({
           });
         }}
         ref={trigger}
-        style={({ pressed }) => [
-          styles.trigger,
-          rail && styles.railTrigger,
-          {
-            backgroundColor: resting.background,
-            boxShadow: resting.shadows,
-            transform: [{ translateY: pressed ? 1 : 0 }],
-          },
-        ]}
+        style={({ pressed }) =>
+          renderTrigger
+            ? undefined
+            : [
+                styles.trigger,
+                rail && styles.railTrigger,
+                {
+                  backgroundColor: resting.background,
+                  boxShadow: resting.shadows,
+                  transform: [{ translateY: pressed ? 1 : 0 }],
+                },
+              ]
+        }
       >
-        <Settings2
-          color={customized && !rail ? theme.inputText : resting.color}
-          size={rail ? 20 : 16}
-        />
-        {customized ? (
-          <View style={[styles.dot, { borderColor: theme.containerBg }]} />
-        ) : null}
+        {renderTrigger ? (
+          ({ pressed }) => renderTrigger(pressed)
+        ) : (
+          <>
+            <Settings2
+              color={customized && !rail ? theme.inputText : resting.color}
+              size={rail ? 20 : 16}
+            />
+            {customized ? (
+              <View style={[styles.dot, { borderColor: theme.containerBg }]} />
+            ) : null}
+          </>
+        )}
       </Pressable>
       {anchor ? (
         <Modal

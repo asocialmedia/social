@@ -1,9 +1,13 @@
+import type { LucideIcon } from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
 
 import { Checkbox3D, Radio3D } from "@/components/surface/radio-3d";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 
+import { SettingsDialogIcon } from "./settings-ui";
+
 export function SettingsChoice({
+  icon: Icon,
   checked,
   disabled,
   label,
@@ -11,6 +15,7 @@ export function SettingsChoice({
   onPress,
   selectionRole = "radio",
 }: {
+  icon?: LucideIcon;
   checked: boolean;
   disabled?: boolean;
   label: string;
@@ -19,6 +24,28 @@ export function SettingsChoice({
   selectionRole?: "checkbox" | "radio";
 }) {
   const { isDark, theme } = useAppTheme();
+  const mark =
+    selectionRole === "checkbox" ? (
+      <Checkbox3D checked={checked} />
+    ) : (
+      <Radio3D checked={checked} />
+    );
+  let leading = mark;
+  if (Icon) {
+    leading = checked ? (
+      <SettingsDialogIcon icon={Icon} />
+    ) : (
+      <View
+        className="size-8 items-center justify-center rounded-lg"
+        style={{
+          backgroundColor: theme.containerBg,
+          boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
+        }}
+      >
+        <Icon size={16} color={theme.dividerText} />
+      </View>
+    );
+  }
   return (
     <Pressable
       accessibilityRole={selectionRole}
@@ -45,16 +72,13 @@ export function SettingsChoice({
           flexDirection: "row",
           gap: 12,
           opacity: disabled ? 0.6 : 1,
-          padding: 16,
+          padding: Icon ? 12 : 16,
+          alignItems: Icon ? "center" : "flex-start",
           transform: pressed && !disabled ? [{ translateY: 1 }] : [],
         };
       }}
     >
-      {selectionRole === "checkbox" ? (
-        <Checkbox3D checked={checked} />
-      ) : (
-        <Radio3D checked={checked} />
-      )}
+      {leading}
       <View style={{ flex: 1, gap: 4 }}>
         <Text
           style={{
@@ -78,6 +102,7 @@ export function SettingsChoice({
           </Text>
         ) : null}
       </View>
+      {Icon ? mark : null}
     </Pressable>
   );
 }

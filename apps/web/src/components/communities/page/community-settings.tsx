@@ -14,7 +14,7 @@ import { Textarea } from "@asm/ui/shadui/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   UserRound,
-  Check,
+  ShieldCheck,
   Globe2,
   KeyRound,
   LockKeyhole,
@@ -27,7 +27,11 @@ import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trig
 import { FeedPageHeader } from "@/components/layouts/feed-page-header";
 import { HeaderBannerWash } from "@/components/layouts/header-banner-wash";
 import { ProfileEditCard } from "@/components/settings/profile-edit-card";
-import { SettingsSectionHeader } from "@/components/settings/settings-section-card";
+import { SettingsChoice } from "@/components/settings/settings-choice";
+import {
+  SettingsSectionHeader,
+  SettingsCard,
+} from "@/components/settings/settings-section-card";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { croppedImageFile } from "@/lib/media/cropped-image-file";
 import type { UploadStage } from "@/lib/media/media-upload-client";
@@ -371,54 +375,50 @@ export default function CommunitySettings({
                 </Card>
               )}
               {tab === "Access" && (
-                <Card className="space-y-3 rounded-2xl! p-5">
-                  <h2 className="font-semibold">Who can join?</h2>
-                  {!owner && (
-                    <p className="text-muted-foreground text-sm">
-                      Only the owner can change access.
-                    </p>
-                  )}
-                  {COMMUNITY_ACCESS_OPTIONS.map((option) => {
-                    const Icon = icons[option.value];
-                    return (
-                      <button
-                        type="button"
+                <>
+                  <SettingsSectionHeader
+                    title="Who can join?"
+                    icon={ShieldCheck}
+                    description={
+                      owner
+                        ? "Choose how people find and join your community."
+                        : "Only the owner can change access."
+                    }
+                  />
+                  <SettingsCard className="space-y-5 p-3 sm:p-4">
+                    <fieldset className="grid gap-2.5">
+                      <legend className="sr-only">Community access</legend>
+                      {COMMUNITY_ACCESS_OPTIONS.map((option) => (
+                        <SettingsChoice
+                          key={option.value}
+                          name="community-access"
+                          icon={icons[option.value]}
+                          label={option.label}
+                          detail={option.detail}
+                          selected={access === option.value}
+                          disabled={!owner || busy}
+                          onSelect={() => setAccess(option.value)}
+                        />
+                      ))}
+                    </fieldset>
+                    <label
+                      htmlFor="mature-community"
+                      className="border-border/60 flex items-center justify-between gap-4 border-t px-1 pt-4 text-sm font-semibold"
+                    >
+                      Mature community (18+)
+                      <Switch
+                        id="mature-community"
+                        checked={mature}
                         disabled={!owner || busy}
-                        aria-pressed={access === option.value}
-                        className="border-border/60 flex min-h-16 w-full items-center gap-3 rounded-xl border p-3 text-left aria-pressed:border-orange-500 aria-pressed:bg-orange-500/5"
-                        onClick={() => setAccess(option.value)}
-                        key={option.value}
-                      >
-                        <Icon className="size-5 shrink-0" />
-                        <span className="flex-1 text-sm font-semibold">
-                          {option.label}
-                          <span className="text-muted-foreground block text-xs leading-5 font-normal">
-                            {option.detail}
-                          </span>
-                        </span>
-                        {access === option.value && (
-                          <Check className="size-5 text-orange-500" />
-                        )}
-                      </button>
-                    );
-                  })}
-                  <label
-                    htmlFor="mature-community"
-                    className="flex items-center justify-between gap-4 pt-3 text-sm font-semibold"
-                  >
-                    Mature community (18+)
-                    <Switch
-                      id="mature-community"
-                      checked={mature}
-                      disabled={!owner || busy}
-                      onCheckedChange={setMature}
-                    />
-                  </label>
-                  <p className="text-muted-foreground text-xs leading-5">
-                    Existing members keep their roles. Manage invitations and
-                    outstanding requests in Moderation.
-                  </p>
-                </Card>
+                        onCheckedChange={setMature}
+                      />
+                    </label>
+                    <p className="text-muted-foreground text-xs leading-5">
+                      Existing members keep their roles. Manage invitations and
+                      outstanding requests in Moderation.
+                    </p>
+                  </SettingsCard>
+                </>
               )}
               {tab === "Moderation" && (
                 <>

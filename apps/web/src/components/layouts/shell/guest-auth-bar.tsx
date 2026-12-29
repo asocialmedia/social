@@ -103,8 +103,8 @@ export const GuestAuthBar: React.FC = () => {
               </Button>
               <Button
                 asChild
-                className="btn-3d-gray h-9 rounded-full px-5 text-sm! font-semibold active:translate-y-px"
-                variant="ghost"
+                className="px-5 active:translate-y-px"
+                variant="premium-neutral"
               >
                 <Link href="/signup">Sign up</Link>
               </Button>

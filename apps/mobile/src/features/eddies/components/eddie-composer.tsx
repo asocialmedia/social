@@ -27,6 +27,7 @@ import {
 import { GifPicker, reelsInput } from "@/components/media/gif-picker";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
+  btnGray,
   APPLE_PANEL_TOKENS,
   ORANGE_BUTTON_SHADOWS,
   ORANGE_GRADIENT,
@@ -54,18 +55,6 @@ import {
 
 const PURPLE_SHADOWS =
   "inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(70, 40, 170, 0.95), 0 1px 1px rgba(255, 255, 255, 0.4), 0 3px 5px rgba(0, 0, 0, 0.12)";
-const GRAY_BUTTON_DARK = {
-  gradient: ["#4a4a4a", "#333333"] as const,
-  shadows:
-    "inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1.5px 2px rgba(255, 255, 255, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 1px rgba(255, 255, 255, 0.35), 0 3px 5px rgba(0, 0, 0, 0.12)",
-  text: "#ffffff",
-};
-const GRAY_BUTTON_LIGHT = {
-  gradient: ["#ffffff", "#e9ebef"] as const,
-  shadows:
-    "inset 0 0 0 1px rgba(255, 255, 255, 0.8), inset 0 1.5px 2px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.08)",
-  text: "#1f2430",
-};
 
 export function PillIconButton({
   active,
@@ -219,7 +208,7 @@ export function EddieComposer({
   const panel = isDark ? APPLE_PANEL_TOKENS.dark : APPLE_PANEL_TOKENS.light;
 
   if (!user) {
-    const gray = isDark ? GRAY_BUTTON_DARK : GRAY_BUTTON_LIGHT;
+    const gray = btnGray(isDark).resting;
     return (
       <View
         style={[
@@ -240,7 +229,7 @@ export function EddieComposer({
           onPress={() => router.push("/(auth)/login")}
         >
           <Gradient3D
-            colors={gray.gradient}
+            colors={gray.colors}
             shadows={gray.shadows}
             style={styles.guestButton}
           >
@@ -499,7 +488,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   guestButtonText: {
-    fontFamily: "SofiaProBold",
+    fontFamily: "SofiaProMed",
     fontSize: 12,
     letterSpacing: -0.3,
   },

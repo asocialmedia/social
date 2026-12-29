@@ -72,6 +72,10 @@ import {
 } from "@/features/home/components/mobile-header";
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
 import { SafetyDialog } from "@/features/settings/components/safety-dialog";
+import {
+  SettingsHeaderSkeleton,
+  SettingsCardSkeleton,
+} from "@/features/settings/components/settings-skeleton";
 import { formatNumber } from "@/lib/format/format-number";
 import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
 import type { ViewToken } from "@/lib/layout/list-virtualization";
@@ -705,7 +709,19 @@ export function CommunityDetailScreen() {
           user={headerUser}
           unreadCount={unreadNotifications}
         />
-        <CommunityFeedSkeleton />
+        {settingsOpen ? (
+          <View
+            accessibilityLabel="Loading community settings"
+            accessibilityState={{ busy: true }}
+            className="gap-4 p-4"
+          >
+            <SettingsHeaderSkeleton />
+            <SettingsCardSkeleton />
+            <SettingsCardSkeleton fields={1} />
+          </View>
+        ) : (
+          <CommunityFeedSkeleton />
+        )}
       </View>
     );
   }

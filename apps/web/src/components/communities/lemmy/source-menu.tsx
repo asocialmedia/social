@@ -64,17 +64,28 @@ export function CommunitySourceMenu({
       trigger={
         <Button
           aria-label={label}
-          className="group h-10 min-w-0 gap-2 rounded-xl! px-3 text-sm @min-[42rem]:w-full"
+          className="group h-10 w-full min-w-0 gap-2 rounded-xl px-3 text-sm"
           type="button"
           variant="premium-neutral"
         >
-          {selected?.mark}
+          {value === "All" ? (
+            <span aria-hidden className="flex -space-x-1">
+              <span className="chip-3d grid size-6 place-items-center rounded-full!">
+                <AsmMark />
+              </span>
+              <span className="grid size-6 place-items-center rounded-full bg-zinc-800 ring-1 ring-white/25">
+                <LemmyIcon className="size-4" />
+              </span>
+            </span>
+          ) : (
+            selected?.mark
+          )}
           <span className="truncate">
             {value === "All" ? "All sources" : value}
           </span>
           <ChevronDown
             aria-hidden
-            className="text-muted-foreground size-3.5! transition-transform group-data-[state=open]:rotate-180"
+            className="text-muted-foreground ml-auto size-3.5! transition-transform group-data-[state=open]:rotate-180"
           />
         </Button>
       }

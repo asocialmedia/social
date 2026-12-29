@@ -3,7 +3,15 @@ import {
   splitCommunityRules,
 } from "@asm/db/communities";
 import { LinearGradient } from "expo-linear-gradient";
-import { ArrowLeft, UserRound } from "lucide-react-native";
+import {
+  ArrowLeft,
+  UserRound,
+  ShieldCheck,
+  Globe2,
+  KeyRound,
+  LockKeyhole,
+  Users,
+} from "lucide-react-native";
 import { useState } from "react";
 import { ScrollView, Text, View, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,6 +21,7 @@ import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { FeedTabs } from "@/features/feed/components/feed-tabs";
 import { HeaderBannerWash } from "@/features/post/components/post-detail-header";
 import { ProfileEditCard } from "@/features/settings/components/profile-edit-card";
+import { SettingsChoice } from "@/features/settings/components/settings-choice";
 import {
   SettingsButton,
   SettingsCard,
@@ -33,6 +42,12 @@ import { CommunityJoinRequests } from "./community-join-requests";
 import { CommunityRosterCard } from "./community-roster-card";
 import { CommunityTopicPicker } from "./community-topic-picker";
 
+const accessIcons = {
+  PUBLIC: Globe2,
+  RESTRICTED: Users,
+  PRIVATE: LockKeyhole,
+  INVITE: KeyRound,
+};
 const sections = ["Profile", "Rules", "Access", "Moderation"].map((value) => ({
   label: value,
   value,
@@ -339,43 +354,49 @@ export function CommunitySettings({
           </>
         )}
         {tab === "Access" && (
-          <SettingsCard style={{ gap: 12 }}>
-            <Text style={title}>Who can join?</Text>
-            {!owner && (
-              <Text style={hint}>Only the owner can change access.</Text>
-            )}
-            {COMMUNITY_ACCESS_OPTIONS.map((option) => (
-              <View key={option.value} style={{ gap: 6 }}>
-                <SettingsButton
-                  disabled={!owner || busy}
-                  selected={access === option.value}
-                  tone={access === option.value ? "primary" : "gray"}
+          <>
+            <SettingsSectionHeader
+              icon={ShieldCheck}
+              title="Who can join?"
+              description={
+                owner
+                  ? "Choose how people find and join your community."
+                  : "Only the owner can change access."
+              }
+            />
+            <SettingsCard style={{ gap: 12, padding: 12 }}>
+              {COMMUNITY_ACCESS_OPTIONS.map((option) => (
+                <SettingsChoice
+                  key={option.value}
+                  icon={accessIcons[option.value]}
+                  checked={access === option.value}
                   label={option.label}
+                  description={option.detail}
+                  disabled={!owner || busy}
                   onPress={() => setAccess(option.value)}
                 />
-                <Text style={hint}>{option.detail}</Text>
+              ))}
+              <View
+                className="flex-row items-center justify-between gap-3 pt-4"
+                style={{
+                  borderTopColor: theme.cardBorder,
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                }}
+              >
+                <Text style={[title, { flex: 1 }]}>Mature community (18+)</Text>
+                <SettingsSwitch
+                  value={mature}
+                  disabled={!owner || busy}
+                  accessibilityLabel="Mature community"
+                  onValueChange={setMature}
+                />
               </View>
-            ))}
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <Text style={title}>Mature (18+)</Text>
-              <SettingsSwitch
-                value={mature}
-                disabled={!owner || busy}
-                accessibilityLabel="Mature community"
-                onValueChange={setMature}
-              />
-            </View>
-            <Text style={hint}>
-              Existing members keep their roles. Manage invitations and requests
-              in Moderation.
-            </Text>
-          </SettingsCard>
+              <Text style={hint}>
+                Existing members keep their roles. Manage invitations and
+                requests in Moderation.
+              </Text>
+            </SettingsCard>
+          </>
         )}
         {tab === "Moderation" && (
           <>

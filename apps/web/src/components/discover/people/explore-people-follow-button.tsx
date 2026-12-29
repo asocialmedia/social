@@ -218,12 +218,7 @@ export function PeopleFollowButton({
     <Button
       aria-label={`${accessibleAction} ${person.displayName}`}
       aria-pressed={isFollowing}
-      className={cn(
-        // text-xs! and rounded-full! override the utilities-layer btn-3d-gray
-        // recipe, which hardcodes 16px type for the Following state.
-        "w-full rounded-full! px-3 text-xs! font-semibold tracking-tight hover:transform-none",
-        className
-      )}
+      className={cn("w-full px-3 text-xs hover:transform-none", className)}
       disabled={isPending}
       onBlur={() => setRevealUnfollow(false)}
       onClick={() => {

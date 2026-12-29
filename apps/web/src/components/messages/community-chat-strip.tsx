@@ -133,7 +133,7 @@ export function CommunityChatShortcut({
       <CommunityCard community={community} showAura={false} />
       <div className="bg-popover border-border/60 sticky bottom-0 z-10 border-t p-3">
         <Link
-          className="btn-3d-gray flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
+          className="btn-3d-gray flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
           href={chatHref}
           onClick={() => setOpen(false)}
           prefetch={false}

@@ -1,5 +1,6 @@
 import { hackerNewsCard } from "@asm/protocols/contracts";
-import { unavailablePostNotice } from "@asm/protocols/discovery";
+import { unavailablePostDetails } from "@asm/protocols/discovery";
+import { SIDEBAR_SWIPE_EDGE } from "@asm/ui/lib/sidebar-swipe";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
@@ -8,7 +9,7 @@ import {
   Bookmark,
   Clapperboard,
   Radio,
-  Search,
+  PanelRight,
 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
@@ -18,6 +19,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import noBookmarksImage from "@/assets/images/nonotibook.png";
 import { toast } from "@/components/feedback/toast";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import {
+  SidebarReveal,
+  useSidebarBack,
+} from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
@@ -37,7 +42,6 @@ import { GustRowCard } from "@/features/gusts/components/gust-row-card";
 import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { chip3d } from "@/features/network/components/network-panels/panel-ui";
-import { useSearchStore } from "@/features/search/state/search-store";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import {
   fetchSavedWorld,
@@ -65,6 +69,8 @@ import {
   fetchLikedPage,
 } from "../lib/bookmarks-api";
 import type { BookmarkCounts, BookmarkTab } from "../lib/bookmarks-api";
+import { BookmarksSidebar } from "./bookmarks-sidebar";
+import { UnavailablePosts } from "./unavailable-posts";
 
 type SavedStory = WorldStory & { id: string };
 type BookmarkItem = FeedPost | SavedStory;
@@ -168,9 +174,9 @@ export function BookmarksScreen() {
       void reload();
     }
   }, [remote, reload, tab]);
-  const unavailable = unavailablePostNotice(resource.data ?? undefined);
+  const unavailable = unavailablePostDetails(resource.data ?? undefined);
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const noticeKey = `${key}:${unavailable}`;
+  const noticeKey = `${key}:${unavailable?.message}`;
   const [retrying, setRetrying] = useState(false);
 
   useEffect(
@@ -225,7 +231,10 @@ export function BookmarksScreen() {
       setTab((current) => swipeTab(TAB_ORDER, current, direction)),
     []
   );
-  const swipe = useTabSwipe(navigateTab);
+  const swipe = useTabSwipe(navigateTab, SIDEBAR_SWIPE_EDGE);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const closeSidebar = () => setSidebarOpen(false);
+  useSidebarBack(sidebarOpen, closeSidebar);
   const updateRows = useCallback(
     (id: string, changes?: Partial<FeedPost>) => {
       if (!user) {
@@ -406,85 +415,52 @@ export function BookmarksScreen() {
     );
   };
   return (
-    <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-      <View style={{ paddingTop: insets.top }}>
-        <View className="flex-row items-center justify-between gap-2 px-4 py-2">
-          <IconButton3D
-            accessibilityLabel="Back"
-            size={40}
-            iconSize={20}
-            icon={ArrowLeft}
-            onPress={() =>
-              router.canGoBack() ? router.back() : router.replace("/")
-            }
-          />
-          <View className="flex-1 flex-row items-center justify-center gap-2">
-            <Bookmark
-              color="#f97316"
-              fill="#f97316"
-              size={20}
-              accessible={false}
+    <SidebarReveal
+      side="right"
+      open={sidebarOpen}
+      onOpenChange={setSidebarOpen}
+      sidebar={
+        <BookmarksSidebar
+          counts={counts}
+          onClose={closeSidebar}
+          onSelect={setTab}
+        />
+      }
+    >
+      <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
+        <View style={{ paddingTop: insets.top }}>
+          <View className="flex-row items-center justify-between gap-2 px-4 py-2">
+            <IconButton3D
+              accessibilityLabel="Back"
+              size={40}
+              iconSize={20}
+              icon={ArrowLeft}
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace("/")
+              }
             />
-            <Text
-              accessibilityRole="header"
-              numberOfLines={1}
-              style={{
-                fontFamily: "SofiaProBold",
-                fontSize: 20,
-                flexShrink: 1,
-                color: theme.inputText,
-              }}
-            >
-              Bookmarks
-            </Text>
-            {total === null ? null : (
-              <View
-                accessibilityLabel={`${total} bookmarks in total`}
-                style={[
-                  styles.badge,
-                  {
-                    backgroundColor: chip.background,
-                    borderColor: chip.border,
-                    boxShadow: chip.shadows,
-                  },
-                ]}
-              >
-                <Text style={[styles.badgeText, { color: theme.inputText }]}>
-                  {total.toLocaleString()}
-                </Text>
-              </View>
-            )}
-          </View>
-          <IconButton3D
-            accessibilityLabel="Search asocialmedia"
-            size={40}
-            iconSize={20}
-            icon={Search}
-            onPress={() => useSearchStore.getState().open()}
-          />
-        </View>
-      </View>
-      <FeedTabs
-        active={tab}
-        tabs={TABS}
-        onChange={setTab}
-        alignment="center"
-        renderLabel={(definition, selected) => {
-          const count = bookmarkTabCount(definition.value, counts);
-          return (
-            <View style={styles.tabLabel}>
+            <View className="flex-1 flex-row items-center justify-center gap-2">
+              <Bookmark
+                color="#f97316"
+                fill="#f97316"
+                size={20}
+                accessible={false}
+              />
               <Text
+                accessibilityRole="header"
                 numberOfLines={1}
-                style={[
-                  styles.tabText,
-                  { color: selected ? theme.inputText : theme.dividerText },
-                ]}
+                style={{
+                  fontFamily: "SofiaProBold",
+                  fontSize: 20,
+                  flexShrink: 1,
+                  color: theme.inputText,
+                }}
               >
-                {definition.label}
+                Bookmarks
               </Text>
-              {count > 0 ? (
+              {total === null ? null : (
                 <View
-                  accessibilityLabel={`${count} bookmarked`}
+                  accessibilityLabel={`${total} bookmarks in total`}
                   style={[
                     styles.badge,
                     {
@@ -494,110 +470,138 @@ export function BookmarksScreen() {
                     },
                   ]}
                 >
-                  <Text
-                    style={[styles.badgeText, { color: theme.dividerText }]}
-                  >
-                    {count > 99 ? "99+" : count}
+                  <Text style={[styles.badgeText, { color: theme.inputText }]}>
+                    {total.toLocaleString()}
                   </Text>
                 </View>
-              ) : null}
+              )}
             </View>
-          );
-        }}
-      />{" "}
-      <GestureDetector gesture={swipe}>
-        <View style={styles.root}>
-          <FlatList
-            showsHorizontalScrollIndicator={false}
-            ref={listRef}
-            onScroll={(event) =>
-              scrollOffsets.current.set(tab, event.nativeEvent.contentOffset.y)
-            }
-            scrollEventThrottle={16}
-            {...LIST_VIRTUALIZATION_PROPS}
-            data={resource.data?.items ?? []}
-            keyExtractor={(item) =>
-              `${isWorldStory(item) ? "hn" : "post"}-${item.id}`
-            }
-            contentContainerStyle={{
-              paddingBottom: dockHeight + insets.bottom + 24,
-            }}
-            ListHeaderComponent={
-              unavailable && dismissed !== noticeKey ? (
-                <View
+            <IconButton3D
+              accessibilityLabel="Bookmark stats and history"
+              size={40}
+              iconSize={20}
+              icon={PanelRight}
+              onPress={() => setSidebarOpen(true)}
+            />
+          </View>
+        </View>
+        <FeedTabs
+          active={tab}
+          tabs={TABS}
+          onChange={setTab}
+          alignment="center"
+          renderLabel={(definition, selected) => {
+            const count = bookmarkTabCount(definition.value, counts);
+            return (
+              <View style={styles.tabLabel}>
+                <Text
+                  numberOfLines={1}
                   style={[
-                    styles.notice,
-                    {
-                      backgroundColor: theme.cardBg,
-                      borderColor: theme.cardBorder,
-                    },
+                    styles.tabText,
+                    { color: selected ? theme.inputText : theme.dividerText },
                   ]}
                 >
-                  <Text
-                    accessibilityLiveRegion="polite"
-                    style={[styles.tabText, { color: theme.inputText }]}
+                  {definition.label}
+                </Text>
+                {count > 0 ? (
+                  <View
+                    accessibilityLabel={`${count} bookmarked`}
+                    style={[
+                      styles.badge,
+                      {
+                        backgroundColor: chip.background,
+                        borderColor: chip.border,
+                        boxShadow: chip.shadows,
+                      },
+                    ]}
                   >
-                    {unavailable}
-                  </Text>
-                  <View style={styles.noticeActions}>
-                    <SettingsButton
-                      label="Dismiss"
-                      size="sm"
-                      tone="gray"
-                      onPress={() => setDismissed(noticeKey)}
-                    />
-                    <SettingsButton
-                      label="Retry"
-                      size="sm"
-                      loading={retrying}
-                      disabled={retrying}
-                      onPress={() => {
-                        setRetrying(true);
-                        void reload().finally(() => setRetrying(false));
-                      }}
-                    />
+                    <Text
+                      style={[styles.badgeText, { color: theme.dividerText }]}
+                    >
+                      {count > 99 ? "99+" : count}
+                    </Text>
                   </View>
-                </View>
-              ) : undefined
-            }
-            ListEmptyComponent={unavailable ? undefined : (empty ?? undefined)}
-            ListFooterComponent={loadingMore ? <FeedSkeletonCard /> : undefined}
-            showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-            onEndReached={() => {
-              void loadMore();
-            }}
-            onEndReachedThreshold={0.5}
-            renderItem={renderRow}
-          />
-        </View>
-      </GestureDetector>
-      <MobileBottomNav onHeightChange={setDockHeight} />
-      <ShareSheet
-        post={sharePost}
-        onClose={() => setSharePost(null)}
-        title="Share post"
-        description="Share this post with your network"
-      />
-      <MoreMenu
-        anchor={menu?.anchor ?? null}
-        entries={
-          menu
-            ? overflow.entriesFor(menu.post, {
-                showCaptions: false,
-                showingAlt: false,
-              })
-            : []
-        }
-        onAction={(action) => {
-          if (menu) {
-            overflow.onAction(action, menu.post);
+                ) : null}
+              </View>
+            );
+          }}
+        />
+        <GestureDetector gesture={swipe}>
+          <View style={styles.root}>
+            <FlatList
+              showsHorizontalScrollIndicator={false}
+              ref={listRef}
+              onScroll={(event) =>
+                scrollOffsets.current.set(
+                  tab,
+                  event.nativeEvent.contentOffset.y
+                )
+              }
+              scrollEventThrottle={16}
+              {...LIST_VIRTUALIZATION_PROPS}
+              data={resource.data?.items ?? []}
+              keyExtractor={(item) =>
+                `${isWorldStory(item) ? "hn" : "post"}-${item.id}`
+              }
+              contentContainerStyle={{
+                paddingBottom: dockHeight + insets.bottom + 24,
+              }}
+              ListHeaderComponent={
+                unavailable && dismissed !== noticeKey ? (
+                  <UnavailablePosts
+                    notice={unavailable}
+                    retrying={retrying}
+                    onDismiss={() => setDismissed(noticeKey)}
+                    onRetry={() => {
+                      setRetrying(true);
+                      void reload().finally(() => setRetrying(false));
+                    }}
+                  />
+                ) : undefined
+              }
+              ListEmptyComponent={
+                unavailable ? undefined : (empty ?? undefined)
+              }
+              ListFooterComponent={
+                loadingMore ? <FeedSkeletonCard /> : undefined
+              }
+              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+              onEndReached={() => {
+                void loadMore();
+              }}
+              onEndReachedThreshold={0.5}
+              renderItem={renderRow}
+            />
+          </View>
+        </GestureDetector>
+        <MobileBottomNav onHeightChange={setDockHeight} />
+        <ShareSheet
+          post={sharePost}
+          onClose={() => setSharePost(null)}
+          title="Share post"
+          description="Share this post with your network"
+        />
+        <MoreMenu
+          anchor={menu?.anchor ?? null}
+          entries={
+            menu
+              ? overflow.entriesFor(menu.post, {
+                  showCaptions: false,
+                  showingAlt: false,
+                })
+              : []
           }
-          setMenu(null);
-        }}
-        onClose={() => setMenu(null)}
-      />
-      {overflow.dialogs}
-    </View>
+          onAction={(action) => {
+            if (menu) {
+              overflow.onAction(action, menu.post);
+            }
+            setMenu(null);
+          }}
+          onClose={() => setMenu(null)}
+        />
+        {overflow.dialogs}
+      </View>
+    </SidebarReveal>
   );
 }
 const styles = StyleSheet.create({
@@ -621,17 +625,6 @@ const styles = StyleSheet.create({
   emptyTight: { gap: 6 },
   emptyTitle: { fontFamily: "SofiaProMed", fontSize: 16, textAlign: "center" },
   errorText: { fontFamily: "SofiaProReg", fontSize: 15, textAlign: "center" },
-  notice: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
-    margin: 12,
-    padding: 12,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 10,
-  },
-  noticeActions: { marginLeft: "auto", flexDirection: "row", gap: 8 },
   root: { flex: 1 },
   tabLabel: { alignItems: "center", flexDirection: "row", gap: 6 },
   tabText: { fontFamily: "SofiaProMed", fontSize: 14 },
