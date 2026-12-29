@@ -33,6 +33,7 @@ import {
 import type { TranscriptCue } from "@/components/media/video-transcript-drawer";
 import {
   hlsPlaybackMode,
+  watchAdaptiveStall,
   watchProgressiveStall,
 } from "@/lib/media/hls-playback";
 import {
@@ -346,6 +347,7 @@ export const CustomVideoPlayer = ({
     const observation = observeVideo(video, "viewer");
     let stopRevision: (() => void) | undefined;
     let hls: hlsJs.default | undefined;
+    let stopAdaptive: (() => void) | undefined;
     let stopWatching: (() => void) | undefined;
     const progressive = (position: number, play: boolean, fresh = false) => {
       if (fresh && src.startsWith("/api/media/")) {
@@ -374,7 +376,13 @@ export const CustomVideoPlayer = ({
         hlsJs.default.isSupported(),
         Boolean(video.canPlayType("application/vnd.apple.mpegurl"))
       );
+      let switched = false;
       const fallback = () => {
+        if (cancelled || switched) {
+          return;
+        }
+        switched = true;
+        stopAdaptive?.();
         stopRevision?.();
         const resume = video.currentTime || position;
         const shouldPlay = !video.paused || (play && video.readyState === 0);
@@ -382,6 +390,9 @@ export const CustomVideoPlayer = ({
         hls = undefined;
         progressive(resume, shouldPlay, true);
       };
+      if (mode !== "unsupported" && src.startsWith("/api/media/")) {
+        stopAdaptive = watchAdaptiveStall(video, fallback);
+      }
       if (mode === "native") {
         video.addEventListener("error", fallback, {
           once: true,
@@ -450,6 +461,7 @@ export const CustomVideoPlayer = ({
     return () => {
       cancelled = true;
       controller.abort();
+      stopAdaptive?.();
       stopWatching?.();
       stopRevision?.();
       observation.stop();

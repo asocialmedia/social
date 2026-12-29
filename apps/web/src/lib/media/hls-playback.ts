@@ -93,3 +93,63 @@ export function watchProgressiveStall(
     controller.abort();
   };
 }
+
+// MediaSource can stop requesting fragments at an empty buffer without a fatal
+// decoder error. Only abandon a local playlist after a full interval with no
+// playback progress. Native pause, seek and teardown cancel the pending check.
+export function watchAdaptiveStall(
+  video: HTMLVideoElement,
+  recover: () => void,
+  delay = 4500
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const active = () => !video.paused && !video.ended && !video.seeking;
+  const clear = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  function check() {
+    if (timer !== undefined || !active()) {
+      return;
+    }
+    const position = video.currentTime;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!active()) {
+        return;
+      }
+      if (
+        video.readyState < 3 &&
+        Math.abs(position - video.currentTime) < 0.05
+      ) {
+        stop();
+        recover();
+      } else if (video.readyState < 3) {
+        check();
+      }
+    }, delay);
+  }
+  const events = {
+    waiting: check,
+    stalled: check,
+    play: check,
+    seeked: check,
+    playing: clear,
+    ended: clear,
+    pause: clear,
+    seeking: clear,
+  };
+  function stop() {
+    clear();
+    for (const [name, fn] of Object.entries(events)) {
+      video.removeEventListener(name, fn);
+    }
+  }
+  for (const [name, fn] of Object.entries(events)) {
+    video.addEventListener(name, fn);
+  }
+  if (video.readyState < 3) {
+    check();
+  }
+  return stop;
+}

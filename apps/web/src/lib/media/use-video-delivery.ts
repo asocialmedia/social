@@ -9,7 +9,7 @@ import {
 } from "@/lib/media/video-observation";
 import { getMediaVariantUrl, getMediaVideoUrl } from "@/lib/utils/image-url";
 
-import { hlsPlaybackMode } from "./hls-playback";
+import { hlsPlaybackMode, watchAdaptiveStall } from "./hls-playback";
 
 async function resumeVideo(video: HTMLVideoElement) {
   try {
@@ -57,6 +57,7 @@ export function useVideoDelivery(
     let destroyed = false;
     let switched = false;
     const observation = observeVideo(video, "inline");
+    let stopAdaptive: (() => void) | undefined;
     let stopRevision: (() => void) | undefined;
     let hls: { destroy: () => void } | undefined;
     const shouldResume = () =>
@@ -66,7 +67,9 @@ export function useVideoDelivery(
         return;
       }
       switched = true;
+      stopAdaptive?.();
       stopRevision?.();
+      const position = video.currentTime;
       const resume = shouldResume();
       hls?.destroy();
       hls = undefined;
@@ -74,6 +77,9 @@ export function useVideoDelivery(
         return;
       }
       video.src = compatible;
+      if (position > 0) {
+        video.currentTime = position;
+      }
       if (resume) {
         void resumeVideo(video);
       }
@@ -112,6 +118,9 @@ export function useVideoDelivery(
             Hls.isSupported(),
             Boolean(video.canPlayType("application/vnd.apple.mpegurl"))
           );
+          if (compatible && mode !== "unsupported") {
+            stopAdaptive = watchAdaptiveStall(video, switchToCompatible);
+          }
           if (mode === "native") {
             video.src = playlist;
             if (shouldResume()) {
@@ -171,6 +180,7 @@ export function useVideoDelivery(
     }
     return () => {
       destroyed = true;
+      stopAdaptive?.();
       stopRevision?.();
       observation.stop();
       video.removeEventListener("error", recover, true);

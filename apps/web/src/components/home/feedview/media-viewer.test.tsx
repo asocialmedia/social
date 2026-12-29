@@ -36,6 +36,8 @@ const { createRoot } = await import("react-dom/client");
 const { default: MediaViewer } = await import("./media-viewer");
 
 const dom = new Window({ url: "http://localhost/" });
+const beacon = mock(() => true);
+Object.defineProperty(dom.navigator, "sendBeacon", { value: beacon });
 const originals = new Map<string, PropertyDescriptor | undefined>();
 for (const [key, value] of Object.entries({
   document: dom.document,
@@ -177,4 +179,9 @@ test("a Latest clip keeps its usable poster and player through a failed progress
   } finally {
     await act(() => root.unmount());
   }
+  expect(beacon).toHaveBeenCalledTimes(1);
+  expect(beacon).toHaveBeenCalledWith(
+    "/api/media/playback",
+    expect.stringContaining('"surface":"inline"')
+  );
 });

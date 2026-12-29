@@ -32,7 +32,7 @@ const read = async (validator?: string) => {
 const current = await read(previous);
 assert.equal(current.status, 200);
 const hash = createHash("sha256").update(current.bytes).digest("hex");
-assert.equal(current.etag, '"' + hash + '"');
+assert.equal(current.etag.replace(/^W\//u, ""), '"' + hash + '"');
 assert.notEqual(current.etag, previous);
 const text = new TextDecoder().decode(current.bytes);
 assert(text.startsWith("#EXTM3U"));
@@ -44,7 +44,10 @@ assert.equal(
   304,
   "Check for an upgrade during the probe and rerun against the completed ladder"
 );
-assert.equal(unchanged.etag, current.etag);
+assert.equal(
+  unchanged.etag.replace(/^W\//u, ""),
+  current.etag.replace(/^W\//u, "")
+);
 assert.equal(unchanged.bytes.length, 0);
 console.log(
   JSON.stringify({

@@ -1,6 +1,6 @@
 import { expect, mock, spyOn, test } from "bun:test";
 
-import { watchProgressiveStall } from "./hls-playback";
+import { watchAdaptiveStall, watchProgressiveStall } from "./hls-playback";
 
 const player = () =>
   Object.assign(new EventTarget(), {
@@ -53,3 +53,30 @@ test("only a still-stalled viewer upgrades after the availability response", asy
     }
   }
 }, 8000);
+
+test("silent HLS starvation falls back once at the stalled position, ignoring playback, pauses and seeks", async () => {
+  const videos = Array.from({ length: 5 }, () =>
+    Object.assign(player(), { currentTime: 7.957, seeking: false })
+  );
+  const recovered: number[] = [];
+  const cleanups = videos.map((video, i) =>
+    watchAdaptiveStall(video, () => recovered.push(i), 30)
+  );
+  try {
+    for (const video of videos) {
+      video.dispatchEvent(new Event("waiting"));
+    }
+    videos[1]?.dispatchEvent(new Event("playing"));
+    videos[2]?.dispatchEvent(new Event("pause"));
+    videos[3]?.dispatchEvent(new Event("seeking"));
+    cleanups[4]?.();
+    await Bun.sleep(70);
+    videos[0]?.dispatchEvent(new Event("waiting"));
+    await Bun.sleep(50);
+    expect(recovered).toEqual([0]);
+  } finally {
+    for (const stop of cleanups) {
+      stop();
+    }
+  }
+});
