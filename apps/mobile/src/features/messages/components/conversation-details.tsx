@@ -4,7 +4,10 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import {
   BellOff,
-  ArrowUpRight,
+  Ban,
+  Flag,
+  UserRound,
+  Volume2,
   Check,
   Palette,
   Wallpaper,
@@ -20,6 +23,7 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import { themeText } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
+import { UserBadge } from "@/features/home/components/user-badge";
 import { uploadMedia } from "@/features/media-upload/lib/upload-client";
 import {
   fetchDenInformation,
@@ -57,10 +61,7 @@ import {
 import { BlockDialog } from "@/features/settings/components/block-dialog";
 // oxlint-disable eslint/no-await-in-loop -- Reconciliation follows opaque cursors sequentially and decrypts one bounded page at a time.
 import { SafetyDialog } from "@/features/settings/components/safety-dialog";
-import {
-  SettingsButton,
-  SettingsCard,
-} from "@/features/settings/components/settings-ui";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -70,6 +71,7 @@ import { blockMessageUser } from "../lib/client";
 import { mergeSharedReferencePages } from "../lib/shared-reference-pages";
 import { conversationListStore } from "../state/conversation-list-store";
 import { purgeCachedConversation } from "../state/message-cache";
+import { ChatDetailsDrawer, DetailsBanner } from "./chat-details-drawer";
 import { NativeChatLifecycleTools } from "./chat-lifecycle-tools";
 import { ChatTabs, ChatSettingsGroup, ChatSetting } from "./chat-settings";
 import { DenAvatar } from "./den-avatar";
@@ -77,7 +79,6 @@ import { DenRoster } from "./den-roster";
 import { DenSettings } from "./den-settings";
 import { MessageMediaViewer } from "./message-media-viewer";
 import { MessagePostPreview } from "./message-post-preview";
-import { MessageSheet } from "./message-sheet";
 import { MessageImage } from "./messages-primitives";
 import { ConversationListSkeleton } from "./messages-skeleton";
 import { PrivateDevices } from "./private-devices";
@@ -85,6 +86,7 @@ import { SavedDenHistory } from "./saved-den-history";
 
 export function ConversationDetails({
   conversation,
+  presence,
   contentRevision,
   userId,
   prefs,
@@ -95,6 +97,7 @@ export function ConversationDetails({
   onRefresh,
 }: {
   conversation: MessageConversationData;
+  presence?: "online" | "idle";
   contentRevision: string;
   userId: string;
   prefs: ConversationPrefs;
@@ -594,11 +597,121 @@ export function ConversationDetails({
     []
   );
 
+  const muteLabel = prefs.mutedAt
+    ? `Muted since ${new Date(prefs.mutedAt).toLocaleDateString()}`
+    : "";
   const closeViewer = () => setViewerIndex(null);
   return (
-    <MessageSheet
-      title={isDen ? "Den details" : "Chat details"}
-      open
+    <ChatDetailsDrawer
+      section={tab}
+      header={
+        <View>
+          <DetailsBanner
+            avatar={isDen ? null : peer?.avatarUrl}
+            banner={isDen ? null : peer?.bannerUrl}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              marginTop: -48,
+              gap: 12,
+              paddingHorizontal: 10,
+              paddingBottom: 12,
+            }}
+          >
+            <View>
+              {isDen ? (
+                <DenAvatar conversation={conversation} size={72} />
+              ) : (
+                <UserAvatar
+                  url={peer?.avatarUrl}
+                  userId={peer?.id}
+                  username={peer?.username}
+                  size={72}
+                />
+              )}
+              {!isDen && presence && (
+                <View
+                  style={{
+                    position: "absolute",
+                    bottom: 2,
+                    right: 2,
+                    width: 16,
+                    height: 16,
+                    borderRadius: 8,
+                    borderWidth: 3,
+                    borderColor: theme.containerBg,
+                    backgroundColor:
+                      presence === "online" ? "#16a34a" : "#f59e0b",
+                  }}
+                />
+              )}
+            </View>
+            <View className="min-w-0 flex-1 gap-1">
+              <View className="flex-row items-center gap-1.5">
+                <Text
+                  accessibilityRole="header"
+                  numberOfLines={1}
+                  style={{
+                    fontFamily: "SofiaProBold",
+                    color: theme.inputText,
+                    fontSize: 18,
+                    flexShrink: 1,
+                  }}
+                >
+                  {title}
+                </Text>
+                {!isDen && peer && (
+                  <UserBadge
+                    badge={peer.badge}
+                    badges={peer.badges}
+                    communityRoles={peer.communityMemberships}
+                  />
+                )}
+              </View>
+              <Text
+                numberOfLines={2}
+                style={{
+                  fontFamily: "SofiaProReg",
+                  fontSize: 12,
+                  color: theme.dividerText,
+                }}
+              >
+                {isDen
+                  ? `${activeMembers.length} members`
+                  : `@${peer?.username ?? ""}`}
+                {!isDen &&
+                  presence &&
+                  (presence === "online" ? " · Online now" : " · Idle")}
+                {muteLabel ? ` · ${muteLabel}` : ""}
+              </Text>
+            </View>
+          </View>
+        </View>
+      }
+      tabs={
+        <ChatTabs
+          value={tab}
+          options={
+            isDen
+              ? [
+                  { key: "members", label: "Members" },
+                  { key: "shared", label: "Media" },
+                  { key: "details", label: "Settings" },
+                ]
+              : [
+                  { key: "details", label: "Details" },
+                  { key: "shared", label: "Media" },
+                ]
+          }
+          onChange={(option) => {
+            setTab(option);
+            setCursor(undefined);
+          }}
+        />
+      }
       onClose={onClose}
       busy={busy}
       onOverlayBack={viewerIndex === null ? undefined : closeViewer}
@@ -610,107 +723,6 @@ export function ConversationDetails({
         />
       }
     >
-      <SettingsCard padded={false} style={{ padding: 14, gap: 12 }}>
-        <Pressable
-          disabled={isDen || !peer?.username}
-          accessibilityRole={isDen ? "header" : "link"}
-          accessibilityLabel={isDen ? title : `View profile for ${title}`}
-          onPress={() => {
-            if (peer?.username) {
-              onClose();
-              router.push(`/users/${peer.username}`);
-            }
-          }}
-          className="flex-row items-center gap-3"
-        >
-          {isDen ? (
-            <DenAvatar conversation={conversation} size={56} />
-          ) : (
-            <UserAvatar
-              url={peer?.avatarUrl}
-              userId={peer?.id}
-              username={peer?.username}
-              size={56}
-            />
-          )}
-          <View className="min-w-0 flex-1 gap-1">
-            <Text
-              numberOfLines={1}
-              style={{
-                fontFamily: "SofiaProBold",
-                fontSize: 19,
-                color: theme.inputText,
-              }}
-            >
-              {title}
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={{
-                fontFamily: "SofiaProReg",
-                fontSize: 13,
-                color: theme.dividerText,
-              }}
-            >
-              {isDen
-                ? `${activeMembers.length} members`
-                : `@${peer?.username ?? ""}`}
-            </Text>
-          </View>
-          {!isDen && peer?.username && (
-            <View className="items-center gap-0.5">
-              <ArrowUpRight color="#f66b15" size={18} />
-              <Text
-                style={{
-                  fontFamily: "SofiaProMed",
-                  fontSize: 12,
-                  color: theme.inputText,
-                }}
-              >
-                Profile
-              </Text>
-            </View>
-          )}
-        </Pressable>
-        <View
-          style={{
-            borderTopWidth: 1,
-            borderTopColor: theme.dividerLine,
-            paddingTop: 5,
-            marginHorizontal: -6,
-            marginBottom: -8,
-          }}
-        >
-          <ChatSetting
-            icon={BellOff}
-            label="Mute conversation"
-            checked={Boolean(prefs.mutedAt)}
-            disabled={busy || conversationLeft(conversation, userId)}
-            onPress={() => {
-              void handleWritePrefs({ muted: !prefs.mutedAt });
-            }}
-          />
-        </View>
-      </SettingsCard>
-      <ChatTabs
-        value={tab}
-        options={
-          isDen
-            ? [
-                { key: "members", label: "Members" },
-                { key: "shared", label: "Media" },
-                { key: "details", label: "Settings" },
-              ]
-            : [
-                { key: "details", label: "Details" },
-                { key: "shared", label: "Media" },
-              ]
-        }
-        onChange={(option) => {
-          setTab(option);
-          setCursor(undefined);
-        }}
-      />
       {tab === "details" || tab === "members" ? (
         <>
           {secureMessaging &&
@@ -788,10 +800,46 @@ export function ConversationDetails({
               }}
             />
           ) : null}
-          <ChatSettingsGroup title="Appearance">
+          <ChatSettingsGroup>
+            {!isDen && peer && (
+              <ChatSetting
+                first
+                icon={UserRound}
+                label="View profile"
+                subtitle={`@${peer.username}`}
+                onPress={() => {
+                  onClose();
+                  router.push(`/users/${peer.username}`);
+                }}
+              />
+            )}
+            <ChatSetting
+              first={isDen || !peer}
+              icon={prefs.mutedAt ? BellOff : Volume2}
+              label="Mute"
+              subtitle={
+                muteLabel
+                  ? `${muteLabel} · no unread badge`
+                  : "Notifications and the unread badge"
+              }
+              checked={Boolean(prefs.mutedAt)}
+              disabled={busy || conversationLeft(conversation, userId)}
+              onPress={() => {
+                void handleWritePrefs({ muted: !prefs.mutedAt });
+              }}
+            />
             <ChatSetting
               icon={Palette}
               label="Chat theme"
+              subtitle="Colours your own messages"
+              swatch={
+                <Gradient3D
+                  radius={10}
+                  colors={[chatTheme.from, chatTheme.to]}
+                  shadows={sentBubbleShadows(chatTheme)}
+                  style={{ height: 20, width: 20 }}
+                />
+              }
               value={chatTheme.label}
               expanded={themeOpen}
               onPress={() => setThemeOpen((value) => !value)}
@@ -846,6 +894,32 @@ export function ConversationDetails({
             <ChatSetting
               icon={Wallpaper}
               label="Chat wallpaper"
+              subtitle={
+                isDen && !den?.canManage
+                  ? "Shared den wallpaper · managed by owners and elders"
+                  : "Sits behind both sides' messages"
+              }
+              swatch={
+                <View
+                  style={{
+                    height: 20,
+                    width: 20,
+                    borderRadius: 10,
+                    overflow: "hidden",
+                    backgroundColor: theme.containerBg,
+                    borderColor: theme.cardBorder,
+                    borderWidth: 1,
+                  }}
+                >
+                  {!prefs.wallpaperMediaId &&
+                    prefs.wallpaperKey === "doodle" && (
+                      <Image
+                        source={chatDoodle}
+                        style={{ height: 20, width: 20 }}
+                      />
+                    )}
+                </View>
+              }
               value={prefs.wallpaperMediaId ? "Custom" : wallpaperName}
               expanded={wallpaperOpen}
               onPress={() => setWallpaperOpen((value) => !value)}
@@ -961,76 +1035,61 @@ export function ConversationDetails({
                 ) : null}
               </View>
             ) : null}
+            <NativeChatLifecycleTools conversation={conversation} />
+            {!isDen && peer ? (
+              <>
+                {blocking && peer ? (
+                  <BlockDialog
+                    model={blockPresentation(peer, "block")}
+                    busy={busy}
+                    error={error}
+                    cancel={() => setBlocking(false)}
+                    confirm={() => {
+                      void blockPeer();
+                    }}
+                  />
+                ) : null}
+                {reporting && peer ? (
+                  <SafetyDialog
+                    target={{
+                      kind: "account",
+                      id: peer.id,
+                      label: `@${peer.username}`,
+                      account: peer,
+                      authorId: peer.id,
+                    }}
+                    close={() => setReporting(false)}
+                  />
+                ) : null}
+                <ChatSetting
+                  icon={Ban}
+                  label="Block"
+                  destructive
+                  arrow={false}
+                  subtitle="Stop messages both ways"
+                  disabled={busy}
+                  onPress={() => handleSafetyAction("Block")}
+                />
+                <ChatSetting
+                  icon={Flag}
+                  label="Report"
+                  destructive
+                  arrow={false}
+                  subtitle="Report account without sharing messages"
+                  disabled={busy}
+                  onPress={() => handleSafetyAction("Report")}
+                />
+              </>
+            ) : null}
           </ChatSettingsGroup>
-          <NativeChatLifecycleTools conversation={conversation} />
         </>
-      ) : null}
-      {!isDen && tab === "details" ? (
-        <View style={{ flexDirection: "row", gap: 12 }}>
-          {blocking && peer ? (
-            <BlockDialog
-              model={blockPresentation(peer, "block")}
-              busy={busy}
-              error={error}
-              cancel={() => setBlocking(false)}
-              confirm={() => {
-                void blockPeer();
-              }}
-            />
-          ) : null}
-          {reporting && peer ? (
-            <SafetyDialog
-              target={{
-                kind: "account",
-                id: peer.id,
-                label: `@${peer.username}`,
-                account: peer,
-                authorId: peer.id,
-              }}
-              close={() => setReporting(false)}
-            />
-          ) : null}
-          {["Block", "Report"].map((label) => (
-            <Pressable
-              key={label}
-              accessibilityLabel={`${label} ${peer?.displayName || peer?.username || "user"}`}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy || !peer }}
-              disabled={busy || !peer}
-              onPress={() => handleSafetyAction(label)}
-              style={{
-                alignItems: "center",
-                backgroundColor: panel.background,
-                borderColor: panel.border,
-                borderRadius: 16,
-                borderWidth: 1,
-                boxShadow: panel.shadows,
-                flex: 1,
-                minHeight: 44,
-                justifyContent: "center",
-                padding: 12,
-              }}
-            >
-              <Text
-                style={{
-                  color:
-                    label === "Block" ? colors.destructive : theme.inputText,
-                  fontFamily: "SofiaProMed",
-                  fontSize: 14,
-                }}
-              >
-                {label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
       ) : null}
       {tab === "shared" ? (
         <>
           <ChatTabs<"media" | "post" | "link">
             value={kind}
             options={[
-              { key: "media", label: "Images" },
+              { key: "media", label: "Media" },
               { key: "post", label: "Posts" },
               { key: "link", label: "Links" },
             ]}
@@ -1189,6 +1248,6 @@ export function ConversationDetails({
           ) : null}
         </View>
       ) : null}
-    </MessageSheet>
+    </ChatDetailsDrawer>
   );
 }

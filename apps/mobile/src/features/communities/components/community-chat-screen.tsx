@@ -25,18 +25,13 @@ import {
   MoreHorizontal,
   Pin,
   Reply,
-  Send,
-  Smile,
   X,
 } from "lucide-react-native";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   AppState,
   BackHandler,
   FlatList,
-  Keyboard,
   KeyboardAvoidingView,
   ScrollView,
   useWindowDimensions,
@@ -59,8 +54,6 @@ import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
-import { MessageExpressionKeyboard } from "@/features/messages/components/message-expression-keyboard";
-import { surface3d } from "@/features/messages/lib/message-recipes";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { readSseStream } from "@/lib/network/sse-stream";
@@ -98,6 +91,7 @@ import { chatRosterAccess } from "../lib/roster-policy";
 import { CommunityAboutCard } from "./community-about-card";
 import { CommunityAvatar } from "./community-avatar";
 import { CommunityChannelSettings } from "./community-channel-settings";
+import { CommunityChatComposer } from "./community-chat-composer";
 import CommunityChatLoading, {
   CommunityChatRowsSkeleton,
 } from "./community-chat-loading";
@@ -236,196 +230,6 @@ function ReturnToPosts({ slug }: { slug: string }) {
     </Pressable>
   );
 }
-
-// The timeline composer, memoized with local draft state so typing does not
-// re-render the FlatList above it. The screen only learns the text on submit.
-const CommunityChatComposer = memo(
-  ({
-    accent,
-    channelName,
-    thread,
-    inputRef,
-    onClearReply,
-    onSubmit,
-    onSticker,
-    onRetry,
-    replyingToName,
-    resetKey,
-    sendError,
-    sending,
-  }: {
-    accent: string;
-    channelName: string;
-    thread: boolean;
-    inputRef: RefObject<TextInputInstance | null>;
-    onClearReply: () => void;
-    onSubmit: (content: string) => void;
-    onSticker: (id: string) => Promise<void>;
-    onRetry: () => void;
-    replyingToName: string | null;
-    resetKey: number;
-    sendError: string | null;
-    sending: boolean;
-  }) => {
-    const { theme, isDark } = useAppTheme();
-    const surface = surface3d(isDark);
-    const insets = useSafeAreaInsets();
-    const [content, setContent] = useState("");
-    const [expressions, setExpressions] = useState<
-      "emoji" | "gifs" | "stickers" | null
-    >(null);
-    useEffect(() => {
-      if (!expressions) {
-        return;
-      }
-      const back = BackHandler.addEventListener("hardwareBackPress", () => {
-        setExpressions(null);
-        return true;
-      });
-      return () => back.remove();
-    }, [expressions]);
-    const [keyboardVisible, setKeyboardVisible] = useState(false);
-    useEffect(() => {
-      const show = Keyboard.addListener(
-        Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
-        () => setKeyboardVisible(true)
-      );
-      const hide = Keyboard.addListener(
-        Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
-        () => setKeyboardVisible(false)
-      );
-      return () => {
-        show.remove();
-        hide.remove();
-      };
-    }, []);
-    // Clears the draft when the parent bumps resetKey after a successful send.
-    const [appliedResetKey, setAppliedResetKey] = useState(resetKey);
-    useEffect(() => {
-      if (appliedResetKey !== resetKey) {
-        setAppliedResetKey(resetKey);
-        setContent("");
-      }
-    }, [appliedResetKey, resetKey]);
-    const trimmed = content.trim();
-    return (
-      <View
-        style={[
-          styles.composer,
-          {
-            backgroundColor: surface.background,
-            borderColor: surface.border,
-            boxShadow: surface.shadows,
-            marginBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 10),
-          },
-        ]}
-      >
-        {replyingToName ? (
-          <View style={[styles.retryRow, { width: "100%" }]}>
-            <Reply color={accent} size={14} />
-            <Text
-              numberOfLines={1}
-              style={[styles.retryText, { color: theme.dividerText }]}
-            >
-              Replying to {replyingToName}
-            </Text>
-            <Pressable accessibilityLabel="Cancel reply" onPress={onClearReply}>
-              <X color={theme.dividerText} size={18} />
-            </Pressable>
-          </View>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Community stickers, GIFs and emoji"
-          accessibilityState={{ expanded: !!expressions }}
-          disabled={sending}
-          onPress={() => {
-            Keyboard.dismiss();
-            setExpressions(expressions ? null : "stickers");
-          }}
-          style={({ pressed }) => [
-            styles.sendButton,
-            {
-              backgroundColor: surface.background,
-              borderColor: surface.border,
-              borderWidth: 1,
-              boxShadow: surface.shadows,
-              opacity: pressed ? 0.75 : 1,
-            },
-          ]}
-        >
-          <Smile size={20} color={expressions ? accent : theme.inputText} />
-        </Pressable>
-        <TextInput
-          onFocus={() => setExpressions(null)}
-          ref={inputRef}
-          accessibilityLabel={`Message ${channelName}`}
-          editable={!sending}
-          maxLength={4000}
-          multiline
-          onChangeText={setContent}
-          onSubmitEditing={() => onSubmit(trimmed)}
-          placeholder={thread ? "Reply to thread…" : `Message ${channelName}`}
-          placeholderTextColor={theme.dividerText}
-          returnKeyType="send"
-          style={[styles.composerInput, { color: theme.inputText }]}
-          value={content}
-        />
-        <Pressable
-          accessibilityLabel="Send message"
-          accessibilityRole="button"
-          disabled={!trimmed || sending}
-          onPress={() => onSubmit(trimmed)}
-          style={({ pressed }) => [
-            styles.sendButton,
-            {
-              backgroundColor: accent,
-              opacity: !trimmed || sending ? 0.48 : pressed ? 0.78 : 1,
-            },
-          ]}
-        >
-          {sending ? (
-            <ActivityIndicator color="#fff" size="small" />
-          ) : (
-            <Send color="#fff" size={20} />
-          )}
-        </Pressable>
-        {sendError ? (
-          <View style={styles.retryRow}>
-            <Text style={[styles.retryText, { color: theme.errorBannerText }]}>
-              {sendError}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={sending}
-              onPress={onRetry}
-            >
-              <Text style={[styles.retryAction, { color: accent }]}>Retry</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        {expressions ? (
-          <View style={{ width: "100%" }}>
-            <MessageExpressionKeyboard
-              canCreate
-              disabled={sending}
-              stickersEnabled
-              tab={expressions}
-              onTabChange={setExpressions}
-              onEmoji={(emoji) =>
-                setContent((value) =>
-                  value.length + emoji.length <= 4000 ? value + emoji : value
-                )
-              }
-              onCommunitySticker={onSticker}
-            />
-          </View>
-        ) : null}
-      </View>
-    );
-  }
-);
-CommunityChatComposer.displayName = "CommunityChatComposer";
 
 export function CommunityChatScreen() {
   const { user } = useSessionContext();
@@ -1422,10 +1226,19 @@ function CommunityChatTimelineScreen() {
     [detail, permissions?.canSend, theme.dividerText, theme.inputText]
   );
   const listFooter = useMemo(() => <CommunityChatRowsSkeleton />, []);
+  const clearFailedDraft = useCallback(() => {
+    if (sendStateRef.current.kind !== "failed") {
+      return;
+    }
+    setPending(null);
+    sendStateRef.current = { kind: "idle" };
+    setSendState({ kind: "idle" });
+  }, []);
   const handleClearReply = useCallback(() => {
+    clearFailedDraft();
     setReplyTarget(null);
     setPending(null);
-  }, []);
+  }, [clearFailedDraft]);
   // Pinned to the live tail only while the reader is actually there. An
   // unconditional snap fires on every mounting image as well, yanking a
   // reader who just scrolled up back to the bottom.
@@ -1740,6 +1553,7 @@ function CommunityChatTimelineScreen() {
                   thread={Boolean(threadId)}
                   inputRef={composerRef}
                   onClearReply={handleClearReply}
+                  onEditFailedDraft={clearFailedDraft}
                   key={roomId}
                   onSticker={(id) => submit("", id)}
                   onRetry={() => {
@@ -1749,6 +1563,11 @@ function CommunityChatTimelineScreen() {
                   }}
                   onSubmit={(text) => void submit(text)}
                   replyingToName={replyTarget ? userLabel(replyTarget) : null}
+                  replyText={
+                    replyTarget?.payload?.type === "text"
+                      ? replyTarget.payload.content
+                      : undefined
+                  }
                   resetKey={composerResetKey}
                   sendError={sendError}
                   sending={sending}
@@ -2304,28 +2123,6 @@ const styles = StyleSheet.create({
     minHeight: 64,
     paddingHorizontal: 8,
   },
-  composer: {
-    alignItems: "flex-end",
-    borderRadius: 24,
-    borderWidth: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginHorizontal: 12,
-    padding: 8,
-  },
-  composerInput: {
-    flex: 1,
-    fontFamily: "SofiaProReg",
-    fontSize: 16,
-    maxHeight: 112,
-    minHeight: 44,
-    lineHeight: 24,
-    includeFontPadding: false,
-    paddingHorizontal: 0,
-    paddingVertical: 10,
-    textAlignVertical: "center",
-  },
   emptyMessages: {
     alignItems: "center",
     gap: 8,
@@ -2366,15 +2163,6 @@ const styles = StyleSheet.create({
     width: 44,
   },
   root: { flex: 1 },
-  sendButton: {
-    alignItems: "center",
-    borderRadius: 22,
-    boxShadow:
-      "inset 0 0 0 1px rgba(0,0,0,0.15), inset 0 2px 1px rgba(255,255,255,0.4), 0 2px 3px rgba(0,0,0,0.15)",
-    height: 44,
-    justifyContent: "center",
-    width: 44,
-  },
   state: {
     alignItems: "center",
     flex: 1,

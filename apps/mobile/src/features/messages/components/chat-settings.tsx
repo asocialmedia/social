@@ -1,11 +1,11 @@
-import { ChevronDown, ChevronRight } from "lucide-react-native";
+import { ChevronRight } from "lucide-react-native";
 import type { LucideIcon } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { themeText } from "@/components/surface/recipes";
-import { surface3d } from "@/features/messages/lib/message-recipes";
+import { chip3d, surface3d } from "@/features/messages/lib/message-recipes";
 import { segmentKey } from "@/features/search/components/spotlight-recipes";
 import {
   SettingsCard,
@@ -13,58 +13,44 @@ import {
 } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
-export function ChatSettingsGroup({
-  title,
-  children,
-}: {
-  title?: string;
-  children: ReactNode;
-}) {
-  const { theme } = useAppTheme();
+export function ChatSettingsGroup({ children }: { children: ReactNode }) {
   return (
-    <View className="gap-2">
-      {title && (
-        <Text
-          accessibilityRole="header"
-          style={{
-            fontFamily: "SofiaProMed",
-            fontSize: 13,
-            color: theme.dividerText,
-            paddingLeft: 4,
-          }}
-        >
-          {title}
-        </Text>
-      )}
-      <SettingsCard padded={false} style={{ padding: 5, gap: 2 }}>
-        {children}
-      </SettingsCard>
-    </View>
+    <SettingsCard padded={false} style={{ overflow: "hidden", gap: 0 }}>
+      {children}
+    </SettingsCard>
   );
 }
 
 export function ChatSetting({
   icon: Icon,
   label,
+  subtitle,
   value,
+  swatch,
   disabled = false,
   checked,
   expanded,
   destructive = false,
   onPress,
+  first = false,
+  arrow = true,
 }: {
   icon: LucideIcon;
   label: string;
+  subtitle?: string;
   value?: string;
+  swatch?: ReactNode;
   disabled?: boolean;
   checked?: boolean;
   expanded?: boolean;
   destructive?: boolean;
   onPress: () => void;
+  first?: boolean;
+  arrow?: boolean;
 }) {
   const { theme, isDark } = useAppTheme();
-  const accent = destructive ? themeText(isDark).destructive : "#f66b15";
-  const Arrow = expanded === undefined ? ChevronRight : ChevronDown;
+  const chip = chip3d(isDark);
+  const color = destructive ? themeText(isDark).destructive : theme.inputText;
   return (
     <Pressable
       accessibilityRole={checked === undefined ? "button" : "switch"}
@@ -75,51 +61,64 @@ export function ChatSetting({
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
+        {
+          borderTopWidth: first ? 0 : StyleSheet.hairlineWidth,
+          borderTopColor: theme.dividerLine,
+        },
         disabled && styles.disabled,
         pressed && { backgroundColor: theme.dividerLine },
       ]}
     >
       <View
-        className="size-8 items-center justify-center rounded-xl"
+        className="size-8 items-center justify-center rounded-lg border"
         style={{
-          backgroundColor: destructive
-            ? "rgba(239,68,68,0.11)"
-            : "rgba(246,107,21,0.11)",
+          backgroundColor: chip.background,
+          borderColor: chip.border,
+          boxShadow: chip.shadows,
         }}
       >
-        <Icon size={17} color={accent} />
+        <Icon size={16} color={color} />
       </View>
-      <Text
-        style={{
-          flex: 1,
-          fontFamily: "SofiaProMed",
-          fontSize: 14,
-          color: destructive ? accent : theme.inputText,
-        }}
-      >
-        {label}
-      </Text>
+      <View className="min-w-0 flex-1">
+        <Text style={{ fontFamily: "SofiaProMed", fontSize: 14, color }}>
+          {label}
+        </Text>
+        {subtitle && (
+          <Text
+            numberOfLines={1}
+            style={{
+              fontFamily: "SofiaProReg",
+              fontSize: 12,
+              color: theme.dividerText,
+            }}
+          >
+            {subtitle}
+          </Text>
+        )}
+      </View>
+      {swatch}
       {value && (
         <Text
           numberOfLines={1}
           style={{
-            maxWidth: "32%",
             fontFamily: "SofiaProReg",
-            fontSize: 13,
+            fontSize: 12,
             color: theme.dividerText,
+            maxWidth: "26%",
           }}
         >
           {value}
         </Text>
       )}
-      {checked === undefined ? (
-        <Arrow
+      {checked !== undefined && (
+        <SwitchTrack value={checked} disabled={disabled} />
+      )}
+      {checked === undefined && arrow && (
+        <ChevronRight
           size={16}
           color={theme.dividerText}
-          style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }}
+          style={{ transform: [{ rotate: expanded ? "90deg" : "0deg" }] }}
         />
-      ) : (
-        <SwitchTrack value={checked} disabled={disabled} />
       )}
     </Pressable>
   );
@@ -127,10 +126,12 @@ export function ChatSetting({
 
 export function ChatTabs<T extends string>({
   options,
+  compact = false,
   value,
   onChange,
 }: {
-  options: readonly { key: T; label: string }[];
+  compact?: boolean;
+  options: readonly { key: T; label: string; disabled?: boolean }[];
   value: T;
   onChange: (key: T) => void;
 }) {
@@ -153,10 +154,15 @@ export function ChatTabs<T extends string>({
           <Pressable
             key={option.key}
             accessibilityRole="tab"
-            accessibilityState={{ selected }}
+            disabled={option.disabled}
+            accessibilityState={{ selected, disabled: option.disabled }}
             accessibilityLabel={option.label}
             onPress={() => onChange(option.key)}
-            className="min-h-10 flex-1 items-center justify-center rounded-xl py-2"
+            className="flex-1 items-center justify-center rounded-xl py-2"
+            style={{
+              minHeight: compact ? 40 : 44,
+              opacity: option.disabled ? 0.5 : 1,
+            }}
           >
             {selected && (
               <Gradient3D
@@ -169,7 +175,7 @@ export function ChatTabs<T extends string>({
             <Text
               style={{
                 fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
-                fontSize: 13,
+                fontSize: compact ? 12 : 14,
                 color: selected ? keyStyle.text : theme.dividerText,
               }}
             >
@@ -188,8 +194,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 9,
     paddingVertical: 7,
-    borderRadius: 12,
-    gap: 10,
+    gap: 12,
   },
   disabled: { opacity: 0.5 },
 });

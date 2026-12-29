@@ -1,7 +1,7 @@
 import { observeChatTask, runChatTask, throwChatError } from "@asm/messages";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import { Clock3, Download, Shield, Trash2 } from "lucide-react-native";
+import { Clock3, Download, Shield, Trash2, History } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -23,7 +23,7 @@ import { SettingsSwitch } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
 import { useNativeChatLifecycle } from "./chat-lifecycle-state";
-import { ChatSettingsGroup, ChatSetting } from "./chat-settings";
+import { ChatSetting } from "./chat-settings";
 import { NativeIncognitoUsageNotice } from "./incognito-usage-notice";
 import { MessageSheet } from "./message-sheet";
 
@@ -50,6 +50,7 @@ export function NativeChatLifecycleTools({
     loadEarlierNotices,
     requestIncognito,
   } = useNativeChatLifecycle();
+  const [history, setHistory] = useState(false);
   const [open, setOpen] = useState(false);
   const [includeMedia, setIncludeMedia] = useState(false);
   const [fromDate, setFromDate] = useState("");
@@ -335,46 +336,80 @@ export function NativeChatLifecycleTools({
           </Text>
         </Pressable>
       ) : null}
-      <ChatSettingsGroup title="Privacy and data">
-        {conversation?.type === "DEN" ||
-        snapshot?.privateDeliveryVersion ? null : (
-          <ChatSetting
-            icon={Shield}
-            label={
-              snapshot?.activeSession ? "End incognito" : "Start incognito"
-            }
-            disabled={busy}
-            onPress={() =>
-              snapshot?.activeSession ? confirm("end") : requestIncognito()
-            }
-          />
-        )}
+      {conversation?.type === "DEN" ||
+      snapshot?.privateDeliveryVersion ? null : (
         <ChatSetting
-          icon={Clock3}
-          label="Auto-delete"
-          value={snapshot?.retentionSeconds ? "24 hours" : "Off"}
-          disabled={
-            busy ||
-            !canManage ||
-            Boolean(snapshot?.activeSession || snapshot?.privateDeliveryVersion)
+          icon={Shield}
+          label={snapshot?.activeSession ? "End incognito" : "Start incognito"}
+          disabled={busy}
+          onPress={() =>
+            snapshot?.activeSession ? confirm("end") : requestIncognito()
           }
-          onPress={() => confirm("retention")}
         />
+      )}
+      <ChatSetting
+        icon={Clock3}
+        label="Auto-delete messages"
+        value={snapshot?.retentionSeconds ? "24 hours" : "Off"}
+        disabled={
+          busy ||
+          !canManage ||
+          Boolean(snapshot?.activeSession || snapshot?.privateDeliveryVersion)
+        }
+        onPress={() => confirm("retention")}
+      />
+      <ChatSetting
+        icon={Download}
+        label="Export chat"
+        onPress={() => setOpen(true)}
+      />
+      {conversation?.type !== "DEN" && snapshot?.notices.length ? (
         <ChatSetting
-          icon={Download}
-          label="Export chat"
-          onPress={() => setOpen(true)}
+          icon={History}
+          label="Incognito history"
+          onPress={() => setHistory(true)}
         />
-      </ChatSettingsGroup>
-      <ChatSettingsGroup>
-        <ChatSetting
-          icon={Trash2}
-          label="Delete chat for me"
-          destructive
-          disabled={busy || Boolean(snapshot?.activeSession)}
-          onPress={() => confirm("clear")}
-        />
-      </ChatSettingsGroup>
+      ) : null}
+      <MessageSheet
+        title="Incognito history"
+        open={history}
+        onClose={() => setHistory(false)}
+      >
+        {snapshot?.notices.length ? (
+          <View
+            style={{
+              borderTopColor: theme.dividerLine,
+              borderTopWidth: 1,
+              paddingTop: 16,
+            }}
+          >
+            <Text
+              style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}
+            >
+              Incognito session history
+            </Text>
+            {snapshot.notices.map((session) => (
+              <NativeIncognitoUsageNotice key={session.id} session={session} />
+            ))}
+            {snapshot.nextNoticeCursor ? (
+              <StatusActionButton
+                label="Load earlier sessions"
+                disabled={busy}
+                onPress={() => {
+                  void loadEarlierNotices();
+                }}
+              />
+            ) : null}
+          </View>
+        ) : null}
+      </MessageSheet>
+      <ChatSetting
+        icon={Trash2}
+        label="Delete chat for me"
+        destructive
+        disabled={busy || Boolean(snapshot?.activeSession)}
+        onPress={() => confirm("clear")}
+      />
       <MessageSheet
         open={open}
         title="Export chat"
@@ -545,33 +580,6 @@ export function NativeChatLifecycleTools({
             </Text>
           ) : null}
         </View>
-        {snapshot?.notices.length ? (
-          <View
-            style={{
-              borderTopColor: theme.dividerLine,
-              borderTopWidth: 1,
-              paddingTop: 16,
-            }}
-          >
-            <Text
-              style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}
-            >
-              Incognito session history
-            </Text>
-            {snapshot.notices.map((session) => (
-              <NativeIncognitoUsageNotice key={session.id} session={session} />
-            ))}
-            {snapshot.nextNoticeCursor ? (
-              <StatusActionButton
-                label="Load earlier sessions"
-                disabled={busy}
-                onPress={() => {
-                  void loadEarlierNotices();
-                }}
-              />
-            ) : null}
-          </View>
-        ) : null}
         {busy ? <ActivityIndicator /> : null}
       </MessageSheet>
     </>
