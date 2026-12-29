@@ -239,3 +239,32 @@ test("committed arrivals wake matching watches once without upstream reads or le
     { source: "bluesky", locale: "en", mode: "latest" },
   ]);
 });
+
+test("an active partial head with usable posts stays ahead of background videos without starving them", async () => {
+  let now = 100_000;
+  const reads: string[] = [];
+  const live = createDiscoveryLive({
+    now: () => now,
+    store: new MemoryDiscoveryStore(),
+    publish: () => Promise.resolve(),
+    read: (scope) => {
+      reads.push(scope.topics[0] ?? "");
+      return Promise.resolve({
+        cursor: null,
+        items: [inventoryPost(1)],
+        partial: true,
+      });
+    },
+  });
+  for (const topic of ["art", "travel", "books"]) {
+    live.watch({ ...watch, content: "video", topics: [topic] });
+  }
+  live.watch({ ...watch, topics: ["music"] });
+  await live.tick();
+  expect(reads).toEqual(["art", "music"]);
+  await live.tick();
+  now += 12_000;
+  await live.tick();
+  expect(reads).toEqual(["art", "music", "travel", "books", "music"]);
+  live.stop();
+});

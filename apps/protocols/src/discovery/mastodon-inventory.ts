@@ -19,6 +19,7 @@ import { z } from "zod";
 import { mastodonUrl, fetchMastodon } from "../reader/mastodon-read";
 import type { MastodonRead } from "../reader/mastodon-read";
 import {
+  companionSubjects,
   publicSubjects,
   mastodonSubjectPages,
 } from "../reader/mastodon-subjects";
@@ -35,6 +36,9 @@ function scheduledSubjects(instance: MastodonInstance, minute: number) {
   const position = origins.indexOf(instance);
   if (position === -1) {
     return [];
+  }
+  if (instance === "sakurajima.moe") {
+    return ["anime", "manga", "gaming"];
   }
   const slot = (minute + position * 2) % publicSubjects.length;
   return publicSubjects[slot] ?? [];
@@ -55,13 +59,25 @@ function publicTags(
       ? [subjects[2], subjects[0], subjects[1]]
       : subjects.slice(0, 2);
   const names = new Map<string, string>();
-  for (const name of [...slots, ...trends]) {
+  const extra =
+    instance === "mastodon.social" || instance === "mastodon.online"
+      ? [
+          companionSubjects[
+            (minute + (instance === "mastodon.social" ? 0 : 4)) %
+              companionSubjects.length
+          ],
+        ]
+      : [];
+  for (const name of [...slots, ...extra, ...trends]) {
+    if (!name) {
+      continue;
+    }
     const key = name.toLowerCase();
     if (!names.has(key)) {
       names.set(key, name);
     }
   }
-  return [...names.values()].slice(0, 2 + trends.length);
+  return [...names.values()].slice(0, 2 + trends.length + extra.length);
 }
 
 const maxAgeMs = 7 * 86_400_000;
@@ -96,7 +112,10 @@ function returningSubjects(
   const remaining = new Set(posts);
   const groups: ExternalPost[][] = [];
   const subjects = new Set(
-    [1, 2, 0].flatMap((age) => scheduledSubjects(instance, minute - age))
+    [1, 2, 0].flatMap((age) => [
+      ...scheduledSubjects(instance, minute - age),
+      ...publicTags(instance, minute - age, []),
+    ])
   );
   for (const name of subjects) {
     const representatives: ExternalPost[] = [];

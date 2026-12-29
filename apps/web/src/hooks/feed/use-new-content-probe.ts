@@ -257,11 +257,15 @@ export function useNewContentProbe<T extends NewContentItem>({
     const scheduler = createFeedReadScheduler(
       eventProbe,
       () => Math.max(1500, nextEventAt - Date.now()),
-      eventMode ? 30_000 + Math.random() * 5000 : undefined
+      eventMode
+        ? (eventMode === "latest" ? 12_000 : 20_000) + Math.random() * 3000
+        : undefined
     );
     scheduleRef.current = scheduler.schedule;
     const onVisible = () => {
-      if (!eventSource && headExpired()) {
+      if (eventSource && document.visibilityState === "visible") {
+        scheduler.schedule();
+      } else if (!eventSource && headExpired()) {
         void probe();
       }
     };

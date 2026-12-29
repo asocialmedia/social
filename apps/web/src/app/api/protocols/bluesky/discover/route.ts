@@ -965,6 +965,14 @@ export function GET(request: Request) {
     stopSerialization();
     const counts = {
       mastodon_candidates: mastodon.length,
+      mastodon_in_window: candidates.filter(
+        (post) => post.source === "mastodon"
+      ).length,
+      mastodon_trending: mastodon.filter(isExternalTrendingPost).length,
+      mastodon_review_input: eligibleCandidates.filter(
+        (post) => post.source === "mastodon"
+      ).length,
+      refresh: Number(refresh),
       mastodon_clips: mastodon.filter((post) => post.media[0]?.type === "video")
         .length,
       mastodon_matched: matching.filter((post) => post.source === "mastodon")
