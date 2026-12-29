@@ -72,9 +72,11 @@ function useMounted(): boolean {
 export function FeedSourceMenu({
   following,
   sidebar = false,
+  home = sidebar,
 }: {
   following: boolean;
   sidebar?: boolean;
+  home?: boolean;
 }) {
   const { user } = useSession();
   const network = useNetworkSettings({ optimistic: true });
@@ -101,12 +103,14 @@ export function FeedSourceMenu({
 
   return (
     <FeedSettingsMenu
+      attached={sidebar}
+      title={home ? "Feed tuning" : "Select network"}
       label={`Feed settings, source: ${activeSource}`}
       trigger={
         sidebar ? (
           <button
             type="button"
-            className="btn-3d-surface flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl px-3 py-1.5 text-left"
+            className="btn-3d-surface flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl px-3 py-1.5 text-left aria-expanded:rounded-b-none!"
             aria-label={`Feed settings, source: ${activeSource}`}
           >
             <Settings2 className="size-4 shrink-0" />
@@ -128,7 +132,7 @@ export function FeedSourceMenu({
       isCustomized={isCustomized}
       onReset={handleReset}
     >
-      {user ? (
+      {home && user ? (
         <fieldset className="border-border/60 mb-2 min-w-0 space-y-2 border-b px-1 pt-1 pb-3">
           {/* A legend must be the fieldset's own child to be announced with
                 the group. Floating it lets the Manage link share its row without
@@ -199,7 +203,7 @@ export function FeedSourceMenu({
         </fieldset>
       ) : null}
 
-      {user ? (
+      {home && user ? (
         <Link
           href="/network/bluesky/feeds"
           className="pill-3d-hover mb-2 flex items-center gap-2 rounded-xl px-2 py-2 text-xs font-semibold"

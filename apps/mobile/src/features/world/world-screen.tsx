@@ -15,7 +15,7 @@ import type {
   WorldStory,
 } from "@asm/ui/lib/world-stories";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
-import { LayoutGrid, PanelRight, Search, X } from "lucide-react-native";
+import { LayoutGrid, PanelRight } from "lucide-react-native";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
@@ -67,7 +67,8 @@ import { useOutletPrefs } from "./outlet-prefs";
 import { feedCache, useWorldPages } from "./use-world-pages";
 import { fetchSavedKeys, savedKey, setWorldBookmark } from "./world-api";
 import { WorldCard } from "./world-card";
-import { WorldOutletMark, WorldSidebar } from "./world-sidebar";
+import { WorldOutletMark } from "./world-outlet-mark";
+import { WorldSidebar } from "./world-sidebar";
 
 const savedCache = new ResourceCache<Set<string>>({
   maxEntries: 3,
@@ -288,6 +289,9 @@ export function WorldScreen() {
         <MobileHeader
           user={user ? { ...user, username: user.username ?? user.name } : null}
           unreadCount={unreadNotifications}
+          onSearchPress={handleToggleSearch}
+          searchLabel="Search World"
+          searchOpen={searchOpen}
         />
         <Animated.View
           style={{
@@ -296,7 +300,10 @@ export function WorldScreen() {
             transform: [{ translateY: followUp }],
           }}
         >
-          <View className="flex-row items-center gap-2 pr-3">
+          <View
+            className="flex-row items-center gap-2 border-b pr-3"
+            style={{ borderBottomColor: theme.cardBorder }}
+          >
             <View style={{ flex: 1 }}>
               <FeedTabs
                 active={activeCategory}
@@ -310,14 +317,6 @@ export function WorldScreen() {
                 bordered={false}
               />
             </View>
-            <IconButton3D
-              size={36}
-              icon={searchOpen ? X : Search}
-              accessibilityLabel={
-                searchOpen ? "Close World search" : "Search World"
-              }
-              onPress={handleToggleSearch}
-            />
             <IconButton3D
               size={36}
               icon={PanelRight}

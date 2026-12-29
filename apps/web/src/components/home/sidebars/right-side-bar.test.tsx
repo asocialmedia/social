@@ -228,7 +228,15 @@ test("home puts feed tuning and the desktop cards in a mobile drawer and restore
   await act(() =>
     drawer?.querySelector('button[aria-label^="Feed settings"]')?.click()
   );
-  expect(browser.document.body.textContent).toContain("Following shows");
+  const tuning = drawer?.querySelector('button[aria-label^="Feed settings"]');
+  expect(tuning?.getAttribute("aria-expanded")).toBe("true");
+  const overlay = browser.document.querySelector(
+    '[role="dialog"][aria-label="Feed tuning"]'
+  );
+  expect(overlay?.textContent).toContain("Following shows");
+  expect(overlay?.textContent).toContain("Recommendation profile");
+  expect(drawer?.contains(overlay)).toBe(false);
+  expect(overlay?.className).toContain("var(--radix-popover-trigger-width)");
   const bluesky = [...browser.document.querySelectorAll("button")].find(
     (button) => button.textContent?.includes("Public AT Protocol discovery")
   );

@@ -227,6 +227,7 @@ export function FeedTabs<T extends string = HomeTab>({
           {
             backgroundColor: theme.containerBg,
             borderBottomColor: theme.cardBorder,
+            borderBottomWidth: bordered ? 1 : 0,
           },
         ]}
       >

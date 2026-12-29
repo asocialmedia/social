@@ -1,8 +1,17 @@
 import { expect, test } from "bun:test";
 
-import { searchWorld, sortWorld } from "@asm/ui/lib/world-filters";
+import {
+  searchWorld,
+  sortWorld,
+  worldSourceGroups,
+  worldOutletOptions,
+  worldStats,
+} from "@asm/ui/lib/world-filters";
 import {
   worldFeedPost,
+  outlets,
+  sources,
+  categoryOfOutlet,
   WorldOrderChangedError,
 } from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
@@ -33,6 +42,55 @@ const hn: WorldStory = {
   url: "https://example.org/other",
   published: 10,
 };
+
+test("World sources, outlet preferences and fallback stats work on Hermes without toSorted", () => {
+  const original = Array.prototype.toSorted;
+  const initialSources = [...sources];
+  // oxlint-disable-next-line no-extend-native -- emulate the installed Hermes runtime
+  Object.defineProperty(Array.prototype, "toSorted", {
+    configurable: true,
+    writable: true,
+    value: undefined,
+  });
+  try {
+    const groups = worldSourceGroups();
+    const listed = groups.flatMap((group) => group.outlets);
+    expect(new Set(listed)).toEqual(new Set(sources));
+    expect(listed).toHaveLength(sources.length);
+    for (const group of groups) {
+      expect(
+        group.outlets.every((id) => categoryOfOutlet(id) === group.category)
+      ).toBe(true);
+      const labels = group.outlets.map((id) => outlets[id]);
+      expect(
+        labels.every(
+          (label, index) =>
+            !index || labels[index - 1].localeCompare(label) <= 0
+        )
+      ).toBe(true);
+    }
+    const options = worldOutletOptions("", new Set(["nasa"]), new Set(["bbc"]));
+    expect(options[0]).toBe("nasa");
+    expect(options.at(-1)).toBe("bbc");
+    expect(worldOutletOptions("  BBC News  ", new Set(), new Set())).toEqual([
+      "bbc",
+    ]);
+    expect(sources).toEqual(initialSources);
+    const stories = [story, hn];
+    expect(
+      worldStats(stories, "all", { [story.key]: 1, [hn.key]: 3 }, 50).popular
+    ).toEqual([hn, story]);
+    expect(worldStats(stories, "all", {}, 50).popular).toEqual([story, hn]);
+    expect(worldStats([], "all", {}, 50).stats.Stories).toBe(0);
+  } finally {
+    // oxlint-disable-next-line no-extend-native -- restore the test runtime
+    Object.defineProperty(Array.prototype, "toSorted", {
+      configurable: true,
+      writable: true,
+      value: original,
+    });
+  }
+});
 
 test("World validates remote media and uses the same outlet filters and ranks as web", () => {
   const stories = parseStories([

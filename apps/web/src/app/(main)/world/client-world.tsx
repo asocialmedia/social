@@ -314,6 +314,13 @@ export default function ClientWorld() {
     },
     [selectCategory]
   );
+  const searchOpen = mobileSearch || Boolean(query);
+  function toggleWorldSearch() {
+    if (searchOpen) {
+      changeSearch("");
+    }
+    setMobileSearch(!searchOpen);
+  }
   const sortMenu = (
     <WorldSortMenu
       inline={!wide}
@@ -363,14 +370,20 @@ export default function ClientWorld() {
         className="border-border/60 mx-auto flex min-h-0 min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x xl:max-w-5xl"
       >
         <CollapsibleTopBar hidden={hideHeader}>
-          <MobileTopBar />
+          <MobileTopBar
+            search={{
+              expanded: searchOpen,
+              label: "Toggle World search",
+              onToggle: toggleWorldSearch,
+            }}
+          />
         </CollapsibleTopBar>
         <Tabs
           className="flex min-h-0 flex-1 flex-col"
           onValueChange={selectCategory}
           value={activeCategory}
         >
-          <div className="border-border/60 flex min-w-0 shrink-0 items-center border-b">
+          <div className="border-border/60 flex w-full min-w-0 shrink-0 items-center border-b">
             <div
               ref={strip}
               data-sidebar-scroll-x=""
@@ -397,18 +410,11 @@ export default function ClientWorld() {
             <button
               type="button"
               aria-label="Toggle World search"
-              aria-expanded={mobileSearch || Boolean(query)}
-              className="icon-btn-3d mx-2 grid size-9 shrink-0 place-items-center xl:hidden"
-              onClick={() => {
-                if (mobileSearch || query) {
-                  changeSearch("");
-                  setMobileSearch(false);
-                } else {
-                  setMobileSearch(true);
-                }
-              }}
+              aria-expanded={searchOpen}
+              className="icon-btn-3d mx-2 hidden size-9 shrink-0 place-items-center md:grid xl:hidden"
+              onClick={toggleWorldSearch}
             >
-              {mobileSearch || query ? (
+              {searchOpen ? (
                 <X className="size-4" />
               ) : (
                 <Search className="size-4" />
@@ -422,7 +428,7 @@ export default function ClientWorld() {
                   <button
                     aria-label="World sidebar"
                     type="button"
-                    className="icon-btn-3d mr-3 grid size-9 shrink-0 place-items-center xl:hidden"
+                    className="icon-btn-3d mr-3 ml-2 grid size-9 shrink-0 place-items-center md:ml-0 xl:hidden"
                   >
                     <PanelRight className="size-4" />
                   </button>
@@ -441,7 +447,7 @@ export default function ClientWorld() {
                       onClick={() => setTuning((value) => !value)}
                     >
                       <Settings2 className="size-4 shrink-0" />
-                      <span>Feed tuning</span>
+                      <span>Sort World</span>
                       <span className="text-muted-foreground ml-auto truncate text-xs">
                         {sort}
                       </span>
@@ -506,7 +512,7 @@ export default function ClientWorld() {
               ))}
             </div>
           ) : null}
-          {(mobileSearch || query) && (
+          {searchOpen && (
             <div className="border-border/60 border-b p-2 xl:hidden">
               <WorldSearch
                 isSearching={isSearching}

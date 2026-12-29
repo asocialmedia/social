@@ -1,4 +1,11 @@
-import { mixStories, outlets } from "./world-stories";
+import {
+  mixStories,
+  outlets,
+  outletThemes,
+  outletsInCategory,
+  sources,
+  worldCategories,
+} from "./world-stories";
 import type { Outlet, WorldStory } from "./world-stories";
 
 export const worldSorts = [
@@ -9,6 +16,43 @@ export const worldSorts = [
   "Oldest",
 ] as const;
 export type WorldSort = (typeof worldSorts)[number];
+
+export const worldSortDescriptions: Record<WorldSort, string> = {
+  Mixed: "Default order for the selected sources",
+  Latest: "Newest stories first",
+  Trending: "Today’s opens weighted by story age",
+  "Most opened": "Most opens on World today",
+  Oldest: "Oldest stories first",
+};
+
+// Sort only fresh arrays. Hermes on Android does not provide Array.prototype.toSorted.
+export function worldSourceGroups() {
+  return worldCategories
+    .filter((category) => category !== "All")
+    .map((category) => {
+      const group = [...outletsInCategory(category)];
+      group.sort((a, b) => outlets[a].localeCompare(outlets[b]));
+      return { category, outlets: group };
+    });
+}
+
+export function worldOutletOptions(
+  query: string,
+  pinned: ReadonlySet<Outlet>,
+  muted: ReadonlySet<Outlet>
+) {
+  const q = query.trim().toLowerCase();
+  const matches = sources.filter(
+    (id) =>
+      !q ||
+      [outlets[id], outletThemes[id].category, outletThemes[id].group].some(
+        (text) => text.toLowerCase().includes(q)
+      )
+  );
+  const rank = (id: Outlet) => Number(muted.has(id)) - Number(pinned.has(id));
+  matches.sort((a, b) => rank(a) - rank(b));
+  return matches;
+}
 
 function escapeRegex(value: string) {
   return value.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
@@ -143,9 +187,8 @@ export function worldStats(
   const hn = selected === "hackernews";
   const score = (story: WorldStory) =>
     hn ? (story.points ?? 0) : (opens[story.key] ?? 0);
-  const ranked = stories
-    .filter((story) => score(story) > 0)
-    .toSorted((a, b) => score(b) - score(a));
+  const ranked = stories.filter((story) => score(story) > 0);
+  ranked.sort((a, b) => score(b) - score(a));
   const popular = ranked.length ? ranked : stories;
   const stats = {
     Stories: stories.length,

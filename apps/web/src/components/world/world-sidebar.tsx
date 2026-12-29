@@ -1,10 +1,5 @@
-import { worldStats } from "@asm/ui/lib/world-filters";
-import {
-  outlets,
-  outletsInCategory,
-  sources,
-  worldCategories,
-} from "@asm/ui/lib/world-stories";
+import { worldSourceGroups, worldStats } from "@asm/ui/lib/world-filters";
+import { outlets, sources } from "@asm/ui/lib/world-stories";
 import type { Outlet, WorldPage, WorldStory } from "@asm/ui/lib/world-stories";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
 import {
@@ -21,15 +16,7 @@ import { formatNumber } from "@/lib/utils";
 
 import { OutletMark } from "./world-card";
 
-const sourceGroups = worldCategories
-  .filter((category) => category !== "All")
-  .map((category) => ({
-    category,
-    outlets: outletsInCategory(category).toSorted((a, b) =>
-      outlets[a].localeCompare(outlets[b])
-    ),
-  }))
-  .filter((group) => group.outlets.length > 0);
+const sourceGroups = worldSourceGroups();
 
 interface SidebarProps {
   overview?: WorldPage["overview"];

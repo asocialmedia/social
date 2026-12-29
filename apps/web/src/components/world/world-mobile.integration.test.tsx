@@ -49,13 +49,30 @@ afterAll(async () => {
 });
 
 mock.module("next/navigation", () => ({
+  usePathname: () => "/world",
   useSearchParams: () => new URLSearchParams(),
 }));
 mock.module("@/app/(main)/session-provider", () => ({
   useSession: () => ({ user: null }),
 }));
-mock.module("@/components/layouts/navigation/mobile/mobile-top-bar", () => ({
-  default: () => <header>Mobile header</header>,
+mock.module(
+  "@/components/layouts/navigation/mobile/mobile-profile-sidebar",
+  () => ({
+    MobileProfileSidebar: () => null,
+  })
+);
+mock.module("@/components/layouts/user/user-avatar", () => ({
+  default: () => null,
+}));
+mock.module("@/components/search/spotlight-provider", () => ({
+  useSpotlight: () => ({
+    openSpotlight: () => {
+      throw new Error("World must use its own search");
+    },
+  }),
+}));
+mock.module("@/hooks/notifications/use-unread-notification-count", () => ({
+  useUnreadNotificationCount: () => ({}),
 }));
 mock.module("@/components/layouts/navigation/mobile/mobile-bottom-nav", () => ({
   default: () => <nav aria-label="Primary" />,
@@ -102,7 +119,7 @@ const { createRoot } = await import("react-dom/client");
 const { default: ClientWorld } =
   await import("@/app/(main)/world/client-world");
 
-test("World mobile keeps search beside categories and opens tuning inside the right drawer", async () => {
+test("World mobile has one header search for guests and separate World sorting in the drawer", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -113,21 +130,31 @@ test("World mobile keeps search beside categories and opens tuning inside the ri
   };
   try {
     await act(() => root.render(<ClientWorld />));
-    expect(host.querySelector("header")?.textContent).toBe("Mobile header");
+    expect(host.querySelector('a[href="/login"]')).not.toBeNull();
     expect(host.querySelector('[aria-label^="Sort World by"]')).toBeNull();
     const search = '[aria-label="Toggle World search"]';
-    expect(host.querySelector(search)?.classList.contains("icon-btn-3d")).toBe(
-      true
-    );
+    const [headerSearch, tabletSearch] = host.querySelectorAll(search);
+    expect(headerSearch?.closest(".md\\:hidden")).not.toBeNull();
+    expect(tabletSearch?.classList.contains("hidden")).toBe(true);
+    expect(tabletSearch?.classList.contains("md:grid")).toBe(true);
+    expect(
+      host
+        .querySelector('[aria-label="World categories"]')
+        ?.parentElement?.parentElement?.classList.contains("border-b")
+    ).toBe(true);
     await click(search);
     expect(
       host.querySelector('input[aria-label="Search World"]')
     ).not.toBeNull();
+    expect(headerSearch?.getAttribute("aria-expanded")).toBe("true");
     await click(search);
+    expect(host.querySelector('input[aria-label="Search World"]')).toBeNull();
     await click('button[aria-label="World sidebar"]');
     const drawer = host.querySelector('[data-sidebar-drawer="right"]');
     expect(drawer?.textContent).toContain("World Stats");
     expect(drawer?.textContent).toContain("All Sources");
+    expect(drawer?.textContent).not.toContain("Feed tuning");
+    expect(drawer?.textContent).toContain("Sort World");
     expect(host.querySelectorAll('[aria-label="Primary"]').length).toBe(1);
     await click('[role="dialog"] button[aria-expanded=false]');
     expect(drawer?.textContent).toContain("Tune outlets");
@@ -138,7 +165,9 @@ test("World mobile keeps search beside categories and opens tuning inside the ri
     ].find((el) => el.textContent?.includes("Latest"));
     await act(() => latest?.click());
     expect(latest?.getAttribute("aria-pressed")).toBe("true");
-    await click('section[aria-label="Feed tuning"] button[aria-expanded]');
+    await click(
+      'section[aria-label="World preferences"] button[aria-expanded]'
+    );
     await click('button[aria-label^="Pin "]');
     expect(getPrefsSnapshot().pinned).toHaveLength(1);
     await click('button[aria-label="Close sidebar"]');

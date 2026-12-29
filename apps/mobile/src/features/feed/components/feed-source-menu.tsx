@@ -1,10 +1,4 @@
-// Native port of web's FeedSourceMenu (components/protocols/feed-source-menu):
-// a 36px `icon-btn-3d` Settings2 trigger, with a primary dot once the source is
-// not "All networks", opening a `panel-3d` "Feed tuning" popover anchored under
-// it. Signed in, the popover leads with the recommendation profile pills (the
-// active one an orange pill), a Manage link and the interests summary; then the
-// four source rows (All networks, asocialmedia filled orange, Bluesky filled
-// Bluesky blue when chosen) and, on Following, the cross-network footnote.
+// Home anchors tuning to the drawer button. Other feeds use a network picker.
 import type { FeedSource } from "@asm/protocols/discovery";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
@@ -47,6 +41,7 @@ import {
 import { useSessionContext } from "@/features/auth/state/session";
 import { chip3d, surface3d } from "@/features/messages/lib/message-recipes";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
+import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import { haptic } from "@/lib/interaction/haptics";
 import { useAppTheme } from "@/theme";
 
@@ -237,6 +232,7 @@ export function FeedSourceMenu({
     void hydrateFeedSource();
   }, []);
   const neutral = btnGray(isDark).resting;
+  const chip = chipRaised(isDark);
   const { preferences } = network.settings;
   const activeProfile = preferences.profiles.find(
     (profile) => profile.id === preferences.activeProfileId
@@ -255,19 +251,160 @@ export function FeedSourceMenu({
     }`;
   }
 
+  const options = (close: () => void) => (
+    <>
+      {sidebar && user ? (
+        <View
+          style={[styles.profiles, { borderBottomColor: theme.cardBorder }]}
+        >
+          <View style={styles.profilesHead}>
+            <View style={styles.legend}>
+              <Brain color={theme.dividerText} size={14} />
+              <Text style={[styles.legendText, { color: theme.dividerText }]}>
+                Recommendation profile
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="link"
+              hitSlop={6}
+              onPress={() => {
+                close();
+                onNavigate?.();
+                router.push("/settings?tab=network&section=profiles");
+              }}
+            >
+              <Text style={[styles.manage, { color: theme.dividerText }]}>
+                Manage
+              </Text>
+            </Pressable>
+          </View>
+          <View style={styles.pills}>
+            {preferences.profiles.map((profile) => {
+              const active = profile.id === preferences.activeProfileId;
+              const disabled = !network.ready;
+              const label = (
+                <>
+                  {active ? (
+                    <Check color="#ffffff" size={12} strokeWidth={3} />
+                  ) : null}
+                  <Text
+                    style={[
+                      styles.pillText,
+                      { color: active ? "#ffffff" : neutral.text },
+                    ]}
+                  >
+                    {profile.name}
+                  </Text>
+                </>
+              );
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled, selected: active }}
+                  disabled={disabled}
+                  key={profile.id}
+                  onPress={() => {
+                    if (active) {
+                      return;
+                    }
+                    void network.save({
+                      ...preferences,
+                      activeProfileId: profile.id,
+                    });
+                  }}
+                  style={disabled ? styles.disabled : undefined}
+                >
+                  <Gradient3D
+                    colors={active ? ORANGE_GRADIENT : chip.colors}
+                    radius={8}
+                    shadows={
+                      active ? orangeSurfaceShadows(isDark) : chip.shadows
+                    }
+                    style={styles.pill}
+                  >
+                    {label}
+                  </Gradient3D>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={[styles.summary, { color: theme.dividerText }]}>
+            {summary}
+          </Text>
+        </View>
+      ) : null}
+
+      {sidebar && user ? (
+        <Pressable
+          accessibilityRole="link"
+          className="mb-2 flex-row items-center gap-2 rounded-xl px-2 py-2"
+          onPress={() => {
+            close();
+            onNavigate?.();
+            router.push("/bluesky-feeds");
+          }}
+        >
+          <BlueskyIcon size={16} color="#159dff" />
+          <Text
+            style={{ color: theme.inputText }}
+            className="font-sofiaProSoftBold flex-1 text-xs"
+          >
+            Feeds and Starter Packs{" "}
+            {preferences.blueskyFeeds?.length
+              ? `(${preferences.blueskyFeeds.length})`
+              : ""}
+          </Text>
+        </Pressable>
+      ) : null}
+      <View style={styles.rows}>
+        {SOURCE_OPTIONS.map((option) => (
+          <SourceRow
+            description={option.description}
+            key={option.value}
+            label={option.label}
+            onPress={() => setSource(option.value)}
+            selected={source === option.value}
+            value={option.value}
+          />
+        ))}
+      </View>
+
+      {following ? (
+        <Text style={[styles.footnote, { color: theme.dividerText }]}>
+          Following shows asocialmedia, Bluesky and Mastodon accounts you follow
+          here.
+        </Text>
+      ) : null}
+    </>
+  );
+  const label = `Feed settings, source: ${source}`;
   return (
     <SourceMenu
       source={source}
       rail={rail}
+      label={label}
+      attached={sidebar}
+      title={sidebar ? "Feed tuning" : "Select network"}
+      onReset={() => setSource("all")}
       renderTrigger={
         sidebar
-          ? (pressed) => {
+          ? (pressed, expanded) => {
               const tone = pressed ? btnGray(isDark).pressed : neutral;
               return (
                 <Gradient3D
                   colors={tone.colors}
                   shadows={tone.shadows}
                   radius={16}
+                  borderRadius={
+                    expanded
+                      ? {
+                          borderTopLeftRadius: 16,
+                          borderTopRightRadius: 16,
+                          borderBottomLeftRadius: 0,
+                          borderBottomRightRadius: 0,
+                        }
+                      : undefined
+                  }
                   style={{
                     minHeight: 44,
                     flexDirection: "row",
@@ -288,7 +425,7 @@ export function FeedSourceMenu({
                     <Text
                       className="font-sofiaProSoft text-xs"
                       numberOfLines={1}
-                      style={{ color: tone.text, opacity: 0.75 }}
+                      style={{ color: tone.text, opacity: 0.8 }}
                     >
                       {
                         SOURCE_OPTIONS.find((option) => option.value === source)
@@ -296,151 +433,26 @@ export function FeedSourceMenu({
                       }
                     </Text>
                   </View>
-                  <ChevronDown color={tone.text} size={16} />
+                  <ChevronDown
+                    color={tone.text}
+                    size={16}
+                    style={{
+                      transform: [{ rotate: expanded ? "180deg" : "0deg" }],
+                    }}
+                  />
                 </Gradient3D>
               );
             }
           : undefined
       }
-      label={`Feed settings, source: ${source}`}
-      title="Feed tuning"
-      onReset={() => setSource("all")}
     >
-      {(close) => (
-        <>
-          {user ? (
-            <View
-              style={[styles.profiles, { borderBottomColor: theme.cardBorder }]}
-            >
-              <View style={styles.profilesHead}>
-                <View style={styles.legend}>
-                  <Brain color={theme.dividerText} size={14} />
-                  <Text
-                    style={[styles.legendText, { color: theme.dividerText }]}
-                  >
-                    Recommendation profile
-                  </Text>
-                </View>
-                <Pressable
-                  accessibilityRole="link"
-                  hitSlop={6}
-                  onPress={() => {
-                    close();
-                    onNavigate?.();
-                    router.push("/settings?tab=network&section=profiles");
-                  }}
-                >
-                  <Text style={[styles.manage, { color: theme.dividerText }]}>
-                    Manage
-                  </Text>
-                </Pressable>
-              </View>
-              <View style={styles.pills}>
-                {preferences.profiles.map((profile) => {
-                  const active = profile.id === preferences.activeProfileId;
-                  const disabled = !network.ready;
-                  const label = (
-                    <>
-                      {active ? (
-                        <Check color="#ffffff" size={12} strokeWidth={3} />
-                      ) : null}
-                      <Text
-                        style={[
-                          styles.pillText,
-                          { color: active ? "#ffffff" : neutral.text },
-                        ]}
-                      >
-                        {profile.name}
-                      </Text>
-                    </>
-                  );
-                  return (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled, selected: active }}
-                      disabled={disabled}
-                      key={profile.id}
-                      onPress={() => {
-                        if (active) {
-                          return;
-                        }
-                        void network.save({
-                          ...preferences,
-                          activeProfileId: profile.id,
-                        });
-                      }}
-                      style={disabled ? styles.disabled : undefined}
-                    >
-                      <Gradient3D
-                        colors={active ? ORANGE_GRADIENT : neutral.colors}
-                        radius={16}
-                        shadows={
-                          active
-                            ? orangeSurfaceShadows(isDark)
-                            : neutral.shadows
-                        }
-                        style={styles.pill}
-                      >
-                        {label}
-                      </Gradient3D>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Text style={[styles.summary, { color: theme.dividerText }]}>
-                {summary}
-              </Text>
-            </View>
-          ) : null}
-
-          {user ? (
-            <Pressable
-              accessibilityRole="link"
-              className="flex-row items-center gap-2 px-2 py-3"
-              onPress={() => {
-                close();
-                onNavigate?.();
-                router.push("/bluesky-feeds");
-              }}
-            >
-              <BlueskyIcon size={16} color="#159dff" />
-              <Text
-                style={{ color: theme.inputText }}
-                className="text-xs font-semibold"
-              >
-                Feeds and Starter Packs{" "}
-                {preferences.blueskyFeeds?.length
-                  ? `(${preferences.blueskyFeeds.length})`
-                  : ""}
-              </Text>
-            </Pressable>
-          ) : null}
-          <View style={styles.rows}>
-            {SOURCE_OPTIONS.map((option) => (
-              <SourceRow
-                description={option.description}
-                key={option.value}
-                label={option.label}
-                onPress={() => setSource(option.value)}
-                selected={source === option.value}
-                value={option.value}
-              />
-            ))}
-          </View>
-
-          {following ? (
-            <Text style={[styles.footnote, { color: theme.dividerText }]}>
-              Following shows asocialmedia, Bluesky and Mastodon accounts you
-              follow here.
-            </Text>
-          ) : null}
-        </>
-      )}
+      {options}
     </SourceMenu>
   );
 }
 
 export function SourceMenu({
+  attached = false,
   children,
   label,
   onReset,
@@ -454,7 +466,8 @@ export function SourceMenu({
   onReset: () => void;
   source: FeedSource | "lemmy";
   title: string;
-  renderTrigger?: (pressed: boolean) => ReactNode;
+  attached?: boolean;
+  renderTrigger?: (pressed: boolean, expanded: boolean) => ReactNode;
   rail?: boolean;
 }) {
   const { isDark, theme } = useAppTheme();
@@ -489,14 +502,20 @@ export function SourceMenu({
   const panel = panel3d(isDark);
   const chip = chip3d(isDark);
   const width = Math.min(
-    PANEL_WIDTH,
+    attached && anchor ? anchor.width : PANEL_WIDTH,
     window.width - insets.left - insets.right - 2 * EDGE_MARGIN
   );
   const bottom = window.height - insets.bottom - EDGE_MARGIN;
-  const top = Math.max(
-    insets.top + EDGE_MARGIN,
-    Math.min(bottom - 240, anchor ? anchor.y + anchor.height + SIDE_OFFSET : 0)
-  );
+  const top =
+    attached && anchor
+      ? anchor.y + anchor.height
+      : Math.max(
+          insets.top + EDGE_MARGIN,
+          Math.min(
+            bottom - 240,
+            anchor ? anchor.y + anchor.height + SIDE_OFFSET : 0
+          )
+        );
 
   return (
     <View style={renderTrigger ? { flex: 1 } : undefined}>
@@ -527,7 +546,7 @@ export function SourceMenu({
         }
       >
         {renderTrigger ? (
-          ({ pressed }) => renderTrigger(pressed)
+          ({ pressed }) => renderTrigger(pressed, Boolean(anchor))
         ) : (
           <>
             <Settings2
@@ -558,6 +577,7 @@ export function SourceMenu({
           <Animated.View
             style={[
               styles.panel,
+              attached && styles.attached,
               {
                 backgroundColor: panel.background,
                 borderColor: panel.border,
@@ -572,47 +592,52 @@ export function SourceMenu({
                 ),
                 top,
                 maxHeight: bottom - top,
-                transform: [
-                  {
-                    scale: progress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.95, 1],
-                    }),
-                  },
-                ],
+                transform: attached
+                  ? undefined
+                  : [
+                      {
+                        scale: progress.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.95, 1],
+                        }),
+                      },
+                    ],
                 transformOrigin: "top right",
                 width,
               },
             ]}
           >
             <ScrollView bounces={false}>
-              <View style={styles.header}>
-                <Text style={[styles.title, { color: theme.inputText }]}>
-                  {title}
-                </Text>
-                {customized ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={onReset}
-                    style={[
-                      styles.reset,
-                      {
-                        backgroundColor: chip.background,
-                        borderColor: chip.border,
-                        boxShadow: chip.shadows,
-                      },
-                    ]}
-                  >
-                    <RotateCcw color={theme.dividerText} size={12} />
-                    <Text
-                      style={[styles.resetText, { color: theme.dividerText }]}
-                    >
-                      Reset
+              {(!attached || customized) && (
+                <View style={styles.header}>
+                  {!attached && (
+                    <Text style={[styles.title, { color: theme.inputText }]}>
+                      {title}
                     </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-
+                  )}
+                  {customized ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={onReset}
+                      style={[
+                        styles.reset,
+                        {
+                          backgroundColor: chip.background,
+                          borderColor: chip.border,
+                          boxShadow: chip.shadows,
+                        },
+                      ]}
+                    >
+                      <RotateCcw color={theme.dividerText} size={12} />
+                      <Text
+                        style={[styles.resetText, { color: theme.dividerText }]}
+                      >
+                        Reset
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              )}
               {children(() => setAnchor(null))}
             </ScrollView>
           </Animated.View>
@@ -624,6 +649,13 @@ export function SourceMenu({
 
 const styles = StyleSheet.create({
   asmMark: { height: 16, width: 16 },
+  attached: {
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    borderTopWidth: 0,
+  },
   disabled: { opacity: 0.5 },
   // `bg-primary size-2 ring-2 -top-0.5 -right-0.5`.
   dot: {
