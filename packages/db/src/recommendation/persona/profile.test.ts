@@ -346,5 +346,9 @@ test("weak skips survive either input but never override a deliberate rejection"
     negativeTagWeights: { a: 1, c: 2, d: 1, e: 1 },
   };
   expect(mergeIncidentalSkips(base, profile)).toEqual(["a", "b", "e"]);
-  expect(mergeIncidentalSkips(profile, base).toSorted()).toEqual(["a", "b", "e"]);
+  expect(mergeIncidentalSkips(profile, base).toSorted()).toEqual([
+    "a",
+    "b",
+    "e",
+  ]);
 });

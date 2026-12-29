@@ -6,7 +6,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@asm/ui/shadui/tooltip";
-import type Hls from "hls.js";
+import * as hlsJs from "hls.js";
 import {
   FastForward,
   Maximize,
@@ -86,15 +86,6 @@ type KeyboardControls = Record<string, () => void>;
 const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 const EMPTY_CAPTIONS: { src: string; label: string; srclang: string }[] = [];
-
-async function getHlsConstructor(): Promise<typeof Hls | null> {
-  try {
-    const mod = await import("hls.js");
-    return mod.default;
-  } catch {
-    return null;
-  }
-}
 
 function formatTime(time: number) {
   const minutes = Math.floor(time / 60);
@@ -347,14 +338,16 @@ export const CustomVideoPlayer = ({
       return;
     }
     let cancelled = false;
-    let hls: Hls | undefined;
+    let hls: hlsJs.default | undefined;
     let stopWatching: (() => void) | undefined;
     const progressive = (position: number, play: boolean, fresh = false) => {
-      const url = new URL(src, location.origin);
-      if (fresh) {
+      if (fresh && src.startsWith("/api/media/")) {
+        const url = new URL(src, window.location.origin);
         url.searchParams.set("ready", "1");
+        video.src = url.href;
+      } else {
+        video.src = src;
       }
-      video.src = url.href;
       if (position > 0) {
         video.currentTime = position;
       }
@@ -362,15 +355,16 @@ export const CustomVideoPlayer = ({
         void attemptPlay();
       }
     };
-    const adaptive = async (url: string, initial: boolean) => {
-      const HlsCtor = await getHlsConstructor();
+    // The viewer itself is lazy on feed pages. Bundle the decoder with it so
+    // opening a clip cannot queue a second script behind background requests.
+    const adaptive = (url: string, initial: boolean) => {
       if (cancelled || (!initial && (video.paused || video.readyState >= 3))) {
         return;
       }
       const position = video.currentTime;
       const play = initial ? autoPlay : !video.paused;
       const mode = hlsPlaybackMode(
-        HlsCtor?.isSupported() ?? false,
+        hlsJs.default.isSupported(),
         Boolean(video.canPlayType("application/vnd.apple.mpegurl"))
       );
       const fallback = () => {
@@ -394,23 +388,23 @@ export const CustomVideoPlayer = ({
         }
         return;
       }
-      if (!HlsCtor || mode === "unsupported") {
+      if (mode === "unsupported") {
         progressive(position, play, true);
         return;
       }
       // Start at the lowest rendition and let measured throughput drive ABR.
-      hls = new HlsCtor({
+      hls = new hlsJs.default({
         capLevelToPlayerSize: true,
         enableWorker: true,
         startLevel: 0,
         startPosition: position,
       });
-      hls.on(HlsCtor.Events.ERROR, (_event, data) => {
+      hls.on(hlsJs.Events.ERROR, (_event, data) => {
         if (!cancelled && data.fatal && hls) {
           fallback();
         }
       });
-      hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+      hls.on(hlsJs.Events.MANIFEST_PARSED, () => {
         if (!cancelled && play) {
           void attemptPlay();
         }
@@ -420,16 +414,13 @@ export const CustomVideoPlayer = ({
     };
     const controller = new AbortController();
     if (hlsSrc) {
-      void adaptive(hlsSrc, true);
+      adaptive(hlsSrc, true);
     } else {
       progressive(0, autoPlay);
       if (mediaId && src.startsWith("/api/media/")) {
         stopWatching = watchProgressiveStall(video, src, (kind) => {
           if (kind === "hls") {
-            void adaptive(
-              getMediaVariantUrl(mediaId, "hls/master.m3u8"),
-              false
-            );
+            adaptive(getMediaVariantUrl(mediaId, "hls/master.m3u8"), false);
           } else {
             progressive(video.currentTime, true, true);
           }
