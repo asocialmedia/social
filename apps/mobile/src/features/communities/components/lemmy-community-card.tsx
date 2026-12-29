@@ -2,6 +2,7 @@ import { lemmyLink } from "@asm/protocols/contracts";
 import type { LemmyCommunity, LemmySort } from "@asm/protocols/contracts";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
+import { Users, Activity } from "lucide-react-native";
 import {
   Pressable,
   ScrollView,
@@ -69,59 +70,81 @@ export function LemmyCommunityHeader({
   const origin = lemmyLink(community.id);
   return (
     <>
-      <CommunityDetailHeader
-        accentColor="slate"
-        avatar={<LemmyAvatar community={community} size={64} />}
-        banner={
-          <LemmyImage
-            path={community.banner}
-            explicit={community.nsfw}
-            style={StyleSheet.absoluteFill}
-          />
-        }
-        handle={community.handle}
-        name={community.title}
-        actions={
-          <>
-            {community.nsfw ? <CountChip label="18+" /> : null}
-            {origin ? (
-              <ExternalVisitButton
-                icon={<LemmyIcon reversed />}
-                provider="Lemmy"
-                onPress={() => {
-                  void openExternalUrl(origin);
-                }}
+      <View>
+        <CommunityDetailHeader
+          accentColor="ember"
+          avatar={<LemmyAvatar community={community} size={76} />}
+          banner={
+            community.banner ? (
+              <LemmyImage
+                path={community.banner}
+                explicit={community.nsfw}
+                style={StyleSheet.absoluteFill}
               />
-            ) : null}
-          </>
-        }
-      >
-        <Text
-          className="font-sofiaProSoft text-sm"
-          style={{ color: theme.dividerText }}
+            ) : null
+          }
+          handle={community.handle}
+          name={community.title}
+          actions={
+            <>
+              <View className="min-w-[130px] flex-1 gap-1">
+                <View className="flex-row items-center gap-1.5">
+                  <Users size={14} color={theme.dividerText} />
+                  <Text
+                    className="font-sofiaProSoftMed shrink text-sm"
+                    style={{ color: theme.inputText }}
+                  >
+                    {formatNumber(community.subscribers)} subscribers
+                  </Text>
+                </View>
+                <View className="flex-row items-center gap-1.5">
+                  <Activity size={14} color={theme.dividerText} />
+                  <Text
+                    className="font-sofiaProSoft shrink text-xs"
+                    style={{ color: theme.dividerText }}
+                  >
+                    {formatNumber(community.activeMonthly)} active this month
+                  </Text>
+                </View>
+              </View>
+              {origin ? (
+                <ExternalVisitButton
+                  icon={<LemmyIcon reversed />}
+                  provider="Lemmy"
+                  onPress={() => {
+                    void openExternalUrl(origin);
+                  }}
+                />
+              ) : null}
+            </>
+          }
         >
-          · {formatNumber(community.subscribers)} subscribers
-        </Text>
-      </CommunityDetailHeader>
+          {community.nsfw ? <CountChip label="18+" /> : null}
+        </CommunityDetailHeader>
+        <View className="absolute top-3 left-3">
+          <CommunitySourceBadge source="lemmy" />
+        </View>
+        <View className="absolute top-3 right-3">
+          <LemmySidebarButton community={community} />
+        </View>
+      </View>
       <CommunityToolbar>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ alignItems: "center", gap: 4 }}
+          contentContainerStyle={{ alignItems: "center", flexGrow: 1 }}
           accessibilityRole="tablist"
         >
           {(["active", "hot", "new", "top"] as const).map((value) => (
             <CommunitySortTab
               key={value}
-              accentColor="slate"
               value={value}
               selected={sort === value}
               onPress={() => onSort(value)}
-              showIcon={width / fontScale >= 410}
+              showIcon={width / fontScale >= 365}
             />
           ))}
         </ScrollView>
-        <LemmySidebarButton community={community} />
       </CommunityToolbar>
     </>
   );

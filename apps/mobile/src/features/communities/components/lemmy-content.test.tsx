@@ -73,6 +73,9 @@ mock.module("@/features/feed/components/feed-skeleton", () => ({
 }));
 mock.module("lucide-react-native", () => ({
   Activity: Surface,
+  Users: Surface,
+  Share2: Surface,
+  ArrowUp: Surface,
   ChevronLeft: Surface,
   ChevronRight: Surface,
   Clock: Surface,
@@ -330,6 +333,8 @@ test("Lemmy uses the native community toolbar and keeps external counts and read
     "Visit on Lemmy",
     community.handle,
     "1.2k subscribers",
+    "126 active this month",
+    "Open original post",
     "About and rules",
     "Active",
     "Hot",

@@ -29,25 +29,29 @@ export function useLemmySidebar() {
 export function LemmyStats({ community }: { community: LemmyCommunity }) {
   const { theme } = useAppTheme();
   return (
-    <View className="flex-row flex-wrap gap-x-3 gap-y-1">
-      <Text
-        className="font-sofiaProSoftMed text-xs"
-        style={{ color: theme.inputText }}
-      >
-        {formatNumber(community.subscribers)} subscribers
-      </Text>
-      <Text
-        className="font-sofiaProSoftMed text-xs"
-        style={{ color: theme.inputText }}
-      >
-        {formatNumber(community.posts)} posts
-      </Text>
-      <Text
-        className="font-sofiaProSoftMed text-xs"
-        style={{ color: theme.inputText }}
-      >
-        {formatNumber(community.activeMonthly)} active this month
-      </Text>
+    <View className="flex-row gap-2">
+      {(
+        [
+          ["Subscribers", community.subscribers],
+          ["Posts", community.posts],
+          ["Monthly active", community.activeMonthly],
+        ] as const
+      ).map(([label, value]) => (
+        <View className="min-w-0 flex-1 items-center gap-0.5" key={label}>
+          <Text
+            className="font-sofiaProSoftBold text-base tabular-nums"
+            style={{ color: theme.inputText }}
+          >
+            {formatNumber(value)}
+          </Text>
+          <Text
+            className="font-sofiaProSoft text-center text-xs"
+            style={{ color: theme.dividerText }}
+          >
+            {label}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -77,7 +81,12 @@ export function LemmySidebarCards({
             {community.handle}
           </Text>
           {about ? <LemmyText text={about} /> : null}
-          <LemmyStats community={community} />
+          <View
+            className="border-t pt-3"
+            style={{ borderTopColor: theme.cardBorder }}
+          >
+            <LemmyStats community={community} />
+          </View>
         </View>
       </SettingsCard>
       {rules.length > 0 ? (
@@ -95,12 +104,17 @@ export function LemmySidebarCards({
               className="mt-3 flex-row gap-2 border-t pt-3"
               style={{ borderTopColor: theme.cardBorder }}
             >
-              <Text
-                className="font-sofiaProSoftBold text-sm leading-5"
-                style={{ color: theme.dividerText }}
+              <View
+                className="size-6 items-center justify-center rounded-lg"
+                style={{ backgroundColor: theme.containerBg }}
               >
-                {index + 1}.
-              </Text>
+                <Text
+                  className="font-sofiaProSoftBold text-xs"
+                  style={{ color: theme.inputText }}
+                >
+                  {index + 1}
+                </Text>
+              </View>
               <View className="flex-1">
                 <LemmyText text={rule} />
               </View>
@@ -150,8 +164,8 @@ export function CommunitySidebarButton({
     <>
       <IconButton3D
         icon={PanelRight}
-        size={36}
-        iconSize={18}
+        size={32}
+        iconSize={16}
         accessibilityLabel={label}
         onPress={() => changeOpen(true)}
       />
@@ -196,7 +210,9 @@ export function CommunitySidebarButton({
                   onPress={close}
                 />
               </View>
-              <ScrollView>{children(close)}</ScrollView>
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {children(close)}
+              </ScrollView>
             </SafeAreaView>
           </View>
         </MotionModal>

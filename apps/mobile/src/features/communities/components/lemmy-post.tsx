@@ -5,7 +5,12 @@ import type {
   LemmyReplyNode,
 } from "@asm/protocols/contracts";
 import { useRouter } from "expo-router";
-import { ExternalLink, MessageCircle } from "lucide-react-native";
+import {
+  ExternalLink,
+  MessageCircle,
+  Share2,
+  ArrowUp,
+} from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -47,15 +52,23 @@ function Byline({ item }: { item: LemmyComment | LemmyPost }) {
 }
 
 function AuthorAvatar({ author, size }: { author: string; size: number }) {
-  const { theme } = useAppTheme();
+  const { isDark } = useAppTheme();
+  const hue = [...author].reduce(
+    (value, letter) => (value * 31 + (letter.codePointAt(0) ?? 0)) % 360,
+    0
+  );
   return (
     <View
       className="items-center justify-center rounded-xl"
-      style={{ backgroundColor: theme.cardBg, width: size, height: size }}
+      style={{
+        backgroundColor: `hsl(${hue}, 32%, ${isDark ? 23 : 91}%)`,
+        width: size,
+        height: size,
+      }}
     >
       <Text
         className="font-sofiaProSoftBold text-base"
-        style={{ color: theme.inputText }}
+        style={{ color: `hsl(${hue}, 66%, ${isDark ? 83 : 29}%)` }}
       >
         {[...author.replace(/^@/u, "")][0]?.toUpperCase() ?? "?"}
       </Text>
@@ -139,12 +152,12 @@ function CommentPreviews({
     <Pressable
       accessibilityRole="link"
       accessibilityHint="Open the full discussion"
-      className="mt-3 gap-2 border-l-2 pl-3"
-      style={{ borderColor: theme.cardBorder }}
+      className="mt-1 gap-2.5 rounded-2xl px-3.5 py-3 active:opacity-80"
+      style={{ backgroundColor: theme.backgroundAlt }}
       onPress={openDiscussion}
     >
       {rows.map((comment) => (
-        <View key={comment.id}>
+        <View key={comment.id} className="gap-0.5">
           <Text
             numberOfLines={1}
             className="font-sofiaProSoftBold text-xs"
@@ -190,7 +203,7 @@ export function LemmyPostCard({
       <View style={styles.content}>
         <View style={styles.headerRow}>
           <Byline item={post} />
-          {detail && original ? (
+          {original ? (
             <IconButton3D
               accessibilityLabel="Open original post"
               icon={ExternalLink}
@@ -206,7 +219,7 @@ export function LemmyPostCard({
       </View>
     </View>
   );
-  const indent = { paddingLeft: detail ? 0 : 48 };
+
   const openDiscussion = () =>
     router.push({
       pathname: "/communities/lemmy",
@@ -215,12 +228,12 @@ export function LemmyPostCard({
   const content = (
     <>
       {identity}
-      <View className="gap-2" style={[styles.body, indent]}>
+      <View className="mt-3 gap-2.5">
         <Text
           className={
             detail
               ? "font-sofiaProSoftBold text-xl"
-              : "font-sofiaProSoftBold text-base"
+              : "font-sofiaProSoftBold text-lg leading-[23px]"
           }
           style={{ color: theme.inputText }}
           selectable={detail}
@@ -245,14 +258,17 @@ export function LemmyPostCard({
     </>
   );
   const counts = (
-    <View style={styles.meta}>
-      <Text style={[styles.date, muted]}>
-        {post.score.toLocaleString()} points
+    <View className="min-h-10 flex-row flex-wrap items-center gap-x-1.5">
+      <ArrowUp size={15} color={theme.dividerText} />
+      <Text className="font-sofiaProSoftMed text-xs tabular-nums" style={muted}>
+        {post.score.toLocaleString()} {post.score === 1 ? "point" : "points"}
       </Text>
-      <Text style={[styles.dot, muted]}>·</Text>
-      <MessageCircle size={14} color={theme.dividerText} />
-      <Text style={[styles.date, muted]}>
-        {post.comments.toLocaleString()} comments
+      <View className="ml-2">
+        <MessageCircle size={14} color={theme.dividerText} />
+      </View>
+      <Text className="font-sofiaProSoftMed text-xs tabular-nums" style={muted}>
+        {post.comments.toLocaleString()}{" "}
+        {post.comments === 1 ? "comment" : "comments"}
       </Text>
     </View>
   );
@@ -262,6 +278,9 @@ export function LemmyPostCard({
         styles.card,
         {
           paddingVertical: 16,
+          paddingHorizontal: 16,
+          borderLeftWidth: 2,
+          borderLeftColor: "#f97316",
           borderBottomWidth: 1,
           borderBottomColor: theme.cardBorder,
         },
@@ -279,42 +298,45 @@ export function LemmyPostCard({
           {content}
         </Pressable>
       )}
-      <View style={indent}>
+      <View>
         {post.url ? (
           <View className="mt-2">
             <LinkPreview post={post} />
           </View>
         ) : null}
-        {detail ? (
-          counts
-        ) : (
-          <Pressable
-            accessibilityRole="link"
-            onPress={openDiscussion}
-            hitSlop={6}
-          >
-            {counts}
-          </Pressable>
-        )}
-        {user && original && !explicit ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Share to feed"
-            className="self-start py-2"
-            onPress={() =>
-              useComposerStore
-                .getState()
-                .openWithContext({ kind: "lemmy", url: original })
-            }
-          >
-            <Text
-              className="font-sofiaProSoftMed text-sm"
-              style={{ color: theme.inputText }}
+        <View className="mt-1 flex-row flex-wrap items-center justify-between gap-x-2">
+          {detail ? (
+            counts
+          ) : (
+            <Pressable
+              accessibilityRole="link"
+              onPress={openDiscussion}
+              hitSlop={6}
             >
-              Share to feed
-            </Text>
-          </Pressable>
-        ) : null}
+              {counts}
+            </Pressable>
+          )}
+          {user && original && !explicit ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Share to feed"
+              className="min-h-10 flex-row items-center gap-1.5 active:opacity-70"
+              onPress={() =>
+                useComposerStore
+                  .getState()
+                  .openWithContext({ kind: "lemmy", url: original })
+              }
+            >
+              <Share2 color={theme.dividerText} size={15} />
+              <Text
+                className="font-sofiaProSoftMed text-xs"
+                style={{ color: theme.inputText }}
+              >
+                Share to feed
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
         {!detail && preview && post.comments > 0 ? (
           <CommentPreviews
             key={`${preview.viewer.scope}:${post.id}`}
