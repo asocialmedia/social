@@ -414,6 +414,15 @@ test("a long tag list alone or an isolated response is insufficient but a captio
     text: tags,
   };
   expect(discoveryContextGap(root)).toBe("tag_list");
+  expect(discoveryContextGap({ ...root, text: `wow ${tags} ${tags}` })).toBe(
+    "tag_list"
+  );
+  expect(
+    discoveryContextGap({
+      ...root,
+      text: `How I composed this photograph ${tags} ${tags}`,
+    })
+  ).toBeUndefined();
   expect(
     discoveryContextGap({ ...root, text: `海の写真 ${tags}` })
   ).toBeUndefined();

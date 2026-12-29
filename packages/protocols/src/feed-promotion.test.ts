@@ -2,6 +2,23 @@ import { expect, test } from "bun:test";
 
 import { feedPromotionScore, isFeedPromotion } from "./feed-promotion";
 
+test("priced product cards require multiple distinct labelled links in the sales copy", () => {
+  const links =
+    "Catalogue: https://example.org/1\nDetails: https://example.org/2";
+  const offer = "Hand-painted accessories, ¥4500";
+  expect(isFeedPromotion({ text: `${offer}\n${links}` })).toBe(true);
+  expect(
+    isFeedPromotion({ text: `I paid $13.00 for this and tested it.\n${links}` })
+  ).toBe(false);
+  expect(
+    isFeedPromotion({ text: `Paper presentation and materials\n${links}` })
+  ).toBe(false);
+  expect(
+    isFeedPromotion({ text: `${offer}\n${links.replace("/2", "/1")}` })
+  ).toBe(false);
+  expect(isFeedPromotion({ text: offer, media: [{ alt: links }] })).toBe(false);
+});
+
 test("dealer pitch is excluded without needing OCR or a link", () => {
   expect(
     feedPromotionScore({

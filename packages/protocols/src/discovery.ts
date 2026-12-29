@@ -164,6 +164,7 @@ export {
 
 export {
   externalTrendingEngagement,
+  hasEstablishedEngagement,
   externalTrendingMomentum,
   externalTrendEvidence,
   trendingStrength,

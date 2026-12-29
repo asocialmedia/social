@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Growth informs trends. Profile settings govern exploration. Mixed news balances publishers and age. Latest keeps time order.",
+      "Pace and growth inform trends. Profiles govern exploration. Mixed news balances outlets and age. Latest keeps time order.",
     ],
     [
       "purple",
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Newly approved candidates wake active readers. Visible tabs recheck the feed and recover missed updates.",
+      "Fresh endorsements qualify rising posts. Visible tabs recheck approved arrivals and recover missed updates.",
     ],
     [
       "orange",

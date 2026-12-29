@@ -10,6 +10,7 @@ import {
   isAuthenticationNotice,
   isFeedPromotion,
   isExternalTrendingPost,
+  hasEstablishedEngagement,
 } from "@asm/protocols/discovery";
 import type {
   DiscoveryContent,
@@ -79,8 +80,8 @@ export function matchesInventoryWatch(
   }
   // The unscoped pool also supplies guest previews, which require proven engagement.
   if (
-    (mode === "trending" || !topics.length) &&
-    !isExternalTrendingPost(post)
+    (!topics.length && !hasEstablishedEngagement(post)) ||
+    (mode === "trending" && !isExternalTrendingPost(post))
   ) {
     return false;
   }

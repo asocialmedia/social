@@ -325,6 +325,19 @@ test("language matching trusts explicit tags and detects long untagged text", ()
   );
 });
 
+test("a coherent caption outweighs a default declaration while short quoted fragments do not", () => {
+  const text =
+    "Dzisiaj wybraliśmy się na spacer nad rzekę i rozmawialiśmy o tym, co będziemy robić w przyszłym tygodniu.";
+  const original = { ...post(0), languages: ["en"], text };
+  expect(matchesDiscoveryLanguage(original, "en-IN")).toBe(false);
+  expect(
+    matchesDiscoveryLanguage({ ...original, text: "Dzisiaj nad rzeką" }, "en")
+  ).toBe(true);
+  expect(
+    matchesDiscoveryLanguage({ ...original, languages: ["pl", "en"] }, "pl-PL")
+  ).toBe(true);
+});
+
 test("language caches and continuation cursors remain separate", async () => {
   const items = Array.from({ length: 50 }, (_, index) => ({
     ...post(index),

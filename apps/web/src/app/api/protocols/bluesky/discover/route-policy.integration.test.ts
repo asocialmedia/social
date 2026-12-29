@@ -539,6 +539,34 @@ test("quiet external posts cannot qualify for trending discovery", async () => {
   expect(page.items.map((entry) => entry.id)).toEqual([upstream.items[1]?.id]);
 });
 
+test("Trending includes recently verified rising posts only for signed-in readers", async () => {
+  const now = Date.now();
+  const early = {
+    ...post("early", "Software release timeline and notes"),
+    countersObservedAt: now,
+    upstreamCounts: { likes: 3, replies: 0, quotes: 0, reposts: 1 },
+  };
+  upstream.items = [
+    early,
+    {
+      ...post("stalled", "Software conference"),
+      createdAt: new Date(now - 4 * 3_600_000).toISOString(),
+      upstreamCounts: early.upstreamCounts,
+      countersObservedAt: now,
+    },
+  ];
+  const endpoint =
+    "http://localhost/api/protocols/bluesky/discover?mode=trending";
+  const trendIds = async () => {
+    const response = await GET(new Request(endpoint));
+    const page: DiscoveryPage = await response.json();
+    return page.items.map((item) => item.id);
+  };
+  expect(await trendIds()).toEqual([early.id]);
+  session = null;
+  expect(await trendIds()).toEqual([]);
+});
+
 test("Trending can prioritize observed growth over a larger lifetime total on a cached page", async () => {
   const now = Date.now();
   const rising = post("rising-software", "Software release notes");

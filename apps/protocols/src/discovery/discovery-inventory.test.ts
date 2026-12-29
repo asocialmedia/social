@@ -614,10 +614,14 @@ test("Trending fills with qualified engagement while Latest keeps quiet recent p
 
 test("unscoped discovery preserves the public engagement floor in all modes", async () => {
   const quiet = inventoryPost(1, "news", 0);
+  const early = {
+    ...inventoryPost(3, "news", 4),
+    countersObservedAt: Date.now(),
+  };
   const popular = inventoryPost(2, "news", 100);
   const inventory = new DiscoveryInventory(
     {
-      read: () => Promise.resolve([popular, quiet]),
+      read: () => Promise.resolve([popular, early, quiet]),
       put: async () => {},
       invalidate: async () => {},
     },
@@ -633,6 +637,14 @@ test("unscoped discovery preserves the public engagement floor in all modes", as
   expect(latest?.items).toEqual([popular]);
   expect(trending?.items).toEqual([popular]);
   expect(personalized?.items).toEqual([popular]);
+  const scoped = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["news"],
+    "all"
+  );
+  expect(scoped?.items).toContainEqual(early);
 });
 
 test("a full source page duplicating local Trending inventory does not stop replenishment", async () => {

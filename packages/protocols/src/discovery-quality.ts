@@ -42,7 +42,10 @@ export function discoveryContextGap(post: ExternalPost) {
   const letters = body
     .replaceAll(/#[\p{L}\p{N}\p{M}_]+/gu, " ")
     .replaceAll(/[^\p{L}\p{N}]/gu, "").length;
-  if (!letters && tags.length >= 5) {
+  if (
+    (!letters && tags.length >= 5) ||
+    (tags.length >= 10 && letters < tags.length)
+  ) {
     return "tag_list";
   }
   if (
@@ -133,8 +136,9 @@ export function matchesCaptionLanguage(
     .replaceAll(/\s+/gu, " ")
     .trim()
     .slice(0, 500);
-  const minimum = languages.length ? 90 : 48;
-  if (body.replaceAll(/[^\p{L}]/gu, "").length < minimum) {
+  const minimum = languages.length ? 64 : 48;
+  const letters = body.replaceAll(/[^\p{L}]/gu, "").length;
+  if (letters < minimum) {
     return true;
   }
   const ranking = rank(body, { minLength: minimum });
@@ -150,7 +154,12 @@ export function matchesCaptionLanguage(
   if (preferred.has(detected) || detected.length !== 2) {
     return true;
   }
-  const margin = languages.length ? 0.35 : 0.23;
+  // Allow greater uncertainty on shorter captions and when the publisher
+  // explicitly selected a matching language.
+  const margin = Math.max(
+    0.2,
+    Math.sqrt(minimum / letters) * (languages.length ? 0.25 : 0.23)
+  );
   for (const [code, score] of ranking) {
     if (first[1] - score > margin) {
       break;

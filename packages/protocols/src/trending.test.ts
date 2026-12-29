@@ -3,10 +3,12 @@ import { expect, test } from "bun:test";
 import {
   externalTrendEvidence,
   externalTrendingMomentum,
+  hasEstablishedEngagement,
   isExternalTrendingPost,
+  isRisingTrend,
 } from "./trending";
 
-test("Bluesky Trending requires ten real engagements and handles unknown metrics conservatively", () => {
+test("unobserved Bluesky totals need ten real engagements and handle unknown metrics conservatively", () => {
   const quiet = { likes: 0, quotes: 0, replies: 0, reposts: 0 };
   expect(isExternalTrendingPost({ upstreamCounts: quiet })).toBe(false);
   expect(
@@ -25,6 +27,56 @@ test("Bluesky Trending requires ten real engagements and handles unknown metrics
       upstreamCounts: { ...quiet, likes: Number.NaN, replies: Infinity },
     })
   ).toBe(false);
+});
+
+test("recent endorsements earn a short-lived place while the observed pace holds", () => {
+  const minute = 60_000;
+  const now = Date.now();
+  const post = {
+    source: "bluesky" as const,
+    createdAt: new Date(now - 20 * minute).toISOString(),
+    countersObservedAt: now,
+    upstreamCounts: { likes: 1, quotes: 1, replies: 0, reposts: 1 },
+  };
+  expect(isExternalTrendingPost(post)).toBe(true);
+  expect(hasEstablishedEngagement(post)).toBe(false);
+  expect(isRisingTrend(post, now + 16 * minute)).toBe(false);
+  expect(
+    isRisingTrend({ ...post, countersObservedAt: now + 2 * minute }, now)
+  ).toBe(false);
+  expect(isRisingTrend({ ...post, createdAt: "invalid" }, now)).toBe(false);
+  expect(
+    isRisingTrend(
+      { ...post, createdAt: new Date(now + minute).toISOString() },
+      now
+    )
+  ).toBe(false);
+  expect(isRisingTrend({ ...post, source: "mastodon" }, now)).toBe(false);
+  for (const likes of [0, 0.9, Number.NaN, Infinity]) {
+    expect(
+      isRisingTrend(
+        {
+          ...post,
+          upstreamCounts: { ...post.upstreamCounts, likes, replies: 100 },
+        },
+        now
+      )
+    ).toBe(false);
+  }
+  const older = {
+    ...post,
+    createdAt: new Date(now - 3 * 60 * minute).toISOString(),
+  };
+  expect(isRisingTrend(older, now)).toBe(false);
+  expect(
+    isRisingTrend(
+      {
+        ...older,
+        upstreamCounts: { ...post.upstreamCounts, likes: 3 },
+      },
+      now
+    )
+  ).toBe(true);
 });
 
 test("Trending momentum preserves independent engagement and dampens reply-only pile-ons", () => {

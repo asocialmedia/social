@@ -28,6 +28,7 @@ import {
   isDiscoveryColdStart,
   discoveryContextGap,
   isExternalTrendingPost,
+  hasEstablishedEngagement,
   isFreshDiscoveryTimestamp,
   feedHistoryStart,
 } from "@asm/protocols/discovery";
@@ -696,7 +697,9 @@ export function GET(request: Request) {
     ).filter(
       (post) =>
         (!requireEngagement ||
-          isExternalTrendingPost(post) ||
+          (viewer && mode.data === "trending"
+            ? isExternalTrendingPost(post)
+            : hasEstablishedEngagement(post)) ||
           (allowFocusedOriginal &&
             post.source === "mastodon" &&
             now - Date.parse(post.createdAt) <= 48 * 3_600_000 &&
@@ -1023,6 +1026,10 @@ export function GET(request: Request) {
       exploration,
       semanticCandidates,
       growth_signals: trendGrowth?.size ?? 0,
+      rising_delivered:
+        mode.data === "trending"
+          ? items.filter((post) => !hasEstablishedEngagement(post)).length
+          : 0,
       mastodon_delivered: items.filter((post) => post.source === "mastodon")
         .length,
       primary: page.items.length,
