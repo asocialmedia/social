@@ -274,7 +274,7 @@ export async function readBlueskyDiscovery(
   if (advisory) {
     url.searchParams.set("advisory", "1");
   }
-  if (expanded && !cursor && mode !== "latest" && !advisory) {
+  if (expanded && !cursor && mode !== "latest") {
     url.searchParams.set("pool", "expanded");
   }
   if (inventoryOnly) {

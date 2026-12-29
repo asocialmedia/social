@@ -270,7 +270,9 @@ afterEach(async () => {
       args[6],
       args[7]
     );
-    keys.add(args[10] ? `${key}:expanded` : key);
+    keys.add(
+      key + (args[9] ? ":advisory" : "") + (args[10] ? ":expanded" : "")
+    );
   }
   if (keys.size) {
     await redis.del(...keys);
@@ -1805,9 +1807,22 @@ test.each([false, true])(
   }
 );
 
-test.each(["personalized", "trending"] as const)(
-  "a ranked %s window reranks the second half, isolates its tail and continues upstream",
-  async (mode) => {
+test.each([
+  ["personalized", false, false],
+  ["trending", false, false],
+  ["personalized", true, true],
+  ["trending", true, false],
+] as const)(
+  "a ranked %s window rechecks its tail and continues upstream (advisory=%s, explicit=%s)",
+  async (mode, advisory, explicit) => {
+    if (advisory) {
+      preferences = {
+        ...preferences,
+        showExplicitContent: explicit,
+        blueskyLabels: { other: "show", abuse: "hide", misleading: "hide" },
+      };
+      await syncPreferences();
+    }
     const items = Array.from({ length: 40 }, (_, index) => {
       const row = post(
         `candidate${index}`,
@@ -1822,7 +1837,11 @@ test.each(["personalized", "trending"] as const)(
     upstream = { cursor: crypto.randomUUID(), partial: false, items };
     const query = `mode=${mode}&mixed=1&federated=1`;
     const head = await getMixedDiscovery(`${query}&refresh=1`);
-    expect(read.mock.calls.some((args) => args[10])).toBe(true);
+    expect(
+      read.mock.calls.some(
+        (args) => args[10] && args[9] === advisory && args[6] === explicit
+      )
+    ).toBe(true);
     expect(head.items).toHaveLength(20);
     expect(
       head.items.some((item) =>
@@ -1846,7 +1865,9 @@ test.each(["personalized", "trending"] as const)(
       [...head.items, ...tail.items].map((item) => item.id).toSorted()
     ).toEqual(items.map((item) => item.id).toSorted());
     expect(tail.cursor?.split(".")[0]).toBe(upstream.cursor);
-    const invalidated = "asm:protocols:{inventory:v2}:invalidated";
+    const invalidated = advisory
+      ? `asm:protocols:{inventory:${explicit ? "advisory-adult" : "advisory"}:v1}:invalidated`
+      : "asm:protocols:{inventory:v2}:invalidated";
     const withdrawn = tail.items[0]?.id;
     if (!withdrawn) {
       throw new Error("Missing deferred primary post");

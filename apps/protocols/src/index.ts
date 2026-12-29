@@ -1194,15 +1194,17 @@ export async function startProtocols() {
     explicitDiscover,
     advisoryClient,
     advisoryDiscover:
-      (explicit) => (mode, cursor, locale, topics, content, inventoryOnly) =>
+      (explicit) =>
+      (mode, cursor, locale, topics, content, inventoryOnly, expanded) =>
         inventoryOnly
-          ? discover(mode, cursor, locale, topics, content, true)
+          ? discover(mode, cursor, locale, topics, content, true, expanded)
           : advisoryReader(explicit).read(
               mode,
               cursor,
               locale ?? "",
               topics ?? [],
-              content ?? "all"
+              content ?? "all",
+              expanded
             ),
     health: () => ({
       ...health,

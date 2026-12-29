@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Rank up to 40 local candidates. Favor captions and distinct related creators. Preserve topic exclusions.",
+      "Match public and permitted scoped rows together. Rank up to 40 local candidates. Keep topic exclusions.",
     ],
     [
       "purple",
@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Public neighbors need labels or independent evidence. Expired posts require rechecks. Cold models keep lexical reads.",
+      "Scoped labels take priority. Recheck withdrawals and viewer policy on saved pages. Cold models keep lexical reads.",
     ],
   ]
 );

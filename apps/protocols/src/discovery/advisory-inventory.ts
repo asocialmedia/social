@@ -22,12 +22,11 @@ export function advisoryDiscovery(
           publicRows.read(ids),
           advisory.read(ids),
         ]);
+        // Both inputs are bounded separately. A full advisory cache must
+        // not evict the entire public stream before interest matching.
         // Prefer the advisory reader's current labels for overlapping identities.
         const unique = new Map(scoped.map((item) => [item.id, item]));
         for (const post of shared) {
-          if (unique.size >= 2000) {
-            break;
-          }
           if (!unique.has(post.id)) {
             unique.set(post.id, post);
           }
@@ -39,15 +38,23 @@ export function advisoryDiscovery(
     source,
     allowExplicit
   );
-  return async (...args: Parameters<Source>) => {
-    const [mode, cursor, locale, topics, content] = args;
-    const local = await inventory.read(mode, cursor, locale, topics, content);
+  return async (...args: [...Parameters<Source>, expanded?: boolean]) => {
+    const [mode, cursor, locale, topics, content, expanded] = args;
+    const local = await inventory.read(
+      mode,
+      cursor,
+      locale,
+      topics,
+      content,
+      true,
+      expanded
+    );
     if (local) {
       return local;
     }
     // A cursor from a previous release still belongs to the upstream reader.
     const startedAt = Date.now();
-    const page = await source(...args);
+    const page = await source(mode, cursor, locale, topics, content);
     await advisory.put(page.items, startedAt).catch(() => null);
     return page;
   };

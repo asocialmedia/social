@@ -450,9 +450,7 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
                   if (
                     query.pool === "expanded" &&
                     !query.cursor &&
-                    (query.mode === "personalized" ||
-                      query.mode === "trending") &&
-                    !advisory(request)
+                    (query.mode === "personalized" || query.mode === "trending")
                   ) {
                     local[0] = query.inventory === "1";
                     local[1] = true;

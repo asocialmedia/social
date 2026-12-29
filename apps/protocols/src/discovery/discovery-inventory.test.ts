@@ -6,6 +6,38 @@ import { inventoryPost } from "./discovery-fixtures";
 import { DiscoveryInventory } from "./discovery-inventory";
 import { MemoryDiscoveryStore } from "./discovery-store";
 
+test("a session ends before an oversized union can evict and replay the first page", async () => {
+  const posts = Array.from({ length: 45 }, (_, i) => inventoryPost(i));
+  const cursors = new MemoryDiscoveryStore();
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve(posts),
+      put: () => Promise.resolve(),
+      invalidate: () => Promise.resolve(),
+    },
+    cursors
+  );
+  const read = (cursor?: string) =>
+    inventory.read("latest", cursor, "en", ["typescript"], "all", false);
+  const first = await read();
+  const saved = await cursors.get(`inventory:${first?.cursor}`);
+  if (!saved || !first?.cursor) {
+    throw new Error("Missing cursor state");
+  }
+  const checkpoint = JSON.parse(saved);
+  checkpoint.seen.push(
+    ...Array.from({ length: 1960 }, (_, index) => `seen-${index}`)
+  );
+  await cursors.set(
+    `inventory:${first.cursor}`,
+    JSON.stringify(checkpoint),
+    60_000
+  );
+  const last = await read(first.cursor);
+  expect(last?.items).toHaveLength(20);
+  expect(last?.cursor).toBeNull();
+});
+
 test("a delayed reader reconciles progress after acquiring ownership instead of replaying a completed chain", async () => {
   const posts = Array.from({ length: 20 }, (_, index) => inventoryPost(index));
   const warming = Promise.withResolvers<{

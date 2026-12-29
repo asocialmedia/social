@@ -30,9 +30,10 @@ import type { DiscoveryStore } from "./discovery-store";
 export { RedisInventoryStore } from "./discovery-inventory-store";
 export type { InventoryStore } from "./discovery-inventory-store";
 
+const historySize = 2000;
 const continuationSchema = z.object({
   scope: z.string(),
-  seen: z.array(z.string().max(2300)).max(2000),
+  seen: z.array(z.string().max(2300)).max(historySize),
   sourceChain: z.string().optional(),
   sourceCursor: z.string().optional(),
   sourceStarted: z.boolean().default(false),
@@ -530,17 +531,20 @@ export class DiscoveryInventory {
       );
     }
     let next: string | null = null;
+    // Scoped and public stores together can exceed one cursor's history.
+    // End a full session before dropping IDs would replay the first page.
     if (
-      ranked.length ||
-      selected.length >= 20 ||
-      (this.readSource && (!sourceStarted || sourceCursor))
+      seen.length + selected.length < historySize &&
+      (ranked.length ||
+        selected.length >= 20 ||
+        (this.readSource && (!sourceStarted || sourceCursor)))
     ) {
       next = crypto.randomUUID();
       const saved = await this.continuations.set(
         `inventory:${next}`,
         JSON.stringify({
           scope,
-          seen: [...seen, ...selected.map((post) => post.id)].slice(-2000),
+          seen: [...seen, ...selected.map((post) => post.id)],
           sourceChain,
           sourceCursor,
           sourceStarted,

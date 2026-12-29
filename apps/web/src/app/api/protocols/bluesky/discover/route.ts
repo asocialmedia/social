@@ -273,7 +273,6 @@ export function GET(request: Request) {
       federated &&
       !skipPrimary &&
       !cursor &&
-      !advisory &&
       !exploring &&
       mode.data !== "latest" &&
       level.data === 0
@@ -328,7 +327,7 @@ export function GET(request: Request) {
         ? null
         : await timing.measure("cache", () =>
             cachedHead(cacheKey, request.signal, () =>
-              cachedDiscoveryHead(cacheKey, includeExplicit)
+              cachedDiscoveryHead(cacheKey, includeExplicit, advisory)
             )
           ));
     const deferredPage = () => ({
@@ -610,7 +609,8 @@ export function GET(request: Request) {
       }
       const saved = await cachedDiscoveryHead(
         window.primaryKey(continuation, clips),
-        includeExplicit
+        includeExplicit,
+        advisory
       );
       if (!saved) {
         throw new ProtocolGatewayError(410, "expired_cursor");

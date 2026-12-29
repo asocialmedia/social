@@ -511,6 +511,24 @@ test("a discovery storage timeout returns a retryable upstream failure", async (
   expect(await response.json()).toEqual({ error: "unavailable" });
 });
 
+test("a wider advisory head stays on the requested policy reader", async () => {
+  const observed: unknown[] = [];
+  const { request } = fixture({
+    discover: () => Promise.reject(new Error("unexpected public read")),
+    advisoryDiscover:
+      (explicit) =>
+      (...args) => {
+        observed.push([explicit, ...args.slice(-2)]);
+        return Promise.resolve({ cursor: null, items: [], partial: false });
+      },
+  });
+  const result = await request(
+    "/v1/bluesky/discover?mode=personalized&pool=expanded&advisory=1&explicit=1"
+  );
+  expect(result.status).toBe(200);
+  expect(observed).toEqual([[true, false, true]]);
+});
+
 test("the internal discovery boundary preserves repeated interest terms and rejects oversized arrays", async () => {
   const seen: unknown[] = [];
   const { request } = fixture({
