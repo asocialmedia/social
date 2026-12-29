@@ -31,18 +31,18 @@ export function CommunitySourceMenu({
       title="Community source"
       label={`Community source, ${current?.label ?? "All"}`}
       onReset={source === "all" ? undefined : () => onChange("all")}
-      renderTrigger={(pressed) => {
-        const tone = pressed ? button.pressed : button.resting;
+      renderTrigger={(pressed, expanded) => {
+        const tone = pressed || expanded ? button.pressed : button.resting;
         return (
           <Gradient3D
             colors={tone.colors}
             shadows={tone.shadows}
             radius={12}
             style={{
-              minHeight: 40,
-              paddingHorizontal: 12,
+              minHeight: 46,
+              paddingHorizontal: 10,
               paddingVertical: 6,
-              gap: 8,
+              gap: 6,
               flexDirection: "row",
               alignItems: "center",
             }}
@@ -67,12 +67,17 @@ export function CommunitySourceMenu({
               )}
             </View>
             <Text
-              className="font-sofiaProSoftMed flex-1 text-sm"
+              numberOfLines={1}
+              className="font-sofiaProSoftMed shrink text-sm"
               style={{ color: tone.text }}
             >
-              {source === "all" ? "All sources" : current?.label}
+              {current?.label}
             </Text>
-            <ChevronDown size={14} color={tone.text} />
+            <ChevronDown
+              size={14}
+              color={tone.text}
+              style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }}
+            />
           </Gradient3D>
         );
       }}

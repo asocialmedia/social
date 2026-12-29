@@ -28,7 +28,7 @@ import { CommunitySourceBadge } from "./community-source";
 import { LemmyImage, LemmyText } from "./lemmy-content";
 import { LemmySidebarButton, LemmyStats } from "./lemmy-sidebar";
 
-function LemmyAvatar({
+export function LemmyAvatar({
   community,
   size,
   hide = false,

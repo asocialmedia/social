@@ -2,11 +2,18 @@ import { joinedAgoLabel, personKey } from "@asm/protocols/discovery";
 import type { ExplorePerson } from "@asm/protocols/discovery";
 import { useRecyclingState } from "@shopify/flash-list";
 import { Image } from "expo-image";
-import { Clock, Flame, MessageCircle, Users } from "lucide-react-native";
-import { memo, useLayoutEffect, useRef } from "react";
+import {
+  ArrowUpRight,
+  Clock,
+  Flame,
+  MessageCircle,
+  Users,
+} from "lucide-react-native";
+import { useState, memo, useLayoutEffect, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { DialogPanel } from "@/components/surface/dialog-panel";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
   btnGray,
@@ -18,6 +25,7 @@ import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 import { getAuraFlameStyle } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { formatNumber } from "@/lib/format/format-number";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
@@ -52,9 +60,15 @@ function PersonStats({
   return (
     <View style={styles.stats}>
       <View style={styles.stat}>
-        <Users color={theme.dividerText} size={12} />
+        <Users color={theme.dividerText} size={14} />
         <Text style={[styles.statValue, { color: theme.inputText }]}>
           {formatNumber(followers)}
+        </Text>
+        <Text
+          className="font-sofiaProSoft text-xs"
+          style={{ color: theme.dividerText }}
+        >
+          followers
         </Text>
       </View>
       {person.source === "asm" && person.aura !== undefined ? (
@@ -62,18 +76,30 @@ function PersonStats({
           <Flame
             color={flame.color}
             fill={flame.filled ? flame.color : "transparent"}
-            size={12}
+            size={14}
           />
           <Text style={[styles.statValue, { color: theme.inputText }]}>
             {formatNumber(person.aura)}
+          </Text>
+          <Text
+            className="font-sofiaProSoft text-xs"
+            style={{ color: theme.dividerText }}
+          >
+            aura
           </Text>
         </View>
       ) : null}
       {person.source !== "asm" && person.posts !== undefined ? (
         <View style={styles.stat}>
-          <MessageCircle color={theme.dividerText} size={12} />
+          <MessageCircle color={theme.dividerText} size={14} />
           <Text style={[styles.statValue, { color: theme.inputText }]}>
             {formatNumber(person.posts)}
+          </Text>
+          <Text
+            className="font-sofiaProSoft text-xs"
+            style={{ color: theme.dividerText }}
+          >
+            posts
           </Text>
         </View>
       ) : null}
@@ -154,6 +180,99 @@ function PeopleFollowButton({
   );
 }
 
+export function ExplorePersonPreview({
+  person,
+  hideFollow,
+  pending,
+  onClose,
+  onOpen,
+  onToggleFollow,
+}: {
+  person: ExplorePerson;
+  hideFollow: boolean;
+  pending: boolean;
+  onClose: () => void;
+  onOpen: (person: ExplorePerson) => void;
+  onToggleFollow: (person: ExplorePerson, next: boolean) => Promise<void>;
+}) {
+  const { theme } = useAppTheme();
+  const [failed, setFailed] = useState(false);
+  const banner = resolveMediaUrl(person.bannerUrl);
+  const joined = joinedAgoLabel(person.joinedAt);
+  return (
+    <DialogPanel
+      title={person.displayName}
+      description={`@${person.handle}`}
+      onClose={onClose}
+      cover={
+        banner && !failed ? (
+          <Image
+            source={{ uri: banner }}
+            contentFit="cover"
+            cachePolicy={person.source === "mastodon" ? "none" : "memory-disk"}
+            onError={() => setFailed(true)}
+            style={{
+              width: "100%",
+              height: 112,
+              borderRadius: 12,
+              marginBottom: 12,
+            }}
+          />
+        ) : null
+      }
+      leading={
+        <UserAvatar
+          size={64}
+          radius={16}
+          seed={person.id}
+          url={person.avatarUrl}
+        />
+      }
+      titleIcon={<NetworkMark source={person.source} />}
+    >
+      {person.bio ? (
+        <Text
+          className="font-sofiaProSoft text-sm leading-5"
+          style={{ color: theme.inputText }}
+        >
+          {person.bio}
+        </Text>
+      ) : null}
+      {joined ? (
+        <Text
+          className="font-sofiaProSoft mt-2 text-xs"
+          style={{ color: theme.dividerText }}
+        >
+          Joined {joined}
+        </Text>
+      ) : null}
+      <PersonStats person={person} followers={person.followers} />
+      <View className="gap-2 pt-2">
+        {hideFollow ? null : (
+          <PeopleFollowButton
+            following={person.following}
+            pending={pending}
+            name={person.displayName}
+            onPress={() => {
+              void onToggleFollow(person, !person.following).catch(() => null);
+            }}
+          />
+        )}
+        <SettingsButton
+          block
+          label="View profile"
+          tone="gray"
+          trailingIcon={ArrowUpRight}
+          onPress={() => {
+            onClose();
+            onOpen(person);
+          }}
+        />
+      </View>
+    </DialogPanel>
+  );
+}
+
 export const ExploreDirectoryPersonCard = memo(
   ({
     followers,
@@ -231,7 +350,7 @@ export const ExploreDirectoryPersonCard = memo(
     if (person.isNew && joinedLabel) {
       return (
         <Pressable
-          accessibilityLabel={`View ${person.displayName}'s profile`}
+          accessibilityLabel={`Preview ${person.displayName}'s profile`}
           accessibilityRole="button"
           onPress={() => onPress(person)}
           style={({ pressed }) => [
@@ -249,7 +368,7 @@ export const ExploreDirectoryPersonCard = memo(
             <UserAvatar
               radius={13}
               seed={person.id}
-              size={40}
+              size={44}
               url={person.avatarUrl}
             />
             <View style={styles.newCopy}>
@@ -280,7 +399,7 @@ export const ExploreDirectoryPersonCard = memo(
     if (showBanner && bannerUrl) {
       return (
         <Pressable
-          accessibilityLabel={`View ${person.displayName}'s profile`}
+          accessibilityLabel={`Preview ${person.displayName}'s profile`}
           accessibilityRole="button"
           onPress={() => onPress(person)}
           style={({ pressed }) => [
@@ -306,7 +425,7 @@ export const ExploreDirectoryPersonCard = memo(
               <UserAvatar
                 radius={14}
                 seed={person.id}
-                size={48}
+                size={56}
                 url={person.avatarUrl}
               />
             </View>
@@ -343,7 +462,7 @@ export const ExploreDirectoryPersonCard = memo(
 
     return (
       <Pressable
-        accessibilityLabel={`View ${person.displayName}'s profile`}
+        accessibilityLabel={`Preview ${person.displayName}'s profile`}
         accessibilityRole="button"
         onPress={() => onPress(person)}
         style={({ pressed }) => [
@@ -360,7 +479,7 @@ export const ExploreDirectoryPersonCard = memo(
         <UserAvatar
           radius={14}
           seed={person.id}
-          size={44}
+          size={48}
           url={person.avatarUrl}
         />
         <View style={styles.meta}>
@@ -400,28 +519,28 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     borderRadius: 18,
     borderWidth: 3,
-    marginTop: -26,
+    marginTop: -28,
     overflow: "hidden",
   },
   banner: {
-    height: 76,
+    height: 96,
     width: "100%",
   },
   bannerBody: {
-    paddingBottom: 12,
-    paddingHorizontal: 12,
+    paddingBottom: 14,
+    paddingHorizontal: 14,
   },
   bio: {
     fontFamily: "SofiaProReg",
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 14,
+    lineHeight: 19,
     marginTop: 6,
   },
   card: {
     borderCurve: "continuous",
     borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 12,
+    marginBottom: 16,
     overflow: "hidden",
     width: "100%",
   },
@@ -433,7 +552,7 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
     justifyContent: "center",
     minHeight: 32,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     width: "100%",
   },
   followText: {
@@ -442,12 +561,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   followTouch: {
-    marginTop: 12,
+    marginTop: 14,
     width: "100%",
   },
   handle: {
     fontFamily: "SofiaProReg",
-    fontSize: 11.5,
+    fontSize: 12,
     marginTop: 1,
   },
   joinedRow: {
@@ -466,7 +585,7 @@ const styles = StyleSheet.create({
   name: {
     flexShrink: 1,
     fontFamily: "SofiaProBold",
-    fontSize: 14,
+    fontSize: 15,
     minWidth: 0,
   },
   nameRow: {
@@ -485,7 +604,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   padded: {
-    padding: 12,
+    padding: 14,
   },
   stat: {
     alignItems: "center",
@@ -494,7 +613,7 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontFamily: "SofiaProMed",
-    fontSize: 11.5,
+    fontSize: 12,
   },
   stats: {
     alignItems: "center",

@@ -1,6 +1,5 @@
 import { filterLemmyDirectory } from "@asm/protocols/contracts";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { LayoutGrid, Plus, Search, X } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
@@ -11,20 +10,18 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  useAnimatedValue,
   useWindowDimensions,
   View,
 } from "react-native";
-import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import bannerAsm from "@/assets/images/banner-asm.png";
 import noSearchImage from "@/assets/images/nosearch.png";
 import zephImage from "@/assets/images/zeph.png";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { premiumInput } from "@/components/surface/recipes";
 import {
   SidebarHorizontalScroll,
   SidebarReveal,
@@ -45,21 +42,14 @@ import {
 } from "@/features/home/components/mobile-header";
 import { fetchCommunityChatInbox } from "@/features/messages/lib/client";
 import { useProtocolPages } from "@/features/network/state/use-protocol-pages";
+import { segmentKey } from "@/features/search/components/spotlight-recipes";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useReconnect } from "@/lib/offline/use-reconnect";
-import {
-  LOGIN_BUTTON_SHADOWS,
-  LOGIN_BUTTON_SHADOWS_LIGHT,
-  NAV_ACTIVE_SHADOWS,
-  NAV_ACTIVE_SHADOWS_DARK,
-  SEARCH_PANEL_SHADOWS,
-  SEARCH_PANEL_SHADOWS_DARK,
-  useAppTheme,
-} from "@/theme";
+import { useAppTheme } from "@/theme";
 
 import {
   COMMUNITY_DISCOVERY_CATEGORIES,
@@ -103,6 +93,12 @@ function number(value: number): string {
   return value.toLocaleString();
 }
 
+const SOURCE_DESCRIPTIONS = {
+  all: "Discover groups on ASM and Lemmy",
+  asm: "Discover communities on ASM",
+  lemmy: "Public communities across the fediverse",
+};
+
 export function CommunitiesScreen() {
   const router = useRouter();
   const { width, fontScale } = useWindowDimensions();
@@ -125,13 +121,7 @@ export function CommunitiesScreen() {
     return () => clearTimeout(timer);
   }, [search]);
   const focused = useIsFocused();
-  const scrollY = useAnimatedValue(0);
-  const [heroHeight, setHeroHeight] = useState(0);
-  const [searchHeight, setSearchHeight] = useState(0);
-  const [firstRailSize, setFirstRailSize] = useState({ height: 0, key: "" });
-  const [searchStuck, setSearchStuck] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
-  const [categoryHeight, setCategoryHeight] = useState(46);
   useEffect(() => subscribeHeaderVisibility(setHeaderHidden), []);
   useEffect(() => {
     if (focused) {
@@ -320,17 +310,9 @@ export function CommunitiesScreen() {
     }),
     unreadSlugs
   );
-  const firstRail = rows.find(
-    (row) => row.kind === "rail" || row.kind === "lemmy-rail"
-  );
-  const washHeight =
-    categoryHeight +
-    heroHeight +
-    searchHeight +
-    (firstRail && firstRailSize.key === firstRail.key
-      ? firstRailSize.height
-      : 0) +
-    28;
+  const categoryKey = segmentKey(isDark, "neutral");
+  const [searchFocused, setSearchFocused] = useState(false);
+  const input = premiumInput(isDark, searchFocused);
   const counts = page?.counts ?? {};
   const loading =
     (showNative && !page && (isPending || native.loading)) ||
@@ -339,7 +321,6 @@ export function CommunitiesScreen() {
 
   const categoryBar = (
     <View
-      onLayout={(event) => setCategoryHeight(event.nativeEvent.layout.height)}
       style={[
         styles.categoryBar,
         {
@@ -369,22 +350,23 @@ export function CommunitiesScreen() {
                 accessibilityState={{ selected: active }}
                 key={item.key}
                 onPress={() => setCategory(item.key)}
-                style={[
-                  styles.category,
-                  styles.categoryInactive,
-                  active && {
-                    backgroundColor: "#f973261a",
-                    borderColor: "#f9732640",
-                    boxShadow: isDark
-                      ? NAV_ACTIVE_SHADOWS_DARK
-                      : NAV_ACTIVE_SHADOWS,
-                  },
-                ]}
+                style={styles.category}
               >
+                {active ? (
+                  <Gradient3D
+                    radius={12}
+                    colors={categoryKey.colors}
+                    shadows={categoryKey.shadows}
+                    style={StyleSheet.absoluteFill}
+                  />
+                ) : null}
                 <Text
                   style={[
                     styles.categoryText,
-                    { color: active ? "#f97316" : theme.dividerText },
+                    {
+                      color: active ? categoryKey.text : theme.dividerText,
+                      fontFamily: active ? "SofiaProBold" : "SofiaProMed",
+                    },
                   ]}
                 >
                   {item.label}
@@ -394,7 +376,7 @@ export function CommunitiesScreen() {
                     styles.categoryCount,
                     {
                       color: active ? "#f97316" : theme.dividerText,
-                      opacity: 0.7,
+                      opacity: active ? 1 : 0.8,
                     },
                   ]}
                 >
@@ -439,98 +421,61 @@ export function CommunitiesScreen() {
     scope: directory.scope,
     directory: showLemmy ? (federated?.communities ?? []) : [],
     showNative,
+    auras: page?.auras,
     sidebar: showNative ? page?.sidebar : undefined,
     onCategory: setCategory,
   });
   const hero = (
-    <View
-      style={[styles.heroContent, wide && styles.wideHero]}
-      onLayout={(event) => setHeroHeight(event.nativeEvent.layout.height)}
-    >
-      <View className="shrink">
-        <View className="flex-row items-center justify-between gap-2">
+    <View style={[styles.heroContent, wide && styles.wideHero]}>
+      <View
+        className="flex-row items-center gap-2.5"
+        style={wide ? { flex: 1 } : undefined}
+      >
+        {showNative ? (
+          <Image
+            contentFit="contain"
+            source={zephImage}
+            style={styles.heroMark}
+          />
+        ) : null}
+        <View className="min-w-0 flex-1">
           <Text
-            style={[
-              styles.heroTitle,
-              { color: theme.inputText, flexShrink: 1 },
-            ]}
+            accessibilityRole="header"
+            style={[styles.heroTitle, { color: theme.inputText }]}
           >
-            {showNative ? "Discover your" : "Explore Lemmy"}
+            {showNative ? "Communities" : "Explore Lemmy"}
           </Text>
-          {!wide && stats.button}
+          <Text
+            className="font-sofiaProSoft text-sm"
+            style={{ color: theme.dividerText }}
+          >
+            {SOURCE_DESCRIPTIONS[source]}
+          </Text>
         </View>
-        {showNative && (
-          <View style={styles.heroTitleRow}>
-            <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-              next
-            </Text>
-            <Image
-              contentFit="contain"
-              source={zephImage}
-              style={styles.heroMark}
-            />
-            <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-              community
-            </Text>
-          </View>
-        )}
-        <Text style={[styles.heroBody, { color: theme.dividerText }]}>
-          {showNative
-            ? "Find a new space to play, chill, and hang out."
-            : "Discover public communities from across the fediverse."}
-        </Text>
+        {stats.button}
       </View>
-      <View className="gap-2.5" style={wide ? { width: 288 } : undefined}>
-        {showNative &&
-          (quota && !quota.canCreate ? (
+      {showNative ? (
+        <View style={wide ? { width: 316 } : undefined}>
+          {quota && !quota.canCreate ? (
             <CommunityCreationGate quota={quota} />
           ) : (
-            <Pressable
-              accessibilityRole="button"
+            <SettingsButton
+              block
+              leadingIcon={Plus}
+              label="Create community"
               onPress={handleCreate}
-              style={({ pressed }) => [
-                styles.createButton,
-                { opacity: pressed ? 0.88 : 1 },
-              ]}
-            >
-              <Gradient3D
-                colors={["#ff9500", "#e65500"]}
-                radius={8}
-                shadows={
-                  isDark ? LOGIN_BUTTON_SHADOWS : LOGIN_BUTTON_SHADOWS_LIGHT
-                }
-                style={styles.createButtonSurface}
-              >
-                <Plus color="#ffffff" size={16} strokeWidth={4} />
-                <Text style={styles.createButtonText}>Create community</Text>
-              </Gradient3D>
-            </Pressable>
-          ))}
-        <View className="flex-row">
-          <CommunitySourceMenu source={source} onChange={setSource} />
+            />
+          )}
         </View>
-      </View>
-      {wide && stats.button}
+      ) : null}
     </View>
   );
   const searchBand = (
-    <View
-      onLayout={(event) => setSearchHeight(event.nativeEvent.layout.height)}
-      style={[
-        styles.searchBand,
-        searchStuck && { backgroundColor: theme.backgroundAlt },
-      ]}
-    >
+    <View style={[styles.searchBand, { backgroundColor: theme.backgroundAlt }]}>
       <View
         style={[
           styles.search,
-          {
-            backgroundColor: theme.containerBg,
-            borderColor: theme.inputBorder,
-            boxShadow: isDark
-              ? SEARCH_PANEL_SHADOWS_DARK
-              : SEARCH_PANEL_SHADOWS,
-          },
+          { backgroundColor: input.background, boxShadow: input.shadows },
         ]}
       >
         <Search color={theme.dividerText} size={16} />
@@ -540,8 +485,10 @@ export function CommunitiesScreen() {
           autoCorrect={false}
           onChangeText={setSearch}
           placeholder="Search communities"
-          placeholderTextColor={theme.dividerText}
-          style={styles.searchInput}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
+          placeholderTextColor={input.placeholder}
+          style={[styles.searchInput, { color: input.text }]}
           value={search}
         />
         {search ? (
@@ -554,6 +501,12 @@ export function CommunitiesScreen() {
             <X color={theme.dividerText} size={16} />
           </Pressable>
         ) : null}
+      </View>
+      <View
+        className="flex-row"
+        style={{ width: Math.min(width * 0.36, 102 * Math.max(1, fontScale)) }}
+      >
+        <CommunitySourceMenu source={source} onChange={setSource} />
       </View>
     </View>
   );
@@ -630,18 +583,7 @@ export function CommunitiesScreen() {
     }
     if (item.kind === "rail" || item.kind === "lemmy-rail") {
       return (
-        <View
-          onLayout={
-            item.key === firstRail?.key
-              ? (event) =>
-                  setFirstRailSize({
-                    height: event.nativeEvent.layout.height,
-                    key: item.key,
-                  })
-              : undefined
-          }
-          style={styles.rail}
-        >
+        <View style={styles.rail}>
           {item.kind === "lemmy-rail" ? (
             <CommunityRail
               communities={item.communities}
@@ -704,41 +646,6 @@ export function CommunitiesScreen() {
                 { transform: [{ translateY: pull.pullShift }] },
               ]}
             >
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.wash,
-                  {
-                    height: washHeight,
-                    top: -categoryHeight,
-                    transform: [{ translateY: Animated.multiply(scrollY, -1) }],
-                  },
-                ]}
-              >
-                <Image
-                  source={bannerAsm}
-                  contentFit="cover"
-                  style={[
-                    StyleSheet.absoluteFill,
-                    { opacity: isDark ? 0.15 : 0.2 },
-                  ]}
-                />
-                <LinearGradient
-                  colors={[
-                    theme.backgroundAlt,
-                    "transparent",
-                    "transparent",
-                    theme.backgroundAlt,
-                  ]}
-                  locations={[
-                    0,
-                    Math.min(0.45, 96 / Math.max(1, washHeight)),
-                    Math.max(0.55, 1 - 28 / Math.max(1, washHeight)),
-                    1,
-                  ]}
-                  style={StyleSheet.absoluteFill}
-                />
-              </Animated.View>
               <GestureDetector gesture={pull.nativeScrollGesture}>
                 <Animated.FlatList
                   showsHorizontalScrollIndicator={false}
@@ -769,22 +676,15 @@ export function CommunitiesScreen() {
                   removeClippedSubviews={false}
                   onEndReached={handleEndReached}
                   onEndReachedThreshold={0.6}
-                  onScroll={Animated.event(
-                    [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-                    {
-                      listener: (
-                        event: NativeSyntheticEvent<NativeScrollEvent>
-                      ) => {
-                        pull.onScroll(event);
-                        const offset = event.nativeEvent.contentOffset.y;
-                        setSearchStuck(offset >= heroHeight - 1);
-                        if (focused) {
-                          reportFeedScroll(offset, COMMUNITY_HIDE_AFTER);
-                        }
-                      },
-                      useNativeDriver: true,
+                  onScroll={(event) => {
+                    pull.onScroll(event);
+                    if (focused) {
+                      reportFeedScroll(
+                        event.nativeEvent.contentOffset.y,
+                        COMMUNITY_HIDE_AFTER
+                      );
                     }
-                  )}
+                  }}
                   scrollEventThrottle={16}
                   onScrollEndDrag={() => pull.onScrollEndDrag()}
                   renderItem={renderRow}
@@ -935,8 +835,7 @@ const styles = StyleSheet.create({
   category: {
     alignItems: "center",
     borderCurve: "continuous",
-    borderRadius: 8,
-    borderWidth: 1,
+    minHeight: 38,
     flexDirection: "row",
     gap: 6,
     paddingHorizontal: 14,
@@ -944,9 +843,7 @@ const styles = StyleSheet.create({
   },
   categoryBar: {
     paddingVertical: 6,
-  },
-  categoryInactive: {
-    borderColor: "transparent",
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   categoryCount: {
     fontFamily: "SofiaProReg",
@@ -960,27 +857,6 @@ const styles = StyleSheet.create({
     fontFamily: "SofiaProBold",
     fontSize: 14,
     fontVariant: ["tabular-nums"],
-  },
-  createButton: {
-    alignItems: "stretch",
-    flexShrink: 1,
-  },
-  createButtonSurface: {
-    alignItems: "center",
-    borderRadius: 8,
-    flexDirection: "row",
-    gap: 8,
-    justifyContent: "center",
-    minHeight: 40,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-  },
-  createButtonText: {
-    flexShrink: 1,
-    textAlign: "center",
-    color: "#ffffff",
-    fontFamily: "SofiaProMed",
-    fontSize: 14,
   },
   empty: {
     alignItems: "center",
@@ -999,33 +875,21 @@ const styles = StyleSheet.create({
   },
   emptyImage: { height: 96, width: 96 },
   emptyTitle: { fontFamily: "SofiaProMed", fontSize: 14 },
-  heroBody: {
-    fontFamily: "SofiaProReg",
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 12,
-  },
   heroContent: {
     gap: 16,
-    paddingBottom: 16,
     paddingHorizontal: COMMUNITY_PAGE_GUTTER,
-    paddingTop: 32,
+    paddingTop: 20,
+    paddingBottom: 6,
   },
-  wideHero: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  heroMark: { height: 36, width: 40 },
+  wideHero: { alignItems: "center", flexDirection: "row" },
+  heroMark: { height: 44, width: 44 },
   heroTitle: {
     fontFamily: "SofiaProBold",
-    fontSize: 30,
-    letterSpacing: -0.75,
+    fontSize: 26,
+    letterSpacing: -0.6,
     lineHeight: 32,
   },
-  heroTitleRow: { alignItems: "center", flexDirection: "row", gap: 4.8 },
   chromeFollow: { flex: 1 },
-  wash: { left: 0, position: "absolute", right: 0, top: 0 },
   refreshLabel: { fontFamily: "SofiaProReg", fontSize: 12, marginLeft: "auto" },
   // The pull shifts this view, so the list needs to be allowed to fill it and
   // the wrapper needs a positioning context for the absolutely-placed loader.
@@ -1039,18 +903,17 @@ const styles = StyleSheet.create({
   },
   loadingCard: { borderRadius: 16, height: 280 },
   loadingState: { gap: 16, padding: 32 },
-  rail: { paddingTop: 28 },
+  rail: { paddingTop: 18 },
   root: { flex: 1 },
   search: {
     flex: 1,
     alignItems: "center",
     borderCurve: "continuous",
-    borderRadius: 14,
-    borderWidth: 1,
+    borderRadius: 12,
     flexDirection: "row",
     gap: 12,
-    minHeight: 48,
-    paddingHorizontal: 16,
+    minHeight: 46,
+    paddingHorizontal: 12,
   },
   searchBand: {
     alignItems: "center",

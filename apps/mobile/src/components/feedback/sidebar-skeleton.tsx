@@ -6,6 +6,7 @@ import { useAppTheme } from "@/theme";
 import { useSkeletonPulse } from "./use-skeleton-pulse";
 
 const sections = {
+  channels: { label: "Loading channels", rows: 3, mark: "size-6 rounded-lg" },
   profile: { label: "Loading profile", rows: 1, mark: "size-10 rounded-xl" },
   topics: {
     label: "Loading trending topics",

@@ -240,6 +240,26 @@ test("the reveal notice suppresses private descendants and guest images require 
 
 const { CommunitySourceMenu, CommunitySourceBadge } =
   await import("./community-source");
+const { CommunityDetailHeader } = await import("./community-detail-header");
+
+test("community actions follow the name and membership details below the avatar", () => {
+  const html = renderToStaticMarkup(
+    <CommunityDetailHeader
+      accentColor="ember"
+      avatar="Avatar"
+      banner="Banner"
+      name="General"
+      handle="a/general"
+      actions="Create post"
+    >
+      4 members
+    </CommunityDetailHeader>
+  );
+  expect(html.replaceAll(/<[^>]*>/gu, "").trim()).toBe(
+    "BannerAvatarGenerala/general4 membersCreate post"
+  );
+});
+
 const { LemmyCommunityCard, LemmyCommunityHeader } =
   await import("./lemmy-community-card");
 const { LemmyPostCard, LemmyReply } = await import("./lemmy-post");

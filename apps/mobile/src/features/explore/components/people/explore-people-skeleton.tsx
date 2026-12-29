@@ -1,8 +1,10 @@
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { useSkeletonPulse } from "@/components/feedback/use-skeleton-pulse";
 import { useAppTheme } from "@/theme";
+
+import { exploreColumns } from "../../lib/explore-navigation";
 
 function SkeletonCard({ variant }: { variant: "header" | "new" | "standard" }) {
   const { theme } = useAppTheme();
@@ -84,41 +86,46 @@ export function ExplorePeopleDirectorySkeleton({
 }: {
   compact?: boolean;
 }) {
+  const { width } = useWindowDimensions();
+  const columns = exploreColumns(width, "people");
+  const variants = ["header", "new", "standard"] as const;
   return (
     <View
       accessibilityLabel="Loading people"
       accessibilityRole="progressbar"
       style={styles.grid}
     >
-      <View style={styles.col}>
-        <SkeletonCard variant="header" />
-        {compact ? null : <SkeletonCard variant="standard" />}
-        {compact ? null : <SkeletonCard variant="new" />}
-      </View>
-      <View style={styles.col}>
-        <SkeletonCard variant="new" />
-        {compact ? null : <SkeletonCard variant="header" />}
-        {compact ? null : <SkeletonCard variant="standard" />}
-      </View>
+      {Array.from({ length: columns }, (_, column) => (
+        <View style={styles.col} key={column}>
+          {Array.from({ length: compact ? 1 : 3 }, (_row, index) => (
+            <SkeletonCard
+              key={index}
+              variant={
+                variants[(index + column) % variants.length] ?? "standard"
+              }
+            />
+          ))}
+        </View>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  banner: { height: 76, width: "100%" },
+  banner: { height: 96, width: "100%" },
   bannerBody: { gap: 6, padding: 12, paddingTop: 0 },
   card: {
     borderCurve: "continuous",
     borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 12,
+    marginBottom: 16,
     overflow: "hidden",
   },
   col: { flex: 1 },
   follow: { borderRadius: 9999, height: 32, marginTop: 8, width: "100%" },
   gapTop: { marginTop: 6 },
-  grid: { flexDirection: "row", gap: 12 },
-  headerAvatar: { borderRadius: 14, height: 48, marginTop: -24, width: 48 },
+  grid: { flexDirection: "row", gap: 16 },
+  headerAvatar: { borderRadius: 14, height: 56, marginTop: -28, width: 56 },
   lineFull: { borderRadius: 6, height: 12, width: "92%" },
   lineShort: { borderRadius: 6, height: 13, width: "70%" },
   lineTiny: { borderRadius: 6, height: 10, width: "48%" },

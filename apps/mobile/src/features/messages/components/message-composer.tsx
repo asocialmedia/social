@@ -87,6 +87,7 @@ import { readDraft, saveDraft } from "../state/draft-storage";
 import { useMessageTextDraft } from "../state/message-text-draft";
 import { useSharedPostDraft } from "../state/shared-post-draft";
 import { ChatTabs } from "./chat-settings";
+import { ComposerToolButton } from "./composer-tool-button";
 import { MessageExpressionKeyboard } from "./message-expression-keyboard";
 import { MessagePostPreview } from "./message-post-preview";
 
@@ -980,49 +981,23 @@ export const MessageComposer = memo(
               },
             ]}
           >
-            <Pressable
-              accessibilityLabel="Add attachment"
-              accessibilityRole="button"
+            <ComposerToolButton
+              label="Add attachment"
+              icon={Plus}
+              active={activeTool === "attach"}
               disabled={attachDisabled}
-              accessibilityState={{
-                expanded: activeTool === "attach",
-                disabled: attachDisabled,
-              }}
               onPress={attach}
-              style={[
-                styles.attachButton,
-                activeTool === "attach" && styles.activeTool,
-                attachDisabled && styles.toolDisabled,
-              ]}
-            >
-              <Plus
-                color={activeTool === "attach" ? "#f66b15" : theme.dividerText}
-                size={20}
-              />
-            </Pressable>
-            <Pressable
-              accessibilityLabel="Open emoji, GIF, and sticker keyboard"
-              accessibilityRole="button"
-              accessibilityState={{
-                expanded: expressionKeyboardOpen,
-                disabled: expressionsDisabled,
-              }}
+            />
+            <ComposerToolButton
+              label="Open emoji, GIF, and sticker keyboard"
+              icon={Smile}
+              active={expressionKeyboardOpen}
               disabled={expressionsDisabled}
               onPress={() => {
                 Keyboard.dismiss();
                 setActiveTool(expressionKeyboardOpen ? null : "emoji");
               }}
-              style={[
-                styles.attachButton,
-                expressionKeyboardOpen && styles.activeTool,
-                expressionsDisabled && styles.toolDisabled,
-              ]}
-            >
-              <Smile
-                color={expressionKeyboardOpen ? "#f66b15" : theme.dividerText}
-                size={20}
-              />
-            </Pressable>
+            />
             <TextInput
               ref={fieldRef}
               accessibilityLabel="Message"
@@ -1345,15 +1320,6 @@ function AttachmentTile({
 }
 
 const styles = StyleSheet.create({
-  attachButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  activeTool: { backgroundColor: "rgba(246,107,21,0.10)" },
-  toolDisabled: { opacity: 0.4 },
   contextBar: {
     alignItems: "center",
     borderRadius: 12,

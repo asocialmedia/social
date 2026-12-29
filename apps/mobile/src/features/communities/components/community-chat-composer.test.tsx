@@ -10,11 +10,13 @@ function Box({ children }: { children: ReactNode }) {
 }
 function Button({
   accessibilityLabel,
+  accessibilityState,
   children,
   disabled,
   onPress,
 }: {
   accessibilityLabel: string;
+  accessibilityState?: { expanded?: boolean };
   children: ReactNode | ((props: { pressed: boolean }) => ReactNode);
   disabled?: boolean;
   onPress: () => void;
@@ -23,6 +25,7 @@ function Button({
     <button
       type="button"
       aria-label={accessibilityLabel}
+      aria-expanded={accessibilityState?.expanded}
       disabled={disabled}
       onClick={onPress}
     >
@@ -110,20 +113,19 @@ test("community tools sit above the field, and retry keeps a draft until success
     await act(() => root.render(<CommunityChatComposer {...props} />));
     expect(input()?.placeholder).toBe("Reply to thread…");
     expect(host.textContent).toContain("First post");
-    await act(() =>
-      [...host.querySelectorAll("button")]
-        .find(
-          (button) =>
-            button.getAttribute("aria-label") === "Open stickers and GIFs"
-        )
-        ?.click()
+    const trigger = [...host.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Open stickers and GIFs"
     );
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+    await act(() => trigger?.click());
+    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
     expect(host.innerHTML.indexOf("Sticker tray")).toBeGreaterThan(-1);
     expect(host.innerHTML.indexOf("Sticker tray")).toBeLessThan(
       host.innerHTML.indexOf("<input")
     );
     await act(() => input()?.onFocus());
     expect(host.textContent).not.toContain("Sticker tray");
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
     await act(() => input()?.onChangeText("  hello  "));
     await act(() => input()?.onSubmitEditing());
     expect(submit).toHaveBeenCalledWith("hello");

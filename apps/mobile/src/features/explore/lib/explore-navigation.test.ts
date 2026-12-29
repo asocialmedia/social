@@ -1,24 +1,37 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 
-import { exploreFeedTabs, explorePageIndex } from "./explore-navigation";
+import {
+  EXPLORE_PAGES,
+  exploreColumns,
+  explorePageIndex,
+} from "./explore-navigation";
 
-describe("Explore grouped discovery navigation", () => {
-  test("For you and Trending share one visible tab slot", () => {
-    expect(exploreFeedTabs("for-you").map((tab) => tab.value)).toEqual([
-      "for-you",
-      "gusts",
-      "people",
-    ]);
-    expect(exploreFeedTabs("trending").map((tab) => tab.value)).toEqual([
-      "trending",
-      "gusts",
-      "people",
-    ]);
-  });
-  test("both discovery choices map to the same swipe page", () => {
-    expect(explorePageIndex("for-you")).toBe(0);
-    expect(explorePageIndex("trending")).toBe(0);
-    expect(explorePageIndex("gusts")).toBe(1);
-    expect(explorePageIndex("people")).toBe(2);
-  });
+test("Explore links and swipes reach four separate pages in web order", () => {
+  expect(EXPLORE_PAGES.map((page) => page.label)).toEqual([
+    "For you",
+    "Gusts",
+    "People",
+    "Trending",
+  ]);
+  for (const [index, page] of EXPLORE_PAGES.entries()) {
+    expect(explorePageIndex(page.value)).toBe(index);
+  }
+});
+
+test("People uses full width phone cards and adds columns at the web breakpoints", () => {
+  expect(
+    [320, 430, 671, 672, 931, 932].map((width) =>
+      exploreColumns(width, "people")
+    )
+  ).toEqual([1, 1, 1, 2, 2, 3]);
+});
+
+test("Gusts and post grids use the same two to four columns", () => {
+  for (const tab of ["for-you", "trending", "gusts"] as const) {
+    expect(
+      [320, 430, 615, 616, 815, 816, 1200].map((width) =>
+        exploreColumns(width, tab)
+      )
+    ).toEqual([2, 2, 2, 3, 3, 4, 4]);
+  }
 });

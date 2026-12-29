@@ -144,7 +144,7 @@ async function sendWithRatchetRetry(
 }
 
 const toolButton =
-  "text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:ring-primary flex size-10 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 disabled:opacity-40 aria-expanded:text-primary aria-expanded:bg-primary/10";
+  "text-muted-foreground aria-[expanded=false]:hover:bg-muted/60 aria-[expanded=false]:hover:text-foreground focus-visible:ring-primary relative flex size-10 shrink-0 items-center justify-center rounded-full transition-transform focus-visible:ring-2 active:scale-95 disabled:opacity-40 aria-expanded:text-white [&>svg]:relative aria-expanded:[&>svg]:stroke-[2.5]";
 export function MessageComposer({
   outbox,
   entrances,
@@ -1060,6 +1060,12 @@ export function MessageComposer({
             onClick={() => setTool(activeTool === "attach" ? null : "attach")}
             type="button"
           >
+            {activeTool === "attach" ? (
+              <span
+                aria-hidden
+                className="btn-3d pointer-events-none absolute inset-[3px]"
+              />
+            ) : null}
             <Plus className="size-5" />
           </button>
           <button
@@ -1071,6 +1077,12 @@ export function MessageComposer({
             onClick={() => setTool(showExpressions ? null : "emoji")}
             type="button"
           >
+            {showExpressions ? (
+              <span
+                aria-hidden
+                className="btn-3d pointer-events-none absolute inset-[3px]"
+              />
+            ) : null}
             <Smile className="size-5" />
           </button>
           <MessageComposerInput

@@ -1,25 +1,24 @@
-import type {
-  ExploreDiscoveryTab,
-  ExploreTab,
-} from "@/features/feed/state/tab-store";
+import type { ExploreTab } from "@/features/feed/state/tab-store";
 
-export function exploreFeedTabs(discovery: ExploreDiscoveryTab) {
-  return [
-    {
-      label: discovery === "for-you" ? "For you" : "Trending",
-      value: discovery,
-    },
-    { label: "Gusts", value: "gusts" },
-    { label: "People", value: "people" },
-  ] as const;
-}
+export const EXPLORE_PAGES = [
+  { label: "For you", value: "for-you" },
+  { label: "Gusts", value: "gusts" },
+  { label: "People", value: "people" },
+  { label: "Trending", value: "trending" },
+] as const;
 
 export function explorePageIndex(tab: ExploreTab): number {
-  if (tab === "gusts") {
-    return 1;
-  }
+  return EXPLORE_PAGES.findIndex((page) => page.value === tab);
+}
+
+// Web measures the grid after two 16px page gutters, with a 16px gap.
+export function exploreColumns(width: number, tab: ExploreTab) {
+  const contentWidth = width - 32;
   if (tab === "people") {
-    return 2;
+    if (contentWidth >= 900) {
+      return 3;
+    }
+    return contentWidth >= 640 ? 2 : 1;
   }
-  return 0;
+  return Math.max(2, Math.min(4, Math.floor((contentWidth + 16) / 200)));
 }

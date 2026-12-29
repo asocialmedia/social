@@ -46,30 +46,34 @@ export function CommunityDetailHeader({
           }}
         />
       </View>
-      <View className="z-[3] px-4 pb-2">
-        <View className="-mt-[32px] flex-row items-end justify-between gap-3">
-          {avatar}
-          <View className="shrink flex-row flex-wrap items-center justify-end gap-2 pb-1">
-            {actions}
+      <View className="px-4 pb-4">
+        <View className="-mt-[32px] self-start">{avatar}</View>
+        <View className="mt-3 flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+          <View className="max-w-full">
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              className="font-sofiaProSoftBold text-xl"
+              style={{ color: theme.inputText }}
+            >
+              {name}
+            </Text>
+            <View className="flex-row flex-wrap items-center gap-x-1.5 gap-y-1">
+              <Text
+                numberOfLines={1}
+                className="font-sofiaProSoft shrink text-sm"
+                style={{ color: theme.dividerText }}
+              >
+                {handle}
+              </Text>
+              {children}
+            </View>
           </View>
-        </View>
-        <Text
-          accessibilityRole="header"
-          numberOfLines={1}
-          className="font-sofiaProSoftBold mt-3 text-xl"
-          style={{ color: theme.inputText }}
-        >
-          {name}
-        </Text>
-        <View className="flex-row flex-wrap items-center gap-x-1.5 gap-y-1">
-          <Text
-            numberOfLines={1}
-            className="font-sofiaProSoft shrink text-sm"
-            style={{ color: theme.dividerText }}
-          >
-            {handle}
-          </Text>
-          {children}
+          {actions ? (
+            <View className="max-w-full flex-row flex-wrap items-center justify-end gap-2">
+              {actions}
+            </View>
+          ) : null}
         </View>
       </View>
     </>
@@ -87,13 +91,17 @@ export function CommunityToolbar({
   return (
     <View
       onLayout={onLayout}
-      className="h-[48px] flex-row items-center gap-2.5 border-b px-3"
+      className="h-[48px] flex-row items-center gap-2.5 px-3"
       style={{
         backgroundColor: theme.containerBg,
-        borderBottomColor: theme.cardBorder,
       }}
     >
       {children}
+      <View
+        pointerEvents="none"
+        className="absolute inset-x-0 bottom-0 z-10 h-px"
+        style={{ backgroundColor: theme.cardBorder }}
+      />
     </View>
   );
 }

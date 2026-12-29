@@ -10,8 +10,8 @@ import { MessageCircle } from "lucide-react-native";
 import { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { SidebarSkeleton } from "@/components/feedback/sidebar-skeleton";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
-import { ZephLoader } from "@/components/feedback/zeph-loader";
 import { useAppTheme } from "@/theme";
 
 import { buildCommunityChannelShortcuts } from "../lib/community-channel-shortcuts";
@@ -46,9 +46,7 @@ function CommunityChannelShortcuts({
       >
         Channels{loading || error ? "" : ` · ${shortcuts.length}`}
       </Text>
-      {loading ? (
-        <ZephLoader variant="general" accessibilityLabel="Loading channels" />
-      ) : null}
+      {loading ? <SidebarSkeleton section="channels" /> : null}
       {error ? (
         <View style={styles.error}>
           <Text style={{ color: theme.dividerText }}>

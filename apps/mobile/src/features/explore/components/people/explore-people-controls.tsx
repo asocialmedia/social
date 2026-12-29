@@ -9,7 +9,14 @@ import {
   X,
 } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from "react-native";
 
 import asmLogo from "@/assets/images/asm.png";
 import { ZephLoader } from "@/components/feedback/zeph-loader";
@@ -24,6 +31,7 @@ import {
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
 import { MastodonIcon } from "@/features/feed/components/mastodon-icon";
 import { chip3d } from "@/features/messages/lib/message-recipes";
+import { segmentKey } from "@/features/search/components/spotlight-recipes";
 import { useAppTheme } from "@/theme";
 
 const SOURCE_OPTIONS: readonly {
@@ -148,6 +156,9 @@ export function ExplorePeopleControls({
   sourceFilter: ExplorePeopleSourceFilter;
 }) {
   const { isDark, theme } = useAppTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const singleRow = width - 32 >= 440 * Math.max(1, fontScale);
+  const neutral = segmentKey(isDark, "neutral");
   const well = well3d(isDark);
   const chip = chip3d(isDark);
 
@@ -264,17 +275,14 @@ export function ExplorePeopleControls({
             );
           } else if (active) {
             segmentContent = (
-              <View
-                style={[
-                  styles.segmentActive,
-                  {
-                    backgroundColor: isDark ? "#333333" : "#ffffff",
-                    boxShadow: chip.shadows,
-                  },
-                ]}
+              <Gradient3D
+                colors={neutral.colors}
+                shadows={neutral.shadows}
+                radius={9999}
+                style={styles.segmentActive}
               >
                 {inner}
-              </View>
+              </Gradient3D>
             );
           }
 
@@ -287,6 +295,7 @@ export function ExplorePeopleControls({
               onPress={() => onSourceChange(option.value)}
               style={({ pressed }) => [
                 styles.segmentTouch,
+                singleRow && { flexBasis: "auto" },
                 pressed && !active ? { opacity: 0.75 } : null,
               ]}
             >
@@ -455,7 +464,7 @@ const styles = StyleSheet.create({
   },
   segmentLabel: {
     fontFamily: "SofiaProBold",
-    fontSize: 11,
+    fontSize: 12,
   },
   segmentTouch: {
     flexBasis: "46%",

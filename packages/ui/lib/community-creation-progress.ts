@@ -14,6 +14,7 @@ export function communityCreationProgress(quota: {
     full || target <= 0 ? 1 : Math.min(1, Math.max(0, quota.standing / target));
   const circumference = 2 * Math.PI * 26;
   return {
+    fraction,
     arc: [circumference * fraction, circumference],
     title: full
       ? "Community limit reached"

@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import {
   communityChatHref,
+  communityFeedViewHref,
+  communityRouteSelection,
   defaultCommunityChatChannel,
   communityPostsHref,
   communitySectionScope,
@@ -19,6 +21,29 @@ describe("community section links", () => {
     // A bare root never overwrites the remembered filtered href from the
     // chat side: the chat screen only ever remembers chat hrefs.
     expect(communityPostsHref(undefined, "hackers")).toBe("/a/hackers");
+  });
+
+  test("drawer views preserve the scoped sort and other filters across a chat round trip", () => {
+    rememberCommunityPostsHref(
+      "sam",
+      "art",
+      "/a/art?sort=top&type=videos&range=week&q=red%20%26%20blue"
+    );
+    const href = communityFeedViewHref("sam", "art", "images");
+    const params = Object.fromEntries(new URLSearchParams(href.split("?")[1]));
+    expect(communityRouteSelection(params)).toMatchObject({
+      type: "images",
+      range: "week",
+      sort: "top",
+      query: "red & blue",
+    });
+    expect(communityFeedViewHref("sam", "art", "all")).not.toContain("type=");
+    expect(communityFeedViewHref("other", "art", "links")).toBe(
+      "/a/art?type=links"
+    );
+    expect(
+      communityRouteSelection({ type: ["unknown"], sort: "popular" })
+    ).toMatchObject({ type: "all", sort: "new" });
   });
 
   test("chat href prefers the channel, then memory, then the chat index", () => {

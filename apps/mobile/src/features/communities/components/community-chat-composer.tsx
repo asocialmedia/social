@@ -16,7 +16,7 @@ import type { TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { iconButton } from "@/components/surface/recipes";
+import { ComposerToolButton } from "@/features/messages/components/composer-tool-button";
 import { MessageExpressionKeyboard } from "@/features/messages/components/message-expression-keyboard";
 import { surface3d, sendButton } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
@@ -60,7 +60,6 @@ export const CommunityChatComposer = memo(
     const insets = useSafeAreaInsets();
     const [draft, setDraft] = useState({ resetKey, value: "" });
     const [focused, setFocused] = useState(false);
-    const smile = iconButton(isDark);
     const button = sendButton(isDark);
     const [expressions, setExpressions] = useState<
       "emoji" | "gifs" | "stickers" | null
@@ -180,26 +179,17 @@ export const CommunityChatComposer = memo(
           </View>
         ) : null}
         <View className="flex-row items-end gap-2">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open stickers and GIFs"
-            accessibilityState={{ expanded: Boolean(expressions) }}
+          <ComposerToolButton
+            label="Open stickers and GIFs"
+            icon={Smile}
+            active={Boolean(expressions)}
+            raised
             disabled={sending}
             onPress={() => {
               Keyboard.dismiss();
               setExpressions(expressions ? null : "stickers");
             }}
-            style={({ pressed }) => [
-              styles.sendButton,
-              {
-                backgroundColor: smile.background,
-                boxShadow: smile.shadows,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Smile size={20} color={expressions ? accent : theme.inputText} />
-          </Pressable>
+          />
           <TextInput
             onFocus={() => {
               setFocused(true);

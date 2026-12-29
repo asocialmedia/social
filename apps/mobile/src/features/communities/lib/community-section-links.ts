@@ -1,3 +1,9 @@
+import {
+  communityFeedSearchParams,
+  readCommunityFeedSelection,
+} from "@asm/db/communities";
+import type { CommunityPostFilters } from "@asm/db/communities";
+
 // Native port of web's use-community-section-links +
 // community-section-store
 // (apps/web/src/hooks/use-community-section-links.ts,
@@ -65,6 +71,28 @@ export function communityPostsHref(
     locations.get(communitySectionScope(viewerId, slug))?.postsHref ??
     `/a/${slug}`
   );
+}
+
+export function communityRouteSelection(
+  params: Record<string, string | string[] | undefined>
+) {
+  return readCommunityFeedSelection({
+    get(key) {
+      const value = params[key];
+      return (Array.isArray(value) ? value[0] : value) ?? null;
+    },
+  });
+}
+
+export function communityFeedViewHref(
+  viewerId: string | undefined,
+  slug: string,
+  type: CommunityPostFilters["type"]
+): `/a/${string}` {
+  const [, search] = communityPostsHref(viewerId, slug).split("?");
+  const selection = readCommunityFeedSelection(new URLSearchParams(search));
+  const query = communityFeedSearchParams({ ...selection, type }).toString();
+  return `/a/${slug}${query ? `?${query}` : ""}`;
 }
 
 export function communityChatHref(
