@@ -6,6 +6,8 @@ Start with the [system overview](overview.svg) for the application, background w
 
 ## Follow a request
 
+Auth warms the state Redis connection at startup. The shared counter remains authoritative across replicas. Each replica mirrors its own fixed window and enforces it when Redis exceeds the 250 ms deadline. Check `auth.limiter.fallback` for the scope and reason. A timed-out increment may still complete, so Auth never replays it.
+
 | Guide or diagram | What to look for |
 | --- | --- |
 | [Media uploads](uploads.md) | How posts, Gusts and replies reach private storage and become playable |

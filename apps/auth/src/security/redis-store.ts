@@ -1,6 +1,7 @@
 import { createLogger, getTelemetryApi } from "@asm/logger";
 import type IoRedis from "ioredis";
 
+import { InMemoryRateLimitStore } from "./index";
 import type { AsyncRateLimitStore, RateLimitHit } from "./index";
 
 const logger = createLogger({ serviceName: "auth-security" });
@@ -16,26 +17,40 @@ let rateLimitTimeoutCounter: ReturnType<
   ReturnType<typeof getTelemetryApi>["meter"]["createCounter"]
 > | null = null;
 
-function recordRateLimitTimeout(scope: string): void {
+function recordFallback(scope: string, error: unknown): void {
+  const reason =
+    error instanceof Error &&
+    error.message === "Redis rate-limit check timed out"
+      ? "timeout"
+      : "unavailable";
   try {
     if (!rateLimitTimeoutCounter) {
       rateLimitTimeoutCounter = getTelemetryApi().meter.createCounter(
         "auth.redis_ratelimit_timeout_total",
         {
-          description: "Redis rate-limit checks that timed out and failed open",
+          description:
+            "Redis rate-limit checks backed by the local window during an outage",
         }
       );
     }
-    rateLimitTimeoutCounter.add(1, { scope });
+    rateLimitTimeoutCounter.add(1, { scope, reason });
   } catch {
-    // Telemetry must never break the fail-open path.
+    // Telemetry must never break the local limiter.
   }
   const now = Date.now();
   if (now - lastTimeoutLogAt < REDIS_TIMEOUT_LOG_THROTTLE_MS) {
     return;
   }
   lastTimeoutLogAt = now;
-  logger.error({ scope }, "redis rate-limit store unavailable, failing open");
+  logger.warn(
+    {
+      event: "auth.limiter.fallback",
+      scope,
+      reason,
+      deadlineMs: REDIS_RATE_LIMIT_TIMEOUT_MS,
+    },
+    "Redis rate-limit check unavailable, enforcing the local window"
+  );
 }
 
 function withRateLimitTimeout<T>(operation: Promise<T>): Promise<T> {
@@ -62,13 +77,12 @@ function withRateLimitTimeout<T>(operation: Promise<T>): Promise<T> {
 // strict, anon/auth) in Redis so budgets survive restarts and are shared by
 // every replica.
 //
-// Fixed-window INCR + EXPIRE, executed as one pipeline. Deliberately
-// FAIL-OPEN: if Redis is unreachable the hit is allowed and the failure is
-// logged, because locking every user out of sign-in during a Redis blip is
-// worse than briefly losing brute-force protection.
+// Mirror this instance's hits in the same fixed window. If a command times
+// out it might still execute, so never replay increments during recovery.
 export function createRedisRateLimitStore(
   getClient: () => IoRedis
 ): AsyncRateLimitStore {
+  const local = new InMemoryRateLimitStore();
   return {
     async inspect(key, windowMs, max, now) {
       const bucket = Math.floor(now / windowMs);
@@ -82,10 +96,10 @@ export function createRedisRateLimitStore(
             retryAfterSeconds: Math.ceil((windowMs - (now % windowMs)) / 1000),
           };
         }
-      } catch {
-        recordRateLimitTimeout("credential-failure");
+      } catch (error) {
+        recordFallback("credential-failure", error);
       }
-      return { hit: false, retryAfterSeconds: 0 };
+      return local.inspect(key, windowMs, max, now);
     },
     async hit(
       key: string,
@@ -97,17 +111,27 @@ export function createRedisRateLimitStore(
       const bucket = Math.floor(now / windowMs);
       // Bucket id is embedded in the key so counters from an expired window
       // never leak into the next one and no reset bookkeeping is needed.
+      const shadow = local.hit(key, windowMs - (now % windowMs), max, now);
       const redisKey = `authsec:${key}:${bucket}`;
       try {
         const pipeline = getClient().pipeline();
         pipeline.incr(redisKey);
         pipeline.expire(redisKey, windowSeconds + 1);
         // Authentication must not inherit the Redis client's connection and
-        // retry budget. This limiter explicitly fails open during an outage.
+        // retry budget. The local window stays active during an outage.
         const results = await withRateLimitTimeout(pipeline.exec());
-        const count = Number(results?.[0]?.[1] ?? 0);
+        const count = Number(results?.[0]?.[1]);
+        if (
+          !results ||
+          results[0]?.[0] ||
+          results[1]?.[0] ||
+          !Number.isSafeInteger(count) ||
+          count < 1
+        ) {
+          throw new Error("Invalid Redis rate-limit result");
+        }
         if (count <= max) {
-          return { hit: false, retryAfterSeconds: 0 };
+          return shadow;
         }
         return {
           hit: true,
@@ -121,18 +145,8 @@ export function createRedisRateLimitStore(
         // raw. Log only the limiter scope (the leading segment) to preserve
         // error context without leaking caller identity.
         const scope = key.split(":")[0] ?? "rate-limit";
-        if (
-          error instanceof Error &&
-          error.message === "Redis rate-limit check timed out"
-        ) {
-          recordRateLimitTimeout(scope);
-          return { hit: false, retryAfterSeconds: 0 };
-        }
-        logger.error(
-          { error, scope },
-          "redis rate-limit store unavailable, failing open"
-        );
-        return { hit: false, retryAfterSeconds: 0 };
+        recordFallback(scope, error);
+        return shadow;
       }
     },
   };
