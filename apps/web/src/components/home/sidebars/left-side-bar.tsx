@@ -26,6 +26,7 @@ import {
   User,
   Users,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -33,9 +34,7 @@ import type React from "react";
 import { useCallback } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
-import { JoinedCommunitiesRail } from "@/components/communities/rails/joined-communities-rail";
 import { LinkStatusHint } from "@/components/layouts/feedback/link-status-hint";
-import { RecentChatsRail } from "@/components/messages/recent-chats-rail";
 import { useSpotlight } from "@/components/search/spotlight-provider";
 import { warmWorldOnIntent } from "@/components/world/world-intent";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
@@ -55,6 +54,18 @@ import { useSidebarStore } from "@/store/sidebar-store";
 
 import { SidebarThemeToggle } from "./left/sidebar-theme-toggle";
 import UserProfilePopover from "./left/user-profile-popover";
+
+const JoinedCommunitiesRail = dynamic(() =>
+  import("@/components/communities/rails/joined-communities-rail").then(
+    (module) => module.JoinedCommunitiesRail
+  )
+);
+
+const RecentChatsRail = dynamic(() =>
+  import("@/components/messages/recent-chats-rail").then(
+    (module) => module.RecentChatsRail
+  )
+);
 
 interface LeftSidebarProps {
   userData: UserData | null;

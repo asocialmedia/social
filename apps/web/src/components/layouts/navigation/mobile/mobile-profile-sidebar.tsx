@@ -118,7 +118,7 @@ export function MobileProfileSidebar({
   const [open, setOpen] = useState(false);
   const [failedBanner, setFailedBanner] = useState<string | null>(null);
   const banner = getSecureImageUrl(userData?.bannerUrl?.trim() ?? "");
-  const { data: bookmarks } = useBookmarkCount();
+  const { data: bookmarks } = useBookmarkCount(undefined, open);
   const {
     closeLogoutDialog,
     handleLogout,
