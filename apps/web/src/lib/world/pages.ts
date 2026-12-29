@@ -31,6 +31,7 @@ import type {
 } from "@asm/ui/lib/world-stories";
 import { metrics } from "@opentelemetry/api";
 
+import { getWebLogger } from "@/lib/otel";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 import {
   readServedIds,
@@ -616,6 +617,20 @@ export async function worldPage(
       ? remember(scope, keys, clusters)
       : "");
   if (home && !cursor && !opts.live) {
+    getWebLogger()?.info(
+      {
+        event: "world.home.coverage",
+        sort,
+        retrieved: filtered.length,
+        ranked: rawCandidates.length,
+        outletsRetrieved: new Set(filtered.map((story) => story.source)).size,
+        outletsRanked: new Set(rawCandidates.map((row) => row.post.item.source))
+          .size,
+        outletsEligible: new Set(eligible.map((story) => story.source)).size,
+        outletsDelivered: new Set(page.map((story) => story.source)).size,
+      },
+      "Home publisher coverage"
+    );
     homeCoverage.record(new Set(filtered.map((story) => story.source)).size, {
       sort,
       stage: "retrieved",
