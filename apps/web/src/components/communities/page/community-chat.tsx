@@ -337,6 +337,7 @@ function CommunityChatTimeline({
     navigationTriggerRef: channelSelectorRef,
   } = useCommunityWorkspace();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user } = useSession();
   const isLoggedIn = Boolean(user);
   const viewerPresent = useSyncExternalStore(
@@ -830,7 +831,14 @@ function CommunityChatTimeline({
           headers: { "content-type": "application/json" },
           method: "POST",
         });
-        if (!response.ok) {
+        if (response.ok) {
+          void queryClient.invalidateQueries({
+            queryKey: ["community-chat", slug, "channels", user?.id ?? "guest"],
+          });
+          void queryClient.invalidateQueries({
+            queryKey: ["community-chat-inbox", user?.id],
+          });
+        } else {
           lastReadSequence.current = "0";
         }
       } catch {
@@ -843,7 +851,10 @@ function CommunityChatTimeline({
     atLatest,
     latestVisibleSequence,
     permissions?.isMember,
+    queryClient,
     roomUrl,
+    slug,
+    user?.id,
     viewerPresent,
   ]);
 
@@ -2088,7 +2099,7 @@ function CommunityChatTimeline({
                     </p>
                   </div>
                 ) : (
-                  <div className="mt-auto space-y-1">
+                  <div className="mt-auto">
                     {sortedMessages.map((message, index) => {
                       const previous = sortedMessages[index - 1];
                       const linkedThread = threads.find(
@@ -2108,7 +2119,7 @@ function CommunityChatTimeline({
                       return (
                         <div key={message.id}>
                           {showDay ? (
-                            <div className="my-3 flex items-center justify-center gap-3">
+                            <div className="my-2.5 flex items-center justify-center gap-3">
                               <span className="text-muted-foreground text-[11px] font-medium">
                                 {formatDay(message.createdAt)}
                               </span>
@@ -2116,7 +2127,7 @@ function CommunityChatTimeline({
                           ) : null}
                           <article
                             data-chat-message-id={message.id}
-                            className={`group/message @container relative isolate flex min-h-[60px] gap-2 rounded-2xl px-[9px] py-2 focus-within:z-10 hover:z-10 has-[[data-state=open]]:z-10 ${isGrouped ? "" : "mt-2"}`}
+                            className={`group/message @container relative isolate flex gap-2 rounded-2xl px-[9px] focus-within:z-10 hover:z-10 has-[[data-state=open]]:z-10 ${isGrouped ? "py-0.5" : "mt-1.5 py-1.5"}`}
                           >
                             <span
                               aria-hidden
@@ -2173,7 +2184,9 @@ function CommunityChatTimeline({
                                 pinned={message.pinned ?? false}
                               />
                             ) : null}
-                            <div className="flex w-11 shrink-0 justify-center pt-1">
+                            <div
+                              className={`flex w-11 shrink-0 justify-center ${isGrouped ? "items-center" : "pt-0.5"}`}
+                            >
                               {!isGrouped ? (
                                 <UserAvatar
                                   avatarUrl={message.sender.avatarUrl}
@@ -2181,7 +2194,14 @@ function CommunityChatTimeline({
                                   seed={message.sender.username}
                                   size={36}
                                 />
-                              ) : null}
+                              ) : (
+                                <time
+                                  className="text-muted-foreground invisible text-[10px] leading-none tabular-nums group-focus-within/message:visible group-hover/message:visible"
+                                  dateTime={message.createdAt}
+                                >
+                                  {formatTime(message.createdAt)}
+                                </time>
+                              )}
                             </div>
                             <div className="min-w-0 flex-1 pr-[52px] @min-[28rem]:pointer-fine:pr-0">
                               {!isGrouped ? (
@@ -2213,14 +2233,7 @@ function CommunityChatTimeline({
                                     </span>
                                   ) : null}
                                 </div>
-                              ) : (
-                                <time
-                                  className="text-muted-foreground invisible block min-h-5 text-[10px] group-focus-within/message:visible group-hover/message:visible"
-                                  dateTime={message.createdAt}
-                                >
-                                  {formatTime(message.createdAt)}
-                                </time>
-                              )}
+                              ) : null}
                               {message.replyTo ? (
                                 <button
                                   className="text-muted-foreground hover:text-foreground mb-1.5 flex max-w-full items-center gap-1.5 text-left text-xs"

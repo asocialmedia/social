@@ -301,9 +301,22 @@ export function EddieComposer({
                   hitSlop={6}
                   onPress={onCancel}
                 >
-                  <Text style={[styles.replyText, { color: text.muted }]}>
-                    Cancel
-                  </Text>
+                  {({ pressed }) => {
+                    const gray =
+                      btnGray(isDark)[pressed ? "pressed" : "resting"];
+                    return (
+                      <Gradient3D
+                        colors={gray.colors}
+                        radius={9999}
+                        shadows={gray.shadows}
+                        style={[styles.cancelPill, pressed && styles.pressed]}
+                      >
+                        <Text style={[styles.cancelText, { color: gray.text }]}>
+                          Cancel
+                        </Text>
+                      </Gradient3D>
+                    );
+                  }}
                 </Pressable>
               ) : null}
             </View>
@@ -445,6 +458,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     gap: 6,
+  },
+  cancelPill: {
+    alignItems: "center",
+    height: 26,
+    justifyContent: "center",
+    paddingHorizontal: 10,
+  },
+  cancelText: {
+    fontFamily: "SofiaProMed",
+    fontSize: 11,
   },
   column: {
     flex: 1,

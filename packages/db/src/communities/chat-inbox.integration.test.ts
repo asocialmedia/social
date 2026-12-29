@@ -5,6 +5,7 @@ import {
   getCommunityChatMessages,
   getCommunityChatMessage,
   getCommunityChatInbox,
+  listCommunityChatChannels,
   prisma,
   toPrismaDateTime,
 } from "@asm/db";
@@ -94,6 +95,13 @@ async function inboxEntry(communityId: string) {
   return entries.find((entry) => entry.community.id === communityId);
 }
 
+async function unreadChannels(communityId: string) {
+  const { channels } = await listCommunityChatChannels(communityId, viewer);
+  return channels
+    .filter((channel) => channel.hasUnread)
+    .map((channel) => channel.id);
+}
+
 async function hasUnread(communityId: string) {
   const entry = await inboxEntry(communityId);
   return entry?.hasUnread;
@@ -108,6 +116,12 @@ test("unread dots follow 64-bit private read watermarks, without marking content
     }
   );
   await message(room.id, owner, sequence);
+  expect(await unreadChannels(community.id)).toEqual([room.id]);
+  const pendingChannels = await listCommunityChatChannels(
+    community.id,
+    pending
+  );
+  expect(pendingChannels.channels).toEqual([]);
   expect(await hasUnread(community.id)).toBe(true);
   expect(await hasUnread(community.id)).toBe(true);
   await prisma.orm.public.CommunityChatReadStates.create({
@@ -116,6 +130,7 @@ test("unread dots follow 64-bit private read watermarks, without marking content
     userId: viewer,
   });
   expect(await hasUnread(community.id)).toBe(false);
+  expect(await unreadChannels(community.id)).toEqual([]);
   const pendingInbox = await getCommunityChatInbox(pending);
   expect(
     pendingInbox.some((entry) => entry.community.id === community.id)
@@ -163,6 +178,7 @@ test("private-thread activity requires an invitation or staff role and respects 
 test("own messages and tombstones do not produce unread dots", async () => {
   const { community, room } = await fixture();
   await message(room.id, viewer);
+  expect(await unreadChannels(community.id)).toEqual([]);
   expect(await hasUnread(community.id)).toBe(false);
   const deleted = await message(room.id, owner, 2n);
   await prisma.orm.public.CommunityChatRooms.where({ id: room.id }).updateFirst(
@@ -173,6 +189,7 @@ test("own messages and tombstones do not produce unread dots", async () => {
   await prisma.orm.public.CommunityChatMessages.where({
     id: deleted.id,
   }).updateFirst({ deletedAt: toPrismaDateTime(new Date()) });
+  expect(await unreadChannels(community.id)).toEqual([]);
   expect(await hasUnread(community.id)).toBe(false);
 });
 
@@ -210,6 +227,7 @@ test("a blocked sender cannot light the unread dot or appear in history and dire
   try {
     const input = { roomId: room.id, userId: viewer };
     expect(await hasUnread(community.id)).toBe(false);
+    expect(await unreadChannels(community.id)).toEqual([]);
     const page = await getCommunityChatMessages(input);
     expect(page.messages).toHaveLength(0);
     await expect(

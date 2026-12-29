@@ -9,6 +9,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
+  blueskySurfaceShadows,
   ORANGE_GRADIENT,
   orangeSurfaceShadows,
   pressedPill,
@@ -18,6 +19,8 @@ import { SettingsCard } from "@/features/settings/components/settings-ui";
 import { SectionAnchor } from "@/features/settings/lib/settings-scroll";
 import { haptic } from "@/lib/interaction/haptics";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
+
+const BLUESKY_GRADIENT = ["#159dff", "#0866df"] as const;
 
 export type PanelIcon = ComponentType<{ color?: string; size?: number }>;
 
@@ -57,16 +60,22 @@ function chip3dRaised(isDark: boolean) {
 export function OrangeMark({
   icon: Icon,
   size = 36,
+  tone = "orange",
 }: {
   icon: PanelIcon;
   size?: number;
+  tone?: "orange" | "bluesky";
 }) {
   const { isDark } = useAppTheme();
   return (
     <Gradient3D
-      colors={ORANGE_GRADIENT}
+      colors={tone === "bluesky" ? BLUESKY_GRADIENT : ORANGE_GRADIENT}
       radius={12}
-      shadows={orangeSurfaceShadows(isDark)}
+      shadows={
+        tone === "bluesky"
+          ? blueskySurfaceShadows(isDark)
+          : orangeSurfaceShadows(isDark)
+      }
       style={[styles.mark, { height: size, width: size }]}
     >
       <Icon color="#ffffff" size={size >= 40 ? 20 : 16} />
@@ -128,6 +137,7 @@ export function PanelSection({
   count,
   description,
   icon,
+  iconTone = "orange",
   id,
   title,
 }: {
@@ -135,6 +145,7 @@ export function PanelSection({
   count?: string;
   description: string;
   icon: PanelIcon;
+  iconTone?: "orange" | "bluesky";
   id: string;
   title: string;
 }) {
@@ -145,6 +156,7 @@ export function PanelSection({
           count={count}
           description={description}
           icon={icon}
+          iconTone={iconTone}
           title={title}
         />
         {children}
@@ -157,18 +169,20 @@ export function PanelHeading({
   count,
   description,
   icon,
+  iconTone = "orange",
   title,
 }: {
   count?: string;
   description: string;
   icon: PanelIcon;
+  iconTone?: "orange" | "bluesky";
   title: string;
 }) {
   const { isDark } = useAppTheme();
   const text = themeText(isDark);
   return (
     <View style={styles.heading}>
-      <OrangeMark icon={icon} />
+      <OrangeMark icon={icon} tone={iconTone} />
       <View style={styles.headingCopy}>
         <Text style={[styles.headingTitle, { color: text.foreground }]}>
           {title}

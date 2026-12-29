@@ -36,7 +36,7 @@ import { hasSafetyRestriction } from "../safety";
 import { visibleAccount } from "./visibility";
 
 const { extracted: extractedSql } = readExtractedSqlBundle(extractedSqlSource, {
-  extracted: ["statement1", "statement2", "statement3"],
+  extracted: ["statement1", "statement2", "statement3", "unreadChannels"],
 } as const);
 
 // oxlint-disable no-await-in-loop -- Bounded database retries and transaction writes preserve sequence and commit order.
@@ -360,6 +360,21 @@ export async function listCommunityChatChannels(
     channels.push(channelFromRow(room));
     if (channels.length === 1) {
       permissions = access;
+    }
+  }
+
+  if (userId && channels.length > 0) {
+    // Restrict the unread check to channels the viewer can open.
+    const unread = await rawQuery<{ id: string }>(
+      extractedSql.unreadChannels,
+      [channels.map((channel) => channel.id), userId],
+      { id: "pg/text@1" }
+    );
+    const unreadIds = new Set(unread.rows.map((room) => room.id));
+    for (const channel of channels) {
+      if (unreadIds.has(channel.id)) {
+        channel.hasUnread = true;
+      }
     }
   }
 

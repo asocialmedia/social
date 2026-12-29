@@ -7,8 +7,16 @@ import type {
 } from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import asmLogo from "@assets/asm.png";
-import { Brain, Check, RotateCcw, SlidersHorizontal } from "lucide-react";
+import {
+  ArrowUpRight,
+  Brain,
+  Check,
+  RotateCcw,
+  Rss,
+  SlidersHorizontal,
+} from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
 
@@ -24,8 +32,10 @@ import { useFeedSourceStore } from "@/store/feed-source-store";
 
 const MASTODON_FILL = "mastodon-3d-surface text-white";
 const BLUESKY_FILL = "bluesky-3d-surface text-white";
+const ASM_IDLE_TILE =
+  "bg-linear-to-b from-white to-[#f3f4f6] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.9),0_0_0_1px_rgba(0,0,0,0.08),0_1px_3px_rgba(0,0,0,0.08)]";
 
-// Two interlocking rings stand for both networks in one stream.
+// Two interlocking rings stand for all networks in one stream.
 function AllNetworksMark({ className }: { className?: string }) {
   return (
     <svg
@@ -59,7 +69,7 @@ interface SourceCardSpec {
 
 const SOURCE_CARDS: readonly SourceCardSpec[] = [
   {
-    description: "asocialmedia, Bluesky and Mastodon",
+    description: "asocialmedia, Bluesky, Mastodon and RSS",
     idleIconTile: "chip-3d-raised text-foreground",
     label: "All networks",
     renderIcon: () => <AllNetworksMark className="size-5" />,
@@ -70,18 +80,18 @@ const SOURCE_CARDS: readonly SourceCardSpec[] = [
   },
   {
     description: "Local communities and posts",
-    idleIconTile: ORANGE_GRADIENT_CLASS,
+    idleIconTile: ASM_IDLE_TILE,
     label: "asocialmedia",
     renderIcon: () => (
       <Image
         alt=""
-        className="h-5 w-auto brightness-0 invert"
+        className="size-6 object-contain"
         height={24}
         src={asmLogo}
-        width={32}
+        width={24}
       />
     ),
-    selectedIconTile: "chip-3d-on-brand text-white",
+    selectedIconTile: ASM_IDLE_TILE,
     selectedSurface: ORANGE_GRADIENT_CLASS,
     value: "asm",
   },
@@ -165,7 +175,7 @@ export default function FeedTuningCard({
 
       <fieldset
         aria-label="Feed source"
-        className="grid min-w-0 gap-3 border-0 p-0 sm:grid-cols-3"
+        className="grid min-w-0 gap-3 border-0 p-0 sm:grid-cols-2 lg:grid-cols-3"
       >
         {SOURCE_CARDS.map((card) => {
           const isSelected = activeSource === card.value;
@@ -221,6 +231,37 @@ export default function FeedTuningCard({
             </button>
           );
         })}
+        <Link
+          className="surface-3d hover:border-foreground/20 focus-visible:ring-ring flex h-full flex-col gap-3 rounded-2xl! p-4 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none active:translate-y-px"
+          href="/world"
+        >
+          <span className="flex w-full items-center justify-between gap-2.5">
+            <span className="flex min-w-0 items-center gap-3">
+              <span
+                className={cn(
+                  "flex size-10 shrink-0 items-center justify-center rounded-xl",
+                  ORANGE_GRADIENT_CLASS
+                )}
+              >
+                <Rss
+                  aria-hidden="true"
+                  className="size-5 text-white"
+                  strokeWidth={2.5}
+                />
+              </span>
+              <span className="truncate text-sm font-semibold">RSS feeds</span>
+            </span>
+            <span
+              aria-hidden="true"
+              className="border-border/70 text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-full border"
+            >
+              <ArrowUpRight className="size-3.5" />
+            </span>
+          </span>
+          <span className="text-muted-foreground block text-xs leading-relaxed">
+            News and publisher feeds on World
+          </span>
+        </Link>
       </fieldset>
 
       <fieldset className="border-border/60 min-w-0 space-y-2.5 border-t pt-4">

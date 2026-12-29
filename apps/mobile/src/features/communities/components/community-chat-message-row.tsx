@@ -106,6 +106,7 @@ function CommunityChatMessageRow({
       }}
       style={({ pressed }) => [
         styles.messageRow,
+        grouped ? styles.messageRowGrouped : styles.messageRowLeading,
         (active || pressed || hovered) &&
           !message.deletedAt && {
             backgroundColor: isDark ? "#394548" : "#dce3e8",
@@ -124,7 +125,7 @@ function CommunityChatMessageRow({
           />
         )}
       </View>
-      <View style={styles.messageBody}>
+      <View style={[styles.messageBody, grouped && styles.messageBodyGrouped]}>
         {grouped ? null : (
           <View style={styles.messageMeta}>
             <Text
@@ -253,9 +254,12 @@ const styles = StyleSheet.create({
     paddingRight: 52,
     flex: 1,
     gap: 2,
-    minHeight: 44,
+    minHeight: 36,
     justifyContent: "center",
     minWidth: 0,
+  },
+  messageBodyGrouped: {
+    minHeight: 0,
   },
   messageMeta: {
     alignItems: "baseline",
@@ -269,10 +273,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "transparent",
     borderRadius: 16,
-    minHeight: 62,
-    padding: 8,
+    paddingHorizontal: 8,
     flexDirection: "row",
     gap: 8,
+  },
+  messageRowGrouped: {
+    minHeight: 26,
+    paddingVertical: 2,
+  },
+  messageRowLeading: {
+    marginTop: 4,
+    minHeight: 46,
+    paddingVertical: 5,
   },
   messageText: { fontFamily: "SofiaProReg", fontSize: 15, lineHeight: 22 },
   retryAction: { fontFamily: "SofiaProBold", fontSize: 12 },

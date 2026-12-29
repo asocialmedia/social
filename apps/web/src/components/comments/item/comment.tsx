@@ -244,36 +244,24 @@ export default function CommentItem({
       }
       createdAt={comment.createdAt}
       actions={
-        !isDeleted && (
+        !isDeleted &&
+        user &&
+        commentUser && (
           <div className="ml-auto flex shrink-0 items-center opacity-0 transition-opacity group-hover/eddie:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
-            {!restricted &&
-              (!externalThread || localActions?.reply) &&
-              !isUpstream && (
-                <button
-                  aria-label="Reply to eddie"
-                  className="pill-3d-hover text-muted-foreground inline-flex size-7 items-center justify-center rounded-full"
-                  onClick={handleReplyOpen}
-                  type="button"
-                >
-                  <CornerDownRight className="size-4" />
-                </button>
-              )}
-            {user && commentUser && !isDeleted && (
-              <CommentMoreButton
-                own={isOwnComment}
-                controller={
-                  localActions
-                    ? {
-                        delete: () => localActions.delete(comment.id),
-                        pending: localActions.pending,
-                      }
-                    : undefined
-                }
-                applyDeleted={applyDeleted}
-                className="h-7 w-7 rounded-full"
-                comment={comment}
-              />
-            )}
+            <CommentMoreButton
+              own={isOwnComment}
+              controller={
+                localActions
+                  ? {
+                      delete: () => localActions.delete(comment.id),
+                      pending: localActions.pending,
+                    }
+                  : undefined
+              }
+              applyDeleted={applyDeleted}
+              className="h-7 w-7 rounded-full"
+              comment={comment}
+            />
           </div>
         )
       }
@@ -350,7 +338,7 @@ export default function CommentItem({
       )}
 
       {!isDeleted && !isUpstream && (
-        <div className="mt-1 flex items-center">
+        <div className="mt-1 flex items-center gap-1.5">
           <AuraVoteButton
             authorName={displayName}
             commentId={comment.id}
@@ -363,6 +351,20 @@ export default function CommentItem({
                 commentWithExtras.votes?.[0]?.value ??
                 0,
             }}
+            middleAction={
+              !restricted &&
+              (!externalThread || localActions?.reply) && (
+                <button
+                  aria-label="Reply to eddie"
+                  className="pill-3d-hover text-muted-foreground hover:text-foreground inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full border-0 px-2 text-xs font-medium active:translate-y-px sm:h-7.5 sm:text-[13px]"
+                  onClick={handleReplyOpen}
+                  type="button"
+                >
+                  <CornerDownRight className="size-3.5 sm:size-4" />
+                  <span>Reply</span>
+                </button>
+              )
+            }
             postId={post.id}
           />
         </div>

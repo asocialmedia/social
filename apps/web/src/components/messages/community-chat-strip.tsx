@@ -123,7 +123,7 @@ export function CommunityChatShortcut({
       {hasUnread ? (
         <span
           aria-hidden="true"
-          className="bg-primary ring-background absolute top-0.5 right-0.5 size-2.5 rounded-full ring-2"
+          className="unread-dot-3d absolute top-0.5 right-0.5 size-2.5"
         />
       ) : null}
     </>

@@ -424,27 +424,30 @@ export function EddieRow({
             aura={comment.aura ?? 0}
             authorName={name}
             commentId={comment.id}
+            middleAction={
+              handlers.restricted ||
+              (isExternal && !handlers.allowLocalReply) ? null : (
+                <Pressable
+                  accessibilityLabel="Reply to eddie"
+                  accessibilityRole="button"
+                  hitSlop={6}
+                  onPress={() => handlers.onReply(node)}
+                  style={styles.replyBtn}
+                >
+                  <CornerDownRight color={theme.dividerText} size={14} />
+                  <Text
+                    style={[styles.replyText, { color: theme.dividerText }]}
+                  >
+                    Reply
+                  </Text>
+                </Pressable>
+              )
+            }
             onRequireLogin={() => handlers.onRequireLogin()}
             postId={postId}
             userVote={comment.userVote ?? comment.votes?.[0]?.value ?? 0}
             viewerId={viewerId ?? null}
           />
-
-          {handlers.restricted ||
-          (isExternal && !handlers.allowLocalReply) ? null : (
-            <Pressable
-              accessibilityLabel="Reply to eddie"
-              accessibilityRole="button"
-              hitSlop={6}
-              onPress={() => handlers.onReply(node)}
-              style={styles.replyBtn}
-            >
-              <CornerDownRight color={theme.dividerText} size={14} />
-              <Text style={[styles.replyText, { color: theme.dividerText }]}>
-                Reply
-              </Text>
-            </Pressable>
-          )}
         </View>
       ) : null}
     </EddieRowLayout>

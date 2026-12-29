@@ -21,6 +21,7 @@ import { PostEngagementCount } from "./post-engagement-count";
 
 interface AuraVoteButtonProps {
   engagement?: ReactNode;
+  middleAction?: ReactNode;
   controller?: {
     state: VoteInfo;
     vote: (value: number) => void;
@@ -51,6 +52,7 @@ function calculateVoteChange(oldVote: number, newVote: number): number {
 
 export default function AuraVoteButton({
   engagement,
+  middleAction,
   authorName,
   controller,
   className,
@@ -382,6 +384,7 @@ export default function AuraVoteButton({
           ) : null}
         </button>
       </div>
+      {middleAction}
       {engagement ?? (
         <PostEngagementCount
           aura={data.aura}

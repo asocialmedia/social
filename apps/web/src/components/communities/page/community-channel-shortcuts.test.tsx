@@ -30,7 +30,14 @@ test("only staff can create a channel from the Posts sidebar", async () => {
       return Response.json({ channel: { id: "new-room", name: "Updates" } });
     }
     return Response.json({
-      channels: [{ channelType: "TEXT", id: "general", name: "general" }],
+      channels: [
+        {
+          channelType: "TEXT",
+          id: "general",
+          name: "general",
+          hasUnread: true,
+        },
+      ],
       permissions: { canManage },
     });
   };
@@ -65,7 +72,10 @@ test("only staff can create a channel from the Posts sidebar", async () => {
           client={client}
           key={canManage ? "staff" : "member"}
         >
-          <CommunityChannelShortcuts slug="table" />
+          <CommunityChannelShortcuts
+            slug="table"
+            channelId={canManage ? "general" : undefined}
+          />
         </QueryClientProvider>
       )
     );
@@ -86,10 +96,13 @@ test("only staff can create a channel from the Posts sidebar", async () => {
     expect(
       host.querySelector('a[href="/a/table/chat/general"]')
     ).not.toBeNull();
+    expect(host.querySelector(".unread-dot-3d")).not.toBeNull();
+    expect(host.textContent).toContain("Unread messages");
     expect(button("Create chat")).toBeUndefined();
 
     canManage = true;
     await render(staffClient);
+    expect(host.querySelector(".unread-dot-3d")).toBeNull();
     await act(() => button("Create chat")?.click());
     const name = host.querySelector("input");
     expect(name).not.toBeNull();

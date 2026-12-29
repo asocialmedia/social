@@ -1569,22 +1569,34 @@ export default function PostEditor({
               )}
             </AnimatePresence>
 
-            {!attachmentOptionsDisabled && (!isGust || !hasGustVideo) && (
-              <div className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
-                <span>Video quality</span>
-                {(["Standard", "Original"] as const).map((label) => (
-                  <button
-                    type="button"
-                    key={label}
-                    aria-pressed={standardVideo === (label === "Standard")}
-                    className="hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground rounded-lg px-2 py-1"
-                    onClick={() => setStandardVideo(label === "Standard")}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
+            {hasVideoAttachment &&
+              !attachmentOptionsDisabled &&
+              (!isGust || !hasGustVideo) && (
+                <div className="text-muted-foreground mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-medium">Video quality</span>
+                  <div className="segmented-3d inline-flex items-center gap-0.5 rounded-xl p-0.5">
+                    {(["Standard", "Original"] as const).map((label) => {
+                      const active = standardVideo === (label === "Standard");
+                      return (
+                        <button
+                          type="button"
+                          key={label}
+                          aria-pressed={active}
+                          className={cn(
+                            "cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
+                            active
+                              ? "chip-3d-raised text-foreground"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                          onClick={() => setStandardVideo(label === "Standard")}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             {/* With a video the hint lives under the preview; this copy
                 covers the no-video state only. */}
             {isGust && !hasGustVideo ? gustHintLine : null}

@@ -274,7 +274,7 @@ function NativePostMoreButton({
               className={postMenuItemClass}
               onSelect={() => setSafety("block")}
             >
-              <Ban className="text-destructive size-4" /> Block account
+              <Ban className="size-4" /> Block account
             </DropdownMenuItem>
           </>
         ) : null}
@@ -362,7 +362,7 @@ function NativePostMoreButton({
             className="pill-3d-hover rounded-lg px-2 py-2"
             onClick={handleShowDeleteDialog}
           >
-            <span className="text-destructive flex items-center gap-3">
+            <span className="flex items-center gap-3">
               <Trash2 className="size-4" />
               Delete
             </span>

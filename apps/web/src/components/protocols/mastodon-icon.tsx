@@ -11,13 +11,14 @@ import { useId } from "react";
 import { BlueskyIcon } from "./bluesky-icon";
 
 export function MastodonIcon({
+  monochrome = false,
   reversed = false,
-}: { reversed?: boolean } = {}) {
+}: { monochrome?: boolean; reversed?: boolean } = {}) {
   const id = useId();
-  if (reversed) {
+  if (reversed || monochrome) {
     return (
       <svg className="inline size-4 shrink-0" viewBox="0 0 74 79" aria-hidden>
-        <path d={mastodonWhiteMark} fill="#fff" />
+        <path d={mastodonWhiteMark} fill={reversed ? "#fff" : "currentColor"} />
       </svg>
     );
   }

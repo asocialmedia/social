@@ -6,7 +6,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@asm/ui/shadui/dropdown-menu";
-import { MoreHorizontal, Trash2 } from "lucide-react";
+import { Ban, Flag, MoreHorizontal, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { SafetyDialog } from "@/components/safety-dialog";
@@ -68,27 +68,27 @@ export default function CommentMoreButton({
         <DropdownMenuContent align="end" className="rounded-2xl! p-2">
           {own ? (
             <DropdownMenuItem
-              className="pill-3d-hover rounded-lg px-2 py-2"
+              className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
               onClick={handleDeleteClick}
             >
-              <span className="text-destructive flex items-center gap-3">
-                <Trash2 className="size-4" />
-                Delete
-              </span>
+              <Trash2 className="size-4" />
+              Delete
             </DropdownMenuItem>
           ) : (
             <>
               <DropdownMenuItem
-                className="pill-3d-hover rounded-lg px-2 py-2"
+                className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
                 onSelect={() => setSafety("report")}
               >
+                <Flag className="size-4" />
                 Report reply
               </DropdownMenuItem>
               {comment.user ? (
                 <DropdownMenuItem
-                  className="pill-3d-hover rounded-lg px-2 py-2"
+                  className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
                   onSelect={() => setSafety("block")}
                 >
+                  <Ban className="size-4" />
                   Block author
                 </DropdownMenuItem>
               ) : null}

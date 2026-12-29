@@ -122,96 +122,93 @@ const AltTextPanel = ({
     }
   };
 
+  const autoButton = attachment.mediaId ? (
+    <button
+      aria-label="Auto-generate alt text from speech and text detection"
+      className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-linear-to-b from-amber-500/20 via-orange-500/15 to-orange-500/10 px-3 text-xs font-medium text-orange-400 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.4),0_0_0_1px_rgba(234,88,12,0.6),0_1px_1px_rgba(255,255,255,0.2),0_2px_4px_rgba(0,0,0,0.15)] backdrop-blur-md transition-all duration-200 hover:scale-[1.02] hover:from-amber-500/30 hover:to-orange-500/20 hover:text-orange-300 active:translate-y-px disabled:opacity-50"
+      disabled={isAutoGenerating}
+      onClick={handleAutoAltText}
+      type="button"
+    >
+      {isAutoGenerating ? (
+        <Spinner3D className="size-3.5" />
+      ) : (
+        <Image
+          alt=""
+          className="size-3.5 object-contain"
+          height={20}
+          src={zephImage}
+          width={20}
+        />
+      )}
+      <span>{isAutoGenerating ? "Analyzing..." : "Auto"}</span>
+    </button>
+  ) : null;
+
   if (compact) {
-    // Docked variant (gust): renders as a single inline bar matching fleet mode,
-    // with the Auto button docked on the right side of the input.
+    // Docked variant (gust): two-row premium-input card so the description and
+    // Auto action never overlap on narrow viewports.
     return (
-      <div className="premium-input focus-within:ring-primary flex items-center gap-1.5 rounded-2xl py-2 pr-2 pl-5 transition-all duration-300 ease-in-out focus-within:ring-2">
+      <div className="premium-input focus-within:ring-primary flex flex-col gap-2 rounded-2xl p-3 transition-all duration-300 ease-in-out focus-within:ring-2">
         <textarea
           aria-label="Alt text"
-          className="placeholder:text-muted-foreground/70 field-sizing-content max-h-24 min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-sm outline-none"
+          className="placeholder:text-muted-foreground/70 field-sizing-content max-h-28 min-h-11 w-full min-w-0 resize-none border-0 bg-transparent p-0 text-sm leading-relaxed outline-none"
           maxLength={ALT_TEXT_MAX_LENGTH}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Describe this video for people who can't see it…"
           value={draft}
         />
-        {attachment.mediaId ? (
-          <button
-            aria-label="Auto-generate alt text from speech and text detection"
-            className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-linear-to-b from-amber-500/20 via-orange-500/15 to-orange-500/10 px-3 text-xs font-semibold text-orange-400 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.4),0_0_0_1px_rgba(234,88,12,0.6),0_1px_1px_rgba(255,255,255,0.2),0_2px_4px_rgba(0,0,0,0.15)] backdrop-blur-md transition-all duration-200 hover:scale-[1.02] hover:from-amber-500/30 hover:to-orange-500/20 hover:text-orange-300 active:translate-y-px disabled:opacity-50"
-            disabled={isAutoGenerating}
-            onClick={handleAutoAltText}
-            type="button"
-          >
-            {isAutoGenerating ? (
-              <Spinner3D className="size-3.5" />
-            ) : (
-              <Image
-                alt=""
-                className="size-3.5 object-contain"
-                height={20}
-                src={zephImage}
-                width={20}
-              />
-            )}
-            <span>{isAutoGenerating ? "Analyzing..." : "Auto"}</span>
-          </button>
-        ) : null}
+        <div className="border-border/50 flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {autoButton}
+            <span className="text-muted-foreground text-[11px] tabular-nums">
+              {draft.length}/{ALT_TEXT_MAX_LENGTH}
+            </span>
+          </div>
+        </div>
       </div>
     );
   }
 
-  // Minimal inline bar styled like the gust editor's docked field: one
-  // premium-input surface, the description inside, and dismiss + save
-  // docked on the right.
+  // Two-row inline card styled with the app's 3D dualborder input and button
+  // recipes so textarea, Auto, character count, Cancel and Done never overlap.
   return (
-    <div className="premium-input focus-within:ring-primary flex items-center gap-1.5 rounded-2xl py-2 pr-2 pl-5 transition-all duration-300 ease-in-out focus-within:ring-2">
+    <div className="premium-input focus-within:ring-primary flex flex-col gap-2 rounded-2xl p-3 transition-all duration-300 ease-in-out focus-within:ring-2">
       <textarea
         aria-label="Alt text"
         autoFocus
-        className="placeholder:text-muted-foreground/70 field-sizing-content max-h-24 w-full resize-none border-0 bg-transparent p-0 text-sm outline-none"
+        className="placeholder:text-muted-foreground/70 field-sizing-content max-h-28 min-h-12 w-full min-w-0 resize-none border-0 bg-transparent p-0 text-sm leading-relaxed outline-none"
         maxLength={ALT_TEXT_MAX_LENGTH}
         onChange={(event) => setDraft(event.target.value)}
         placeholder="Write a description so everyone can follow along…"
         value={draft}
       />
-      {attachment.mediaId ? (
-        <button
-          aria-label="Auto-generate alt text from speech and text detection"
-          className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-linear-to-b from-amber-500/20 via-orange-500/15 to-orange-500/10 px-3 text-xs font-semibold text-orange-400 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.4),0_0_0_1px_rgba(234,88,12,0.6),0_1px_1px_rgba(255,255,255,0.2),0_2px_4px_rgba(0,0,0,0.15)] backdrop-blur-md transition-all duration-200 hover:scale-[1.02] hover:from-amber-500/30 hover:to-orange-500/20 hover:text-orange-300 active:translate-y-px disabled:opacity-50"
-          disabled={isAutoGenerating}
-          onClick={handleAutoAltText}
-          type="button"
-        >
-          {isAutoGenerating ? (
-            <Spinner3D className="size-3.5" />
-          ) : (
-            <Image
-              alt=""
-              className="size-3.5 object-contain"
-              height={20}
-              src={zephImage}
-              width={20}
-            />
-          )}
-          <span>{isAutoGenerating ? "Analyzing..." : "Auto"}</span>
-        </button>
-      ) : null}
-      <button
-        aria-label="Dismiss alt text editor"
-        className="text-muted-foreground flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-white/10"
-        onClick={onClose}
-        type="button"
-      >
-        <X className="size-4" />
-      </button>
-      <Button
-        className="h-8 shrink-0 rounded-full bg-gradient-to-b from-[#ff9500] to-[#e65500] px-4 text-xs text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_2px_4px_rgba(0,0,0,0.12)] hover:from-[#ff9f0a] hover:to-[#ea5b00]"
-        onClick={handleSave}
-        size="sm"
-      >
-        Done
-      </Button>
+      <div className="border-border/50 flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {autoButton}
+          <span className="text-muted-foreground text-[11px] tabular-nums">
+            {draft.length}/{ALT_TEXT_MAX_LENGTH}
+          </span>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <button
+            aria-label="Dismiss alt text editor"
+            className="btn-3d-gray inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full px-3 text-xs! font-medium"
+            onClick={onClose}
+            type="button"
+          >
+            <X className="size-3.5" />
+            <span>Cancel</span>
+          </button>
+          <Button
+            className="orange-3d-surface h-8 shrink-0 rounded-full bg-linear-to-b from-[#ff9500] to-[#e65500] px-4 text-xs font-medium text-white hover:from-[#ff9f0a] hover:to-[#ea5b00]"
+            onClick={handleSave}
+            size="sm"
+          >
+            Done
+          </Button>
+        </div>
+      </div>
     </div>
   );
 };

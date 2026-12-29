@@ -75,6 +75,7 @@ function ActionLabel({
 interface VoteClusterProps {
   onVoteConfirmed?: (commentId: string, vote: VoteInfo) => void;
   engagement?: ReactNode;
+  middleAction?: ReactNode;
   likeCount?: number | null;
   controller?: {
     aura: number;
@@ -112,6 +113,7 @@ export function VoteCluster({
   inactiveColor,
   labelColor,
   likeCount,
+  middleAction,
   engagement: upstreamEngagement,
   onRequireLogin,
   postId,
@@ -254,6 +256,7 @@ export function VoteCluster({
           />
         </VoteButton>
       </View>
+      {middleAction}
       {upstreamEngagement ?? (
         <View
           accessible
