@@ -164,6 +164,7 @@ const MobileBottomNav: React.FC<{
 
     return (
       <Link
+        prefetch={false}
         aria-label={label}
         className={className}
         href={href}

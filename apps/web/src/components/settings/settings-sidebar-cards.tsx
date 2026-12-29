@@ -182,6 +182,9 @@ export function AboutProjectCard({ className = "" }: { className?: string }) {
             <img
               alt=""
               className="size-full object-cover opacity-90 mix-blend-multiply"
+              loading="lazy"
+              decoding="async"
+              fetchPriority="low"
               src={tile.src}
             />
           </div>

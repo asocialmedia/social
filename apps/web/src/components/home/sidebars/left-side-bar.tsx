@@ -274,6 +274,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
 
     return (
       <Link
+        prefetch={false}
         className={className}
         href={href}
         onFocus={href === "/world" && !isActive ? handleWorldIntent : undefined}
@@ -283,7 +284,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
         onPointerDown={
           href === "/world" && !isActive ? handleWorldIntent : undefined
         }
-        prefetch={href === "/" || href === "/world" ? null : false}
         onNavigate={(event) =>
           reselectFeedNavigation(href, pathname, event, searchParams)
         }
@@ -338,6 +338,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
         </button>
       ) : (
         <Link
+          prefetch={false}
           aria-label={label}
           className={className}
           href={href}
@@ -350,7 +351,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
           onPointerDown={
             href === "/world" && !isActive ? handleWorldIntent : undefined
           }
-          prefetch={href === "/" || href === "/world" ? null : false}
           onNavigate={(event) =>
             reselectFeedNavigation(href, pathname, event, searchParams)
           }
@@ -411,6 +411,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Link
+                    prefetch={false}
                     aria-label="asocialmedia home"
                     className="mb-3 block"
                     href="/"
@@ -503,7 +504,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
   return (
     <aside className="bg-background border-border/60 sticky top-0 hidden h-dvh w-72 shrink-0 flex-col border-r px-2.5 pt-2.5 pb-5 transition-[width] duration-300 ease-in-out lg:flex">
       <div className="mb-8 flex shrink-0 items-center justify-between gap-2 px-2">
-        <Link href="/">
+        <Link href="/" prefetch={false}>
           <div className="relative h-11 w-14.5">
             <Image
               alt="asocialmedia"

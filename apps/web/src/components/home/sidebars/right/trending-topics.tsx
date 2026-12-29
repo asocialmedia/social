@@ -122,6 +122,7 @@ const TrendingRow: React.FC<TrendingRowProps> = ({ item }) => {
   if (item.type === "hashtag") {
     return (
       <Link
+        prefetch={false}
         className={cn(
           "group flex items-center gap-2.5 rounded-lg px-2.5 py-2",
           ROW_HOVER_CLASS
@@ -209,6 +210,7 @@ const TrendingRow: React.FC<TrendingRowProps> = ({ item }) => {
 
   return (
     <Link
+      prefetch={false}
       className={cn(
         "group flex items-center gap-2.5 rounded-lg px-2.5 py-2",
         ROW_HOVER_CLASS
@@ -357,6 +359,7 @@ const TrendingTopics: React.FC<{ mediaQuery?: string }> = ({ mediaQuery }) => {
           <div className="flex flex-col gap-0.5">
             {topAura.map((auraUser) => (
               <Link
+                prefetch={false}
                 className={cn(
                   "group flex items-center gap-2.5 rounded-lg px-2.5 py-2",
                   ROW_HOVER_CLASS
