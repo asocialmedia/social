@@ -18,7 +18,13 @@ function selectRecentChats(data: ConversationListResponse) {
   return data.items.slice(0, 4);
 }
 
-export function RecentChatsRail({ userId }: { userId: string }) {
+export function RecentChatsRail({
+  userId,
+  onNavigate,
+}: {
+  userId: string;
+  onNavigate?: () => void;
+}) {
   const isInbox = usePathname() === "/messages";
   const selectedId = useSearchParams().get("c");
   const { data: chats } = useQuery({
@@ -54,6 +60,7 @@ export function RecentChatsRail({ userId }: { userId: string }) {
         return (
           <li key={conversation.id}>
             <Link
+              onNavigate={onNavigate}
               aria-current={active ? "location" : undefined}
               className={cn(
                 "flex w-full items-center gap-2.5 rounded-2xl border border-transparent px-3 py-1.5 text-sm transition-all duration-200 ease-out",

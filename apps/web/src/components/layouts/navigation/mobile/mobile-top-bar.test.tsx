@@ -18,10 +18,10 @@ mock.module("@/app/(main)/session-provider", () => ({
 mock.module("@/components/search/spotlight-provider", () => ({
   useSpotlight: () => ({ openSpotlight: () => {} }),
 }));
-mock.module("@/components/home/sidebars/left/user-profile-popover", () => ({
-  default: ({ userData }: { userData: Pick<UserData, "username"> }) => (
+mock.module("./mobile-profile-sidebar", () => ({
+  MobileProfileSidebar: ({ user }: { user: Pick<UserData, "username"> }) => (
     <button
-      aria-label={`Open profile menu for ${userData.username}`}
+      aria-label={`Open profile menu for ${user.username}`}
       type="button"
     />
   ),

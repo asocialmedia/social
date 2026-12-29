@@ -615,6 +615,7 @@ export async function fetchCommunitiesPage(
   params: {
     category: CommunityCategory;
     cursor: string | null;
+    joined?: boolean;
     query: string;
   },
   options: ApiCallOptions

@@ -1,9 +1,7 @@
 "use client";
 
-import type { UserData } from "@asm/db";
 import { Button } from "@asm/ui/shadui/button";
 import asmLogo from "@assets/asm.png";
-import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Bell, Search } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -11,14 +9,14 @@ import { usePathname } from "next/navigation";
 import type React from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
-import UserProfilePopover from "@/components/home/sidebars/left/user-profile-popover";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import { useSpotlight } from "@/components/search/spotlight-provider";
 import { useUnreadNotificationCount } from "@/hooks/notifications/use-unread-notification-count";
 import { useIsHydrated } from "@/hooks/use-is-hydrated";
-import kyInstance from "@/lib/ky";
 import { profilePath } from "@/lib/users/profile-path";
 import { cn } from "@/lib/utils";
+
+import { MobileProfileSidebar } from "./mobile-profile-sidebar";
 
 const MobileTopBar: React.FC<{
   backHref?: string;
@@ -35,19 +33,12 @@ const MobileTopBar: React.FC<{
 
   const unreadCount = isHydrated ? (notificationData?.unreadCount ?? 0) : 0;
 
-  const { data: userData } = useQuery({
-    enabled: Boolean(user),
-    queryFn: () => kyInstance.get(`/api/users/${user?.id}`).json<UserData>(),
-    queryKey: ["user", user?.id],
-    staleTime: 1000 * 60 * 5,
-  });
-
   const profileTrigger = () => {
     if (!user) {
       return null;
     }
-    if (isHydrated && userData) {
-      return <UserProfilePopover compact userData={userData} />;
+    if (isHydrated) {
+      return <MobileProfileSidebar key={user.id} user={user} />;
     }
     return (
       <Link className="shrink-0" href={profilePath(user.username)}>

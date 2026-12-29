@@ -2,9 +2,11 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import type React from "react";
+import { useState } from "react";
 
 import { PostCacheRepair } from "@/components/posts/effects/post-cache-repair";
 
+import { ProfileSidebarHost } from "../navigation/mobile/profile-sidebar-host";
 import { isPostMediaRoute } from "./post-media-route";
 
 export function MainShell({
@@ -14,6 +16,7 @@ export function MainShell({
   children: React.ReactNode;
   sidebar: React.ReactNode;
 }) {
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const bare =
@@ -32,10 +35,19 @@ export function MainShell({
   return (
     <>
       <PostCacheRepair />
-      <div className="relative flex h-dvh overflow-hidden bg-[hsl(var(--background-alt))]">
+      <div
+        ref={setHost}
+        data-sidebar-reveal=""
+        className="bg-background relative flex h-dvh overflow-hidden"
+      >
         {sidebar}
-        <div className="flex min-w-0 flex-1 items-stretch bg-[hsl(var(--background-alt))]">
-          {children}
+        <div
+          data-sidebar-page=""
+          className="flex min-w-0 flex-1 items-stretch bg-[hsl(var(--background-alt))]"
+        >
+          <ProfileSidebarHost.Provider value={host}>
+            {children}
+          </ProfileSidebarHost.Provider>
         </div>
       </div>
     </>

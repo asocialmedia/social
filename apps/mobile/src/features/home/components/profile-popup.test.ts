@@ -25,6 +25,9 @@ import {
   normalizeBadges,
   parseLinkPreview,
   profilePopupLayout,
+  profileSidebarColumns,
+  shouldPinProfileAccount,
+  usesProfileSidebar,
   rankBadges,
   resolveAvatarWithFallback,
   resolveProfileImageUrl,
@@ -799,4 +802,22 @@ test("profile counts reflow in equal rows for narrow screens and larger text", (
   expect(profilePopupLayout(320, 1).columns).toBe(2);
   expect(profilePopupLayout(412, 1.3).columns).toBe(2);
   expect(profilePopupLayout(280, 2).columns).toBe(1);
+});
+
+test("the profile drawer is phone-only and its stats fit the actual revealed width", () => {
+  expect(usesProfileSidebar(767)).toBe(true);
+  expect(usesProfileSidebar(768)).toBe(false);
+  expect(profileSidebarColumns(264, 1)).toBe(3);
+  expect(profileSidebarColumns(211, 1)).toBe(3);
+  expect(profileSidebarColumns(203, 1)).toBe(3);
+  expect(profileSidebarColumns(180, 1)).toBe(1);
+  expect(profileSidebarColumns(264, 1.6)).toBe(1);
+});
+
+test("the account scrolls with the pages on short screens and with large text", () => {
+  expect(shouldPinProfileAccount(576, 1)).toBe(true);
+  expect(shouldPinProfileAccount(575, 1)).toBe(false);
+  expect(shouldPinProfileAccount(380, 0.7)).toBe(false);
+  expect(shouldPinProfileAccount(760, 1.5)).toBe(false);
+  expect(shouldPinProfileAccount(760, 1.1)).toBe(true);
 });

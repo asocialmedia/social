@@ -23,6 +23,7 @@ import { SessionProvider } from "@/features/auth/state/session";
 import { ExternalAuthorPreview } from "@/features/feed/components/external-author-preview";
 import { MediaPreviewLauncher } from "@/features/feed/components/media-preview-launcher";
 import { MastodonSync } from "@/features/feed/state/mastodon-sync";
+import { profileScreenLayout } from "@/features/home/components/profile-sidebar-layout";
 import { NetworkSettingsSync } from "@/features/network/state/use-network-settings";
 import { PushRegistrar } from "@/features/notifications/components/push-registrar";
 import { loadInstallToken } from "@/lib/installation/install-credentials";
@@ -211,6 +212,7 @@ export default function RootLayout() {
                   <SessionRevocationGuard />
                   <ConnectivityIndicator />
                   <Stack
+                    screenLayout={profileScreenLayout}
                     // Preserve covered screens while suspending their effects.
                     activityEnabled={1}
                     screenOptions={{
