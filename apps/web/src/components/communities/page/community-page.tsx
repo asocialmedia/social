@@ -13,7 +13,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
-import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
 import CommunityPageSkeleton from "@/components/layouts/skeletons/community-page-skeleton";
 import { useCommunityChatViewport } from "@/hooks/use-community-chat-viewport";
 import { useCommunityNavigation } from "@/hooks/use-community-navigation";
@@ -34,13 +33,11 @@ import {
 
 import CommunityChannelShortcuts from "./community-channel-shortcuts";
 import CommunityMatureGate from "./community-mature-gate";
-import CommunityPostsWorkspace from "./community-posts-workspace";
 import CommunityPrivateLanding from "./community-private-landing";
 import CommunitySidebar from "./community-sidebar";
 import {
   CommunityWorkspacePortalContext,
   CommunityWorkspaceViewContext,
-  useCommunityWorkspace,
 } from "./community-workspace-context";
 import type { CommunityWorkspaceData } from "./community-workspace-context";
 import CommunityWorkspaceNavigation from "./community-workspace-navigation";
@@ -387,29 +384,5 @@ export default function ClientCommunity({
         ) : null}
       </div>
     </CommunityWorkspacePortalContext.Provider>
-  );
-}
-
-export function CommunityPostsView() {
-  const {
-    community,
-    membership,
-    navigation,
-    navigationTriggerRef,
-    stats,
-    subscribed,
-  } = useCommunityWorkspace();
-  return (
-    <CommunityPostsWorkspace
-      mobileTopBar={<MobileTopBar />}
-      community={community}
-      members={stats.members}
-      membership={membership}
-      subscribed={subscribed}
-      navigationOpen={navigation.open}
-      navigationModalOpen={navigation.open && !navigation.desktop}
-      onOpenNavigation={() => navigation.setOpen(true)}
-      navigationTriggerRef={navigationTriggerRef}
-    />
   );
 }

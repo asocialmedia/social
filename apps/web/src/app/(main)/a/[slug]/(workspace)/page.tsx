@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
-import { CommunityPostsView } from "@/components/communities/page/community-page";
+import { CommunityPostsView } from "@/components/communities/page/community-posts-view";
 import { CommunityPostContentSkeleton } from "@/components/layouts/skeletons/community-page-skeleton";
 import JsonLd from "@/components/seo/json-ld";
 import { getCommunityWorkspaceAccess } from "@/lib/communities/workspace-access";
