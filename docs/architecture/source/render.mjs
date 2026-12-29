@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Back off slow tag routes per origin. Recheck withdrawals and viewer policy. Cold models keep lexical reads.",
+      "Pause slow sampling per route. Retry media review while locations are fresh. Recheck viewer policy and withdrawals.",
     ],
   ]
 );

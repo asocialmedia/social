@@ -43,7 +43,8 @@ export function reviewCandidates(posts: ExternalPost[], now = Date.now()) {
         post.source === "mastodon" &&
         post.countersObservedAt !== undefined &&
         post.countersObservedAt <= now + 5000 &&
-        now - post.countersObservedAt < 35_000 &&
+        // Leave 25 seconds of the verified location lifetime for queueing and download.
+        now - post.countersObservedAt < 65_000 &&
         post.media.length > 0 &&
         post.media.length <= 4 &&
         (post.media.length === 1 ||

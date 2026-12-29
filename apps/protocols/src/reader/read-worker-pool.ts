@@ -60,6 +60,10 @@ const createNode = (node: ReadWorkerNode, now: () => number) => ({
   blocked: new Map<string, number>(),
   busy: new Map<string, number>(),
   blockedSearches: new Map<string, number>(),
+  slowOrigins: new Map<
+    string,
+    { at: number; operations: Set<string>; resources: Set<string> }
+  >(),
   slowSubjects: new Map<string, { resources: Set<string>; at: number }>(),
   deniedSearches: new Map<string, { resources: Set<string>; at: number }>(),
   generatorBackoff: createGeneratorBackoff(now),
@@ -159,7 +163,53 @@ export function createReadWorkerPool(options: {
     const rateLimitScope = publicReadRateLimitScope(target);
     const scheduledSubject =
       mastodon && operation === "mastodon.tag" && operationKey !== resource;
-    const recordSlowSubject = (node: typeof local) => {
+    const sampling =
+      scheduledSubject ||
+      [
+        "mastodon.trends",
+        "mastodon.tags",
+        "mastodon.public",
+        "mastodon.clips",
+      ].includes(operation);
+    const sampler = `${target.origin  }/sampling`;
+    const recordSlowRead = (node: typeof local) => {
+      if (sampling && (node.blocked.get(sampler) ?? 0) <= now()) {
+        for (const [key, sample] of node.slowOrigins) {
+          if (now() - sample.at >= 30_000) {
+            node.slowOrigins.delete(key);
+          }
+        }
+        const old = node.slowOrigins.get(sampler);
+        const window =
+          old && now() - old.at < 30_000
+            ? old
+            : {
+                at: now(),
+                operations: new Set<string>(),
+                resources: new Set<string>(),
+              };
+        window.operations.add(operation);
+        window.resources.add(resource);
+        node.slowOrigins.set(sampler, window);
+        // Only pause background reads on the affected route after independent failures.
+        if (
+          node.recovering.has(sampler) ||
+          (window.operations.size >= 2 && window.resources.size >= 3)
+        ) {
+          const delay = failureDelay(node, sampler);
+          block(node.blocked, sampler, delay);
+          node.slowOrigins.delete(sampler);
+          options.logger.info(
+            {
+              event: "worker.sampling.pause",
+              origin: target.origin,
+              worker: node.id,
+              delay,
+            },
+            "Pausing slow background reads"
+          );
+        }
+      }
       if (!scheduledSubject) {
         return;
       }
@@ -231,6 +281,9 @@ export function createReadWorkerPool(options: {
       (candidate.blocked.get(operationKey) ?? 0) <= now() &&
       ((search ? candidate.blockedSearches : candidate.blocked).get(resource) ??
         0) <= now() &&
+      (!sampling ||
+        ((candidate.blocked.get(sampler) ?? 0) <= now() &&
+          !candidate.recovering.has(sampler))) &&
       !candidate.recovering.has(operationKey) &&
       !candidate.recovering.has(resource);
     for (
@@ -283,6 +336,9 @@ export function createReadWorkerPool(options: {
       node.active += 1;
       if (mastodon) {
         node.activeMastodon += 1;
+      }
+      if (sampling && node.operationFailures.has(sampler)) {
+        node.recovering.add(sampler);
       }
       if (node.operationFailures.has(operationKey)) {
         node.recovering.add(operationKey);
@@ -438,7 +494,7 @@ export function createReadWorkerPool(options: {
             !workerBusy &&
             [408, 502, 504].includes(upstreamStatus)
           ) {
-            recordSlowSubject(node);
+            recordSlowRead(node);
           }
           if (trusted) {
             const body = await readJsonBounded(
@@ -490,6 +546,10 @@ export function createReadWorkerPool(options: {
           }
           return { error: "UpstreamRejected" };
         });
+        if (sampling) {
+          node.slowOrigins.delete(sampler);
+          node.operationFailures.delete(sampler);
+        }
         node.slowSubjects.delete(operationKey);
         node.operationFailures.delete(operationKey);
         node.operationFailures.delete(resource);
@@ -504,7 +564,7 @@ export function createReadWorkerPool(options: {
           signal.reason.name === "TimeoutError";
         // Keep slow public lookups scoped to the resource while transport failures pause the operation.
         if (timedOut) {
-          recordSlowSubject(node);
+          recordSlowRead(node);
         }
         const resourceTimeout = timedOut && !search;
         const failureKey = resourceTimeout ? resource : operationKey;
@@ -538,6 +598,9 @@ export function createReadWorkerPool(options: {
         node.active -= 1;
         if (mastodon) {
           node.activeMastodon -= 1;
+        }
+        if (sampling) {
+          node.recovering.delete(sampler);
         }
         node.recovering.delete(operationKey);
         node.recovering.delete(resource);
