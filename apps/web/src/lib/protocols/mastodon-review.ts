@@ -21,7 +21,8 @@ import { getWebLogger } from "@/lib/otel";
 import { readFeedAuthority } from "@/lib/recommendations/feed-authority";
 
 import { readMastodonCandidates } from "./mastodon-candidates";
-import { replaceAssociations } from "./recommendations";
+import { publicAnchors, replaceAssociations } from "./recommendations";
+import { updateSemanticIndex } from "./semantic-worker";
 
 function parseLinks(raw: string): unknown {
   try {
@@ -132,6 +133,24 @@ async function prepareMedia() {
   );
   const links = supply.index.links();
   replaceAssociations("mastodon", links);
+  void updateSemanticIndex(
+    "mastodon",
+    candidates.flatMap((post, i) =>
+      !inputs[i].images.length || verdicts.get(inputs[i].key) === "safe"
+        ? [
+            {
+              key: JSON.stringify([post.id, post.revision]),
+              text: post.text
+                .replaceAll(/https?:\/\/\S+|@\S+/gu, " ")
+                .slice(0, 512),
+              author: post.author.id,
+              tags: externalPostTopics(post),
+            },
+          ]
+        : []
+    ),
+    publicAnchors()
+  );
   if (
     !authority.acceptSafetyJobs ||
     !(await redis.set("asm:mastodon:review:v1", "1", "EX", 28, "NX"))

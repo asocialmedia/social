@@ -14,6 +14,7 @@ import type { WorldSort } from "@asm/ui/lib/world-filters";
 import { uniqueArticles } from "@asm/ui/lib/world-stories";
 import type { Outlet, WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
 
+import { semanticMatches } from "@/lib/protocols/semantic-retrieval";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
 import { coverageGroups, coverageScores, supportedCoverage } from "./coverage";
@@ -293,6 +294,16 @@ export function homeCandidates(
       : [];
   });
   groups.unshift(...headlineGroups);
+  if (sort === "Mixed") {
+    const related = semanticMatches("world", context.selected.interests);
+    if (related.size) {
+      groups.push(
+        items
+          .filter((item) => related.has(JSON.stringify([item.key, item.title])))
+          .toSorted((a, b) => b.published - a.published)
+      );
+    }
+  }
   if (sort === "Trending") {
     return [...new Set(groups.flat())].filter(inRange);
   }
@@ -362,6 +373,10 @@ export function scoreArticles(
     context,
     sort
   );
+  const semantic =
+    home && sort === "Mixed" && context
+      ? semanticMatches("world", context.selected.interests)
+      : new Set<string>();
   const ranked: { item: WorldEntry; score: number }[] = [];
   for (const item of items) {
     if (
@@ -425,9 +440,14 @@ export function scoreArticles(
     if (!hasLabel && phrases.size) {
       matched.push(...headlineMatches(item, phrases).filter(matchesContext));
     }
+    const related =
+      !matched.length &&
+      semantic.size > 0 &&
+      semantic.has(JSON.stringify([item.key, item.title])) &&
+      !labels.some((tag) => negative.has(tag) || deliberate.has(tag));
     if (
       home &&
-      ((!matched.length && (!context || terms.size > 0)) ||
+      ((!related && !matched.length && (!context || terms.size > 0)) ||
         matchesAvoidedTopic("", labels, [
           "nsfw",
           "adult",

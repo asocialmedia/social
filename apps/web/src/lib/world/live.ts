@@ -5,7 +5,11 @@ import { measureTopicSupply } from "@asm/protocols/contracts";
 import { abortable, FEED_EVENTS_CHANNEL } from "@asm/protocols/discovery";
 
 import { getWebLogger } from "@/lib/otel";
-import { replaceAssociations } from "@/lib/protocols/recommendations";
+import {
+  publicAnchors,
+  replaceAssociations,
+} from "@/lib/protocols/recommendations";
+import { updateSemanticIndex } from "@/lib/protocols/semantic-worker";
 
 import { worldFeed } from "./feed";
 
@@ -82,6 +86,19 @@ export const watchWorld = createWorldWatcher(async () => {
   );
   const links = supply.index.links();
   replaceAssociations("world", links);
+  void updateSemanticIndex(
+    "world",
+    feed.stories
+      .toSorted((a, b) => b.published - a.published)
+      .slice(0, 3072)
+      .map((row) => ({
+        key: JSON.stringify([row.key, row.title]),
+        text: row.title,
+        author: row.source,
+        tags: row.tags,
+      })),
+    publicAnchors()
+  );
   const acquired = await abortable(
     redis.set("asm:world:watch:v1", "1", "EX", 60, "NX"),
     AbortSignal.timeout(750)

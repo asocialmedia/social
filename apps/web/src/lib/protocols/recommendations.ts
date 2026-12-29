@@ -90,10 +90,24 @@ export function relatedFeedTopics(context: NetworkFeedContext) {
 }
 
 // Replace complete public snapshots so deletions and stale publishers age out.
-const associations = new Map<
+type Associations = Map<
   string,
   { until: number; topics: Map<string, string[]> }
->();
+>;
+const runtime = globalThis as typeof globalThis & {
+  asmAssociations?: Associations;
+};
+runtime.asmAssociations ??= new Map();
+const associations = runtime.asmAssociations;
+export function publicAnchors() {
+  return [
+    ...new Set(
+      [...associations.values()]
+        .filter((store) => store.until > Date.now())
+        .flatMap((store) => [...store.topics.keys()].slice(0, 96))
+    ),
+  ];
+}
 export function replaceAssociations(
   source: string,
   links: readonly { term: string; related: string[] }[]

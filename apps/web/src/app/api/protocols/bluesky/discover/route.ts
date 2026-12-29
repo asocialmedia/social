@@ -70,6 +70,7 @@ import {
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "@/lib/protocols/recommendations";
+import { semanticMatches } from "@/lib/protocols/semantic-retrieval";
 import { readBlueskyDiscovery } from "@/lib/protocols/service";
 import {
   readTrendGrowth,
@@ -607,8 +608,24 @@ export function GET(request: Request) {
     // Public inventory has no viewer terms. Apply the same learned topic gate locally.
     if (rankedViewer && !exploring && mastodon.length) {
       const terms = localDiscoveryTopics(network, neighbors);
+      const semantic =
+        mode.data === "personalized"
+          ? semanticMatches("mastodon", network.selected.interests)
+          : new Set<string>();
       for (const post of mastodon) {
-        if (isRelatedFeedPost(post, network, terms)) {
+        if (
+          isRelatedFeedPost(post, network, terms) ||
+          (semantic.size > 0 &&
+            semantic.has(JSON.stringify([post.id, post.revision])) &&
+            externalNetworkInterestScore(
+              post,
+              network.selected.interests,
+              network.topicScope
+            ) === 0 &&
+            !externalPostTopics(post).some(
+              (tag) => (profile.negativeTagWeights?.[tag] ?? 0) > 0
+            ))
+        ) {
           relatedIds.add(post.id);
         }
       }

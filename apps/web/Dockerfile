@@ -27,6 +27,9 @@ COPY packages/ ./packages/
 RUN bun run --cwd packages/db db:gen
 COPY apps/web/ ./apps/web/
 WORKDIR /app/apps/web
+RUN mkdir -p models/discovery && cd models/discovery && \
+    node --input-type=module -e 'import {writeFile} from "node:fs/promises"; for (const [file,source] of Object.entries({"model.onnx":"onnx/model_quantized.onnx","tokenizer.json":"tokenizer.json","tokenizer_config.json":"tokenizer_config.json"})) { const response = await fetch("https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/"+source); if (!response.ok) throw new Error(source); await writeFile(file,new Uint8Array(await response.arrayBuffer())); }' && \
+    printf '%s\n' 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1  model.onnx' 'da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0  tokenizer.json' '9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3  tokenizer_config.json' | sha256sum -c -
 ARG NEXT_PUBLIC_URL
 ARG NEXT_PUBLIC_AUTH_URL
 ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
