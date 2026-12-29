@@ -353,7 +353,12 @@ export async function GET(
         "application/octet-stream";
     }
 
-    const range = request.headers.get("range") || undefined;
+    // Playlists are small, rewritten documents. Storage offsets refer to
+    // unpinned bytes and cannot be served as ranges of the response.
+    const manifest = objectKey.endsWith(".m3u8");
+    const range = manifest
+      ? undefined
+      : request.headers.get("range") || undefined;
 
     let body: ReadableStream<Uint8Array>;
     let status = 200;
@@ -379,29 +384,30 @@ export async function GET(
       cacheControl = cacheControl.replace(/^public,/, "private,");
     }
     headers.set("Cache-Control", cacheControl);
-    // HLS playlists must not be cached aggressively by shared caches so
-    // takedowns propagate quickly; segments are content-addressed anyway. Only
-    // public (post-linked) media may use the shared cache.
-    if (
-      objectKey.endsWith(".m3u8") &&
-      mappedOwnership.postId &&
-      !isPrivateCommunityPost &&
-      !isExplicitMedia
-    ) {
-      headers.set("Cache-Control", "public, max-age=60");
+    const shared = cacheControl.startsWith("public");
+    if (manifest && shared) {
+      headers.set(
+        "Cache-Control",
+        objectKey.endsWith("/master.m3u8")
+          ? "public, no-cache, must-revalidate"
+          : "public, max-age=60, must-revalidate"
+      );
     }
-    headers.set("Accept-Ranges", "bytes");
+    headers.set("Accept-Ranges", manifest ? "none" : "bytes");
     headers.set("X-Content-Type-Options", "nosniff");
-    const etag = `"${createHash("sha256").update(objectKey).digest("hex")}"`;
-    headers.set("ETag", etag);
-    if (
-      !range &&
-      request.headers
-        .get("if-none-match")
-        ?.split(",")
-        .some((value) => value.trim().replace(/^W\//, "") === etag) &&
-      cacheControl.startsWith("public")
-    ) {
+    const revalidate = (representation: string | Uint8Array) => {
+      const etag = `"${createHash("sha256").update(representation).digest("hex")}"`;
+      headers.set("ETag", etag);
+      return (
+        shared &&
+        !range &&
+        request.headers
+          .get("if-none-match")
+          ?.split(",")
+          .some((value) => value.trim().replace(/^W\//, "") === etag)
+      );
+    };
+    if (!manifest && revalidate(objectKey)) {
       return new NextResponse(null, { headers, status: 304 });
     }
 
@@ -459,16 +465,19 @@ export async function GET(
           : (response.Body as ReadableStream<Uint8Array>);
     }
 
-    if (status === 200 && objectKey.endsWith(".m3u8") && generation) {
-      const playlist = pinHlsManifest(
-        await new Response(body).text(),
-        generation
+    if (manifest) {
+      // Both publication stages use the same master key. Validate only after
+      // pinning its child URLs to the selected generation.
+      const raw = await new Response(body).text();
+      const playlist = new TextEncoder().encode(
+        generation ? pinHlsManifest(raw, generation) : raw
       );
-      headers.set(
-        "Content-Length",
-        String(new TextEncoder().encode(playlist).byteLength)
-      );
-      void recordDeliveryPayload(new TextEncoder().encode(playlist).byteLength);
+      if (revalidate(playlist)) {
+        headers.delete("Content-Length");
+        return new NextResponse(null, { headers, status: 304 });
+      }
+      headers.set("Content-Length", String(playlist.byteLength));
+      void recordDeliveryPayload(playlist.byteLength);
       return new NextResponse(playlist, { headers, status });
     }
     void recordDeliveryPayload(
