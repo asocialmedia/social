@@ -818,6 +818,41 @@ export async function startProtocols() {
       hasRestrictedDiscoveryLabels,
       blueskyMediaIsExplicit,
     } = await import("@asm/protocols/discovery");
+    const { createDiscoveryRotation } =
+      await import("./discovery/discovery-rotation");
+    const refreshQueue = ingestionQueue;
+    const rotate =
+      inventoryStore &&
+      ingestion &&
+      refreshQueue &&
+      process.env.ASM_DISCOVERY_ROTATION !== "0"
+        ? createDiscoveryRotation({
+            redis: publisher,
+            read: () => inventoryStore.read(),
+            watched: ingestion.watchedTopics,
+            enqueue: refreshQueue.enqueue,
+            busy: async () => {
+              if (ingestion.pendingCount >= 20) {
+                return true;
+              }
+              const counts = await refreshQueue.queue.getJobCounts(
+                "wait",
+                "active",
+                "delayed"
+              );
+              return Object.values(counts).reduce((sum, n) => sum + n, 0) >= 8;
+            },
+          })
+        : undefined;
+    const rotateInventory = async () => {
+      const result = await rotate?.();
+      if (result) {
+        logger.info(
+          { event: "discovery.rotation", ...result },
+          "Public post rechecks"
+        );
+      }
+    };
     let nextSupplyAt = 0;
     const measureSupply = async () => {
       if (
@@ -987,6 +1022,14 @@ export async function startProtocols() {
         // A failed reconciliation is retried by the next tick.
       });
       void ingestion?.tick();
+      if (config.jetstreamEnabled && rotate) {
+        void rotateInventory().catch(() =>
+          logger.warn(
+            { event: "discovery.rotation.failed" },
+            "Inventory recheck deferred"
+          )
+        );
+      }
     }, 1000);
     timer.unref();
     stopLive = () => {

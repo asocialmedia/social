@@ -139,6 +139,11 @@ export function createDiscoveryIngestion(options: {
   let pausedUntil = 0;
   return {
     publicSubjects: () => publicSampling.subjects(now()),
+    watchedTopics: () =>
+      [...watches.values()]
+        .filter((watch) => watch.expires > now())
+        .toSorted((a, b) => b.expires - a.expires)
+        .flatMap((watch) => watch.topics),
     async event(event: JetstreamEvent) {
       if (event.kind !== "commit") {
         if (event.kind !== "sync") {

@@ -568,13 +568,13 @@ flow(
   "Home combines native posts, Bluesky, Mastodon and RSS  ·  Each source can continue independently",
   [
     [
-      ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
+      ["Bluesky worker", "Protocols worker", "Verify arrivals and recheck IDs"],
       [
         "Protocols coordinator",
         "Protocols coordinator",
         "Adaptive reads by topic and origin",
       ],
-      ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
+      ["Bluesky worker", "Protocols worker", "Verify arrivals and recheck IDs"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
     ],
     [
@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Read failures",
-      "Workers retry Bluesky batches after endpoint outages. Posts wait for visibility checks. Per-host limits isolate failures.",
+      "Workers resume queued IDs after outages. Expired posts wait for fresh source and visibility checks.",
     ],
   ]
 );
