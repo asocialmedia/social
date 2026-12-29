@@ -64,3 +64,8 @@ export function splitIntoColumns(items: readonly SkeletonItem[]): {
   }
   return { left, right };
 }
+
+// Keep the rail and its placeholders at web's w-36 and sm:w-44 sizes.
+export function gustRailWidth(viewportWidth: number) {
+  return viewportWidth >= 640 ? 176 : 144;
+}

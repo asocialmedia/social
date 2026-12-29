@@ -55,10 +55,7 @@ import {
   ExploreDirectoryPersonCard,
   ExplorePersonPreview,
 } from "./explore-people-card";
-import {
-  ExplorePeopleControls,
-  PeopleSearchInput,
-} from "./explore-people-controls";
+import { ExplorePeopleControls } from "./explore-people-controls";
 import { ExplorePeopleDirectorySkeleton } from "./explore-people-skeleton";
 
 const MAINTAIN_POSITION = { disabled: true };
@@ -531,14 +528,12 @@ export const ExplorePeopleScreen = memo(
     const header = useMemo(
       () => (
         <View style={styles.header}>
-          <PeopleSearchInput
+          <ExplorePeopleControls
+            search={search}
             fetching={
               Boolean(deferredSearch) && (status === "loading" || refreshing)
             }
-            onChange={setSearch}
-            value={search}
-          />
-          <ExplorePeopleControls
+            onSearch={setSearch}
             followingOnly={followingOnly}
             hasActiveFilters={hasActiveFilters}
             newOnly={newOnly}

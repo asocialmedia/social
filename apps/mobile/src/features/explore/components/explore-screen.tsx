@@ -15,6 +15,7 @@ import {
   Compass,
   Eye,
   Flame,
+  Heart,
   Play,
   Plus,
   RefreshCw,
@@ -53,6 +54,7 @@ import noMediaImage from "@/assets/images/nomedia.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { HorizontalScroll } from "@/components/surface/horizontal-scroll";
 import { iconButton } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
@@ -60,7 +62,6 @@ import { useSessionContext } from "@/features/auth/state/session";
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { FeedPager } from "@/features/feed/components/feed-pager";
-import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { NewContentPill } from "@/features/feed/components/new-content-pill";
 import type { PillAuthor } from "@/features/feed/components/new-content-pill";
 import { FeedMediaScope } from "@/features/feed/components/post-media";
@@ -119,8 +120,6 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
   LOGIN_BUTTON_SHADOWS,
   LOGIN_BUTTON_SHADOWS_LIGHT,
-  SURFACE_SHADOWS,
-  SURFACE_SHADOWS_DARK,
   useAppTheme,
 } from "@/theme";
 
@@ -148,6 +147,7 @@ import {
   exploreColumns,
   explorePageIndex,
 } from "../lib/explore-navigation";
+import { gustRailWidth } from "../lib/explore-skeleton-layout";
 import { ExploreBadge } from "./explore-badge";
 import { ExploreFeedControls } from "./explore-feed-controls";
 import { ExploreGuestSearch } from "./explore-guest-search";
@@ -1136,26 +1136,31 @@ const ExploreTabContent = memo(
                 </View>
               </Pressable>
             </View>
-            <ScrollView
-              contentContainerStyle={styles.gustRow}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-            >
-              {gusts.map((post) => (
-                <ExploreGustTile
-                  key={post.id}
-                  onPress={() =>
-                    router.push({ params: { id: post.id }, pathname: "/gusts" })
-                  }
-                  post={post}
-                />
-              ))}
-              {loadingGusts &&
-                ["a", "b", "c", "d"]
-                  .slice(gusts.length)
-                  .map((key) => <LoadingGustTile key={key} />)}
-            </ScrollView>
+            <HorizontalScroll>
+              <ScrollView
+                contentContainerStyle={styles.gustRow}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+              >
+                {gusts.map((post) => (
+                  <ExploreGustTile
+                    key={post.id}
+                    onPress={() =>
+                      router.push({
+                        params: { id: post.id },
+                        pathname: "/gusts",
+                      })
+                    }
+                    post={post}
+                  />
+                ))}
+                {loadingGusts &&
+                  ["a", "b", "c", "d"]
+                    .slice(gusts.length)
+                    .map((key) => <LoadingGustTile key={key} />)}
+              </ScrollView>
+            </HorizontalScroll>
           </View>
         ) : null}
         {deferredSearch && communities.length > 0 && activeTab !== "people" ? (
@@ -1354,7 +1359,7 @@ function ExploreGustTile({
   onPress: () => void;
   post: FeedPost;
 }) {
-  const { isDark, theme } = useAppTheme();
+  const { width } = useWindowDimensions();
   const [posterReady, setPosterReady] = useRecyclingState(false, [
     post.id,
     post.external?.revision,
@@ -1367,7 +1372,8 @@ function ExploreGustTile({
     return null;
   }
   const imageUrl = mediaGridImageUrl(getApiBaseUrl(), media);
-  const aura = post.external?.asm?.amplifications ?? post.aura ?? 0;
+  const aura = post.aura ?? 0;
+  const { external } = post;
   const flame = getAuraFlameStyle(aura);
   return (
     <Pressable
@@ -1376,11 +1382,9 @@ function ExploreGustTile({
       onPress={onPress}
       style={({ pressed }) => [
         styles.gustTile,
-        isGrid && styles.gustTileGrid,
+        isGrid ? styles.gustTileGrid : { width: gustRailWidth(width) },
         {
-          backgroundColor: theme.cardBg,
-          borderColor: theme.cardBorder,
-          boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
+          backgroundColor: "#171717",
           opacity: pressed ? 0.88 : 1,
         },
       ]}
@@ -1405,71 +1409,94 @@ function ExploreGustTile({
           />
         </>
       )}
-      <ExploreBadge kind="gust" style={styles.gustBadge} />
-      {isGrid || post.external ? (
+      <ExploreBadge
+        kind="gust"
+        source={external?.source}
+        style={styles.gustBadge}
+      />
+      {external ? (
         <View
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
           className="items-center justify-center"
         >
-          <View className="size-10 items-center justify-center rounded-full bg-black/50">
-            <Play size={20} color="#fff" fill="#fff" />
+          <View
+            style={{ filter: [{ dropShadow: "0 1px 3px rgba(0,0,0,0.5)" }] }}
+          >
+            <Play size={32} color="#fff" fill="#fff" />
           </View>
         </View>
       ) : null}
       <LinearGradient
-        colors={["transparent", "rgba(0,0,0,0.92)"]}
-        style={styles.gustOverlay}
+        colors={[
+          "transparent",
+          external ? "rgba(0,0,0,0.5)" : "rgba(0,0,0,0.4)",
+          "rgba(0,0,0,0.9)",
+        ]}
+        style={[styles.gustOverlay, { paddingTop: external ? 32 : 24 }]}
       >
         <AiGeneratedBadge inline media={media} />
         <View style={styles.gustAuthorRow}>
           <UserAvatar size={24} url={post.user?.avatarUrl} />
           <View style={styles.gustAuthorCopy}>
-            <View style={styles.gustAuthorNameRow}>
-              <Text numberOfLines={1} style={styles.gustAuthorName}>
-                {post.user?.displayName ?? post.user?.username ?? "Anonymous"}
-              </Text>
-              <UserBadge
-                badge={post.user?.badge}
-                badges={post.user?.badges}
-                communityRoles={post.user?.communityMemberships}
-              />
-            </View>
-            <Text numberOfLines={1} style={styles.gustUsername}>
-              @{post.user?.username ?? "unknown"}
+            <Text numberOfLines={1} style={styles.gustAuthorName}>
+              {post.user?.displayName || post.user?.username || "Anonymous"}
             </Text>
+            {!external && (
+              <Text numberOfLines={1} style={styles.gustUsername}>
+                @{post.user?.username ?? "unknown"}
+              </Text>
+            )}
           </View>
         </View>
+        {external ? (
+          <Text
+            numberOfLines={1}
+            style={[styles.gustUsername, { marginTop: 4 }]}
+          >
+            @{external.author.handle}
+          </Text>
+        ) : (
+          <UserBadge
+            badge={post.user?.badge}
+            badges={post.user?.badges}
+            communityRoles={post.user?.communityMemberships}
+          />
+        )}
         {post.content ? (
-          <Text numberOfLines={isGrid ? 2 : 1} style={styles.gustContent}>
+          <Text
+            numberOfLines={isGrid && !external ? 2 : 1}
+            style={styles.gustContent}
+          >
             {post.content}
           </Text>
         ) : null}
         <View style={styles.gustMetrics}>
-          {post.external ? (
+          {external ? (
             <View style={styles.gustMetric}>
-              <ExternalSourceIcon source={post.external.source} reversed />
+              <Heart color="rgba(255,255,255,0.7)" size={12} />
               <Text style={styles.gustMetricText}>
-                {post.external.source === "mastodon" ? "Mastodon" : "Bluesky"}
+                {formatNumber(external.upstreamCounts.likes ?? 0)}
               </Text>
             </View>
           ) : (
-            <View style={styles.gustMetric}>
-              <Eye color="rgba(255,255,255,0.7)" size={12} />
-              <Text style={styles.gustMetricText}>
-                {formatNumber(post.viewCount ?? 0)}
-              </Text>
-            </View>
+            <>
+              <View style={styles.gustMetric}>
+                <Eye color="rgba(255,255,255,0.7)" size={12} />
+                <Text style={styles.gustMetricText}>
+                  {formatNumber(post.viewCount ?? 0)}
+                </Text>
+              </View>
+              <View style={styles.gustMetric}>
+                <Flame
+                  color={flame.color}
+                  fill={flame.filled ? flame.color : "transparent"}
+                  size={12}
+                />
+                <Text style={styles.gustMetricText}>{formatNumber(aura)}</Text>
+              </View>
+            </>
           )}
-          <View style={styles.gustMetric}>
-            {/* Web's getAuraFlameClass tier colour, not a fixed orange. */}
-            <Flame
-              color={flame.color}
-              fill={flame.filled ? flame.color : "transparent"}
-              size={12}
-            />
-            <Text style={styles.gustMetricText}>{formatNumber(aura)}</Text>
-          </View>
         </View>
       </LinearGradient>
     </Pressable>
@@ -1726,18 +1753,16 @@ const styles = StyleSheet.create({
   gustAuthorCopy: { flex: 1, minWidth: 0 },
   gustAuthorName: {
     color: "#ffffff",
-    flex: 1,
     fontFamily: "SofiaProMed",
-    fontSize: 10,
+    fontSize: 12,
   },
-  gustAuthorNameRow: { alignItems: "center", flexDirection: "row", gap: 3 },
   gustAuthorRow: { alignItems: "center", flexDirection: "row", gap: 6 },
   gustBadge: { left: 8, position: "absolute", top: 8 },
   gustContent: {
     color: "rgba(255,255,255,0.8)",
     fontFamily: "SofiaProReg",
-    fontSize: 10,
-    marginTop: 5,
+    fontSize: 11,
+    marginTop: 4,
   },
   gustImage: { height: "100%", position: "absolute", width: "100%" },
   gustMetric: { alignItems: "center", flexDirection: "row", gap: 3 },
@@ -1769,7 +1794,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: "hidden",
     position: "relative",
-    width: 144,
   },
   gustTileGrid: {
     marginBottom: 16,
@@ -1778,7 +1802,7 @@ const styles = StyleSheet.create({
   gustUsername: {
     color: "rgba(255,255,255,0.7)",
     fontFamily: "SofiaProReg",
-    fontSize: 9,
+    fontSize: 10,
     marginTop: 1,
   },
   keyPressed: {

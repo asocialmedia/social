@@ -8,8 +8,9 @@ import type {
 import { Button } from "@asm/ui/shadui/button";
 import { Dialog } from "@asm/ui/shadui/dialog";
 import noSearchImage from "@assets/general/nosearch.png";
-import { Clock, RotateCcw, UserCheck } from "lucide-react";
+import { Clock, RotateCcw, SlidersHorizontal, UserCheck } from "lucide-react";
 import Image from "next/image";
+import { useState } from "react";
 
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
@@ -77,6 +78,8 @@ export function ExplorePeopleBoard({
     unavailableSources,
   } = controller;
 
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = Number(newOnly) + Number(followingOnly);
   const isRateLimited =
     queryError instanceof Error && queryError.message === "rate_limited";
 
@@ -174,8 +177,30 @@ export function ExplorePeopleBoard({
   return (
     <>
       <div className="@container space-y-4 px-4 pt-4 pb-8">
-        <div className="xl:hidden">
-          <PeopleSearchField onQueryChange={setQuery} query={query} />
+        <div className="flex items-center gap-2.5 xl:hidden">
+          <div className="min-w-0 flex-1">
+            <PeopleSearchField onQueryChange={setQuery} query={query} />
+          </div>
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-label={`People filters${filterCount ? `, ${filterCount} active` : ""}`}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className="icon-btn-3d relative grid size-10 shrink-0 place-items-center @min-[690px]:hidden"
+          >
+            <SlidersHorizontal
+              aria-hidden
+              className={cn(
+                "size-4",
+                (filtersOpen || filterCount > 0) && "text-primary"
+              )}
+            />
+            {filterCount ? (
+              <span className="btn-3d absolute -top-1 -right-1 grid size-4 place-items-center rounded-full! text-[10px] font-semibold">
+                {filterCount}
+              </span>
+            ) : null}
+          </button>
         </div>
 
         <div
@@ -187,7 +212,7 @@ export function ExplorePeopleBoard({
             {people.length} {people.length === 1 ? "person" : "people"} shown
           </output>
 
-          <fieldset className="segmented-3d m-0 grid w-full grid-cols-2 items-center gap-0.5 rounded-2xl! border-0 p-1 @min-[440px]:flex @min-[440px]:rounded-full! @min-[690px]:inline-flex @min-[690px]:w-auto">
+          <fieldset className="segmented-3d m-0 flex w-full min-w-0 items-center gap-0.5 rounded-full! border-0 p-1 @min-[690px]:inline-flex @min-[690px]:w-auto">
             <legend className="sr-only">Filter by network</legend>
             {SOURCE_OPTIONS.map((option) => {
               const active = sourceFilter === option.value;
@@ -196,7 +221,7 @@ export function ExplorePeopleBoard({
                   aria-label={option.label}
                   aria-pressed={active}
                   className={cn(
-                    "focus-visible:ring-ring inline-flex h-8 flex-auto cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-xs leading-none font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none @min-[690px]:flex-none @min-[690px]:px-3",
+                    "focus-visible:ring-ring inline-flex h-8 flex-auto cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-[11px] leading-none font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none @min-[400px]:px-2.5 @min-[400px]:text-xs @min-[690px]:flex-none @min-[690px]:px-3",
                     !active && "pill-3d-hover text-muted-foreground",
                     active && option.value === "all" && "segment-3d",
                     active && option.value === "asm" && "segment-3d-orange",
@@ -212,13 +237,29 @@ export function ExplorePeopleBoard({
                   type="button"
                 >
                   <PeopleSourceMark active={active} source={option.value} />
-                  <span>{option.label}</span>
+                  <span className={cn(!active && "@max-[320px]:sr-only")}>
+                    {option.value === "asm" ? (
+                      <>
+                        <span className="@min-[440px]:hidden">ASM</span>
+                        <span className="hidden @min-[440px]:inline">
+                          {option.label}
+                        </span>
+                      </>
+                    ) : (
+                      option.label
+                    )}
+                  </span>
                 </button>
               );
             })}
           </fieldset>
 
-          <div className="flex flex-wrap items-center gap-1.5 @min-[690px]:shrink-0 @min-[690px]:justify-end">
+          <div
+            className={cn(
+              "flex-wrap items-center gap-1.5 xl:flex @min-[690px]:flex @min-[690px]:shrink-0 @min-[690px]:justify-end",
+              filtersOpen ? "flex" : "hidden"
+            )}
+          >
             <button
               aria-pressed={newOnly}
               className={cn(

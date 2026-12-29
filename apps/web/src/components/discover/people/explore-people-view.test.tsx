@@ -223,3 +223,13 @@ test("People shows Mastodon as a distinct filter and labels a single origin outa
   expect(html).toContain('aria-label="Mastodon"');
   expect(html).not.toContain("Bluesky is temporarily unavailable");
 });
+
+test("People keeps networks available when the extra mobile filters are closed", () => {
+  const html = renderDirectory({});
+  expect(html).toContain('aria-label="People filters"');
+  expect(html).toContain('aria-expanded="false"');
+  for (const network of ["All", "asocialmedia", "Bluesky", "Mastodon"]) {
+    expect(html).toContain(`aria-label="${network}"`);
+  }
+  expect(html).toContain(">ASM<");
+});

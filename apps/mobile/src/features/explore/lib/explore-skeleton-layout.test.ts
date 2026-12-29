@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   buildMasonryLayout,
+  gustRailWidth,
   EXPLORE_CONTINUATION_SKELETON_COUNT,
   EXPLORE_GUSTS_SKELETON_COUNT,
   EXPLORE_PEOPLE_SKELETON_COUNT,
@@ -48,4 +49,10 @@ describe("splitIntoColumns", () => {
     const { left, right } = splitIntoColumns(buildMasonryLayout());
     expect(Math.abs(left.length - right.length)).toBeLessThanOrEqual(1);
   });
+});
+
+test("Gust cards and placeholders switch widths at the web breakpoint", () => {
+  expect(gustRailWidth(390)).toBe(144);
+  expect(gustRailWidth(639)).toBe(144);
+  expect(gustRailWidth(640)).toBe(176);
 });

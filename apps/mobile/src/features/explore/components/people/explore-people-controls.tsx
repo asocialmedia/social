@@ -4,6 +4,7 @@ import {
   Clock,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   UserCheck,
   UsersRound,
   X,
@@ -26,6 +27,7 @@ import {
   ORANGE_GRADIENT,
   orangeSurfaceShadows,
   premiumInput,
+  iconButton,
   well3d,
 } from "@/components/surface/recipes";
 import { BlueskyIcon } from "@/features/feed/components/bluesky-icon";
@@ -39,7 +41,7 @@ const SOURCE_OPTIONS: readonly {
   value: ExplorePeopleSourceFilter;
 }[] = [
   { label: "All", value: "all" },
-  { label: "asocialmedia", value: "asm" },
+  { label: "ASM", value: "asm" },
   { label: "Bluesky", value: "bluesky" },
   { label: "Mastodon", value: "mastodon" },
 ];
@@ -47,7 +49,7 @@ const SOURCE_OPTIONS: readonly {
 const MASTODON_GRADIENT = ["#6364ff", "#563acc"] as const;
 const BLUESKY_GRADIENT = ["#159dff", "#0866df"] as const;
 
-export function PeopleSearchInput({
+function PeopleSearchInput({
   fetching,
   onChange,
   value,
@@ -77,7 +79,7 @@ export function PeopleSearchInput({
         onBlur={() => setFocused(false)}
         onChangeText={onChange}
         onFocus={() => setFocused(true)}
-        placeholder="Name, handle, or bio"
+        placeholder="Search people"
         placeholderTextColor={field.placeholder}
         returnKeyType="search"
         style={[
@@ -137,6 +139,9 @@ function SourceMark({
 }
 
 export function ExplorePeopleControls({
+  search,
+  fetching,
+  onSearch,
   followingOnly,
   hasActiveFilters,
   newOnly,
@@ -146,6 +151,9 @@ export function ExplorePeopleControls({
   onToggleNew,
   sourceFilter,
 }: {
+  search: string;
+  fetching: boolean;
+  onSearch: (value: string) => void;
   followingOnly: boolean;
   hasActiveFilters: boolean;
   newOnly: boolean;
@@ -157,7 +165,10 @@ export function ExplorePeopleControls({
 }) {
   const { isDark, theme } = useAppTheme();
   const { width, fontScale } = useWindowDimensions();
-  const singleRow = width - 32 >= 440 * Math.max(1, fontScale);
+  const compact = width - 32 < 320 * Math.max(1, fontScale);
+  const [expanded, setExpanded] = useState(false);
+  const filterCount = Number(newOnly) + Number(followingOnly);
+  const toggle = iconButton(isDark);
   const neutral = segmentKey(isDark, "neutral");
   const well = well3d(isDark);
   const chip = chip3d(isDark);
@@ -214,6 +225,46 @@ export function ExplorePeopleControls({
 
   return (
     <View accessibilityLabel="Directory controls" style={styles.board}>
+      <View className="flex-row items-center gap-2.5">
+        <PeopleSearchInput
+          fetching={fetching}
+          value={search}
+          onChange={onSearch}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`People filters${filterCount ? `, ${filterCount} active` : ""}`}
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded((value) => !value)}
+          hitSlop={4}
+          className="size-11 items-center justify-center rounded-xl"
+          style={({ pressed }) => ({
+            backgroundColor: toggle.background,
+            boxShadow: toggle.shadows,
+            opacity: pressed ? 0.75 : 1,
+          })}
+        >
+          {expanded ? (
+            <Gradient3D
+              colors={neutral.colors}
+              shadows={neutral.shadows}
+              radius={12}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
+          <SlidersHorizontal
+            size={18}
+            color={filterCount || expanded ? "#f97316" : theme.inputText}
+          />
+          {filterCount ? (
+            <View className="absolute -top-1 -right-1 size-4 items-center justify-center rounded-full bg-orange-600">
+              <Text className="font-sofiaProSoftBold text-[10px] text-white">
+                {filterCount}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      </View>
       <View
         style={[
           styles.deck,
@@ -234,12 +285,14 @@ export function ExplorePeopleControls({
           const inner = (
             <View style={styles.segmentContent}>
               <SourceMark active={active} source={option.value} />
-              <Text
-                numberOfLines={1}
-                style={[styles.segmentLabel, { color: labelColor }]}
-              >
-                {option.label}
-              </Text>
+              {!compact || active ? (
+                <Text
+                  numberOfLines={1}
+                  style={[styles.segmentLabel, { color: labelColor }]}
+                >
+                  {option.label}
+                </Text>
+              ) : null}
             </View>
           );
 
@@ -248,7 +301,7 @@ export function ExplorePeopleControls({
             segmentContent = (
               <Gradient3D
                 colors={ORANGE_GRADIENT}
-                radius={9999}
+                radius={12}
                 shadows={orangeSurfaceShadows(isDark)}
                 style={styles.segmentActive}
               >
@@ -266,7 +319,7 @@ export function ExplorePeopleControls({
                     ? MASTODON_GRADIENT
                     : BLUESKY_GRADIENT
                 }
-                radius={9999}
+                radius={12}
                 shadows={blueskySurfaceShadows(isDark)}
                 style={styles.segmentActive}
               >
@@ -278,7 +331,7 @@ export function ExplorePeopleControls({
               <Gradient3D
                 colors={neutral.colors}
                 shadows={neutral.shadows}
-                radius={9999}
+                radius={12}
                 style={styles.segmentActive}
               >
                 {inner}
@@ -295,7 +348,7 @@ export function ExplorePeopleControls({
               onPress={() => onSourceChange(option.value)}
               style={({ pressed }) => [
                 styles.segmentTouch,
-                singleRow && { flexBasis: "auto" },
+
                 pressed && !active ? { opacity: 0.75 } : null,
               ]}
             >
@@ -305,44 +358,49 @@ export function ExplorePeopleControls({
         })}
       </View>
 
-      <View style={styles.chipRow}>
-        {renderFilterChip({
-          active: newOnly,
-          icon: (
-            <Clock color={newOnly ? "#ffffff" : theme.dividerText} size={13} />
-          ),
-          label: "New joins",
-          onPress: onToggleNew,
-        })}
-        {renderFilterChip({
-          active: followingOnly,
-          icon: (
-            <UserCheck
-              color={followingOnly ? "#ffffff" : theme.dividerText}
-              size={13}
-            />
-          ),
-          label: "Following",
-          onPress: onToggleFollowing,
-        })}
-        {hasActiveFilters ? (
-          <Pressable
-            accessibilityLabel="Reset filters"
-            accessibilityRole="button"
-            hitSlop={6}
-            onPress={onClearFilters}
-            style={({ pressed }) => [
-              styles.resetButton,
-              { opacity: pressed ? 0.65 : 1 },
-            ]}
-          >
-            <RotateCcw color={theme.dividerText} size={12} />
-            <Text style={[styles.resetLabel, { color: theme.dividerText }]}>
-              Reset
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
+      {expanded ? (
+        <View style={styles.chipRow}>
+          {renderFilterChip({
+            active: newOnly,
+            icon: (
+              <Clock
+                color={newOnly ? "#ffffff" : theme.dividerText}
+                size={13}
+              />
+            ),
+            label: "New joins",
+            onPress: onToggleNew,
+          })}
+          {renderFilterChip({
+            active: followingOnly,
+            icon: (
+              <UserCheck
+                color={followingOnly ? "#ffffff" : theme.dividerText}
+                size={13}
+              />
+            ),
+            label: "Following",
+            onPress: onToggleFollowing,
+          })}
+          {hasActiveFilters ? (
+            <Pressable
+              accessibilityLabel="Reset filters"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={onClearFilters}
+              style={({ pressed }) => [
+                styles.resetButton,
+                { opacity: pressed ? 0.65 : 1 },
+              ]}
+            >
+              <RotateCcw color={theme.dividerText} size={12} />
+              <Text style={[styles.resetLabel, { color: theme.dividerText }]}>
+                Reset
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -388,8 +446,7 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
   },
   deck: {
-    borderRadius: 20,
-    flexWrap: "wrap",
+    borderRadius: 16,
     borderWidth: 1,
     flexDirection: "row",
     gap: 2,
@@ -409,7 +466,7 @@ const styles = StyleSheet.create({
   },
   searchClear: {
     alignItems: "center",
-    height: 40,
+    height: 44,
     justifyContent: "center",
     position: "absolute",
     right: 0,
@@ -421,13 +478,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     fontFamily: "SofiaProReg",
     fontSize: 15,
-    height: 40,
+    height: 44,
     paddingLeft: 36,
     paddingRight: 40,
   },
   searchLeading: {
     alignItems: "center",
-    height: 40,
+    height: 44,
     justifyContent: "center",
     left: 12,
     position: "absolute",
@@ -436,16 +493,17 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   searchWrap: {
+    flex: 1,
+    minWidth: 0,
     position: "relative",
   },
   segmentActive: {
     alignItems: "center",
-    borderRadius: 9999,
+    borderRadius: 12,
     flexDirection: "row",
-    height: 32,
+    minHeight: 36,
     justifyContent: "center",
-    paddingHorizontal: 10,
-    width: "100%",
+    paddingHorizontal: 5,
   },
   segmentContent: {
     alignItems: "center",
@@ -455,20 +513,19 @@ const styles = StyleSheet.create({
   },
   segmentIdle: {
     alignItems: "center",
-    borderRadius: 9999,
+    borderRadius: 12,
     flexDirection: "row",
-    height: 32,
+    minHeight: 36,
     justifyContent: "center",
-    paddingHorizontal: 10,
-    width: "100%",
+    paddingHorizontal: 5,
   },
   segmentLabel: {
     fontFamily: "SofiaProBold",
     fontSize: 12,
   },
   segmentTouch: {
-    flexBasis: "46%",
+    minWidth: 0,
     flexGrow: 1,
-    flexShrink: 0,
+    flexShrink: 1,
   },
 });

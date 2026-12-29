@@ -8,7 +8,7 @@
 // 10 masonry items (users at slots 4 and 9), 8 gust tiles, 8 people cards.
 // The pulse runs on the UI thread via useSkeletonPulse; every block is a
 // flat view, no shadows stacked per bar.
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { useSkeletonPulse } from "@/components/feedback/use-skeleton-pulse";
@@ -17,6 +17,7 @@ import { useAppTheme } from "@/theme";
 
 import {
   buildMasonryLayout,
+  gustRailWidth,
   EXPLORE_CONTINUATION_SKELETON_COUNT,
   EXPLORE_GUSTS_SKELETON_COUNT,
   EXPLORE_PEOPLE_SKELETON_COUNT,
@@ -31,6 +32,7 @@ function useBlock() {
 
 // The "Trending Gusts" rail: a header row then a horizontal row of 9:16 tiles.
 export function LoadingGustTile({ overlay = false }: { overlay?: boolean }) {
+  const { width } = useWindowDimensions();
   const pulse = useSkeletonPulse();
   const block = useBlock();
   return (
@@ -39,13 +41,16 @@ export function LoadingGustTile({ overlay = false }: { overlay?: boolean }) {
       accessibilityLabel="Loading Gust"
       style={[
         block,
-        overlay ? StyleSheet.absoluteFill : styles.railTile,
+        overlay
+          ? StyleSheet.absoluteFill
+          : [styles.railTile, { width: gustRailWidth(width) }],
         { opacity: pulse },
       ]}
     />
   );
 }
 function GustRailSkeleton() {
+  const { width } = useWindowDimensions();
   const pulse = useSkeletonPulse();
   const block = useBlock();
   return (
@@ -59,7 +64,10 @@ function GustRailSkeleton() {
       </View>
       <View style={styles.railRow}>
         {[0, 1, 2, 3].map((index) => (
-          <View key={`gust-rail-${index}`} style={[block, styles.railTile]} />
+          <View
+            key={`gust-rail-${index}`}
+            style={[block, styles.railTile, { width: gustRailWidth(width) }]}
+          />
         ))}
       </View>
     </Animated.View>
@@ -432,7 +440,7 @@ const styles = StyleSheet.create({
   railIcon: { borderRadius: 12, height: 36, width: 36 },
   railRow: { flexDirection: "row", gap: 12 },
   railSeeAll: { borderRadius: 6, height: 16, width: 64 },
-  railTile: { aspectRatio: 9 / 16, borderRadius: 16, width: 144 },
+  railTile: { aspectRatio: 9 / 16, borderRadius: 16 },
   railTitle: { borderRadius: 6, height: 16, width: 112 },
   railTitleGroup: { alignItems: "center", flexDirection: "row", gap: 10 },
   stat: { borderRadius: 6, height: 12, width: 48 },
