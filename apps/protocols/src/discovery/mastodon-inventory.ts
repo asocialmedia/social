@@ -44,6 +44,10 @@ function scheduledSubjects(instance: MastodonInstance, minute: number) {
   return publicSubjects[slot] ?? [];
 }
 
+function readsCompanion(instance: MastodonInstance) {
+  return instance === "mastodon.social" || instance === "mastodon.online";
+}
+
 function publicTags(
   instance: MastodonInstance,
   minute: number,
@@ -59,15 +63,14 @@ function publicTags(
       ? [subjects[2], subjects[0], subjects[1]]
       : subjects.slice(0, 2);
   const names = new Map<string, string>();
-  const extra =
-    instance === "mastodon.social" || instance === "mastodon.online"
-      ? [
-          companionSubjects[
-            (minute + (instance === "mastodon.social" ? 0 : 4)) %
-              companionSubjects.length
-          ],
-        ]
-      : [];
+  const extra = readsCompanion(instance)
+    ? [
+        companionSubjects[
+          (minute + (instance === "mastodon.social" ? 0 : 4)) %
+            companionSubjects.length
+        ],
+      ]
+    : [];
   for (const name of [...slots, ...extra, ...trends]) {
     if (!name) {
       continue;
@@ -117,13 +120,19 @@ function returningSubjects(
       ...publicTags(instance, minute - age, []),
     ])
   );
-  for (const name of subjects) {
+  // A companion runs only once per nine minutes. Keep one author in
+  // contention between samples, including while a media verdict is pending.
+  const topics = readsCompanion(instance)
+    ? new Set([...subjects, ...companionSubjects])
+    : subjects;
+  for (const name of topics) {
+    const limit = subjects.has(name) ? 2 : 1;
     const representatives: ExternalPost[] = [];
     for (const post of remaining) {
       if (post.tags?.some((tagName) => tagName.toLowerCase() === name)) {
         representatives.push(post);
         remaining.delete(post);
-        if (representatives.length === 2) {
+        if (representatives.length === limit) {
           break;
         }
       }

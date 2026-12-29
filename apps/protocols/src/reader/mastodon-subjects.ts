@@ -24,7 +24,7 @@ export const companionSubjects = [
   "indiegames",
   "streetphotography",
   "astronomy",
-  "opensource",
+  "visualnovel",
 ] as const;
 const approved = new Set<string>([
   ...publicSubjects.flat(),
