@@ -116,7 +116,8 @@ const SidebarUserArea: React.FC<{
   compact?: boolean;
   userData: UserData;
 }> = ({ compact, userData }) => {
-  const { data: liveUserData } = useUserDataQuery(userData);
+  const desktop = useMediaQuery("(min-width: 64rem)");
+  const { data: liveUserData } = useUserDataQuery(userData, desktop);
   return <UserProfilePopover compact={compact} userData={liveUserData} />;
 };
 
@@ -175,9 +176,12 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
     warmWorldOnIntent(queryClient, user?.id ?? "");
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
-  const { data: bookmarkCount } = useBookmarkCount();
-  const { data: unreadNotificationCount } = useUnreadNotificationCount();
-  const unreadMessageCount = useUnreadMessageCount();
+  // Mobile navigation owns its visible badges. A CSS-hidden desktop rail
+  // must not add its own observers and intervals on every phone route.
+  const desktop = useMediaQuery("(min-width: 64rem)");
+  const { data: bookmarkCount } = useBookmarkCount(undefined, desktop);
+  const { data: unreadNotificationCount } = useUnreadNotificationCount(desktop);
+  const unreadMessageCount = useUnreadMessageCount(desktop);
   const { openSpotlight } = useSpotlight();
   // Context-aware: scopes the composer to the community being viewed when the
   // reader can post there. See useOpenComposer.
@@ -195,7 +199,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
     ? `Post in a/${composerTarget.slug}`
     : "Create Post";
   const { isCollapsed, toggleCollapsed } = useSidebarStore();
-  const desktop = useMediaQuery("(min-width: 64rem)");
   const showRecentChats = desktop && !isCollapsed;
   const refreshConversationList = useRefreshConversationList(user?.id);
   useMessageActivity(
@@ -544,7 +547,9 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
                   ? { ...item, count: bookmarkCount?.totalCount }
                   : item
               )}
-              {item.href === "/communities" ? <JoinedCommunitiesRail /> : null}
+              {desktop && item.href === "/communities" ? (
+                <JoinedCommunitiesRail />
+              ) : null}
             </div>
           );
         })}

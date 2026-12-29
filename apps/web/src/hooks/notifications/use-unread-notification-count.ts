@@ -6,10 +6,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useSession } from "@/app/(main)/session-provider";
 import kyInstance from "@/lib/ky";
 
-export function useUnreadNotificationCount() {
+export function useUnreadNotificationCount(enabled = true) {
   const { user } = useSession();
   return useQuery({
-    enabled: Boolean(user),
+    enabled: enabled && Boolean(user),
     queryFn: () =>
       kyInstance
         .get("/api/notifications/unread-count")

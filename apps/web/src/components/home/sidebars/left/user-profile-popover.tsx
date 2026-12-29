@@ -50,7 +50,7 @@ const UserProfilePopover: React.FC<UserProfilePopoverProps> = ({
 
   // Shared bookmark-count cache (posts + HN); kept live by the optimistic
   // adjustBookmarkCount updates from every toggle.
-  const { data: bookmarkCountData } = useBookmarkCount();
+  const { data: bookmarkCountData } = useBookmarkCount(undefined, open);
 
   const profileHref = profilePath(userData.username);
   return (
