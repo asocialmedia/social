@@ -59,7 +59,9 @@ export function discoveryLinkText(post: ExternalPost) {
   ) {
     return "";
   }
-  return [link.title, link.description].filter(Boolean).join(" ");
+  // Preview descriptions often advertise unrelated site-wide content.
+  // They still participate in moderation, but titles carry discovery evidence.
+  return link.title ?? "";
 }
 
 function linkDomains(post: ExternalPost): string[] {

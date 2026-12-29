@@ -6,7 +6,7 @@ export interface PublicDocument {
   author: string;
   tags: string[];
 }
-type Source = "world" | "mastodon";
+export type SemanticSource = "world" | "mastodon" | "bluesky";
 type Vector = Float32Array;
 interface Segment {
   until: number;
@@ -14,15 +14,15 @@ interface Segment {
   anchors: Map<string, Vector>;
 }
 const shared = globalThis as typeof globalThis & {
-  asmSegments?: Map<Source, Segment>;
+  asmSegments?: Map<SemanticSource, Segment>;
 };
-shared.asmSegments ??= new Map<Source, Segment>();
+shared.asmSegments ??= new Map<SemanticSource, Segment>();
 const segments = shared.asmSegments;
 const queries = new Map<string, Set<string>>();
 const canonical = (term: string) =>
   term.normalize("NFKC").toLowerCase().trim().replace(/^#/u, "");
 export function installSegment(
-  source: Source,
+  source: SemanticSource,
   rows: Map<string, Vector>,
   anchors: Map<string, Vector>,
   now: number
@@ -31,7 +31,7 @@ export function installSegment(
   queries.clear();
 }
 export function semanticMatches(
-  source: Source,
+  source: SemanticSource,
   interests: readonly string[],
   now = Date.now()
 ) {

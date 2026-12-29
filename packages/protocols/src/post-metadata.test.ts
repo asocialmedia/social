@@ -391,6 +391,16 @@ test("reaction cards do not supply a discovery interest while genuine headlines 
   const news = { ...post(), text: "Breaking news", externalLink };
   expect(externalTopicMatch(news, topic)).toBeGreaterThan(0);
   expect(externalNetworkInterestScore(news, [topic])).toBeGreaterThan(0);
+  const invitation = {
+    ...news,
+    externalLink: {
+      ...externalLink,
+      title: "Join our server",
+      description: `Features, live rooms and ${topic} discussions`,
+    },
+  };
+  expect(externalTopicMatch(invitation, topic)).toBe(0);
+  expect(externalNetworkInterestScore(invitation, [topic])).toBe(0);
   for (const signal of [
     { description: `ALT: ${topic}` },
     { url: "https://unrelated.example.net/illustration.gif?size=large" },

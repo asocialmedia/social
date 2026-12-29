@@ -110,7 +110,7 @@ export function publicAnchors() {
     ...new Set(
       [...associations.values()]
         .filter((store) => store.until > Date.now())
-        .flatMap((store) => [...store.topics.keys()].slice(0, 96))
+        .flatMap((store) => [...store.topics.keys()].slice(0, 128))
     ),
   ];
 }
@@ -141,7 +141,8 @@ export function publicNeighbors(roots: readonly string[]) {
 export function localDiscoveryTopics(
   context: NetworkFeedContext,
   learned: readonly string[],
-  interests: readonly string[] = context.selected.interests
+  interests: readonly string[] = context.selected.interests,
+  sharedNeighbors: readonly string[] = []
 ) {
   if (explorationMode(context.selected) === "focused") {
     return [];
@@ -159,6 +160,7 @@ export function localDiscoveryTopics(
   const roots = normalizeDiscoveryTopics(interests);
   const neighbors = normalizeDiscoveryTopics([
     ...semanticNeighbors(roots),
+    ...sharedNeighbors,
     ...publicNeighbors(roots),
   ]).filter((topic) => !roots.includes(topic) && isRetrievalTopic(topic));
   return [
@@ -348,6 +350,7 @@ function scoreExternalForViewer(
     recentlyServed?: ReadonlySet<string>;
     primaryIds?: ReadonlySet<string>;
     socialProof?: ReadonlyMap<string, number>;
+    captionConfidence?: (post: ExternalPost) => number;
     followedAuthors?: ReadonlySet<string>;
     allowExploration?: boolean;
     video?: boolean;
@@ -425,6 +428,12 @@ function scoreExternalForViewer(
 
     value +=
       Math.min(1, Math.max(0, options.socialProof?.get(post.id) ?? 0)) * 2;
+    // Positive evidence can lift a substantive caption. Missing vectors,
+    // short visual works and a temporarily cold index receive no penalty.
+    const confidence = options.captionConfidence?.(post) ?? 0;
+    if (Number.isFinite(confidence) && value >= 0) {
+      value += 2 * Math.max(0, Math.min(1, confidence));
+    }
     // A long tag list can match many unrelated interests. Reduce its rank
     // without penalizing concise captions, links, or untagged visual art.
     const tags = new Set(post.text.toLowerCase().match(/#[\p{L}\p{N}_]+/gu));

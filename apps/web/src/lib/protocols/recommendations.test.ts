@@ -79,6 +79,25 @@ const post = (id: string, text: string): ExternalPost => ({
   url: "https://bsky.app/profile/did:plc:fixture/post/example",
 });
 
+test("a verified caption boosts otherwise equal originals and invalid measurements stay neutral", () => {
+  const recent = new Date(Date.now() - 60_000).toISOString();
+  const first = {
+    ...post("first", "Software help and tips"),
+    createdAt: recent,
+  };
+  const second = {
+    ...post("second", "Software debugging and releases"),
+    createdAt: recent,
+  };
+  const rank = (value: number) =>
+    rankExternalForViewer([first, second], profile, {
+      interests: ["software"],
+      captionConfidence: (entry) => (entry.id === second.id ? value : 0),
+    }).map(({ id }) => id);
+  expect(rank(0)).toEqual(rank(Number.NaN));
+  expect(rank(0.8)[0]).toBe(second.id);
+});
+
 test("For You prefers an engaged technical post over a quiet keyword match inside the same interest gate", () => {
   const quiet = post(
     "quiet-job",

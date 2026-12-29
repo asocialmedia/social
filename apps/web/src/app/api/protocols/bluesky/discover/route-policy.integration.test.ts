@@ -361,6 +361,75 @@ test("a throttled mixed refresh reuses matching cached candidates and reads safe
   );
 });
 
+test("a public caption candidate is local, revision fenced and subject to the viewer's content rules", async () => {
+  const { captionKey } = await import("@/lib/protocols/caption-catalog");
+  const prefix = "asm:protocols:{inventory:v2}";
+  const entry = post("unusual", "Inside the new optimizing compiler");
+  const updated = post("updated", "How I profiled the renderer");
+  const suppressed = post("sponsored", "Shop now for a new computer");
+  const rows = [entry, updated, suppressed];
+  const at = Date.now();
+  try {
+    await Promise.all(
+      rows.map(async (row) => {
+        await redis.zadd(`${prefix}:time`, at, row.id);
+        await redis.hset(`${prefix}:posts`, row.id, JSON.stringify(row));
+      })
+    );
+    await redis.set(
+      captionKey,
+      JSON.stringify({
+        at,
+        edges: [],
+        rows: rows.map((row) => ({
+          id: row.id,
+          revision: row.id === updated.id ? "old" : row.revision,
+          video: false,
+          labels: [["software", 0.87]],
+        })),
+      }),
+      "EX",
+      60
+    );
+    const url =
+      "http://localhost/api/protocols/bluesky/discover?mode=personalized";
+    const response = await GET(new Request(url));
+    const page: DiscoveryPage = await response.json();
+    expect(
+      page.items.find((row) => row.id === entry.id)?.discoveryContext?.level
+    ).toBe(1);
+    expect(
+      page.items.some((row) => [updated.id, suppressed.id].includes(row.id))
+    ).toBe(false);
+    const chronological = await GET(
+      new Request(url.replace("personalized", "latest"))
+    );
+    const latest: DiscoveryPage = await chronological.json();
+    expect(latest.items.some((row) => row.id === entry.id)).toBe(false);
+    preferences.profiles = preferences.profiles.map((option) =>
+      option.id === "default" ? { ...option, exploration: "focused" } : option
+    );
+    await syncPreferences();
+    const strict = await GET(new Request(url));
+    const direct: DiscoveryPage = await strict.json();
+    expect(direct.items.some((row) => row.id === entry.id)).toBe(false);
+    preferences.profiles = preferences.profiles.map((option) => ({
+      ...option,
+      exploration: "adaptive",
+    }));
+    await syncPreferences();
+    await redis.hset(`${prefix}:invalidated`, entry.author.id, Date.now());
+    const revalidated = await GET(new Request(url));
+    const next: DiscoveryPage = await revalidated.json();
+    expect(next.items.some((row) => row.id === entry.id)).toBe(false);
+  } finally {
+    await redis.del(captionKey);
+    await redis.hdel(`${prefix}:invalidated`, entry.author.id);
+    await redis.zrem(`${prefix}:time`, ...rows.map((row) => row.id));
+    await redis.hdel(`${prefix}:posts`, ...rows.map((row) => row.id));
+  }
+});
+
 test("mixed reads surface a fresh rate limit with its Retry-After before shared health catches up", async () => {
   read.mockRejectedValueOnce(
     new ProtocolGatewayError(429, "upstream_unavailable", 60)

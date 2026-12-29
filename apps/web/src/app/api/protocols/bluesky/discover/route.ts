@@ -44,6 +44,11 @@ import {
   externalNetworkInterestScore,
 } from "@/lib/posts/network-content-policy";
 import { spaceRepeatedPrompts } from "@/lib/posts/unique-feed-content";
+import {
+  readCaptionCatalog,
+  restoreCaptions,
+} from "@/lib/protocols/caption-catalog";
+import { selectCaptionEvidence } from "@/lib/protocols/caption-evidence";
 import { blueskyMediaIsExplicit } from "@/lib/protocols/content-labels";
 import {
   cachedDiscoveryHead,
@@ -458,7 +463,27 @@ export function GET(request: Request) {
     const adjacentMode = mode.data === "trending" ? "trending" : "personalized";
     // Only inventory reads may expand using aggregated public evidence.
     const breadth = explorationMode(network.selected);
-    const localTopics = localDiscoveryTopics(network, neighbors);
+    const catalog =
+      rankedViewer &&
+      !skipPrimary &&
+      !exploring &&
+      !cursor &&
+      !sourceStatus &&
+      level.data === 0 &&
+      network.selected.interests.length
+        ? await readCaptionCatalog()
+        : null;
+    const captionEvidence = selectCaptionEvidence(
+      catalog,
+      network.selected.interests,
+      content.data === "video"
+    );
+    const localTopics = localDiscoveryTopics(
+      network,
+      neighbors,
+      network.selected.interests,
+      captionEvidence.related
+    );
     const adjacentTopics = localTopics.slice(0, 5);
     let adjacentRead = "skipped";
     let adjacentReceived = 0;
@@ -562,51 +587,82 @@ export function GET(request: Request) {
       primaryReadAt = saved.at;
       return saved.page;
     };
-    const [adjacent, page, excluded, social, followed, history, mastodon] =
-      await Promise.all([
-        skipPrimary
-          ? []
-          : readAdjacent().catch(() => {
-              adjacentRead = "deferred";
-              return [];
-            }),
-        readPrimary(),
-        viewer
-          ? readExternalFeedback(viewer)
-          : Promise.resolve(new Set<string>()),
-        viewer && !skipPrimary && !sourceStatus && mode.data !== "latest"
-          ? timing.measure("graph", () =>
-              abortable(
-                socialExternalRecommendations(
-                  viewer,
-                  includeSocialCandidates,
-                  graphSignal,
-                  id
-                ),
-                graphSignal
-              ).catch(() => null)
-            )
-          : null,
-        viewer && !skipPrimary && !sourceStatus && mode.data !== "latest"
-          ? timing.measure("graph", () =>
-              abortable(
-                followedExternalRecommendations(
-                  viewer,
-                  includeSocialCandidates,
-                  graphSignal,
-                  id,
-                  String(network.revision),
-                  includeExplicit
-                ),
-                graphSignal
-              ).catch(() => null)
-            )
-          : null,
-        rankedViewer && !cursor
-          ? readServedIds(rankedViewer, servedSurface, 200)
-          : [],
-        window?.read(continuation, request.signal, prepared?.federated) ?? [],
-      ]);
+    const [
+      linked,
+      page,
+      excluded,
+      social,
+      followed,
+      history,
+      mastodon,
+      captions,
+    ] = await Promise.all([
+      skipPrimary
+        ? []
+        : readAdjacent().catch(() => {
+            adjacentRead = "deferred";
+            return [];
+          }),
+      readPrimary(),
+      viewer
+        ? readExternalFeedback(viewer)
+        : Promise.resolve(new Set<string>()),
+      viewer && !skipPrimary && !sourceStatus && mode.data !== "latest"
+        ? timing.measure("graph", () =>
+            abortable(
+              socialExternalRecommendations(
+                viewer,
+                includeSocialCandidates,
+                graphSignal,
+                id
+              ),
+              graphSignal
+            ).catch(() => null)
+          )
+        : null,
+      viewer && !skipPrimary && !sourceStatus && mode.data !== "latest"
+        ? timing.measure("graph", () =>
+            abortable(
+              followedExternalRecommendations(
+                viewer,
+                includeSocialCandidates,
+                graphSignal,
+                id,
+                String(network.revision),
+                includeExplicit
+              ),
+              graphSignal
+            ).catch(() => null)
+          )
+        : null,
+      rankedViewer && !cursor
+        ? readServedIds(rankedViewer, servedSurface, 200)
+        : [],
+      window?.read(continuation, request.signal, prepared?.federated) ?? [],
+      breadth === "focused" || !captionEvidence.candidates.length
+        ? []
+        : restoreCaptions(
+            captionEvidence.candidates,
+            includeExplicit,
+            AbortSignal.any([request.signal, AbortSignal.timeout(90)])
+          ).catch(() => []),
+    ]);
+    const supported = captions.filter(
+      (post) =>
+        externalNetworkInterestScore(
+          post,
+          network.selected.interests,
+          network.topicScope
+        ) === 0 &&
+        !externalPostTopics(post).some(
+          (tag) => (profile.negativeTagWeights?.[tag] ?? 0) > 0
+        )
+    );
+    const adjacent = [
+      ...new Map(
+        [...supported, ...linked].map((post) => [post.id, post])
+      ).values(),
+    ];
     // A supplemental snapshot must never overwrite a newer primary result.
     const primaryIds = new Set(
       [...page.items, ...(social?.items ?? []), ...(followed?.items ?? [])].map(
@@ -800,6 +856,7 @@ export function GET(request: Request) {
               primaryIds: new Set(page.items.map((post) => post.id)),
               recentlyServed,
               socialProof: social?.weights,
+              captionConfidence: captionEvidence.confidence,
               topicScope: network.topicScope,
               topics: metadata,
               trendGrowth,
@@ -1044,6 +1101,13 @@ export function GET(request: Request) {
       primary: page.items.length,
       primary_deferred: deferredPrimary.length,
       adjacent: adjacent.length,
+      caption_anchors: catalog?.edges.length ?? 0,
+      caption_matches: captionEvidence.candidates.length,
+      caption_restored: captions.length,
+      caption_related: supported.length,
+      caption_ranked: items.filter(
+        (post) => captionEvidence.confidence(post) > 0
+      ).length,
       adjacent_terms: adjacentTopics.length,
       adjacent_received: adjacentReceived,
       adjacent_novel: relatedIds.size,

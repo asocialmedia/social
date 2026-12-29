@@ -6,7 +6,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { getWebLogger } from "@/lib/otel";
 
 import { installSegment } from "./semantic-retrieval";
-import type { PublicDocument } from "./semantic-retrieval";
+import type { PublicDocument, SemanticSource } from "./semantic-retrieval";
 
 async function encoder() {
   const [{ Tokenizer }, ort] = await Promise.all([
@@ -88,7 +88,7 @@ const { running, cache } = state;
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("base64url");
 export async function updateSemanticIndex(
-  source: "world" | "mastodon",
+  source: SemanticSource,
   documents: PublicDocument[],
   externalTerms: string[] = []
 ) {
@@ -166,6 +166,7 @@ export async function updateSemanticIndex(
       },
       "Semantic snapshot ready"
     );
+    return { vectors, labels };
   } catch (error) {
     state.engine = undefined;
     state.retry = Date.now() + 60_000;

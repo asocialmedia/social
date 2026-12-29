@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Public neighbors supply exploration. Pace and growth inform trends. Mixed news balances outlets. Latest keeps time order.",
+      "Caption evidence and public neighbors inform ranking. Trending checks pace. Mixed balances outlets. Latest keeps time order.",
     ],
     [
       "purple",
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Check context, visibility and RSS"],
+      ["feed", "Page assembly", "Check revisions, visibility and RSS"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Read failures",
-      "Workers resume queued IDs after outages. Expired posts wait for fresh source and visibility checks.",
+      "Missing vectors leave normal retrieval available. Expired posts require fresh source and visibility checks.",
     ],
   ]
 );
