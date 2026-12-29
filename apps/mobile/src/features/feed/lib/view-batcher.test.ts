@@ -221,3 +221,38 @@ test("a reader switch while getting the cookie discards the old batch before sub
   await batcher.flush();
   expect(batches).toEqual([["second-detail"]]);
 });
+
+test("a service restart can span more than four attempts without losing the batch", async () => {
+  let offline = true;
+  const batcher = new ViewBatcher((ids) =>
+    offline
+      ? Promise.reject(new Error("offline"))
+      : Promise.resolve(Object.fromEntries(ids.map((id) => [id, 7])))
+  );
+  batcher.mark("post", OPTIONS);
+  await batcher.flush();
+  await batcher.flush();
+  await batcher.flush();
+  await batcher.flush();
+  expect(batcher.size).toBe(1);
+  offline = false;
+  expect(await batcher.flush()).toEqual({ post: 7 });
+  expect(batcher.size).toBe(0);
+});
+
+test("pending mobile observations are bounded and expire during prolonged outages", async () => {
+  let now = 0;
+  const { batches, submit } = recorder();
+  const batcher = new ViewBatcher(submit, { now: () => now });
+  batcher.markVisible(
+    Array.from({ length: 550 }, (_, i) => String(i)),
+    "reader",
+    OPTIONS
+  );
+  expect(batcher.size).toBe(500);
+  now += 15 * 60_000;
+  batcher.mark("new", OPTIONS);
+  await batcher.flush();
+  expect(batches).toEqual([["new"]]);
+  expect(batcher.size).toBe(0);
+});
