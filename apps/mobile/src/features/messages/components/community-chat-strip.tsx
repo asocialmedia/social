@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { MessageCircle, RotateCw, Users } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,16 +23,16 @@ import { MotionModal } from "@/components/surface/motion-modal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { CommunityAvatar } from "@/features/communities/components/community-avatar";
-import { CommunityCard } from "@/features/communities/components/community-card";
 import { communityChatUiEnabled } from "@/features/communities/lib/community-chat-features";
+import { useJoinedCommunities } from "@/features/communities/state/use-joined-communities";
+import { resolveProfileImageUrl } from "@/features/home/components/profile-utils";
 import { fetchCommunityChatInbox } from "@/features/messages/lib/client";
 import type { CommunityChatInboxEntry } from "@/features/messages/lib/client";
 import { panel3d } from "@/features/messages/lib/message-recipes";
 import { useMessagesForeground } from "@/features/messages/state/use-messages-foreground";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
-
-import { MessagesGrayButton } from "./messages-gray-button";
 
 // Web's query: refetch every 15s while visible, treat 10s as fresh.
 const INBOX_POLL_MS = 15_000;
@@ -110,19 +111,46 @@ function useCommunityChatInbox(userId: string | null, enabled: boolean) {
   return { fetching, refetch, state };
 }
 
+// A build without chat still offers the viewer's joined communities.
+function directoryState(
+  joined: ReturnType<typeof useJoinedCommunities>
+): InboxState {
+  if (joined.data) {
+    return {
+      status: "success",
+      communities: joined.data.map((community) => ({
+        community,
+        hasUnread: false,
+      })),
+    };
+  }
+  return { status: joined.error ? "error" : "pending" };
+}
+
 export function CommunityChatStrip() {
   const { theme, isDark } = useAppTheme();
   const { user } = useSessionContext();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const userId = user?.id ?? null;
-  const { fetching, refetch, state } = useCommunityChatInbox(
-    userId,
-    communityChatUiEnabled
+  const inbox = useCommunityChatInbox(userId, communityChatUiEnabled);
+  const joined = useJoinedCommunities(
+    !communityChatUiEnabled && userId ? userId : undefined
   );
-  if (!communityChatUiEnabled || !userId) {
+  if (!userId) {
     return null;
   }
+  const state: InboxState = communityChatUiEnabled
+    ? inbox.state
+    : directoryState(joined);
+  const fetching = communityChatUiEnabled ? inbox.fetching : joined.loading;
+  const refetch = () => {
+    if (communityChatUiEnabled) {
+      inbox.refetch();
+    } else {
+      void joined.refetch();
+    }
+  };
   const muted = isDark ? "#262626" : "#e5e5e5";
   let content: ReactNode;
   if (state.status === "pending") {
@@ -139,7 +167,7 @@ export function CommunityChatStrip() {
   } else if (state.status === "error") {
     content = (
       <Pressable
-        accessibilityLabel="Couldn't load community chats. Retry"
+        accessibilityLabel="Couldn't load communities. Retry"
         accessibilityRole="button"
         disabled={fetching}
         onPress={refetch}
@@ -172,7 +200,9 @@ export function CommunityChatStrip() {
   }
   return (
     <View
-      accessibilityLabel="Community chats"
+      accessibilityLabel={
+        communityChatUiEnabled ? "Community chats" : "Joined communities"
+      }
       style={[
         styles.strip,
         {
@@ -200,9 +230,16 @@ function CommunityChatShortcut({ entry }: { entry: CommunityChatInboxEntry }) {
   const router = useRouter();
   const { height, width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const [previewHeight, setPreviewHeight] = useState(0);
   const triggerRef = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   const { community, hasUnread } = entry;
+  const [failedBanner, setFailedBanner] = useState<string | null>(null);
+  const banner = resolveProfileImageUrl(community.bannerUrl, getApiBaseUrl());
+  const openCommunity = () => {
+    setAnchor(null);
+    router.push(`/a/${community.slug}`);
+  };
   const muted = isDark ? "#262626" : "#e5e5e5";
   const panel = panel3d(isDark);
   // `w-[min(20rem,calc(100vw-5rem))]`, `max-h-[calc(100dvh-1.5rem)]`.
@@ -213,10 +250,7 @@ function CommunityChatShortcut({ entry }: { entry: CommunityChatInboxEntry }) {
       // side="right" sideOffset={8} align="start" collisionPadding={12}.
       setAnchor({
         x: Math.min(x + triggerWidth + 8, width - previewWidth - 12),
-        y: Math.max(
-          12 + insets.top,
-          Math.min(y, height - maxPreviewHeight - 12 - insets.bottom)
-        ),
+        y,
       });
     });
   };
@@ -256,6 +290,9 @@ function CommunityChatShortcut({ entry }: { entry: CommunityChatInboxEntry }) {
         {anchor ? (
           <View
             accessibilityLabel={`${community.name} community preview`}
+            onLayout={({ nativeEvent }) =>
+              setPreviewHeight(nativeEvent.layout.height)
+            }
             style={[
               styles.preview,
               {
@@ -264,7 +301,14 @@ function CommunityChatShortcut({ entry }: { entry: CommunityChatInboxEntry }) {
                 boxShadow: panel.shadows,
                 left: anchor.x,
                 maxHeight: maxPreviewHeight,
-                top: anchor.y,
+                top: Math.max(
+                  insets.top + 12,
+                  Math.min(
+                    anchor.y,
+                    height - insets.bottom - 12 - previewHeight
+                  )
+                ),
+                opacity: previewHeight ? 1 : 0,
                 width: previewWidth,
               },
             ]}
@@ -274,37 +318,106 @@ function CommunityChatShortcut({ entry }: { entry: CommunityChatInboxEntry }) {
               showsHorizontalScrollIndicator={false}
               bounces={false}
             >
-              <CommunityCard
-                community={community}
-                onPress={() => {
-                  close();
-                  router.push(`/a/${community.slug}`);
-                }}
-                width={previewWidth - 2}
-              />
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={`Open ${community.name}`}
+                onPress={openCommunity}
+                className="gap-2.5 p-3"
+              >
+                {banner && banner !== failedBanner && (
+                  <Image
+                    source={{ uri: banner }}
+                    cachePolicy="memory-disk"
+                    contentFit="cover"
+                    onError={() => setFailedBanner(banner)}
+                    style={{ width: "100%", height: 64, borderRadius: 10 }}
+                  />
+                )}
+                <View className="flex-row items-center gap-2.5">
+                  <CommunityAvatar community={community} size={40} />
+                  <View className="min-w-0 flex-1">
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: theme.inputText,
+                        fontFamily: "SofiaProBold",
+                        fontSize: 16,
+                      }}
+                    >
+                      {community.name}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: theme.dividerText,
+                        fontFamily: "SofiaProReg",
+                        fontSize: 12,
+                      }}
+                    >
+                      a/{community.slug}
+                      {community.type === "PRIVATE" ? " · Private" : ""}
+                    </Text>
+                  </View>
+                  {community.mature && (
+                    <Text
+                      style={{
+                        color: theme.inputText,
+                        fontFamily: "SofiaProBold",
+                      }}
+                    >
+                      18+
+                    </Text>
+                  )}
+                </View>
+                {community.description ? (
+                  <Text
+                    numberOfLines={3}
+                    style={{
+                      color: theme.inputText,
+                      fontFamily: "SofiaProReg",
+                      fontSize: 13,
+                      lineHeight: 18,
+                    }}
+                  >
+                    {community.description}
+                  </Text>
+                ) : null}
+                <View className="flex-row items-center gap-1.5">
+                  <Users size={14} color={theme.dividerText} />
+                  <Text
+                    style={{
+                      color: theme.dividerText,
+                      fontFamily: "SofiaProMed",
+                      fontSize: 12,
+                    }}
+                  >
+                    {community._count.members.toLocaleString()}{" "}
+                    {community._count.members === 1 ? "member" : "members"} ·{" "}
+                    {community._count.posts.toLocaleString()}{" "}
+                    {community._count.posts === 1 ? "post" : "posts"}
+                  </Text>
+                </View>
+              </Pressable>
             </ScrollView>
-            <View
-              style={[
-                styles.previewFooter,
-                {
-                  backgroundColor: panel.background,
-                  borderTopColor: theme.dividerLine,
-                },
-              ]}
-            >
-              <MessagesGrayButton
-                label="Open community chat"
+            <View className="px-3 pb-3">
+              <SettingsButton
+                block
+                radius={12}
+                leadingIcon={communityChatUiEnabled ? MessageCircle : Users}
+                label={
+                  communityChatUiEnabled
+                    ? "Open community chat"
+                    : "Open community"
+                }
                 onPress={() => {
+                  if (!communityChatUiEnabled) {
+                    openCommunity();
+                    return;
+                  }
                   close();
                   router.push(chatHref);
                 }}
-                style={styles.openChat}
-              >
-                <MessageCircle
-                  color={isDark ? "#ffffff" : "#1f2430"}
-                  size={16}
-                />
-              </MessagesGrayButton>
+              />
               {hasUnread ? (
                 <Text style={[styles.unreadNote, { color: theme.dividerText }]}>
                   Unread messages
@@ -319,15 +432,12 @@ function CommunityChatShortcut({ entry }: { entry: CommunityChatInboxEntry }) {
 }
 
 const styles = StyleSheet.create({
-  openChat: { width: "100%" },
   preview: {
     borderRadius: 16,
     borderWidth: 1,
     overflow: "hidden",
     position: "absolute",
   },
-  // `border-t p-3`, sticky under the card.
-  previewFooter: { borderTopWidth: 1, padding: 12 },
   // `pt-3 gap-2 items-center`.
   scroll: { alignItems: "center", gap: 8, paddingTop: 12 },
   skeleton: { borderRadius: 12, height: 44, width: 44 },

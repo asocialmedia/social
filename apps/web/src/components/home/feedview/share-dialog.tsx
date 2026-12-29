@@ -28,7 +28,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import type * as React from "react";
-import type { SyntheticEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
 import {
   FaFacebook,
@@ -42,12 +41,14 @@ import { FaXTwitter } from "react-icons/fa6";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { ShareDestinations } from "@/components/messages/share-destinations";
+import { SharePreview } from "@/components/messages/share-preview";
 import { toast } from "@/lib/gooey-toast";
 import { setPopupOpen } from "@/lib/popup-tracker";
 import { getShortPostPath } from "@/lib/seo/seo";
 import { cn } from "@/lib/utils";
 
 import type { ShareButtonProps } from "./share-button";
+import { ShareOptions } from "./share-options";
 
 const SHARE_TABS = [
   { value: "social", label: "Social", icon: Share2 },
@@ -55,8 +56,6 @@ const SHARE_TABS = [
   { value: "qr", label: "QR Code", icon: QrCode },
   { value: "messages", label: "Messages", icon: MessagesSquare },
 ] as const;
-
-const FALLBACK_THUMBNAIL = "/fallback.png";
 
 // React Compiler cannot lower `throw` statements inside component try blocks,
 // so response status checks live in this module-scoped helper.
@@ -249,7 +248,7 @@ const ShareDialog = ({
       color: "currentColor",
       icon: FaXTwitter,
       name: "Twitter",
-      onClick: async () => {
+      handleShare: async () => {
         await trackShare("twitter");
         window.open(
           `https://twitter.com/intent/tweet?url=${encodeURIComponent(
@@ -264,7 +263,7 @@ const ShareDialog = ({
       color: "#4267B2",
       icon: FaFacebook,
       name: "Facebook",
-      onClick: async () => {
+      handleShare: async () => {
         await trackShare("facebook");
         window.open(
           `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(postUrl)}`,
@@ -277,7 +276,7 @@ const ShareDialog = ({
       color: "#0077B5",
       icon: FaLinkedin,
       name: "LinkedIn",
-      onClick: async () => {
+      handleShare: async () => {
         await trackShare("linkedin");
         window.open(
           `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(postUrl)}`,
@@ -291,7 +290,7 @@ const ShareDialog = ({
       icon: FaInstagram,
       name: "Instagram",
       // eslint-disable-next-line react/no-unstable-nested-components -- handler contains JSX (toast icon)
-      onClick: async () => {
+      handleShare: async () => {
         await trackShare("instagram");
         await navigator.clipboard.writeText(postUrl);
         window.open("https://instagram.com", "_blank");
@@ -307,7 +306,7 @@ const ShareDialog = ({
       color: "#E60023",
       icon: FaPinterest,
       name: "Pinterest",
-      onClick: async () => {
+      handleShare: async () => {
         await trackShare("pinterest");
         window.open(
           `https://pinterest.com/pin/create/button/?url=${encodeURIComponent(postUrl)}&media=${encodeURIComponent(thumbnail?.startsWith("/") ? baseUrl + thumbnail : thumbnail || "")}&description=${encodeURIComponent(description || "")}`,
@@ -320,7 +319,7 @@ const ShareDialog = ({
       color: "#FF4500",
       icon: FaReddit,
       name: "Reddit",
-      onClick: async () => {
+      handleShare: async () => {
         await trackShare("reddit");
         window.open(
           `https://reddit.com/submit?url=${encodeURIComponent(postUrl)}&title=${encodeURIComponent(title || "")}`,
@@ -333,7 +332,7 @@ const ShareDialog = ({
       color: "#25D366",
       icon: FaWhatsapp,
       name: "WhatsApp",
-      onClick: async () => {
+      handleShare: async () => {
         await trackShare("whatsapp");
         window.open(
           `https://wa.me/?text=${encodeURIComponent(`${title || "Check out this post!"} ${postUrl}`)}`,
@@ -346,7 +345,7 @@ const ShareDialog = ({
       color: "#5865F2",
       icon: DiscordLogoIcon,
       name: "Discord",
-      onClick: async () => {
+      handleShare: async () => {
         await trackShare("discord");
         window.open(
           `https://discord.com/channels/@me?message=${encodeURIComponent(
@@ -361,7 +360,7 @@ const ShareDialog = ({
       color: "#EA4335",
       icon: Mail,
       name: "Email",
-      onClick: async () => {
+      handleShare: async () => {
         await trackShare("email");
         window.open(
           `mailto:?subject=${encodeURIComponent(
@@ -392,13 +391,6 @@ const ShareDialog = ({
       });
     }
   };
-
-  const handleThumbnailError = useCallback(
-    (e: SyntheticEvent<HTMLImageElement>) => {
-      e.currentTarget.src = FALLBACK_THUMBNAIL;
-    },
-    []
-  );
 
   const downloadQrCode = async () => {
     try {
@@ -602,52 +594,29 @@ const ShareDialog = ({
                 initial={{ opacity: 0, y: 6 }}
                 transition={{ duration: 0.18, ease: "easeOut" }}
               >
-                {thumbnail ? (
-                  <div className="surface-3d relative mb-4 h-28 overflow-hidden rounded-2xl!">
-                    <Image
-                      alt="Post thumbnail"
-                      unoptimized={externalPost}
-                      className="object-cover"
-                      fill
-                      onError={handleThumbnailError}
-                      src={thumbnail || FALLBACK_THUMBNAIL}
-                    />
-                    <div className="from-background/60 absolute inset-0 bg-linear-to-t to-transparent" />
-                  </div>
-                ) : null}
-
-                <div className="grid grid-cols-3 gap-2">
-                  {socialShareOptions.map((option) => {
-                    const stats = shareStats.find(
-                      (stat) => stat.platform === option.name.toLowerCase()
-                    );
-                    return (
+                <div className="grid min-w-0 gap-3">
+                  <SharePreview
+                    author={author}
+                    preview={description?.trim() || title || "Shared post"}
+                    thumbnail={thumbnail}
+                    url={postUrl}
+                  />
+                  <ShareOptions>
+                    {socialShareOptions.map((option) => (
                       <button
-                        className="surface-3d group flex min-h-20 flex-col items-center justify-center gap-2 rounded-2xl! p-2 text-xs motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95 sm:text-sm"
+                        className="surface-3d flex min-h-14 w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl! p-1 text-[11px] font-medium motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95"
                         key={option.name}
-                        // eslint-disable-next-line react/jsx-handler-names -- handler is defined in the options array
-                        onClick={option.onClick}
+                        onClick={option.handleShare}
                         type="button"
                       >
                         <option.icon
-                          className="h-6 w-6"
+                          className="size-[18px]"
                           style={{ color: option.color }}
                         />
-                        <span className="font-medium">
-                          {option.name === "Twitter" ? "X" : option.name}
-                        </span>
-                        {stats && (stats.shares > 0 || stats.clicks > 0) ? (
-                          <div className="text-muted-foreground text-[11px]">
-                            {stats.shares > 0 ? `${stats.shares} shares` : null}
-                            {stats.shares > 0 && stats.clicks > 0
-                              ? " · "
-                              : null}
-                            {stats.clicks > 0 ? `${stats.clicks} clicks` : null}
-                          </div>
-                        ) : null}
+                        {option.name === "Twitter" ? "X" : option.name}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </ShareOptions>
                 </div>
               </motion.div>
             </TabsContent>
@@ -703,11 +672,7 @@ const ShareDialog = ({
                     attempts={attempts}
                     preview={description?.trim() || title || "Shared post"}
                     author={author}
-                    thumbnail={
-                      thumbnail?.endsWith("/opengraph-image")
-                        ? undefined
-                        : thumbnail
-                    }
+                    thumbnail={thumbnail}
                     key={user?.id}
                     postId={postId}
                     url={postUrl}

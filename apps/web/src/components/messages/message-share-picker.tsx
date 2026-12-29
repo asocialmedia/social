@@ -25,7 +25,7 @@ import type { MessageData } from "@/lib/messages/types";
 import { useMessageUserSearch } from "@/lib/messages/use-message-user-search";
 
 import { sendPayloadWithRetry } from "./message-forward";
-import { ShareTile } from "./share-tile";
+import { ShareList, ShareRow } from "./share-list";
 
 interface MessageSharePickerProps {
   // The post sheet owns the selection. Forwarding uses a single recipient.
@@ -101,7 +101,7 @@ export function MessageSharePicker({
   );
 
   // People you already chat with, so sharing again doesn't need a search.
-  const { data: conversations } = useQuery({
+  const { data: conversations, isLoading: loadingRecents } = useQuery({
     enabled: Boolean(user),
     queryFn: () => fetchConversationList(undefined, true),
     refetchOnMount: "always",
@@ -148,23 +148,11 @@ export function MessageSharePicker({
   // Render helpers are declared before any early returns so their function
   // declarations never sit in unreachable code (React Compiler cannot lower
   // hoisted declarations after a return).
-  function renderSearchResults() {
-    if (searching) {
-      return (
-        <p className="text-muted-foreground px-2 py-2 text-xs">Searching…</p>
-      );
-    }
-    if (results.length === 0) {
-      return (
-        <p className="text-muted-foreground px-2 py-2 text-xs">
-          No one found. You can only message people you follow.
-        </p>
-      );
-    }
+  function renderPeople(people: ShareRecipient[]) {
     return (
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 p-1">
-        {results.map((recipient) => (
-          <ShareTile
+      <ShareList>
+        {people.map((recipient) => (
+          <ShareRow
             key={recipient.id}
             title={recipient.displayName || recipient.username}
             subtitle={`@${recipient.username}`}
@@ -185,11 +173,28 @@ export function MessageSharePicker({
             }
           />
         ))}
-      </div>
+      </ShareList>
     );
   }
 
+  function renderSearchResults() {
+    if (searching) {
+      return <RecipientSkeleton />;
+    }
+    if (results.length === 0) {
+      return (
+        <p className="text-muted-foreground px-2 py-2 text-xs">
+          No one found. You can only message people you follow.
+        </p>
+      );
+    }
+    return renderPeople(results);
+  }
+
   function renderRecentRecipients() {
+    if (loadingRecents) {
+      return <RecipientSkeleton />;
+    }
     if (recentRecipients.length === 0) {
       return (
         <div className="flex flex-col items-center gap-1 py-6 text-center">
@@ -207,40 +212,13 @@ export function MessageSharePicker({
           <History className="h-3 w-3" />
           Recent chats
         </p>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 p-1">
-          {recentRecipients.map((recipient) => (
-            <ShareTile
-              key={recipient.id}
-              title={recipient.displayName || recipient.username}
-              subtitle={`@${recipient.username}`}
-              avatarUrl={recipient.avatarUrl}
-              selected={selection?.state(recipient).selected}
-              delivered={selection?.state(recipient).delivered}
-              disabled={Boolean(
-                pending || sendingTo || selection?.state(recipient).delivered
-              )}
-              onSelect={() =>
-                selection
-                  ? selection.toggle({
-                      id: recipient.id,
-                      label: recipient.displayName || recipient.username,
-                      avatarUrl: recipient.avatarUrl,
-                    })
-                  : setSelected(recipient)
-              }
-            />
-          ))}
-        </div>
+        {renderPeople(recentRecipients)}
       </>
     );
   }
 
   if (status === "loading") {
-    return (
-      <div className="flex items-center justify-center py-6">
-        <div className="border-primary h-4 w-4 animate-spin rounded-full border-2 border-t-transparent" />
-      </div>
-    );
+    return <RecipientSkeleton />;
   }
 
   if (status !== "ready" || !privateKey) {
@@ -322,6 +300,25 @@ export function MessageSharePicker({
         )}
       </div>
     </div>
+  );
+}
+
+function RecipientSkeleton() {
+  return (
+    <output
+      aria-label="Loading recipients"
+      className="grid gap-2 p-2 motion-safe:animate-pulse"
+    >
+      {[0, 1, 2].map((id) => (
+        <div key={id} className="flex items-center gap-2.5 py-1">
+          <div className="bg-muted size-10 rounded-xl" />
+          <div className="grid flex-1 gap-2">
+            <div className="bg-muted h-3 w-2/5 rounded-full" />
+            <div className="bg-muted h-2 w-1/4 rounded-full" />
+          </div>
+        </div>
+      ))}
+    </output>
   );
 }
 

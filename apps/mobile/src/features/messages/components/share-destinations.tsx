@@ -1,9 +1,8 @@
-import { sendChannelShare, ChannelShare, shareExcerpt } from "@asm/messages";
+import { sendChannelShare, ChannelShare } from "@asm/messages";
 import type { ShareAuthor } from "@asm/messages";
 import { useShareSelection, targetKey } from "@asm/ui/lib/use-share-selection";
 import type { ShareSelection } from "@asm/ui/lib/use-share-selection";
 import { randomUUID } from "expo-crypto";
-import { Image } from "expo-image";
 import {
   ArrowLeft,
   X,
@@ -26,14 +25,11 @@ import {
   sendCommunityChatMessage,
 } from "@/features/communities/lib/community-chat-api";
 import { communityChatUiEnabled } from "@/features/communities/lib/community-chat-features";
-import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import {
   SettingsButton,
-  SettingsCard,
   SettingsInput,
 } from "@/features/settings/components/settings-ui";
-import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
@@ -46,7 +42,8 @@ import {
   sharePostToConversation,
   MessageSharePicker,
 } from "./message-share-picker";
-import { ShareTile } from "./share-tile";
+import { ShareList, ShareRow } from "./share-list";
+import { SharePreview } from "./share-preview";
 
 async function options() {
   return { apiBase: getApiBaseUrl(), cookie: await authClient.getCookie() };
@@ -134,73 +131,15 @@ function Destinations({
   if (pending) {
     action = `Sending ${progress} of ${targets.length}`;
   }
-  const card = (
-    <SettingsCard style={{ gap: 10, padding: 12 }}>
-      {author ? (
-        <View className="flex-row items-center gap-2">
-          <UserAvatar size={36} url={author.avatarUrl} seed={author.handle} />
-          <View className="flex-1">
-            <Text
-              numberOfLines={1}
-              className="text-sm font-semibold"
-              style={{ color: theme.inputText }}
-            >
-              {author.name}
-            </Text>
-            {author.handle ? (
-              <Text
-                numberOfLines={1}
-                className="text-xs"
-                style={{ color: theme.dividerText }}
-              >
-                @{author.handle}
-              </Text>
-            ) : null}
-          </View>
-          {author.network === "ASM" ? (
-            <Gradient3D
-              radius={10}
-              colors={chip.colors}
-              shadows={chip.shadows}
-              style={{ paddingHorizontal: 9, paddingVertical: 4 }}
-            >
-              <Text
-                className="text-xs font-semibold"
-                style={{ color: theme.inputText }}
-              >
-                {author.network}
-              </Text>
-            </Gradient3D>
-          ) : (
-            <ExternalSourceIcon
-              source={author.network === "Mastodon" ? "mastodon" : "bluesky"}
-            />
-          )}
-        </View>
-      ) : null}
-      <View className="gap-2">
-        <Text
-          numberOfLines={3}
-          className="text-sm leading-5"
-          style={{ color: theme.inputText }}
-        >
-          {shareExcerpt(preview)}
-        </Text>
-        {thumbnail ? (
-          <Image
-            cachePolicy={imageCachePolicy(thumbnail)}
-            source={{ uri: thumbnail }}
-            style={{ width: "100%", height: 160, borderRadius: 12 }}
-            contentFit="cover"
-          />
-        ) : null}
-      </View>
-    </SettingsCard>
-  );
   return (
     <View className="gap-3">
-      <View style={{ gap: 12, padding: 3 }}>
-        {card}
+      <View className="gap-3">
+        <SharePreview
+          author={author}
+          preview={preview}
+          thumbnail={thumbnail}
+          url={url}
+        />
         {communityChatUiEnabled ? (
           <View className="flex-row gap-2">
             {["People", "Communities"].map((label, index) => (
@@ -422,16 +361,9 @@ function Channels({
         </Text>
       ) : null}
       {view.rows.length ? (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            columnGap: "3%",
-            rowGap: 10,
-          }}
-        >
+        <ShareList>
           {view.rows.map((row) => (
-            <ShareTile
+            <ShareRow
               key={row.id}
               title={row.title}
               subtitle={row.subtitle}
@@ -470,7 +402,7 @@ function Channels({
               }}
             />
           ))}
-        </View>
+        </ShareList>
       ) : null}
       {!view.busy && !view.confirm && !view.rows.length && !view.error ? (
         <Text style={color}>

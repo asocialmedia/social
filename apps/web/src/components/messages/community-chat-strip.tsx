@@ -1,5 +1,6 @@
 "use client";
 
+import { useCommunityImage } from "@asm/ui/hooks/use-community-image";
 import {
   HoverCard,
   HoverCardContent,
@@ -11,12 +12,12 @@ import {
   PopoverTrigger,
 } from "@asm/ui/shadui/popover";
 import { MessageCircle, RotateCw, Users } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import CommunityAvatar from "@/components/communities/card/community-avatar";
-import CommunityCard from "@/components/communities/card/community-card";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { communityChatUiEnabled } from "@/lib/communities/chat-features";
 import { useCommunityChatInboxQuery } from "@/lib/communities/client";
@@ -108,6 +109,7 @@ export function CommunityChatShortcut({
   hoverCapable?: boolean;
 }) {
   const { community, hasUnread } = entry;
+  const banner = useCommunityImage(community.bannerUrl);
   const [open, setOpen] = useState(false);
   const label = `${community.name}${hasUnread ? ", unread messages" : ""}`;
   const chatHref = `/a/${community.slug}/chat`;
@@ -130,10 +132,60 @@ export function CommunityChatShortcut({
   );
   const preview = (
     <>
-      <CommunityCard community={community} showAura={false} />
-      <div className="bg-popover border-border/60 sticky bottom-0 z-10 border-t p-3">
+      <Link
+        href={`/a/${community.slug}`}
+        prefetch={false}
+        onClick={() => setOpen(false)}
+        className="grid min-w-0 gap-2.5 p-3"
+      >
+        {community.bannerUrl && !banner.failed && (
+          <Image
+            alt=""
+            width={300}
+            height={64}
+            src={community.bannerUrl}
+            onError={banner.handleError}
+            unoptimized
+            className="h-16 w-full rounded-xl object-cover"
+          />
+        )}
+        <div className="flex min-w-0 items-center gap-2.5">
+          <CommunityAvatar
+            accentColor={community.accentColor}
+            avatarUrl={community.avatarUrl}
+            className="size-10"
+            name={community.name}
+            slug={community.slug}
+          />
+          <div className="min-w-0 flex-1">
+            <strong className="block truncate text-base">
+              {community.name}
+            </strong>
+            <p className="text-muted-foreground truncate text-xs">
+              a/{community.slug}
+              {community.type === "PRIVATE" ? " · Private" : ""}
+            </p>
+          </div>
+          {community.mature && (
+            <span className="chip-3d px-2 text-xs">18+</span>
+          )}
+        </div>
+        {community.description && (
+          <p className="line-clamp-3 text-[13px] leading-[18px] wrap-anywhere">
+            {community.description}
+          </p>
+        )}
+        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+          <Users size={14} />
+          {community._count.members.toLocaleString()}{" "}
+          {community._count.members === 1 ? "member" : "members"} ·{" "}
+          {community._count.posts.toLocaleString()}{" "}
+          {community._count.posts === 1 ? "post" : "posts"}
+        </p>
+      </Link>
+      <div className="bg-popover sticky bottom-0 px-3 pb-3">
         <Link
-          className="btn-3d-gray flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
+          className="btn-3d flex min-h-11 items-center justify-center gap-2 rounded-xl! text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
           href={chatHref}
           onClick={() => setOpen(false)}
           prefetch={false}
@@ -150,7 +202,7 @@ export function CommunityChatShortcut({
     </>
   );
   const previewClassName =
-    "max-h-[calc(100dvh-1.5rem)] w-[min(20rem,calc(100vw-5rem))] overflow-y-auto p-0";
+    "max-h-[calc(100dvh-1.5rem)] w-[min(20rem,calc(100vw-5rem))] hide-native-scrollbar overflow-y-auto rounded-2xl! p-0";
 
   // Fine pointers retain one-click chat navigation; touch gets a deliberate
   // preview with an explicit action, since hover has no touch equivalent.

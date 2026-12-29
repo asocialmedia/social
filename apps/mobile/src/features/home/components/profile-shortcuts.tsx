@@ -4,15 +4,12 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { CommunityAvatar } from "@/features/communities/components/community-avatar";
-import { fetchCommunitiesPage } from "@/features/communities/lib/communities-api";
+import { useJoinedCommunities } from "@/features/communities/state/use-joined-communities";
 import { DenAvatar } from "@/features/messages/components/den-avatar";
 import { conversationKind } from "@/features/messages/lib/conversation-presentation";
 import { useConversationList } from "@/features/messages/state/use-messages-data";
-import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
-import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { NAV_ACTIVE_DARK, NAV_ACTIVE_LIGHT } from "./mobile-bottom-nav";
@@ -131,32 +128,15 @@ export function RecentChats({ onClose }: { onClose: () => void }) {
 
 export function JoinedCommunities({ onClose }: { onClose: () => void }) {
   const { user } = useSessionContext();
-  const apiBase = getApiBaseUrl();
   const router = useRouter();
   const pathname = usePathname();
-  const { data } = useProtocolResource(
-    `community-directory:joined:${apiBase}:${user?.id}`,
-    async () => {
-      const cookie = await authClient.getCookie();
-      if (!cookie) {
-        return [];
-      }
-      const page = await fetchCommunitiesPage(
-        { category: "all", query: "", cursor: null, joined: true },
-        { apiBase, cookie }
-      );
-      return page.joined.slice(0, 8);
-    },
-    Boolean(user),
-    60_000,
-    120_000
-  );
+  const { data } = useJoinedCommunities(user?.id);
   if (!data?.length) {
     return null;
   }
   return (
     <View style={styles.list}>
-      {data.map((community) => (
+      {data.slice(0, 8).map((community) => (
         <Shortcut
           key={community.id}
           active={pathname === `/a/${community.slug}`}

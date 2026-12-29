@@ -23,6 +23,7 @@ import { SettingsSwitch } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
 import { useNativeChatLifecycle } from "./chat-lifecycle-state";
+import { ChatSettingsGroup, ChatSetting } from "./chat-settings";
 import { NativeIncognitoUsageNotice } from "./incognito-usage-notice";
 import { MessageSheet } from "./message-sheet";
 
@@ -334,77 +335,46 @@ export function NativeChatLifecycleTools({
           </Text>
         </Pressable>
       ) : null}
-      {conversation?.type === "DEN" ||
-      snapshot?.privateDeliveryVersion ? null : (
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() =>
-            snapshot?.activeSession ? confirm("end") : requestIncognito()
+      <ChatSettingsGroup title="Privacy and data">
+        {conversation?.type === "DEN" ||
+        snapshot?.privateDeliveryVersion ? null : (
+          <ChatSetting
+            icon={Shield}
+            label={
+              snapshot?.activeSession ? "End incognito" : "Start incognito"
+            }
+            disabled={busy}
+            onPress={() =>
+              snapshot?.activeSession ? confirm("end") : requestIncognito()
+            }
+          />
+        )}
+        <ChatSetting
+          icon={Clock3}
+          label="Auto-delete"
+          value={snapshot?.retentionSeconds ? "24 hours" : "Off"}
+          disabled={
+            busy ||
+            !canManage ||
+            Boolean(snapshot?.activeSession || snapshot?.privateDeliveryVersion)
           }
-          style={{
-            alignItems: "center",
-            flexDirection: "row",
-            gap: 12,
-            paddingVertical: 10,
-          }}
-        >
-          <Shield color={theme.inputText} size={20} />
-          <Text style={{ color: theme.inputText }}>
-            {snapshot?.activeSession ? "End incognito" : "Start incognito"}
-          </Text>
-        </Pressable>
-      )}
-      <Pressable
-        accessibilityRole="button"
-        disabled={
-          busy ||
-          !canManage ||
-          Boolean(snapshot?.activeSession || snapshot?.privateDeliveryVersion)
-        }
-        onPress={() => confirm("retention")}
-        style={{
-          alignItems: "center",
-          flexDirection: "row",
-          gap: 12,
-          opacity: canManage ? 1 : 0.5,
-          paddingVertical: 10,
-        }}
-      >
-        <Clock3 color={theme.inputText} size={20} />
-        <Text style={{ color: theme.inputText }}>
-          Auto-delete · {snapshot?.retentionSeconds ? "24 hours" : "Off"}
-        </Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setOpen(true)}
-        style={{
-          alignItems: "center",
-          flexDirection: "row",
-          gap: 12,
-          paddingVertical: 14,
-        }}
-      >
-        <Download color={theme.inputText} size={20} />
-        <Text style={{ color: theme.inputText }}>Export chat</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy || Boolean(snapshot?.activeSession)}
-        onPress={() => confirm("clear")}
-        style={{
-          alignItems: "center",
-          borderTopColor: theme.dividerLine,
-          borderTopWidth: 1,
-          flexDirection: "row",
-          gap: 12,
-          paddingVertical: 14,
-        }}
-      >
-        <Trash2 size={20} color="#dc2626" />
-        <Text style={{ color: "#dc2626" }}>Delete chat for me</Text>
-      </Pressable>
+          onPress={() => confirm("retention")}
+        />
+        <ChatSetting
+          icon={Download}
+          label="Export chat"
+          onPress={() => setOpen(true)}
+        />
+      </ChatSettingsGroup>
+      <ChatSettingsGroup>
+        <ChatSetting
+          icon={Trash2}
+          label="Delete chat for me"
+          destructive
+          disabled={busy || Boolean(snapshot?.activeSession)}
+          onPress={() => confirm("clear")}
+        />
+      </ChatSettingsGroup>
       <MessageSheet
         open={open}
         title="Export chat"

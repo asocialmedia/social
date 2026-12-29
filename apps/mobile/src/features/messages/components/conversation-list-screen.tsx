@@ -35,6 +35,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import { premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resetHeaderScroll } from "@/features/feed/lib/header-visibility";
@@ -62,11 +64,7 @@ import {
   formatArrivalCount,
   formatListTimestamp,
 } from "@/features/messages/lib/message-grouping";
-import {
-  chip3d,
-  reelsInput,
-  surface3d,
-} from "@/features/messages/lib/message-recipes";
+import { chip3d, surface3d } from "@/features/messages/lib/message-recipes";
 import { conversationListStore } from "@/features/messages/state/conversation-list-store";
 import type { ConversationRowView } from "@/features/messages/state/conversation-list-store";
 import { useMessagesIdentity } from "@/features/messages/state/message-identity";
@@ -75,6 +73,7 @@ import { useMessagePresence } from "@/features/messages/state/use-message-presen
 import { useConversationList } from "@/features/messages/state/use-messages-data";
 import { useProfileSearch } from "@/features/messages/state/use-profile-search";
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
+import { segmentKey } from "@/features/search/components/spotlight-recipes";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -123,7 +122,8 @@ export function ConversationListScreen({
   const [filter, setFilter] = useState<ConversationFilter>("ALL");
   const [denDialog, setDenDialog] = useState<"create" | "join" | null>(null);
   const identity = useMessagesIdentity();
-  const field = reelsInput(isDark);
+  const field = premiumInput(isDark, searchFocused);
+  const activeTab = segmentKey(isDark, "neutral");
   const raised = surface3d(isDark);
   const chip = chip3d(isDark);
 
@@ -344,11 +344,18 @@ export function ConversationListScreen({
                   paddingLeft: 12,
                 }}
               >
-                <Search size={16} color={theme.dividerText} />
+                <Search
+                  size={16}
+                  color={searchFocused ? PRIMARY : field.placeholder}
+                />
                 <TextInput
                   accessibilityLabel="Search profiles and messages"
                   placeholder="Search…"
-                  placeholderTextColor={theme.dividerText}
+                  placeholderTextColor={field.placeholder}
+                  autoCorrect={false}
+                  autoComplete="off"
+                  underlineColorAndroid="transparent"
+                  selectionColor={PRIMARY}
                   value={query}
                   onBlur={() => setSearchFocused(false)}
                   onChangeText={changeQuery}
@@ -357,10 +364,13 @@ export function ConversationListScreen({
                   maxLength={512}
                   returnKeyType="search"
                   style={{
-                    color: theme.inputText,
+                    color: field.text,
                     flex: 1,
                     fontFamily: "SofiaProReg",
                     fontSize: 16,
+                    height: 44,
+                    textAlignVertical: "center",
+                    includeFontPadding: false,
                     minWidth: 0,
                     padding: 0,
                     paddingRight: query ? 0 : 12,
@@ -421,6 +431,8 @@ export function ConversationListScreen({
               accessibilityRole="tablist"
               style={{
                 backgroundColor: raised.background,
+                borderWidth: 1,
+                borderColor: raised.border,
                 borderRadius: 16,
                 boxShadow: raised.shadows,
                 flexDirection: "row",
@@ -446,20 +458,29 @@ export function ConversationListScreen({
                   }}
                   style={{
                     alignItems: "center",
-                    backgroundColor:
-                      filter === option.key ? chip.background : "transparent",
                     borderRadius: 12,
-                    boxShadow: filter === option.key ? chip.shadows : undefined,
                     flex: 1,
                     flexDirection: "row",
-                    gap: 8,
+                    gap: 6,
                     justifyContent: "center",
                     minHeight: 44,
                   }}
                 >
+                  {filter === option.key && (
+                    <Gradient3D
+                      colors={activeTab.colors}
+                      shadows={activeTab.shadows}
+                      radius={12}
+                      style={StyleSheet.absoluteFill}
+                    />
+                  )}
                   <Text
+                    numberOfLines={1}
                     style={{
-                      color: theme.inputText,
+                      color:
+                        filter === option.key
+                          ? activeTab.text
+                          : theme.dividerText,
                       fontFamily:
                         filter === option.key ? "SofiaProBold" : "SofiaProMed",
                       fontSize: 12,
@@ -472,6 +493,8 @@ export function ConversationListScreen({
                     <View
                       style={{
                         backgroundColor: chip.background,
+                        borderColor: chip.border,
+                        borderWidth: 1,
                         borderRadius: 999,
                         boxShadow: chip.shadows,
                         minWidth: 20,
@@ -483,7 +506,8 @@ export function ConversationListScreen({
                         style={{
                           color: theme.inputText,
                           fontFamily: "SofiaProMed",
-                          fontSize: 12,
+                          fontSize: 11,
+                          fontVariant: ["tabular-nums"],
                           textAlign: "center",
                         }}
                       >

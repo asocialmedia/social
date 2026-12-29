@@ -33,7 +33,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { ConversationListSkeleton } from "./messages-skeleton";
-import { ShareTile } from "./share-tile";
+import { ShareList, ShareRow } from "./share-list";
 
 interface ShareRecipient {
   avatarUrl: string | null;
@@ -111,9 +111,11 @@ export function MessageSharePicker({
   const [query, setQuery] = useState("");
   const [caption, setCaption] = useState("");
   const [sendingTo, setSendingTo] = useState<string | null>(null);
-  const [recents, setRecents] = useState<ShareRecipient[]>([]);
+  const [recents, setRecents] = useState<ShareRecipient[] | null>(null);
   const search = useProfileSearch(status === "ready" ? query : "");
-  const field = premiumInput(isDark, false);
+  const [focused, setFocused] = useState<"search" | "caption" | null>(null);
+  const field = premiumInput(isDark, focused === "search");
+  const captionField = premiumInput(isDark, focused === "caption");
 
   useEffect(() => {
     if (!user) {
@@ -199,6 +201,35 @@ export function MessageSharePicker({
     boxShadow: field.shadows,
   };
 
+  function renderPeople(people: ShareRecipient[]) {
+    return (
+      <ShareList>
+        {people.map((recipient) => (
+          <ShareRow
+            key={recipient.id}
+            title={recipient.displayName || recipient.username}
+            subtitle={`@${recipient.username}`}
+            avatarUrl={recipient.avatarUrl}
+            selected={selection?.state(recipient).selected}
+            delivered={selection?.state(recipient).delivered}
+            disabled={Boolean(
+              pending || sendingTo || selection?.state(recipient).delivered
+            )}
+            onSelect={() =>
+              selection
+                ? selection.toggle({
+                    id: recipient.id,
+                    label: recipient.displayName || recipient.username,
+                    avatarUrl: recipient.avatarUrl,
+                  })
+                : setSelected(recipient)
+            }
+          />
+        ))}
+      </ShareList>
+    );
+  }
+
   function renderResults() {
     if (searching) {
       if (search.loading) {
@@ -211,39 +242,10 @@ export function MessageSharePicker({
           </Text>
         );
       }
-      return (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            columnGap: "3%",
-            rowGap: 10,
-          }}
-        >
-          {search.profiles.map((recipient) => (
-            <ShareTile
-              key={recipient.id}
-              title={recipient.displayName || recipient.username}
-              subtitle={`@${recipient.username}`}
-              avatarUrl={recipient.avatarUrl}
-              selected={selection?.state(recipient).selected}
-              delivered={selection?.state(recipient).delivered}
-              disabled={Boolean(
-                pending || sendingTo || selection?.state(recipient).delivered
-              )}
-              onSelect={() =>
-                selection
-                  ? selection.toggle({
-                      id: recipient.id,
-                      label: recipient.displayName || recipient.username,
-                      avatarUrl: recipient.avatarUrl,
-                    })
-                  : setSelected(recipient)
-              }
-            />
-          ))}
-        </View>
-      );
+      return renderPeople(search.profiles);
+    }
+    if (!recents) {
+      return <ConversationListSkeleton rows={3} label="Loading recent chats" />;
     }
     if (recents.length === 0) {
       return (
@@ -257,40 +259,13 @@ export function MessageSharePicker({
     }
     return (
       <>
-        <Text style={[styles.section, { color: theme.dividerText }]}>
-          Recent chats
-        </Text>
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            columnGap: "3%",
-            rowGap: 10,
-          }}
-        >
-          {recents.map((recipient) => (
-            <ShareTile
-              key={recipient.id}
-              title={recipient.displayName || recipient.username}
-              subtitle={`@${recipient.username}`}
-              avatarUrl={recipient.avatarUrl}
-              selected={selection?.state(recipient).selected}
-              delivered={selection?.state(recipient).delivered}
-              disabled={Boolean(
-                pending || sendingTo || selection?.state(recipient).delivered
-              )}
-              onSelect={() =>
-                selection
-                  ? selection.toggle({
-                      id: recipient.id,
-                      label: recipient.displayName || recipient.username,
-                      avatarUrl: recipient.avatarUrl,
-                    })
-                  : setSelected(recipient)
-              }
-            />
-          ))}
+        <View className="flex-row items-center gap-1.5 px-1">
+          <History size={14} color={theme.dividerText} />
+          <Text style={[styles.section, { color: theme.dividerText }]}>
+            Recent chats
+          </Text>
         </View>
+        {renderPeople(recents)}
       </>
     );
   }
@@ -301,6 +276,8 @@ export function MessageSharePicker({
         <Search color={field.placeholder} size={16} />
         <TextInput
           underlineColorAndroid="transparent"
+          onFocus={() => setFocused("search")}
+          onBlur={() => setFocused(null)}
           accessibilityLabel="Search people you follow"
           autoCapitalize="none"
           autoCorrect={false}
@@ -315,10 +292,20 @@ export function MessageSharePicker({
         />
       </View>
       {selected ? (
-        <View style={[styles.input, inputStyle]}>
+        <View
+          style={[
+            styles.input,
+            {
+              backgroundColor: captionField.background,
+              boxShadow: captionField.shadows,
+            },
+          ]}
+        >
           <MessageSquareQuote color={field.placeholder} size={16} />
           <TextInput
             underlineColorAndroid="transparent"
+            onFocus={() => setFocused("caption")}
+            onBlur={() => setFocused(null)}
             accessibilityLabel="Add a caption, optional"
             maxLength={500}
             onChangeText={setCaption}
@@ -437,6 +424,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   inputText: {
+    height: 40,
+    paddingVertical: 0,
+    includeFontPadding: false,
+    textAlignVertical: "center",
     flex: 1,
     fontFamily: "SofiaProReg",
     fontSize: 14,
@@ -475,6 +466,5 @@ const styles = StyleSheet.create({
   section: {
     fontFamily: "SofiaProMed",
     fontSize: 14,
-    paddingTop: 4,
   },
 });
