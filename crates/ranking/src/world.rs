@@ -168,21 +168,20 @@ pub fn order(task: &Task, mix: &WorldMix) -> Vec<usize> {
     });
 
     let mut result = Vec::with_capacity(size);
-    let mut outlet_last: HashMap<u16, usize> = HashMap::new();
-    let mut outlet_seen: HashMap<u16, usize> = HashMap::new();
-    let mut category_last: HashMap<u16, usize> = HashMap::new();
-
-    let mut recent_outlets: Vec<u16> = Vec::with_capacity(size);
-    let mut recent_categories: Vec<u16> = Vec::with_capacity(size);
-    let mut recent_topics: Vec<&[u16]> = Vec::with_capacity(size);
-    let mut recent_media: Vec<&[u16]> = Vec::with_capacity(size);
-    let mut recent_hashes: Vec<(u32, u32)> = Vec::with_capacity(size);
-    let mut recent_visual: Vec<bool> = Vec::with_capacity(size);
-
-    let mut outlet_win: HashMap<u16, usize> = HashMap::new();
-    let mut category_win: HashMap<u16, usize> = HashMap::new();
-    let mut topic_win: HashMap<u16, usize> = HashMap::new();
-    let mut media_win: HashMap<u16, usize> = HashMap::new();
+    // The wire contract bounds every group ID. Index counters once instead
+    // of hashing every feature on each pass through the active window.
+    let groups = size.max(64);
+    let mut outlet_last = vec![None; groups];
+    let mut category_last = vec![None; groups];
+    let mut recent_visual = Vec::with_capacity(size);
+    let mut outlet_win = vec![0_u16; groups];
+    let mut category_win = vec![0_u16; groups];
+    let mut topic_win = vec![0_u16; size * 2 + 64];
+    let mut media_win = vec![0_u16; usize::from(u16::MAX) + 1];
+    // Only nonempty hashes advance the window. Each match extends the
+    // penalty until that particular selection falls out of the window.
+    let mut hashed = 0;
+    let mut similar_until = vec![0; size];
 
     while !remaining.is_empty() {
         let pos = result.len();
@@ -198,7 +197,7 @@ pub fn order(task: &Task, mix: &WorldMix) -> Vec<usize> {
 
             let mut penalty = if collapsed[i] { 10.0 } else { 0.0 };
 
-            if let Some(&last) = outlet_last.get(outlet) {
+            if let Some(last) = outlet_last[usize::from(*outlet)] {
                 let gap = pos - last;
                 penalty += match gap {
                     1 => 10.0,
@@ -208,9 +207,9 @@ pub fn order(task: &Task, mix: &WorldMix) -> Vec<usize> {
                     _ => 0.0,
                 };
             }
-            penalty += 1.4 * (*outlet_win.get(outlet).unwrap_or(&0) as f64);
+            penalty += 1.4 * f64::from(outlet_win[usize::from(*outlet)]);
 
-            if let Some(&last) = category_last.get(&category) {
+            if let Some(last) = category_last[usize::from(category)] {
                 let gap = pos - last;
                 penalty += match gap {
                     1 => 2.8,
@@ -219,27 +218,20 @@ pub fn order(task: &Task, mix: &WorldMix) -> Vec<usize> {
                     _ => 0.0,
                 };
             }
-            penalty += 0.75 * (*category_win.get(&category).unwrap_or(&0) as f64);
+            penalty += 0.75 * f64::from(category_win[usize::from(category)]);
 
             let max_topic = tags
                 .iter()
-                .map(|tag| *topic_win.get(tag).unwrap_or(&0))
+                .map(|tag| topic_win[usize::from(*tag)])
                 .max()
                 .unwrap_or(0);
-            penalty += 0.65 * (max_topic as f64);
+            penalty += 0.65 * f64::from(max_topic);
 
-            if media.iter().any(|key| media_win.contains_key(key)) {
+            if media.iter().any(|key| media_win[usize::from(*key)] > 0) {
                 penalty += 6.0;
             }
 
-            if !collapsed[i]
-                && (signal.5 != 0 || signal.6 != 0)
-                && recent_hashes
-                    .iter()
-                    .rev()
-                    .take(SIMHASH_WINDOW)
-                    .any(|&(hi, lo)| hamming(signal.5, signal.6, hi, lo) <= SIMHASH_MAX_DISTANCE)
-            {
+            if hashed < similar_until[i] {
                 penalty += 8.0;
             }
 
@@ -251,7 +243,7 @@ pub fn order(task: &Task, mix: &WorldMix) -> Vec<usize> {
                 penalty += 0.45 * f64::from(prev_outlet) + 0.30 * f64::from(prev_cat);
             }
 
-            let bonus = if pos < EXPLORATION_SLOTS && !outlet_seen.contains_key(outlet) {
+            let bonus = if pos < EXPLORATION_SLOTS && outlet_last[usize::from(*outlet)].is_none() {
                 0.65
             } else {
                 0.0
@@ -270,67 +262,46 @@ pub fn order(task: &Task, mix: &WorldMix) -> Vec<usize> {
         let signal = mix.signals[chosen];
         let category = signal.2;
 
-        outlet_last.insert(*outlet, pos);
-        *outlet_seen.entry(*outlet).or_insert(0) += 1;
-        category_last.insert(category, pos);
+        outlet_last[usize::from(*outlet)] = Some(pos);
+        category_last[usize::from(category)] = Some(pos);
         recent_visual.push(signal.3);
-
-        recent_outlets.push(*outlet);
-        *outlet_win.entry(*outlet).or_insert(0) += 1;
-        if recent_outlets.len() > OUTLET_WINDOW {
-            let evicted = recent_outlets[recent_outlets.len() - OUTLET_WINDOW - 1];
-            if let Some(count) = outlet_win.get_mut(&evicted) {
-                *count -= 1;
-                if *count == 0 {
-                    outlet_win.remove(&evicted);
-                }
-            }
+        outlet_win[usize::from(*outlet)] += 1;
+        if pos >= OUTLET_WINDOW {
+            let evicted: usize = result[pos - OUTLET_WINDOW];
+            outlet_win[usize::from(task.rows[evicted].0)] -= 1;
         }
-
-        recent_categories.push(category);
-        *category_win.entry(category).or_insert(0) += 1;
-        if recent_categories.len() > CATEGORY_WINDOW {
-            let evicted = recent_categories[recent_categories.len() - CATEGORY_WINDOW - 1];
-            if let Some(count) = category_win.get_mut(&evicted) {
-                *count -= 1;
-                if *count == 0 {
-                    category_win.remove(&evicted);
-                }
-            }
+        category_win[usize::from(category)] += 1;
+        if pos >= CATEGORY_WINDOW {
+            let evicted = result[pos - CATEGORY_WINDOW];
+            category_win[usize::from(mix.signals[evicted].2)] -= 1;
         }
-
-        recent_topics.push(tags.as_slice());
         for tag in tags {
-            *topic_win.entry(*tag).or_insert(0) += 1;
+            topic_win[usize::from(*tag)] += 1;
         }
-        if recent_topics.len() > TOPIC_WINDOW {
-            for tag in recent_topics[recent_topics.len() - TOPIC_WINDOW - 1] {
-                if let Some(count) = topic_win.get_mut(tag) {
-                    *count -= 1;
-                    if *count == 0 {
-                        topic_win.remove(tag);
-                    }
-                }
+        if pos >= TOPIC_WINDOW {
+            for tag in &task.rows[result[pos - TOPIC_WINDOW]].1 {
+                topic_win[usize::from(*tag)] -= 1;
             }
         }
-
-        recent_media.push(media.as_slice());
         for key in media {
-            *media_win.entry(*key).or_insert(0) += 1;
+            media_win[usize::from(*key)] += 1;
         }
-        if recent_media.len() > MEDIA_WINDOW {
-            for key in recent_media[recent_media.len() - MEDIA_WINDOW - 1] {
-                if let Some(count) = media_win.get_mut(key) {
-                    *count -= 1;
-                    if *count == 0 {
-                        media_win.remove(key);
-                    }
-                }
+        if pos >= MEDIA_WINDOW {
+            for key in &task.rows[result[pos - MEDIA_WINDOW]].2 {
+                media_win[usize::from(*key)] -= 1;
             }
         }
-
         if signal.5 != 0 || signal.6 != 0 {
-            recent_hashes.push((signal.5, signal.6));
+            hashed += 1;
+            for &index in &remaining {
+                let candidate = mix.signals[index];
+                if !collapsed[index]
+                    && (candidate.5 != 0 || candidate.6 != 0)
+                    && hamming(signal.5, signal.6, candidate.5, candidate.6) <= SIMHASH_MAX_DISTANCE
+                {
+                    similar_until[index] = hashed + SIMHASH_WINDOW;
+                }
+            }
         }
 
         result.push(chosen);
@@ -507,6 +478,26 @@ mod tests {
             "World mixer took too long in debug test: {:?}",
             elapsed
         );
+    }
+
+    #[test]
+    fn repeated_sparse_ids_leave_windows_without_losing_candidates() {
+        let rows = (0..80)
+            .map(|i| (i % 5, vec![223, 223], vec![u16::MAX; 32]))
+            .collect::<Vec<_>>();
+        let signals = (0..80)
+            .map(|i| WorldSignal(1.0, 1.0, i % 4, true, false, 0, u32::from(i % 3), 0.0))
+            .collect::<Vec<_>>();
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "config": { "pageSize": 20 },
+            "rows": rows,
+            "world": { "signals": signals }
+        }))
+        .unwrap();
+        assert!(task.valid());
+        let order = task.rank();
+        assert!(contracts::permutation(&order, 80));
+        assert_eq!(order, task.rank());
     }
 
     #[test]

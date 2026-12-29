@@ -261,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "asm-recsys"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "anyhow",
  "asm-common",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "asm-scheduler"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "anyhow",
  "asm-common",
