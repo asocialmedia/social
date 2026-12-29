@@ -507,8 +507,15 @@ async function main(): Promise<void> {
 
     if (mode === "apk" || mode === "all") {
       step(`Building release APK for ${abi} (this takes a while)`);
+      // On x86_64 Pixels with ARM translation, SoLoader searches the APK
+      // under lib/x86_64. Let Android extract the ARM64 libraries instead.
+      // Keep the Play bundle and native emulator builds on their defaults.
       await runGradle(
-        ["assembleRelease", `-PreactNativeArchitectures=${abi}`],
+        [
+          "assembleRelease",
+          `-PreactNativeArchitectures=${abi}`,
+          ...(abi === SHIPPING_ABI ? ["-Pexpo.useLegacyPackaging=true"] : []),
+        ],
         gradleEnv
       );
 
@@ -531,10 +538,7 @@ async function main(): Promise<void> {
       step("Verifying APK signature");
       await $`${findApksigner()} verify --print-certs ${apkSource}`;
 
-      // The ABI is part of the name because a split APK only installs where the
-      // device's primary ABI matches. An architecture-less name let an
-      // emulator-only build pass as the shipping artifact and crash on startup
-      // with "couldn't find DSO to load: libreactnative.so" and no hint why.
+      // Keep emulator-only builds distinguishable from the phone download.
       const apkName = releaseApkArtifactName({ abi, version });
       step("Packaging APK artifact");
       const destination = path.join(ARTIFACT_DIR, apkName);

@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
+import { Platform, TurboModuleRegistry } from "react-native";
 
 import { authClient } from "@/features/auth/lib/auth-client";
 import { hydrateMediaDimensions } from "@/features/feed/lib/media-dimensions";
@@ -42,6 +42,11 @@ async function hydrateSession(): Promise<void> {
 let preparation: Promise<string | null> | undefined;
 export function prepareNativeStartup(): Promise<string | null> {
   preparation ??= (async () => {
+    // With inline requires, Gesture Handler 3.3 can render its Android root
+    // before the native module installs the registry ID that the view reads.
+    if (Platform.OS === "android") {
+      TurboModuleRegistry.getEnforcing("RNGestureHandlerModule");
+    }
     let resumePath: string | null = null;
     await prepareStartup([
       hydrateThemePreference,

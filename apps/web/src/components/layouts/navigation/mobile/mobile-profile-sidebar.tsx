@@ -47,6 +47,7 @@ import kyInstance from "@/lib/ky";
 import { getUserCount, getUserPostCount } from "@/lib/types";
 import { profilePath } from "@/lib/users/profile-path";
 import { cn, formatNumber, isRouteActive } from "@/lib/utils";
+import { getSecureImageUrl } from "@/lib/utils/image-url";
 
 import SidebarRevealContent from "../sidebar-reveal-content";
 import { ProfileSidebarHost } from "./profile-sidebar-host";
@@ -115,6 +116,8 @@ export function MobileProfileSidebar({
   const openComposer = useOpenComposer();
   const composeAfterClose = useRef(false);
   const [open, setOpen] = useState(false);
+  const [failedBanner, setFailedBanner] = useState<string | null>(null);
+  const banner = getSecureImageUrl(userData?.bannerUrl?.trim() ?? "");
   const { data: bookmarks } = useBookmarkCount();
   const {
     closeLogoutDialog,
@@ -168,7 +171,11 @@ export function MobileProfileSidebar({
             <div className="hide-native-scrollbar shrink-0 [@media(min-height:36rem)]:min-h-0 [@media(min-height:36rem)]:shrink [@media(min-height:36rem)]:overflow-y-auto">
               <header className="relative flex h-[calc(env(safe-area-inset-top)+clamp(7rem,16dvh,9rem))] shrink-0 items-start justify-between pt-[calc(env(safe-area-inset-top)+0.75rem)] pr-[calc(100%-var(--sidebar-reveal-width)+0.75rem)] pl-[calc(env(safe-area-inset-left)+0.75rem)]">
                 <Image
-                  src={defaultCover}
+                  key={banner}
+                  src={
+                    banner && banner !== failedBanner ? banner : defaultCover
+                  }
+                  onError={() => setFailedBanner(banner)}
                   alt=""
                   width={400}
                   height={200}

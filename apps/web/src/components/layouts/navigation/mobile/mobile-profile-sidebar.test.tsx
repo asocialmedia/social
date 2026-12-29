@@ -152,11 +152,23 @@ test("the mobile avatar reveals account details and actions beside the current p
   expect(trigger?.classList.contains("invisible")).toBe(true);
   expect(drawer?.getAttribute("role")).toBe("dialog");
   expect(drawer?.querySelector('[aria-label="Loading profile"]')).toBeTruthy();
+  const cover = () => drawer?.querySelector('header img[alt=""]');
+  expect(cover()?.getAttribute("src")).toStartWith("data:image/svg+xml");
   expect(drawer?.querySelector('a[href="/bookmarks"]')).toBeTruthy();
   await act(async () => {
-    client.setQueryData(["user", viewer.id], viewer);
+    client.setQueryData(["user", viewer.id], {
+      ...viewer,
+      bannerUrl: "https://storage.example/banners/viewer/cover.jpg",
+    });
     await Bun.sleep(10);
   });
+  expect(cover()?.getAttribute("src")).toEndWith(
+    "/api/users/banner/viewer/image?v=cover.jpg"
+  );
+  await act(() => {
+    cover()?.dispatchEvent(new window.Event("error"));
+  });
+  expect(cover()?.getAttribute("src")).toStartWith("data:image/svg+xml");
   expect(drawer?.querySelector('[aria-label="Loading profile"]')).toBeNull();
   expect(drawer?.textContent).toContain("@sam");
   expect(drawer?.textContent).toContain("Followers");

@@ -1,4 +1,3 @@
-import { profileCover } from "@asm/ui/lib/profile-cover";
 import { profileNavigation } from "@asm/ui/lib/profile-navigation";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -26,7 +25,6 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SvgXml } from "react-native-svg";
 
 import asmLogo from "@/assets/images/asm.png";
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
@@ -52,6 +50,7 @@ import { useThemePreference } from "@/theme/theme-preference-native";
 
 import { NAV_ACTIVE_DARK, NAV_ACTIVE_LIGHT } from "./mobile-bottom-nav";
 import type { PopupProfile } from "./profile-data";
+import { ProfileDrawerCover } from "./profile-drawer-cover";
 import { RecentChats, JoinedCommunities } from "./profile-shortcuts";
 import {
   formatNumber,
@@ -444,7 +443,11 @@ export function ProfileDrawer({
           ]}
         >
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <SvgXml width="100%" height="100%" xml={profileCover} />
+            <ProfileDrawerCover
+              bannerUrl={
+                state.status === "ready" ? state.profile.bannerUrl : null
+              }
+            />
             <LinearGradient
               colors={["transparent", theme.containerBg]}
               locations={[0.25, 1]}
