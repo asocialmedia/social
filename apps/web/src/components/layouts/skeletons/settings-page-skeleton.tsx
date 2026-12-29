@@ -52,6 +52,27 @@ function SettingsSidebarSkeleton() {
   );
 }
 
+export function SettingsPanelSkeleton() {
+  return (
+    <div
+      aria-label="Loading settings"
+      aria-busy="true"
+      className="space-y-6 px-4 py-6 sm:px-6"
+    >
+      <div className="flex items-center gap-3">
+        <Skeleton className="size-10 shrink-0 rounded-xl" />
+        <div className="min-w-0 space-y-2">
+          <Skeleton className="h-5 w-28 rounded-md" />
+          <Skeleton className="h-3.5 w-72 max-w-full rounded-md" />
+        </div>
+      </div>
+      <SettingsCardSkeleton />
+      <SettingsCardSkeleton />
+      <SettingsCardSkeleton className="min-h-56" />
+    </div>
+  );
+}
+
 // Mirrors the settings center column and desktop account rail. The fallback is
 // deliberately full-width so loading does not collapse into a feed-shaped card.
 export default function SettingsPageSkeleton() {
@@ -80,18 +101,7 @@ export default function SettingsPageSkeleton() {
         </div>
 
         <div className="hide-native-scrollbar min-h-0 flex-1 overflow-y-auto">
-          <div className="space-y-6 px-4 py-6 sm:px-6">
-            <div className="flex items-center gap-3">
-              <Skeleton className="size-10 shrink-0 rounded-xl" />
-              <div className="min-w-0 space-y-2">
-                <Skeleton className="h-5 w-28 rounded-md" />
-                <Skeleton className="h-3.5 w-72 max-w-full rounded-md" />
-              </div>
-            </div>
-            <SettingsCardSkeleton />
-            <SettingsCardSkeleton />
-            <SettingsCardSkeleton className="min-h-56" />
-          </div>
+          <SettingsPanelSkeleton />
         </div>
       </div>
       <SettingsSidebarSkeleton />
