@@ -36,8 +36,10 @@ import { useAppTheme } from "@/theme";
 
 import { COMMUNITY_DISCOVERY_CATEGORIES } from "../lib/communities-api";
 import type { CommunityData, CommunityPage } from "../lib/communities-api";
+import type { CommunitySource } from "../lib/community-discovery";
 import { recentCommunityVisits } from "../lib/recent-community-visits";
 import { CommunityAvatar } from "./community-avatar";
+import { CommunitySourceMenu } from "./community-source";
 import { LemmyAvatar } from "./lemmy-community-card";
 
 async function readPreviews(path: string, signal: AbortSignal) {
@@ -92,6 +94,8 @@ export function useCommunityDirectoryStats({
   showNative,
   sidebar,
   onCategory,
+  source: selectedSource,
+  onSourceChange,
 }: {
   auras?: CommunityPage["auras"];
   viewer?: string;
@@ -99,6 +103,8 @@ export function useCommunityDirectoryStats({
   directory: LemmyCommunity[];
   showNative: boolean;
   sidebar?: CommunityPage["sidebar"];
+  source: CommunitySource;
+  onSourceChange: (source: CommunitySource) => void;
   onCategory: (key: string) => void;
 }) {
   const { theme, isDark } = useAppTheme();
@@ -220,14 +226,10 @@ export function useCommunityDirectoryStats({
   ];
   const handleClose = () => setOpen(false);
   useSidebarBack(open, handleClose);
-  const available =
-    sections.some((section) => section.rows.length) ||
-    (showNative && history.posts.some((item) => item.source === "ASM"));
   return {
     open,
     handleOpenChange: setOpen,
-    available,
-    button: available ? (
+    button: (
       <IconButton3D
         icon={PanelRight}
         size={36}
@@ -235,9 +237,17 @@ export function useCommunityDirectoryStats({
         accessibilityLabel="Community stats and history"
         onPress={() => setOpen(true)}
       />
-    ) : null,
+    ),
     sidebar: (
-      <RightSidebarContent onClose={handleClose}>
+      <RightSidebarContent
+        onClose={handleClose}
+        header={
+          <CommunitySourceMenu
+            source={selectedSource}
+            onChange={onSourceChange}
+          />
+        }
+      >
         {sections.map(({ title, rows, icon: Icon }) =>
           rows.length ? (
             <View

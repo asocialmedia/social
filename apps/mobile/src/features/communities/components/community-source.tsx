@@ -39,7 +39,7 @@ export function CommunitySourceMenu({
             shadows={tone.shadows}
             radius={12}
             style={{
-              minHeight: 46,
+              minHeight: 40,
               paddingHorizontal: 10,
               paddingVertical: 6,
               gap: 6,
@@ -68,10 +68,10 @@ export function CommunitySourceMenu({
             </View>
             <Text
               numberOfLines={1}
-              className="font-sofiaProSoftMed shrink text-sm"
+              className="font-sofiaProSoftMed flex-1 text-sm"
               style={{ color: tone.text }}
             >
-              {current?.label}
+              {source === "all" ? "All sources" : current?.label}
             </Text>
             <ChevronDown
               size={14}

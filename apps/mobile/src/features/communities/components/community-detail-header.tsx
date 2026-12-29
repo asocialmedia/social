@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 
-import { metaChip } from "@/components/surface/recipes";
 import { useAppTheme } from "@/theme";
 
 import { resolveCommunityAccentColor } from "../lib/community-accents";
@@ -31,10 +30,17 @@ export function CommunityDetailHeader({
   return (
     <>
       <View
-        className="h-[144px] overflow-hidden"
-        style={{ backgroundColor: `${accent}38` }}
+        className="overflow-hidden"
+        style={{ height: banner ? 144 : 104, backgroundColor: theme.cardBg }}
       >
-        {banner}
+        {banner ?? (
+          <LinearGradient
+            colors={[accent, "transparent"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ flex: 1, opacity: 0.4 }}
+          />
+        )}
         <LinearGradient
           colors={["transparent", theme.containerBg]}
           style={{
@@ -46,22 +52,27 @@ export function CommunityDetailHeader({
           }}
         />
       </View>
-      <View className="px-4 pb-4">
-        <View className="-mt-[32px] self-start">{avatar}</View>
-        <View className="mt-3 flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-          <View className="max-w-full">
+      <View className="gap-4 px-4 pb-2">
+        <View className="-mt-7 flex-row items-end gap-3">
+          <View
+            className="rounded-[18px] p-[3px]"
+            style={{ backgroundColor: theme.containerBg }}
+          >
+            {avatar}
+          </View>
+          <View className="min-w-0 flex-1 gap-1 pb-1">
             <Text
               accessibilityRole="header"
               numberOfLines={1}
-              className="font-sofiaProSoftBold text-xl"
+              className="font-sofiaProSoftBold text-[22px] leading-6"
               style={{ color: theme.inputText }}
             >
               {name}
             </Text>
-            <View className="flex-row flex-wrap items-center gap-x-1.5 gap-y-1">
+            <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
               <Text
                 numberOfLines={1}
-                className="font-sofiaProSoft shrink text-sm"
+                className="font-sofiaProSoft shrink text-[13px]"
                 style={{ color: theme.dividerText }}
               >
                 {handle}
@@ -69,12 +80,12 @@ export function CommunityDetailHeader({
               {children}
             </View>
           </View>
-          {actions ? (
-            <View className="max-w-full flex-row flex-wrap items-center justify-end gap-2">
-              {actions}
-            </View>
-          ) : null}
         </View>
+        {actions ? (
+          <View className="flex-row flex-wrap items-center gap-2.5">
+            {actions}
+          </View>
+        ) : null}
       </View>
     </>
   );
@@ -114,20 +125,18 @@ const sorts = {
 };
 
 export function CommunitySortTab({
-  accentColor,
   value,
   selected,
   onPress,
   showIcon,
 }: {
-  accentColor: string | null;
   value: keyof typeof sorts;
   selected: boolean;
   onPress: () => void;
   showIcon: boolean;
 }) {
   const { isDark, theme } = useAppTheme();
-  const chip = metaChip(isDark);
+  const accent = resolveCommunityAccentColor("ember", isDark);
   const { Icon, label } = sorts[value];
   return (
     <Pressable
@@ -135,27 +144,16 @@ export function CommunitySortTab({
       accessibilityLabel={label}
       accessibilityState={{ selected }}
       onPress={onPress}
-      hitSlop={4}
-      className="min-h-[34px] flex-row items-center gap-1.5 rounded-xl border px-2.5"
-      style={
-        selected
-          ? {
-              backgroundColor: chip.background,
-              borderColor: chip.border,
-              boxShadow: chip.shadows,
-            }
-          : { borderColor: "transparent" }
-      }
+      className="h-12 grow flex-row items-center justify-center gap-1.5 px-2 active:opacity-70"
     >
-      {showIcon ? (
-        <Icon
-          size={15}
-          color={
-            selected
-              ? resolveCommunityAccentColor(accentColor, isDark)
-              : theme.dividerText
-          }
+      {selected ? (
+        <View
+          className="absolute bottom-1 h-1 w-6 rounded-full"
+          style={{ backgroundColor: accent }}
         />
+      ) : null}
+      {showIcon ? (
+        <Icon size={15} color={selected ? accent : theme.dividerText} />
       ) : null}
       <Text
         style={{

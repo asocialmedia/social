@@ -1,13 +1,10 @@
-// Native port of web CommunityAboutCard
-// (components/communities/page/community-about-card.tsx). Web shows it in
-// the xl right rail; a phone has no rail, so the community screen renders it
-// under the header for communities whose content the reader can see.
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Flame } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 
 import { getAuraFlameStyle } from "@/features/home/components/profile-utils";
+import { surface3d } from "@/features/messages/lib/message-recipes";
 import { formatNumber } from "@/lib/format/format-number";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -52,6 +49,7 @@ export function CommunityAboutCard({
   detail: Pick<CommunityDetail, "community" | "stats">;
 }) {
   const { isDark, theme } = useAppTheme();
+  const card = surface3d(isDark);
   const { community, stats } = detail;
   const banner = communityMediaUrl(community.bannerUrl, getApiBaseUrl());
   const flame = getAuraFlameStyle(stats.communityAura);
@@ -63,10 +61,8 @@ export function CommunityAboutCard({
         styles.card,
         {
           backgroundColor: theme.cardBg,
-          borderColor: theme.cardBorder,
-          boxShadow: isDark
-            ? "inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.3)"
-            : "inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1px 2px rgba(0, 0, 0, 0.05)",
+          borderColor: card.border,
+          boxShadow: card.shadows,
         },
       ]}
     >
@@ -167,8 +163,6 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 12,
-    marginHorizontal: 16,
     overflow: "hidden",
   },
   created: { fontFamily: "SofiaProReg", fontSize: 12, marginTop: 16 },

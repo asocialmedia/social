@@ -1,14 +1,16 @@
-import { Ban, Ellipsis, Flag } from "lucide-react-native";
+import { Ban, Ellipsis, Flag, Users, Shield } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
-import { metaChip } from "@/components/surface/recipes";
+import { DialogPanel } from "@/components/surface/dialog-panel";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
+import { ChatTabs } from "@/features/messages/components/chat-settings";
+import { surface3d } from "@/features/messages/lib/message-recipes";
 import { UserListSkeleton } from "@/features/profile/components/user-list-skeleton";
 import { SafetyDialog } from "@/features/settings/components/safety-dialog";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -72,7 +74,11 @@ export function CommunityRosterCard({
   slug: string;
 }) {
   const { theme, isDark } = useAppTheme();
-  const chip = metaChip(isDark);
+  const card = surface3d(isDark);
+  const [actionsFor, setActionsFor] = useState<{
+    member: CommunityMember;
+    canManage: boolean;
+  } | null>(null);
   const [ranked, setRanked] = useState(false);
   const [safetyTarget, setSafetyTarget] = useState<{
     kind: "block" | "report";
@@ -186,28 +192,6 @@ export function CommunityRosterCard({
     await load(true);
   };
 
-  const memberAction = (member: CommunityMember, role: string) => {
-    const actions = rosterActions(actor, role, member.id === viewerId);
-    if (!viewerId || !actions.length) {
-      return null;
-    }
-    return (
-      <Pressable
-        accessibilityLabel={`Manage roles for @${member.username}`}
-        accessibilityRole="button"
-        disabled={busyUserId !== null}
-        style={styles.manage}
-        onPress={() => setTarget(member)}
-      >
-        {busyUserId === member.id ? (
-          <Spinner3D size={20} />
-        ) : (
-          <Ellipsis size={20} color={theme.dividerText} />
-        )}
-      </Pressable>
-    );
-  };
-
   const renderMember = (member: CommunityMember, role?: string) => (
     <View key={member.id} style={styles.member}>
       <Pressable
@@ -217,7 +201,7 @@ export function CommunityRosterCard({
         style={[styles.member, styles.memberCopy]}
       >
         <UserAvatar
-          size={36}
+          size={28}
           url={member.avatarUrl}
           userId={member.id}
           username={member.username}
@@ -243,26 +227,27 @@ export function CommunityRosterCard({
         </View>
       </Pressable>
       {viewerId && viewerId !== member.id ? (
-        <>
-          <Pressable
-            accessibilityLabel={`Report @${member.username}`}
-            accessibilityRole="button"
-            className="size-11 items-center justify-center"
-            onPress={() => setSafetyTarget({ kind: "report", member })}
-          >
-            <Flag size={17} color={theme.dividerText} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel={`Block @${member.username}`}
-            accessibilityRole="button"
-            className="size-11 items-center justify-center"
-            onPress={() => setSafetyTarget({ kind: "block", member })}
-          >
-            <Ban size={18} color={theme.dividerText} />
-          </Pressable>
-        </>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Options for @${member.username}`}
+          style={styles.manage}
+          disabled={busyUserId !== null}
+          onPress={() =>
+            setActionsFor({
+              member,
+              canManage: Boolean(
+                role && rosterActions(actor, role, false).length
+              ),
+            })
+          }
+        >
+          {busyUserId === member.id ? (
+            <Spinner3D size={20} />
+          ) : (
+            <Ellipsis size={20} color={theme.dividerText} />
+          )}
+        </Pressable>
       ) : null}
-      {role ? memberAction(member, role) : null}
     </View>
   );
 
@@ -306,7 +291,72 @@ export function CommunityRosterCard({
   };
 
   return (
-    <View style={styles.roster}>
+    <View
+      className="gap-3 rounded-2xl border p-2"
+      style={{
+        backgroundColor: theme.cardBg,
+        borderColor: card.border,
+        boxShadow: card.shadows,
+      }}
+    >
+      <View className="flex-row items-center gap-2 px-2 pt-1.5">
+        <Users color={theme.dividerText} size={16} />
+        <Text
+          accessibilityRole="header"
+          className="font-sofiaProSoftBold text-sm"
+          style={{ color: theme.inputText }}
+        >
+          People
+        </Text>
+      </View>
+      {actionsFor ? (
+        <DialogPanel
+          description="Member options"
+          title={`@${actionsFor.member.username}`}
+          onClose={() => setActionsFor(null)}
+        >
+          {actionsFor.canManage ? (
+            <Pressable
+              accessibilityRole="button"
+              className="min-h-12 flex-row items-center gap-3"
+              onPress={() => {
+                setTarget(actionsFor.member);
+                setActionsFor(null);
+              }}
+            >
+              <Shield size={18} color={theme.inputText} />
+              <Text
+                className="font-sofiaProSoftMed"
+                style={{ color: theme.inputText }}
+              >
+                Manage roles
+              </Text>
+            </Pressable>
+          ) : null}
+          {(["report", "block"] as const).map((kind) => {
+            const Icon = kind === "report" ? Flag : Ban;
+            return (
+              <Pressable
+                key={kind}
+                accessibilityRole="button"
+                className="min-h-12 flex-row items-center gap-3"
+                onPress={() => {
+                  setSafetyTarget({ kind, member: actionsFor.member });
+                  setActionsFor(null);
+                }}
+              >
+                <Icon size={18} color={theme.inputText} />
+                <Text
+                  className="font-sofiaProSoftMed"
+                  style={{ color: theme.inputText }}
+                >
+                  {kind === "report" ? "Report" : "Block"}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </DialogPanel>
+      ) : null}
       {safetyTarget ? (
         <SafetyDialog
           block={safetyTarget.kind === "block"}
@@ -338,45 +388,15 @@ export function CommunityRosterCard({
         />
       ) : null}
       {!failed && members && leaders.length > 0 && (
-        <View
-          accessibilityRole="tablist"
-          style={{ flexDirection: "row", gap: 6 }}
-        >
-          {[false, true].map((top) => (
-            <Pressable
-              key={String(top)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: ranked === top }}
-              onPress={() => setRanked(top)}
-              style={[
-                {
-                  flex: 1,
-                  minHeight: 40,
-                  borderRadius: 12,
-                  alignItems: "center",
-                  justifyContent: "center",
-                },
-                ranked === top && {
-                  backgroundColor: chip.background,
-                  borderColor: chip.border,
-                  borderWidth: 1,
-                  boxShadow: chip.shadows,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tab,
-                  {
-                    color: ranked === top ? theme.inputText : theme.dividerText,
-                  },
-                ]}
-              >
-                {top ? "Top by aura" : "By role"}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <ChatTabs
+          compact
+          options={[
+            { key: "role", label: "By role" },
+            { key: "aura", label: "Top by aura" },
+          ]}
+          value={ranked ? "aura" : "role"}
+          onChange={(key) => setRanked(key === "aura")}
+        />
       )}
       {ranked && !failed && members && leaders.length
         ? leaders.map((member) => renderMember(member))
@@ -401,8 +421,7 @@ export function CommunityRosterCard({
 }
 
 const styles = StyleSheet.create({
-  roster: { gap: 18, paddingHorizontal: 6, paddingVertical: 12 },
-  group: { gap: 10 },
+  group: { gap: 4, paddingHorizontal: 6 },
   groupLabel: {
     fontFamily: "SofiaProMed",
     fontSize: 12,
@@ -425,7 +444,7 @@ const styles = StyleSheet.create({
   memberName: {
     flexShrink: 1,
     fontFamily: "SofiaProMed",
-    fontSize: 14,
+    fontSize: 13,
   },
   memberNameRow: {
     alignItems: "center",

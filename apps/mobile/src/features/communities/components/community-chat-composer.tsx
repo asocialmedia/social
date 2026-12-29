@@ -91,6 +91,7 @@ export const CommunityChatComposer = memo(
     }, []);
     const content = draft.resetKey === resetKey ? draft.value : "";
     const trimmed = content.trim();
+
     const updateDraft = (value: string) => {
       if (sendError) {
         onEditFailedDraft();
@@ -107,7 +108,7 @@ export const CommunityChatComposer = memo(
             boxShadow: focused
               ? `${surface.shadows}, 0 0 0 2px rgba(246,107,21,0.3)`
               : surface.shadows,
-            marginBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 8),
+            marginBottom: keyboardVisible ? 8 : Math.max(insets.bottom + 6, 12),
           },
         ]}
       >
@@ -118,9 +119,11 @@ export const CommunityChatComposer = memo(
               alignItems: "center",
               gap: 8,
               paddingHorizontal: 8,
-              paddingBottom: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: theme.dividerLine,
+              paddingVertical: 8,
+              borderRadius: 14,
+              backgroundColor: theme.cardBg,
+              borderLeftWidth: 3,
+              borderLeftColor: accent,
             }}
           >
             <Reply color={accent} size={14} />
@@ -183,7 +186,6 @@ export const CommunityChatComposer = memo(
             label="Open stickers and GIFs"
             icon={Smile}
             active={Boolean(expressions)}
-            raised
             disabled={sending}
             onPress={() => {
               Keyboard.dismiss();
@@ -224,7 +226,7 @@ export const CommunityChatComposer = memo(
           >
             {({ pressed }) => (
               <Gradient3D
-                radius={22}
+                radius={20}
                 colors={
                   pressed ? button.pressedGradient : button.restingGradient
                 }
@@ -265,29 +267,30 @@ CommunityChatComposer.displayName = "CommunityChatComposer";
 
 const styles = StyleSheet.create({
   composer: {
-    borderRadius: 24,
+    borderRadius: 28,
     borderWidth: 1,
     gap: 8,
     marginHorizontal: 12,
-    padding: 8,
+    marginTop: 4,
+    padding: 5,
   },
   composerInput: {
     flex: 1,
     fontFamily: "SofiaProReg",
     fontSize: 16,
     maxHeight: 144,
-    minHeight: 44,
+    minHeight: 40,
     lineHeight: 24,
     includeFontPadding: false,
     paddingHorizontal: 0,
-    paddingVertical: 10,
+    paddingVertical: 8,
     textAlignVertical: "center",
   },
   sendButton: {
     alignItems: "center",
-    borderRadius: 22,
-    height: 44,
-    width: 44,
+    borderRadius: 20,
+    height: 40,
+    width: 40,
     justifyContent: "center",
   },
   retryAction: { fontFamily: "SofiaProBold", fontSize: 12 },

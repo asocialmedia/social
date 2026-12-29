@@ -4,8 +4,14 @@
 import type { CommunityChatMessage } from "@asm/messages";
 import { isStickerMessagePayload } from "@asm/messages/payload";
 import { Image } from "expo-image";
-import { MoreHorizontal } from "lucide-react-native";
-import { memo, useState } from "react";
+import {
+  MoreHorizontal,
+  MessagesSquare,
+  ChevronRight,
+  Pin,
+  Reply,
+} from "lucide-react-native";
+import { memo } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -13,13 +19,11 @@ import { UserAvatar } from "@/components/avatar/user-avatar";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { ChatMessageBody } from "@/features/messages/components/message-link-embed";
 import { SavableSticker } from "@/features/messages/components/savable-sticker";
-import {
-  surface3d,
-  iconButton3d,
-} from "@/features/messages/lib/message-recipes";
+import { chip3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
 
 import type { CommunityDetail } from "../lib/communities-api";
+import { chatDayLabel } from "../lib/community-chat-groups";
 
 function userLabel(message: CommunityChatMessage): string {
   return message.sender.displayName.trim() || message.sender.username;
@@ -33,6 +37,8 @@ function CommunityChatMessageRow({
   community,
   dividerText,
   grouped,
+  onJump,
+  startsDay,
   hasThread,
   inputText,
   message,
@@ -48,6 +54,8 @@ function CommunityChatMessageRow({
   community: CommunityDetail["community"] | null;
   dividerText: string;
   grouped: boolean;
+  onJump: (id: string) => void;
+  startsDay: boolean;
   hasThread: boolean;
   inputText: string;
   message: CommunityChatMessage;
@@ -57,11 +65,16 @@ function CommunityChatMessageRow({
   showThreadLink: boolean;
 }) {
   const { isDark } = useAppTheme();
-  const [hovered, setHovered] = useState(false);
-  const restingColor = isDark ? "#343434" : "#f4f6f8";
-  const pressedColor = isDark ? "#536164" : "#dce3e8";
-  const surface = surface3d(isDark);
-  const icon = iconButton3d(isDark);
+
+  const chip = chip3d(isDark);
+
+  const selectedTone = isDark ? "#49301f" : "#ffe0bc";
+
+  const time = new Date(message.createdAt).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const handleActions = () => onOpenActions(message);
   let body: ReactNode = null;
   if (message.payload?.type === "text") {
     body = (
@@ -95,203 +108,181 @@ function CommunityChatMessageRow({
     );
   }
   return (
-    <Pressable
-      accessible={false}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
-      onLongPress={() => {
-        if (!message.deletedAt) {
-          onOpenActions(message);
-        }
-      }}
-      style={({ pressed }) => [
-        styles.messageRow,
-        grouped ? styles.messageRowGrouped : styles.messageRowLeading,
-        (active || pressed || hovered) &&
-          !message.deletedAt && {
-            backgroundColor: isDark ? "#394548" : "#dce3e8",
-            borderColor: surface.border,
-            boxShadow: surface.shadows,
-          },
-      ]}
-    >
-      <View style={styles.messageAvatarSlot}>
-        {grouped ? null : (
-          <UserAvatar
-            size={36}
-            radius={15}
-            url={message.sender.avatarUrl}
-            username={message.sender.username}
-          />
-        )}
-      </View>
-      <View style={[styles.messageBody, grouped && styles.messageBodyGrouped]}>
-        {grouped ? null : (
-          <View style={styles.messageMeta}>
-            <Text
-              numberOfLines={1}
-              style={[styles.senderName, { color: inputText }]}
-            >
-              {userLabel(message)}
-            </Text>
-            {message.sender.role && community ? (
-              <UserBadge
-                communityRoles={[{ community, role: message.sender.role }]}
-              />
-            ) : null}
-            <Text style={[styles.timestamp, { color: dividerText }]}>
-              {new Date(message.createdAt).toLocaleTimeString([], {
-                hour: "numeric",
-                minute: "2-digit",
-              })}
-            </Text>
-            {message.editedAt ? (
-              <Text style={[styles.timestamp, { color: dividerText }]}>
-                edited
-              </Text>
-            ) : null}
-          </View>
-        )}
-        {message.replyTo ? (
-          <Text
-            numberOfLines={1}
-            style={[styles.channelTopic, { color: dividerText }]}
-          >
-            ↳ {message.replyTo.senderName}:{" "}
-            {message.replyTo.deleted
-              ? "Original message deleted"
-              : (message.replyTo.content ?? "Message")}
-          </Text>
-        ) : null}
-        {message.pinned ? (
-          <Text style={[styles.staffLabel, { color: accent }]}>
-            PINNED MESSAGE
-          </Text>
-        ) : null}
-        {body}
-        {message.reactions?.length ? (
-          <View style={[styles.row, { flexWrap: "wrap", marginTop: 6 }]}>
-            {message.reactions.map((reaction) => (
-              <Pressable
-                accessibilityLabel={`${reaction.emoji}, ${reaction.count} reactions`}
-                accessibilityRole="button"
-                accessibilityState={{
-                  disabled: !canReact,
-                  selected: reaction.reacted,
-                }}
-                disabled={!canReact}
-                key={reaction.emoji}
-                onPress={() => onReact(message, reaction.emoji)}
-                hitSlop={4}
-                style={({ pressed }) => ({
-                  backgroundColor: pressed ? pressedColor : restingColor,
-                  boxShadow: surface.shadows,
-                  borderColor: reaction.reacted ? accent : surface.border,
-                  borderRadius: 18,
-                  borderWidth: 1,
-                  minHeight: 36,
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  justifyContent: "center",
-                })}
+    <View>
+      <View
+        className="flex-row items-start gap-2.5 rounded-xl px-2"
+        style={{
+          paddingVertical: grouped ? 2 : 6,
+          marginTop: grouped ? 0 : 6,
+          backgroundColor: active ? selectedTone : undefined,
+        }}
+      >
+        <View className="w-9 pt-0.5">
+          {grouped ? null : (
+            <UserAvatar
+              size={36}
+              radius={12}
+              url={message.sender.avatarUrl}
+              username={message.sender.username}
+              userId={message.senderId}
+            />
+          )}
+        </View>
+        <View className="min-w-0 flex-1 items-start">
+          {grouped ? null : (
+            <View className="mb-0.5 min-h-5 flex-row items-center gap-1.5 self-stretch">
+              <Text
+                numberOfLines={1}
+                className="font-sofiaProSoftBold shrink text-sm"
+                style={{ color: inputText }}
               >
-                <Text
-                  style={{
-                    color: inputText,
-                    fontFamily: "SofiaProBold",
-                    fontSize: 13,
-                  }}
+                {userLabel(message)}
+              </Text>
+              {message.sender.role && community ? (
+                <UserBadge
+                  communityRoles={[{ community, role: message.sender.role }]}
+                />
+              ) : null}
+              <Text
+                className="font-sofiaProSoft text-[11px] tabular-nums"
+                style={{ color: dividerText }}
+              >
+                {startsDay ? `${chatDayLabel(message.createdAt)} · ` : ""}
+                {time}
+              </Text>
+              {message.deletedAt ? null : (
+                <Pressable
+                  className="ml-auto h-5 w-8 items-end justify-center"
+                  hitSlop={8}
+                  onPress={handleActions}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Message actions for ${userLabel(message)} at ${time}`}
                 >
-                  <Text style={{ fontSize: 16 }}>{reaction.emoji}</Text>{" "}
-                  {reaction.count}
+                  <MoreHorizontal size={18} color={dividerText} />
+                </Pressable>
+              )}
+            </View>
+          )}
+          <Pressable
+            accessible={grouped}
+            accessibilityRole={grouped ? "button" : undefined}
+            accessibilityHint={grouped ? "Opens message actions" : undefined}
+            onPress={grouped ? handleActions : undefined}
+            onLongPress={message.deletedAt ? undefined : handleActions}
+            disabled={Boolean(message.deletedAt)}
+            className="max-w-full gap-1 active:opacity-70"
+          >
+            {message.pinned ? (
+              <View className="flex-row items-center gap-1">
+                <Pin size={13} color={accent} />
+                <Text
+                  className="font-sofiaProSoftMed text-xs"
+                  style={{ color: accent }}
+                >
+                  Pinned
+                </Text>
+              </View>
+            ) : null}
+            {message.replyTo ? (
+              <Pressable
+                className="min-h-6 max-w-full flex-row items-center gap-1.5"
+                accessibilityRole="link"
+                accessibilityLabel={`Jump to message from ${message.replyTo.senderName}`}
+                onPress={() => {
+                  if (message.replyTo) {
+                    onJump(message.replyTo.id);
+                  }
+                }}
+              >
+                <Reply size={13} color={accent} />
+                <Text
+                  numberOfLines={1}
+                  className="font-sofiaProSoftBold max-w-[40%] text-xs"
+                  style={{ color: dividerText }}
+                >
+                  {message.replyTo.senderName}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  className="font-sofiaProSoft shrink text-xs"
+                  style={{ color: dividerText }}
+                >
+                  {message.replyTo.deleted
+                    ? "Original message deleted"
+                    : (message.replyTo.content ?? "Message")}
                 </Text>
               </Pressable>
-            ))}
-          </View>
-        ) : null}
-        {showThreadLink && hasThread ? (
-          <Pressable
-            onPress={() => onOpenThread(message)}
-            style={{ paddingVertical: 8 }}
-          >
-            <Text style={[styles.retryAction, { color: accent }]}>
-              View thread →
-            </Text>
+            ) : null}
+            {body}
+            {message.editedAt ? (
+              <Text
+                className="font-sofiaProSoft text-[11px]"
+                style={{ color: dividerText }}
+              >
+                Edited
+              </Text>
+            ) : null}
           </Pressable>
-        ) : null}
-        {message.deletedAt ? null : (
-          <Pressable
-            accessibilityLabel="Message actions"
-            accessibilityRole="button"
-            hitSlop={4}
-            onPress={() => onOpenActions(message)}
-            style={{
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: icon.background,
-              boxShadow: icon.shadows,
-              borderRadius: 18,
-              minHeight: 36,
-              minWidth: 36,
-              position: "absolute",
-              right: 4,
-              top: 4,
-            }}
-          >
-            <MoreHorizontal color={dividerText} size={18} />
-          </Pressable>
-        )}
+          {message.reactions?.length || (showThreadLink && hasThread) ? (
+            <View className="mt-1.5 max-w-full flex-row flex-wrap items-center gap-2">
+              {message.reactions?.map((reaction) => (
+                <Pressable
+                  key={reaction.emoji}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${reaction.emoji}, ${reaction.count} reactions`}
+                  accessibilityState={{
+                    selected: reaction.reacted,
+                    disabled: !canReact,
+                  }}
+                  disabled={!canReact}
+                  hitSlop={4}
+                  onPress={() => onReact(message, reaction.emoji)}
+                  className="min-h-7 flex-row items-center gap-1.5 rounded-full border px-2.5 active:opacity-70"
+                  style={{
+                    backgroundColor: reaction.reacted
+                      ? selectedTone
+                      : chip.background,
+                    borderColor: reaction.reacted ? accent : chip.border,
+                    boxShadow: chip.shadows,
+                  }}
+                >
+                  <Text style={{ fontSize: 15 }}>{reaction.emoji}</Text>
+                  <Text
+                    className="font-sofiaProSoftBold text-xs tabular-nums"
+                    style={{ color: inputText }}
+                  >
+                    {reaction.count}
+                  </Text>
+                </Pressable>
+              ))}
+              {showThreadLink && hasThread ? (
+                <Pressable
+                  onPress={() => onOpenThread(message)}
+                  accessibilityRole="link"
+                  hitSlop={4}
+                  className="min-h-7 flex-row items-center gap-1.5 active:opacity-70"
+                >
+                  <MessagesSquare size={14} color={accent} />
+                  <Text
+                    className="font-sofiaProSoftMed text-xs"
+                    style={{ color: accent }}
+                  >
+                    View thread
+                  </Text>
+                  <ChevronRight size={13} color={accent} />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  channelTopic: { fontFamily: "SofiaProReg", fontSize: 12, marginTop: 3 },
   deletedText: { fontFamily: "SofiaProReg", fontSize: 13, fontStyle: "italic" },
-  messageAvatarSlot: { alignItems: "center", paddingTop: 4, width: 44 },
-  messageBody: {
-    paddingRight: 52,
-    flex: 1,
-    gap: 2,
-    minHeight: 36,
-    justifyContent: "center",
-    minWidth: 0,
-  },
-  messageBodyGrouped: {
-    minHeight: 0,
-  },
-  messageMeta: {
-    alignItems: "baseline",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: 6,
-    rowGap: 2,
-    minHeight: 20,
-  },
-  messageRow: {
-    borderWidth: 1,
-    borderColor: "transparent",
-    borderRadius: 16,
-    paddingHorizontal: 8,
-    flexDirection: "row",
-    gap: 8,
-  },
-  messageRowGrouped: {
-    minHeight: 26,
-    paddingVertical: 2,
-  },
-  messageRowLeading: {
-    marginTop: 4,
-    minHeight: 46,
-    paddingVertical: 5,
-  },
-  messageText: { fontFamily: "SofiaProReg", fontSize: 15, lineHeight: 22 },
-  retryAction: { fontFamily: "SofiaProBold", fontSize: 12 },
-  row: { alignItems: "center", flexDirection: "row", gap: 8 },
-  senderName: { fontFamily: "SofiaProBold", fontSize: 13, maxWidth: "70%" },
-  staffLabel: { fontFamily: "SofiaProBold", fontSize: 11, letterSpacing: 0.5 },
-  timestamp: { fontFamily: "SofiaProReg", fontSize: 12 },
+  messageText: { fontFamily: "SofiaProReg", fontSize: 15, lineHeight: 23 },
 });
 
 export default memo(CommunityChatMessageRow);

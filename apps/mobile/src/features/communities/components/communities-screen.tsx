@@ -21,6 +21,7 @@ import zephImage from "@/assets/images/zeph.png";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { navigationPill } from "@/components/surface/navigation-pill";
 import { premiumInput } from "@/components/surface/recipes";
 import {
   SidebarHorizontalScroll,
@@ -42,7 +43,6 @@ import {
 } from "@/features/home/components/mobile-header";
 import { fetchCommunityChatInbox } from "@/features/messages/lib/client";
 import { useProtocolPages } from "@/features/network/state/use-protocol-pages";
-import { segmentKey } from "@/features/search/components/spotlight-recipes";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
@@ -79,7 +79,6 @@ import { CommunityCreateDialog } from "./community-create-dialog";
 import { CommunityCreationGate } from "./community-creation-gate";
 import { useCommunityDirectoryStats } from "./community-directory-stats";
 import { CommunityRail } from "./community-rail";
-import { CommunitySourceMenu } from "./community-source";
 import { LemmyCommunityCard } from "./lemmy-community-card";
 import { LemmyDirectoryNotice } from "./lemmy-directory-notice";
 
@@ -310,85 +309,26 @@ export function CommunitiesScreen() {
     }),
     unreadSlugs
   );
-  const categoryKey = segmentKey(isDark, "neutral");
   const [searchFocused, setSearchFocused] = useState(false);
   const input = premiumInput(isDark, searchFocused);
+  const pill = navigationPill(isDark);
   const counts = page?.counts ?? {};
   const loading =
     (showNative && !page && (isPending || native.loading)) ||
     (showLemmy && !federated && directory.loading);
   const lemmyFailed = showLemmy && (directory.error || directory.data === null);
 
-  const categoryBar = (
-    <View
-      style={[
-        styles.categoryBar,
-        {
-          backgroundColor: theme.backgroundAlt,
-          borderBottomColor: theme.cardBorder,
-        },
-      ]}
-    >
-      <SidebarHorizontalScroll>
-        <ScrollView
-          contentContainerStyle={styles.categoryRow}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-        >
-          {COMMUNITY_DISCOVERY_CATEGORIES.map((item) => {
-            const active = item.key === category;
-            const remoteCount = federated
-              ? filterLemmyDirectory(federated.communities, item.key, "").length
-              : undefined;
-            const count = showNative
-              ? (counts[item.key] ?? 0) + (remoteCount ?? 0)
-              : remoteCount;
-            return (
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                key={item.key}
-                onPress={() => setCategory(item.key)}
-                style={styles.category}
-              >
-                {active ? (
-                  <Gradient3D
-                    radius={12}
-                    colors={categoryKey.colors}
-                    shadows={categoryKey.shadows}
-                    style={StyleSheet.absoluteFill}
-                  />
-                ) : null}
-                <Text
-                  style={[
-                    styles.categoryText,
-                    {
-                      color: active ? categoryKey.text : theme.dividerText,
-                      fontFamily: active ? "SofiaProBold" : "SofiaProMed",
-                    },
-                  ]}
-                >
-                  {item.label}
-                </Text>
-                <Text
-                  style={[
-                    styles.categoryCount,
-                    {
-                      color: active ? "#f97316" : theme.dividerText,
-                      opacity: active ? 1 : 0.8,
-                    },
-                  ]}
-                >
-                  {count === undefined ? "—" : number(count)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </SidebarHorizontalScroll>
-    </View>
-  );
+  function categoryCount(key: string) {
+    if (loading) {
+      return "—";
+    }
+    const local = showNative ? (counts[key] ?? 0) : 0;
+    const remote =
+      showLemmy && federated
+        ? filterLemmyDirectory(federated.communities, key, "").length
+        : 0;
+    return number(local + remote);
+  }
 
   function empty() {
     if (loading) {
@@ -424,6 +364,8 @@ export function CommunitiesScreen() {
     auras: page?.auras,
     sidebar: showNative ? page?.sidebar : undefined,
     onCategory: setCategory,
+    source,
+    onSourceChange: setSource,
   });
   const hero = (
     <View style={[styles.heroContent, wide && styles.wideHero]}>
@@ -501,12 +443,6 @@ export function CommunitiesScreen() {
             <X color={theme.dividerText} size={16} />
           </Pressable>
         ) : null}
-      </View>
-      <View
-        className="flex-row"
-        style={{ width: Math.min(width * 0.36, 102 * Math.max(1, fontScale)) }}
-      >
-        <CommunitySourceMenu source={source} onChange={setSource} />
       </View>
     </View>
   );
@@ -637,7 +573,74 @@ export function CommunitiesScreen() {
           },
         ]}
       >
-        {categoryBar}
+        <View
+          className="border-b"
+          style={{ borderBottomColor: theme.cardBorder }}
+        >
+          <SidebarHorizontalScroll>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{
+                paddingHorizontal: 16,
+                paddingVertical: 6,
+                gap: 6,
+              }}
+            >
+              {COMMUNITY_DISCOVERY_CATEGORIES.map(({ key, label }) => {
+                const selected = category === key;
+                const count = categoryCount(key);
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`${label}, ${count}`}
+                    hitSlop={4}
+                    className="min-h-9 flex-row items-center gap-1.5 px-3.5"
+                    onPress={() => setCategory(key)}
+                  >
+                    {({ pressed }) => (
+                      <>
+                        {selected || pressed ? (
+                          <Gradient3D
+                            radius={8}
+                            colors={pill.tint}
+                            shadows={pill.shadows}
+                            style={StyleSheet.absoluteFill}
+                          />
+                        ) : null}
+                        <Text
+                          className={
+                            selected
+                              ? "font-sofiaProSoftBold text-sm"
+                              : "font-sofiaProSoftMed text-sm"
+                          }
+                          style={{
+                            color: selected ? pill.color : theme.dividerText,
+                          }}
+                        >
+                          {label}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.categoryCount,
+                            {
+                              color: selected ? pill.color : theme.dividerText,
+                              opacity: 0.75,
+                            },
+                          ]}
+                        >
+                          {count}
+                        </Text>
+                      </>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </SidebarHorizontalScroll>
+        </View>
         <GestureDetector gesture={pull.gesture}>
           <View style={styles.listWrap}>
             <Animated.View
@@ -735,7 +738,6 @@ export function CommunitiesScreen() {
     <SidebarReveal
       side="right"
       open={stats.open}
-      enabled={stats.available}
       onOpenChange={stats.handleOpenChange}
       sidebar={stats.sidebar}
     >
@@ -832,26 +834,11 @@ const styles = StyleSheet.create({
   },
   browseTitle: { fontFamily: "SofiaProBold", fontSize: 18 },
   cardWrap: { paddingBottom: 16, paddingHorizontal: COMMUNITY_PAGE_GUTTER },
-  category: {
-    alignItems: "center",
-    borderCurve: "continuous",
-    minHeight: 38,
-    flexDirection: "row",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  categoryBar: {
-    paddingVertical: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
   categoryCount: {
     fontFamily: "SofiaProReg",
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },
-  categoryRow: { gap: 6, paddingHorizontal: COMMUNITY_PAGE_GUTTER },
-  categoryText: { fontFamily: "SofiaProMed", fontSize: 14, lineHeight: 20 },
   content: { paddingTop: 0 },
   countStrong: {
     fontFamily: "SofiaProBold",
