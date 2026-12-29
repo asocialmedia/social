@@ -392,10 +392,14 @@ export function createCachedBlueskyClient(
                     >)
                   : null,
               key: () =>
-                keys.feed(readGen, `search:${sort}:${query}`, {
-                  ...options,
-                  limit: options.limit ?? 20,
-                }),
+                keys.feed(
+                  readGen,
+                  `search:v2:${options.hasVideo ? "video" : "all"}:${sort}:${query}`,
+                  {
+                    ...options,
+                    limit: options.limit ?? 20,
+                  }
+                ),
               load: () => target.searchPosts(query, sort, options),
               retain: (value) => value.items.length > 0,
               targets: [],

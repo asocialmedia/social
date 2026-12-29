@@ -297,7 +297,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Bluesky Jetstream",
           "blue",
           "Bluesky",
-          "Jetstream, generators and packs",
+          "Streams, top posts and recent clips",
         ],
         [
           910,
@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Check votes and original posts",
+        "Plan by age and verify originals",
       ],
       ["Bluesky worker", "Protocols worker", "Verify arrivals and recheck IDs"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],

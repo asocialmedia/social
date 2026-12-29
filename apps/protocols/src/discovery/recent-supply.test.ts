@@ -1,0 +1,179 @@
+import { expect, test } from "bun:test";
+
+import type { ExternalPost } from "@asm/protocols/contracts";
+
+import { inventoryPost } from "./discovery-fixtures";
+import { matchesInventoryWatch } from "./discovery-inventory";
+import { recentSupplyPlan, refreshRecentSupply } from "./recent-supply";
+
+const now = Date.now();
+const hour = 3_600_000;
+const topic = crypto.randomUUID().replaceAll("-", "");
+const watch = {
+  content: "all" as const,
+  mode: "trending" as const,
+  explicit: false,
+  locale: "en",
+  topics: [topic],
+};
+const video = {
+  ...watch,
+  content: "video" as const,
+  mode: "personalized" as const,
+};
+
+test("only focused public shortfalls borrow a scheduled refresh", () => {
+  expect(
+    recentSupplyPlan({ ...watch, explicit: true }, [], now)
+  ).toBeUndefined();
+  expect(recentSupplyPlan({ ...watch, topics: [] }, [], now)).toBeUndefined();
+  expect(
+    recentSupplyPlan({ ...watch, mode: "latest" }, [], now)
+  ).toBeUndefined();
+  const fresh = Array.from({ length: 20 }, (_, i) => inventoryPost(i, topic));
+  expect(recentSupplyPlan(watch, fresh, now)).toBeUndefined();
+  const older = fresh.map((post) => ({
+    ...post,
+    createdAt: new Date(now - 4 * hour).toISOString(),
+  }));
+  expect(recentSupplyPlan(watch, older, now)?.hours).toBe(1);
+  expect(recentSupplyPlan(video, older, now)?.hours).toBe(6);
+  expect(
+    recentSupplyPlan(
+      watch,
+      Array.from({ length: 20 }, () => older[0] ?? inventoryPost(0)),
+      now
+    )?.hours
+  ).toBe(6);
+  const plan = recentSupplyPlan(watch, [], now);
+  expect(plan?.lease).not.toContain(topic);
+  expect(plan?.lease).toBe(
+    recentSupplyPlan({ ...watch, mode: "personalized" }, [], now)?.lease
+  );
+  expect(plan?.lease).not.toBe(recentSupplyPlan(video, [], now)?.lease);
+  expect(
+    recentSupplyPlan({ ...watch, locale: "all" }, [], now)?.language
+  ).toBeUndefined();
+  const multi = { ...watch, topics: [topic, "another"] };
+  expect(recentSupplyPlan(multi, [], now)?.topic).not.toBe(
+    recentSupplyPlan(multi, [], now + 60_000)?.topic
+  );
+});
+
+function scenario(items: ExternalPost[]) {
+  const plans = new Set<string>();
+  const retained: ExternalPost[] = [];
+  const calls: unknown[][] = [];
+  const options: Parameters<typeof refreshRecentSupply>[0] = {
+    acquire: (lease) => {
+      if (plans.has(lease)) {
+        return Promise.resolve(false);
+      }
+      plans.add(lease);
+      return Promise.resolve(true);
+    },
+    watch,
+    head: [],
+    now,
+    client: {
+      searchPosts: (...params) => {
+        calls.push(params);
+        return Promise.resolve({ items, cursor: null });
+      },
+    },
+    inventory: {
+      put: (posts, started) => {
+        expect(started).toBe(now);
+        retained.push(...posts);
+        return Promise.resolve();
+      },
+    },
+  };
+  return { options, retained, calls };
+}
+
+test("a video refresh requests recent clips, discards wrong-language pages, deduplicates and keeps a bounded author share", async () => {
+  const eligible = inventoryPost(2, topic);
+  const sample = scenario([
+    eligible,
+    eligible,
+    inventoryPost(3, topic),
+    inventoryPost(4, "foreign"),
+    { ...inventoryPost(6, topic), languages: ["fr"] },
+    {
+      ...inventoryPost(8, topic),
+      createdAt: new Date(now - 73 * hour).toISOString(),
+    },
+    { ...inventoryPost(10, topic), author: eligible.author },
+    { ...inventoryPost(12, topic), author: eligible.author },
+    {
+      ...inventoryPost(14, topic),
+      createdAt: new Date(now + hour).toISOString(),
+    },
+  ]);
+  const [first, second] = await Promise.all([
+    refreshRecentSupply({ ...sample.options, watch: video }),
+    refreshRecentSupply({ ...sample.options, watch: video }),
+  ]);
+  expect(first).toMatchObject({
+    authors: 1,
+    eligible: 2,
+    kind: "clips",
+    hours: 72,
+  });
+  expect(second).toBeUndefined();
+  expect(sample.retained.map((p) => p.id)).toEqual([
+    eligible.id,
+    inventoryPost(10, topic).id,
+  ]);
+  expect(sample.calls).toHaveLength(1);
+  expect(sample.calls[0]).toEqual([
+    topic,
+    "latest",
+    expect.objectContaining({ hasVideo: true, limit: 50, language: "en" }),
+  ]);
+});
+
+test("rising searches bound the date and leave new originals eligible for rechecks without faking trend evidence", async () => {
+  const first = inventoryPost(3, topic, 0);
+  const rising = inventoryPost(4, topic, 40);
+  const sample = scenario([
+    first,
+    rising,
+    {
+      ...inventoryPost(5, topic),
+      createdAt: new Date(now - 12 * hour).toISOString(),
+    },
+  ]);
+  const report = await refreshRecentSupply(sample.options);
+  expect(report).toMatchObject({
+    authors: 2,
+    eligible: 2,
+    kind: "rising",
+    hours: 6,
+    trending: 1,
+  });
+  expect(sample.calls[0]).toEqual([
+    topic,
+    "top",
+    expect.objectContaining({
+      hasVideo: false,
+      limit: 50,
+      since: new Date(
+        Math.floor(now / 60_000) * 60_000 - 6 * hour
+      ).toISOString(),
+    }),
+  ]);
+  expect(
+    sample.retained.filter((row) => matchesInventoryWatch(row, watch, now))
+  ).toEqual([rising]);
+});
+
+test("when the source fails no historical page or watch is rewritten", async () => {
+  const sample = scenario([]);
+  sample.options.client.searchPosts = () =>
+    Promise.reject(new Error("cooldown"));
+  await expect(refreshRecentSupply(sample.options)).rejects.toThrow("cooldown");
+  expect(sample.retained).toEqual([]);
+  expect(await refreshRecentSupply(sample.options)).toBeUndefined();
+});

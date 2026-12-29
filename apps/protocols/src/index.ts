@@ -682,6 +682,7 @@ export async function startProtocols() {
     subscriber.on("error", () => {
       // Existing health and storage logging owns Redis availability reporting.
     });
+    const { refreshRecentSupply } = await import("./discovery/recent-supply");
     const live = createDiscoveryLive({
       inventory: inventoryStore,
       publish: (channel, message) => publisher.publish(channel, message),
@@ -691,6 +692,43 @@ export async function startProtocols() {
         const local = await liveInventory
           ?.read(mode, undefined, locale, topics, content, false)
           .catch(() => null);
+        if (
+          inventoryStore &&
+          inventory &&
+          !explicit &&
+          process.env.ASM_RECENT_SUPPLY !== "0"
+        ) {
+          const sampled = await refreshRecentSupply({
+            client: effectiveClient,
+            acquire: async (key) =>
+              (await publisher.set(key, "1", "EX", 75, "NX")) === "OK",
+            inventory: inventoryStore,
+            watch: { mode, locale, topics, content, explicit },
+            head: local?.items ?? [],
+            now: Date.now(),
+          });
+          if (sampled) {
+            logger.info(
+              { event: "discovery.recent", ...sampled },
+              "Recent public supply"
+            );
+            // Re-read through all watch gates. A rising candidate can enter
+            // Latest immediately but cannot enter Trending until it qualifies.
+            const updated = sampled.eligible
+              ? await inventory.read(
+                  mode,
+                  undefined,
+                  locale,
+                  topics,
+                  content,
+                  false
+                )
+              : local;
+            if (updated) {
+              return updated;
+            }
+          }
+        }
         const recentSince = Date.now() - 30 * 60_000;
         if (
           local &&

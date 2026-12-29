@@ -101,6 +101,19 @@ describe("createCachedBlueskyClient", () => {
     });
     expect(reads).toBe(2);
     expect(other.items[0]?.id).not.toBe(pages[0]?.items[0]?.id);
+    const video = { ...window, hasVideo: true };
+    const clipPage = await first.searchPosts("anime", "top", video);
+    expect(clipPage.items[0]?.id).not.toBe(pages[0]?.items[0]?.id);
+    expect(await second.searchPosts("anime", "top", video)).toEqual(clipPage);
+    expect(
+      await second.searchPosts("anime", "top", { ...window, hasVideo: false })
+    ).toEqual(pages[0]);
+    expect(reads).toBe(3);
+    await Promise.all([
+      first.searchPosts("new-topic", "latest", video),
+      first.searchPosts("new-topic", "latest", window),
+    ]);
+    expect(reads).toBe(5);
   });
 
   test("a concurrent cold burst coalesces one read and feed options never collide", async () => {
