@@ -77,9 +77,6 @@ mock.module("@/hooks/notifications/use-unread-notification-count", () => ({
 mock.module("@/components/layouts/navigation/mobile/mobile-bottom-nav", () => ({
   default: () => <nav aria-label="Primary" />,
 }));
-mock.module("@/components/layouts/feed/feed-scrollbar", () => ({
-  FeedScrollbar: () => null,
-}));
 mock.module("@/components/layouts/feed/infinite-scroll-container", () => ({
   default: () => null,
 }));
@@ -90,14 +87,19 @@ mock.module("@/components/posts/views/post-history-card", () => ({
   default: () => null,
 }));
 mock.module("@/components/world/world-card", () => ({
-  OutletMark: () => null,
+  OutletMark: ({ source }: { source: string }) => <span data-outlet={source} />,
   WorldCard: () => null,
 }));
 mock.module("@/components/world/world-browse", () => ({
   worldBrowseOptions: () => ({ queryKey: ["world"] }),
 }));
+let fresh: { source: string }[] = [];
+const accept = mock(() => {
+  fresh = [];
+});
+const refresh = mock(async () => {});
 mock.module("@/components/world/use-world-updates", () => ({
-  useWorldUpdates: () => ({ fresh: [] }),
+  useWorldUpdates: () => ({ fresh, accept, refresh }),
 }));
 mock.module("@/components/world/bookmarks", () => ({
   useWorldBookmarkKeys: () => ({}),
@@ -237,6 +239,66 @@ test("World reserves the right edge for its sidebar while central swipes change 
     expect(host.querySelector('[data-sidebar-drawer="right"]')).not.toBeNull();
     expect(category()).toBe(current);
   } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("World previews distinct publishers, returns to the top and refreshes only on a deliberate pull", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    fresh = ["bbc", "bbc", "nasa", "verge", "toi"].map((source) => ({
+      source,
+    }));
+    await act(() => root.render(<ClientWorld />));
+    const feed = host.querySelector<HTMLElement>(".touch-pan-y");
+    const button = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Show 5 new stories"]'
+    );
+    if (!feed || !button) {
+      throw new Error("Missing World update");
+    }
+    expect(
+      Array.from(
+        button.querySelectorAll<HTMLElement>("[data-outlet]"),
+        (mark) => mark.dataset.outlet
+      )
+    ).toEqual(["bbc", "nasa", "verge"]);
+    const scroll = mock();
+    feed.scrollTo = scroll;
+    await act(() => button.click());
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledWith({ top: 0 });
+    fresh = [{ source: "bbc" }];
+    await act(() => root.render(<ClientWorld />));
+    expect(host.textContent).toContain("1 new story");
+    const touch = async (type: string, y: number) => {
+      const point = { clientX: 100, clientY: y, target: feed };
+      await act(() => {
+        feed.dispatchEvent(
+          Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+            touches: [point],
+            changedTouches: [point],
+          })
+        );
+      });
+    };
+    await touch("touchstart", 110);
+    await touch("touchmove", 124);
+    await touch("touchmove", 179);
+    expect(host.textContent).toContain("Pull to refresh");
+    await touch("touchend", 179);
+    expect(refresh).not.toHaveBeenCalled();
+    await touch("touchstart", 110);
+    await touch("touchmove", 125);
+    await touch("touchmove", 340);
+    expect(host.textContent).toContain("Release to refresh");
+    await touch("touchend", 340);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(host.textContent).not.toContain("Release to refresh");
+  } finally {
+    fresh = [];
     await act(() => root.unmount());
   }
 });

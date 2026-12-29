@@ -370,6 +370,7 @@ function AllSources({ onSelect }: { onSelect: (outlet: Outlet) => void }) {
       </Pressable>
       {expanded && (
         <ScrollView
+          showsVerticalScrollIndicator={false}
           nestedScrollEnabled
           style={{ maxHeight: 288 }}
           contentContainerStyle={{ gap: 12, paddingBottom: 12 }}

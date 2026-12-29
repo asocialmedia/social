@@ -63,7 +63,7 @@ export function FeedSettingsMenu({
         className={cn(
           "max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain p-2.5",
           attached
-            ? "z-[100]! w-[var(--radix-popover-trigger-width)] origin-top rounded-t-none!"
+            ? "hide-native-scrollbar z-[100]! w-[var(--radix-popover-trigger-width)] origin-top rounded-t-none!"
             : "w-76 sm:w-84"
         )}
         sideOffset={attached ? 0 : 8}

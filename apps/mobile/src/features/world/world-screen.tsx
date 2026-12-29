@@ -1,5 +1,8 @@
 import { SIDEBAR_SWIPE_EDGE } from "@asm/ui/lib/sidebar-swipe";
-import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
+import {
+  worldBrowseParams,
+  worldUpdatePreview,
+} from "@asm/ui/lib/world-feed-client";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
 import {
   categoryOfOutlet,
@@ -15,8 +18,9 @@ import type {
   WorldStory,
 } from "@asm/ui/lib/world-stories";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
-import { LayoutGrid, PanelRight } from "lucide-react-native";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUp, LayoutGrid, PanelRight } from "lucide-react-native";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps } from "react";
 import {
   Animated,
   FlatList,
@@ -25,14 +29,16 @@ import {
   Text,
   View,
 } from "react-native";
-import { GestureDetector } from "react-native-gesture-handler";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { toast } from "@/components/feedback/toast";
+import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
   ORANGE_GRADIENT,
+  panel3d,
   orangeSurfaceShadows,
 } from "@/components/surface/recipes";
 import {
@@ -159,6 +165,78 @@ function SourceTab({
         </Text>
       </Gradient3D>
     </Pressable>
+  );
+}
+
+function NewStories({
+  stories,
+  onPress,
+}: {
+  stories: WorldEntry[];
+  onPress: () => void;
+}) {
+  const { theme, isDark } = useAppTheme();
+  const preview = worldUpdatePreview(stories);
+  if (!preview) {
+    return null;
+  }
+  const panel = panel3d(isDark);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Show ${preview.label}`}
+      hitSlop={5}
+      onPress={onPress}
+      className="absolute top-3 z-10 max-w-[94%] flex-row items-center gap-2.5 self-center rounded-full border py-1.5 pr-1.5 pl-2.5 active:translate-y-px"
+      style={{
+        backgroundColor: panel.background,
+        borderColor: panel.border,
+        boxShadow: panel.shadows,
+      }}
+    >
+      <View className="flex-row items-center">
+        {preview.publishers.map((outlet, index) => (
+          <View
+            key={outlet}
+            className="rounded-lg border-2"
+            style={{
+              marginLeft: index ? -7 : 0,
+              borderColor: panel.background,
+            }}
+          >
+            <WorldOutletMark outlet={outlet} size={21} />
+          </View>
+        ))}
+      </View>
+      <Text
+        className="font-sofiaProSoftBold shrink text-[13px] tabular-nums"
+        style={{ color: theme.inputText }}
+      >
+        {preview.label}
+      </Text>
+      <Gradient3D
+        colors={ORANGE_GRADIENT}
+        shadows={orangeSurfaceShadows(isDark)}
+        style={{ width: 26, height: 26 }}
+      >
+        <ArrowUp color="white" size={16} strokeWidth={2.5} />
+      </Gradient3D>
+    </Pressable>
+  );
+}
+
+// FlatList injects its rows and ref into the returned element. Keep them on the
+// ScrollView so the native gesture always has exactly one child.
+function WorldScrollView({
+  gesture,
+  ...props
+}: ComponentProps<typeof ScrollView> & {
+  gesture: ReturnType<typeof usePullToRefresh>["nativeScrollGesture"];
+}) {
+  return (
+    <GestureDetector gesture={gesture}>
+      <ScrollView {...props} />
+    </GestureDetector>
   );
 }
 
@@ -289,9 +367,28 @@ export function WorldScreen() {
   );
   async function refresh() {
     setRefreshing(true);
-    await Promise.all([feed.reload(), saved.reload()]);
-    setRefreshing(false);
+    await Promise.all([feed.reload(), saved.reload()]).finally(() =>
+      setRefreshing(false)
+    );
   }
+  const pull = usePullToRefresh({
+    failed: Boolean(feed.error),
+    onRefresh: refresh,
+    refreshing,
+    updatedMessage: "World updated",
+  });
+  const gestures = useMemo(
+    // oxlint-disable-next-line react/capitalized-calls -- Gesture.Simultaneous constructs a gesture group.
+    () => Gesture.Simultaneous(pull.gesture, swipe),
+    [pull.gesture, swipe]
+  );
+  const { nativeScrollGesture } = pull;
+  const renderScrollComponent = useCallback(
+    (props: ComponentProps<typeof ScrollView>) => (
+      <WorldScrollView {...props} gesture={nativeScrollGesture} />
+    ),
+    [nativeScrollGesture]
+  );
   const visit = useCallback(
     async (story: WorldStory) => {
       const response = await fetch(`${apiBase}/api/world?open=${story.key}`, {
@@ -443,38 +540,14 @@ export function WorldScreen() {
               />
             </View>
           )}
-          <GestureDetector gesture={swipe}>
-            <View style={{ flex: 1 }} collapsable={false}>
-              {feed.fresh.length > 0 && (
-                <Pressable
-                  className="absolute top-2 z-20 self-center rounded-full px-4 py-2"
-                  style={{
-                    backgroundColor: theme.containerBg,
-                    borderWidth: 1,
-                    borderColor: theme.cardBorder,
-                  }}
-                  onPress={() => {
-                    feed.accept();
-                    list.current?.scrollToOffset({
-                      offset: 0,
-                      animated: false,
-                    });
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontFamily: "SofiaProMed",
-                      color: theme.inputText,
-                    }}
-                  >
-                    ↑ Show new stories
-                  </Text>
-                </Pressable>
-              )}
+          <GestureDetector gesture={gestures}>
+            <View className="flex-1 overflow-hidden" collapsable={false}>
               <FlatList
+                renderScrollComponent={renderScrollComponent}
                 ref={list}
                 scrollEventThrottle={16}
                 onScroll={(event) => {
+                  pull.onScroll(event);
                   if (focused) {
                     reportFeedScroll(event.nativeEvent.contentOffset.y, 20);
                   }
@@ -497,8 +570,11 @@ export function WorldScreen() {
                 windowSize={5}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
-                refreshing={refreshing}
-                onRefresh={refresh}
+                showsVerticalScrollIndicator={false}
+                showsHorizontalScrollIndicator={false}
+                alwaysBounceVertical
+                overScrollMode="never"
+                onScrollEndDrag={() => pull.onScrollEndDrag()}
                 contentContainerStyle={{
                   paddingBottom: height + insets.bottom + 24,
                 }}
@@ -528,6 +604,26 @@ export function WorldScreen() {
                   />
                 )}
               />
+              {!refreshing && feed.fresh.length > 0 && (
+                <Animated.View
+                  pointerEvents="box-none"
+                  className="absolute inset-x-0 top-0 z-10 h-16"
+                  style={{ transform: [{ translateY: pull.pullShift }] }}
+                >
+                  <NewStories
+                    stories={feed.fresh}
+                    onPress={() => {
+                      feed.accept();
+                      resetHeaderScroll();
+                      list.current?.scrollToOffset({
+                        offset: 0,
+                        animated: false,
+                      });
+                    }}
+                  />
+                </Animated.View>
+              )}
+              {pull.loader}
             </View>
           </GestureDetector>
         </Animated.View>

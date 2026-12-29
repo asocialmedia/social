@@ -604,7 +604,11 @@ export function SourceMenu({
               },
             ]}
           >
-            <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+            >
               {(!attached || customized) && (
                 <View style={styles.header}>
                   {!attached && (

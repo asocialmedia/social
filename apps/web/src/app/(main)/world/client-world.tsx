@@ -1,7 +1,10 @@
 "use client";
 
 import { SIDEBAR_SWIPE_EDGE } from "@asm/ui/lib/sidebar-swipe";
-import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
+import {
+  worldBrowseParams,
+  worldUpdatePreview,
+} from "@asm/ui/lib/world-feed-client";
 import {
   categoryOfOutlet,
   outletsInCategory,
@@ -18,13 +21,13 @@ import {
 } from "@asm/ui/shadui/sheet";
 import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { LayoutGrid, Search, X, PanelRight } from "lucide-react";
+import { ArrowUp, LayoutGrid, Search, X, PanelRight } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { FeedPullStatus } from "@/components/feeds/feed-pull-status";
 import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trigger";
-import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
 import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
@@ -45,6 +48,8 @@ import {
   WorldSidebar,
   WorldSidebarSkeleton,
 } from "@/components/world/world-sidebar";
+import { bindFeedPull } from "@/hooks/feed/bind-feed-pull";
+import type { FeedPullState } from "@/hooks/feed/bind-feed-pull";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { useHnBookmarkStates } from "@/hooks/posts/use-hn-bookmark-states";
@@ -268,6 +273,45 @@ export default function ClientWorld() {
     options.queryKey,
     browseParams
   );
+  const preview = worldUpdatePreview(updates.fresh);
+  const [pullState, setPullState] = useState<FeedPullState>("idle");
+  const { refresh } = updates;
+  const canPull = enabled && Boolean(feed.data);
+  useEffect(() => {
+    const container = scroll.current;
+    if (!container || !canPull) {
+      return;
+    }
+    const controller = new AbortController();
+    let busy = false;
+    const unbind = bindFeedPull(container, {
+      busy: () => busy,
+      feedOffset: () => 0,
+      setPullState,
+      onRefresh: () => {
+        busy = true;
+        setPullState("refreshing");
+        void (async () => {
+          try {
+            await refresh(controller.signal);
+            if (!controller.signal.aborted) {
+              setPullState("idle");
+            }
+          } catch {
+            if (!controller.signal.aborted) {
+              setPullState("error");
+            }
+          }
+          busy = false;
+        })();
+      },
+    });
+    return () => {
+      controller.abort();
+      unbind();
+      setPullState("idle");
+    };
+  }, [canPull, refresh]);
   const { fetchNextPage } = feed;
   const handleLoadMore = useCallback(() => {
     void fetchNextPage({ cancelRefetch: false });
@@ -492,20 +536,38 @@ export default function ClientWorld() {
             </div>
           )}
           <div className="relative min-h-0 flex-1">
-            {updates.fresh.length > 0 && (
+            <FeedPullStatus state={pullState} />
+            {preview && pullState === "idle" && (
               <button
                 type="button"
-                className="rail-3d-btn absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full px-3 py-1.5 text-sm"
+                aria-label={`Show ${preview.label}`}
+                className="panel-3d text-foreground focus-visible:ring-ring absolute top-3 left-1/2 z-20 flex max-w-[94%] -translate-x-1/2 cursor-pointer items-center gap-2.5 rounded-full! py-1.5 pr-1.5 pl-2.5 text-[13px] font-semibold whitespace-nowrap tabular-nums transition-transform hover:-translate-y-0.5 focus-visible:ring-2 active:translate-y-px motion-reduce:transition-none"
                 onClick={() => {
                   updates.accept();
                   scroll.current?.scrollTo({ top: 0 });
                 }}
               >
-                ↑ Show new stories
+                <span aria-hidden className="flex -space-x-[7px]">
+                  {preview.publishers.map((source) => (
+                    <span
+                      key={source}
+                      className="flex size-[25px] items-center justify-center rounded-lg border-2 border-[hsl(var(--background-alt))] bg-white"
+                    >
+                      <OutletMark small source={source} />
+                    </span>
+                  ))}
+                </span>
+                <span>{preview.label}</span>
+                <span
+                  aria-hidden
+                  className="orange-3d-surface grid size-[26px] shrink-0 place-items-center rounded-full! bg-linear-to-b from-[#ff9500] to-[#e65500] text-white"
+                >
+                  <ArrowUp className="size-4" strokeWidth={2.5} />
+                </span>
               </button>
             )}
             <div
-              className="hide-native-scrollbar h-full touch-pan-y overflow-x-hidden overflow-y-auto"
+              className="hide-native-scrollbar h-full touch-pan-y overflow-x-hidden overflow-y-auto overscroll-y-contain"
               ref={scroll}
             >
               {feed.isPending && <FeedViewSkeleton />}
@@ -574,7 +636,6 @@ export default function ClientWorld() {
                 </button>
               )}
             </div>
-            <FeedScrollbar containerRef={scroll} />
           </div>
         </Tabs>
         <MobileBottomNav hidden={hideHeader} />

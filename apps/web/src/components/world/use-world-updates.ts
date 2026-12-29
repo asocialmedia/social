@@ -27,7 +27,7 @@ export function useWorldUpdates(
   const schedule = useRef<(() => void) | null>(null);
   const key = useMemo(() => JSON.parse(scope) as QueryKey, [scope]);
   const read = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, refresh = false) => {
       if (document.visibilityState === "hidden") {
         return;
       }
@@ -45,7 +45,8 @@ export function useWorldUpdates(
       ) {
         return;
       }
-      if (!first.stories.length) {
+      if (refresh || !first.stories.length) {
+        setPending(null);
         client.setQueryData(key, { pages: [page], pageParams: [""] });
         return;
       }
@@ -115,5 +116,9 @@ export function useWorldUpdates(
     client.setQueryData(key, { pages: [candidate], pageParams: [""] });
     setPending(null);
   }, [candidate, client, key, fresh.length]);
-  return { fresh, accept };
+  const refresh = useCallback(
+    (signal: AbortSignal) => read(signal, true),
+    [read]
+  );
+  return { fresh, accept, refresh };
 }

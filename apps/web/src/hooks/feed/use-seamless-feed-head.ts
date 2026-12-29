@@ -9,6 +9,9 @@ import { flushSync } from "react-dom";
 
 import { FEED_POST_VISIBLE_EVENT } from "@/lib/posts/recommendation-visibility";
 
+import { bindFeedPull } from "./bind-feed-pull";
+import type { FeedPullState } from "./bind-feed-pull";
+
 const HEAD_THRESHOLD = 16;
 const EMPTY_PENDING_ITEMS: readonly never[] = [];
 
@@ -75,9 +78,7 @@ export function useSeamlessFeedHead<T extends { id: string }>({
     refreshing,
     scope,
   });
-  const [pullState, setPullState] = useState<
-    "idle" | "pulling" | "ready" | "refreshing" | "error"
-  >("idle");
+  const [pullState, setPullState] = useState<FeedPullState>("idle");
   const refreshBusy = useRef(false);
   const admitRef = useRef<(() => void) | null>(null);
   const frame = useRef<number | null>(null);
@@ -146,59 +147,7 @@ export function useSeamlessFeedHead<T extends { id: string }>({
       }
     };
 
-    let touch: {
-      x: number;
-      y: number;
-      baseline: number | null;
-      distance: number;
-    } | null = null;
-    const onTouchStart = (event: TouchEvent) => {
-      const [first] = event.touches;
-      if (!first || event.touches.length !== 1 || refreshBusy.current) {
-        return;
-      }
-      touch = {
-        baseline: null,
-        distance: 0,
-        x: first.clientX,
-        y: first.clientY,
-      };
-    };
-    const onTouchMove = (event: TouchEvent) => {
-      const [first] = event.touches;
-      if (!touch || !first || event.touches.length !== 1) {
-        return;
-      }
-      if (
-        Math.abs(first.clientX - touch.x) > 16 ||
-        first.clientY < touch.y - 8
-      ) {
-        touch = null;
-        setPullState("idle");
-        return;
-      }
-      if (scrollContainer.scrollTop > feedOffset() + 1) {
-        touch.baseline = null;
-        return;
-      }
-      if (touch.baseline === null) {
-        touch.baseline = first.clientY;
-      }
-      touch.distance = Math.max(0, first.clientY - touch.baseline) * 0.55;
-      if (touch.distance > 8) {
-        if (event.cancelable) {
-          event.preventDefault();
-        }
-        setPullState(touch.distance > 90 ? "ready" : "pulling");
-      }
-    };
-    const onTouchEnd = () => {
-      const distance = touch?.distance ?? 0;
-      touch = null;
-      if (distance <= 90 || refreshBusy.current || latest.current.refreshing) {
-        setPullState("idle");
-        return;
-      }
+    const onRefresh = () => {
       refreshBusy.current = true;
       setPullState("refreshing");
       const refreshScope = latest.current.scope;
@@ -233,12 +182,6 @@ export function useSeamlessFeedHead<T extends { id: string }>({
           }
         }
       })();
-    };
-    const onTouchCancel = () => {
-      touch = null;
-      if (!refreshBusy.current) {
-        setPullState("idle");
-      }
     };
     const feedOffset = () =>
       root.current
@@ -384,22 +327,17 @@ export function useSeamlessFeedHead<T extends { id: string }>({
     if (tracksUnread) {
       scrollContainer.addEventListener(FEED_POST_VISIBLE_EVENT, onPostVisible);
     }
-    scrollContainer.addEventListener("touchstart", onTouchStart, {
-      passive: true,
+    const unbindPull = bindFeedPull(scrollContainer, {
+      busy: () => refreshBusy.current || latest.current.refreshing,
+      feedOffset,
+      onRefresh,
+      setPullState,
     });
-    scrollContainer.addEventListener("touchmove", onTouchMove, {
-      passive: false,
-    });
-    scrollContainer.addEventListener("touchend", onTouchEnd);
-    scrollContainer.addEventListener("touchcancel", onTouchCancel);
     return () => {
       disposed = true;
       refreshBusy.current = false;
       admitRef.current = null;
-      scrollContainer.removeEventListener("touchstart", onTouchStart);
-      scrollContainer.removeEventListener("touchmove", onTouchMove);
-      scrollContainer.removeEventListener("touchend", onTouchEnd);
-      scrollContainer.removeEventListener("touchcancel", onTouchCancel);
+      unbindPull();
       if (frame.current !== null) {
         window.cancelAnimationFrame(frame.current);
         frame.current = null;
