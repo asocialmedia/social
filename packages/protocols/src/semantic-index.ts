@@ -143,3 +143,46 @@ export function measureTopicSupply(
 }
 
 export const publicAssociationKey = "asm:discovery:public-links:v1";
+
+export const editionSignalsKey = "asm:discovery:edition-signals:v1";
+
+// Choose current editorial subjects without leaking follows, viewer interests
+// or interaction histories. Limit repeated contributions from one publisher.
+export function editionSignals(
+  stories: readonly {
+    source: string;
+    tags: readonly string[];
+    published: number;
+  }[],
+  now: number
+) {
+  const evidence = new Map<string, Map<string, number>>();
+  for (const story of stories) {
+    const hours = (now - story.published) / 3_600_000;
+    if (!(hours >= 0 && hours <= 168)) {
+      continue;
+    }
+    for (const tag of new Set(
+      story.tags.slice(0, 12).map((name) => name.trim().toLowerCase())
+    )) {
+      if (!/^[\p{L}\p{N}_]{3,48}$/u.test(tag)) {
+        continue;
+      }
+      const group = evidence.get(tag) ?? new Map<string, number>();
+      group.set(
+        story.source,
+        (group.get(story.source) ?? 0) + 1 / (1 + hours / 24)
+      );
+      evidence.set(tag, group);
+    }
+  }
+  return [...evidence]
+    .map(([term, sources]) => ({
+      term,
+      support: [...sources.values()].reduce((sum, n) => sum + Math.log1p(n), 0),
+    }))
+    .filter((row) => row.support >= 1)
+    .toSorted((a, b) => b.support - a.support || a.term.localeCompare(b.term))
+    .slice(0, 128)
+    .map((row) => row.term);
+}

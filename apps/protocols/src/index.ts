@@ -535,6 +535,25 @@ export async function startProtocols() {
     let nextSavedCheck = 0;
     let mastodonActiveUntil = 0;
     let mastodonVideoUntil = 0;
+    const { editionSignalsKey } = await import("@asm/protocols/contracts");
+    let editorial: { until: number; terms: string[] } = { until: 0, terms: [] };
+    const refreshEditorial = async () => {
+      const raw = await publisher.get(editionSignalsKey);
+      if (!raw || raw.length > 32_768) {
+        return;
+      }
+      const terms: unknown = JSON.parse(raw);
+      if (
+        Array.isArray(terms) &&
+        terms.length <= 128 &&
+        terms.every(
+          (term) =>
+            typeof term === "string" && /^[\p{L}\p{N}_]{3,48}$/u.test(term)
+        )
+      ) {
+        editorial = { until: Date.now() + 90_000, terms };
+      }
+    };
     const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) =>
       createMastodonRefresh(
         redis,
@@ -558,7 +577,12 @@ export async function startProtocols() {
                 { event: "discovery.mastodon.stages", instance, ...stats },
                 "Mastodon verification stages"
               ),
-            { account, local, global: ingestion?.publicSubjects() }
+            {
+              account,
+              local,
+              global: ingestion?.publicSubjects(),
+              editorial: editorial.until > Date.now() ? editorial.terms : [],
+            }
           ),
         instance,
         pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
@@ -864,6 +888,12 @@ export async function startProtocols() {
       }
       if (Date.now() >= nextSupplyAt) {
         nextSupplyAt = Date.now() + 60_000;
+        void refreshEditorial().catch(() =>
+          logger.warn(
+            { event: "discovery.editorial.failed" },
+            "Edition signal refresh deferred"
+          )
+        );
         void measureSupply().catch(() =>
           logger.warn(
             { event: "discovery.supply.failed" },

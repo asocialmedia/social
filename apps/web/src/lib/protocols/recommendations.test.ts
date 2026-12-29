@@ -1036,3 +1036,14 @@ test("unfamiliar subjects adapt to feedback and small communities can outperform
   expect(scores.has("3")).toBe(false);
   expect(scores.has("2")).toBe(false);
 });
+
+test("a low-context reply gets less credit than an original with the same engagement", () => {
+  const reply = { ...post("reply", "what is this?"), replyTo: "thread" };
+  const original = post(
+    "original",
+    "A closer look at the implementation, and a complete explanation of the underlying design and tests"
+  );
+  expect(rankExternalForViewer([reply, original], profile)[0]?.id).toBe(
+    original.id
+  );
+});

@@ -13,14 +13,12 @@ async function encoder() {
     import("@huggingface/tokenizers"),
     import("onnxruntime-node"),
   ]);
-  const folder =
-    process.env.ASM_SEMANTIC_MODEL_DIR ??
-    path.join(process.cwd(), "models", "discovery");
-  const read = async (file: string) =>
-    JSON.parse(await readFile(path.join(folder, file), "utf-8"));
+  const folder = path.join(process.cwd(), "models", "discovery");
   const tokenizer = new Tokenizer(
-    await read("tokenizer.json"),
-    await read("tokenizer_config.json")
+    JSON.parse(await readFile(path.join(folder, "tokenizer.json"), "utf-8")),
+    JSON.parse(
+      await readFile(path.join(folder, "tokenizer_config.json"), "utf-8")
+    )
   );
   const session = await ort.InferenceSession.create(
     path.join(folder, "model.onnx"),
@@ -74,12 +72,21 @@ async function encoder() {
   };
 }
 
-let engine: ReturnType<typeof encoder> | undefined;
-const running = new Set<string>();
+// Next can load instrumentation and route handlers in separate bundles.
+interface ModelState {
+  engine?: ReturnType<typeof encoder>;
+  running: Set<string>;
+  cache: Map<string, Float32Array>;
+  retry: number;
+}
+const shared = globalThis as typeof globalThis & {
+  asmPublicEncoder?: ModelState;
+};
+shared.asmPublicEncoder ??= { running: new Set(), cache: new Map(), retry: 0 };
+const state = shared.asmPublicEncoder;
+const { running, cache } = state;
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("base64url");
-const cache = new Map<string, Float32Array>();
-let retry = 0;
 export async function updateSemanticIndex(
   source: "world" | "mastodon",
   documents: PublicDocument[],
@@ -88,14 +95,14 @@ export async function updateSemanticIndex(
   if (
     process.env.ASM_SEMANTIC_READS === "0" ||
     running.has(source) ||
-    Date.now() < retry
+    Date.now() < state.retry
   ) {
     return;
   }
   const start = Date.now();
   running.add(source);
   try {
-    const embed = await (engine ??= encoder());
+    const embed = await (state.engine ??= encoder());
     const rows = documents.slice(0, 3072);
     const groups = new Map<string, Set<string>>();
     for (const row of rows) {
@@ -160,13 +167,19 @@ export async function updateSemanticIndex(
       "Semantic snapshot ready"
     );
   } catch (error) {
-    engine = undefined;
-    retry = Date.now() + 60_000;
+    state.engine = undefined;
+    state.retry = Date.now() + 60_000;
     getWebLogger()?.warn(
       {
         event: "discovery.semantic.failed",
         source,
         reason: error instanceof Error ? error.name : "unavailable",
+        code:
+          error instanceof Error &&
+          "code" in error &&
+          typeof error.code === "string"
+            ? error.code.slice(0, 64)
+            : "inference",
       },
       "Semantic snapshot deferred"
     );

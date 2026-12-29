@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 
 import { redis } from "@asm/db";
-import { measureTopicSupply } from "@asm/protocols/contracts";
+import {
+  editionSignalsKey,
+  editionSignals,
+  measureTopicSupply,
+} from "@asm/protocols/contracts";
 import { abortable, FEED_EVENTS_CHANNEL } from "@asm/protocols/discovery";
 
 import { getWebLogger } from "@/lib/otel";
@@ -85,7 +89,12 @@ export const watchWorld = createWorldWatcher(async () => {
     Date.now()
   );
   const links = supply.index.links();
+  const subjects = editionSignals(feed.stories, Date.now());
   replaceAssociations("world", links);
+  replaceAssociations(
+    "editorial",
+    subjects.map((term) => ({ term, related: [] }))
+  );
   void updateSemanticIndex(
     "world",
     feed.stories
@@ -106,10 +115,14 @@ export const watchWorld = createWorldWatcher(async () => {
   if (!acquired) {
     return;
   }
+  await redis
+    .set(editionSignalsKey, JSON.stringify(subjects), "EX", 180)
+    .catch(() => null);
   const changed = await announceInventory(feed.stories.map((item) => item.key));
   getWebLogger()?.info(
     {
       event: "world.inventory",
+      subjects: subjects.length,
       topics: supply.topics,
       links: links.length,
       samples: JSON.stringify(supply.samples),

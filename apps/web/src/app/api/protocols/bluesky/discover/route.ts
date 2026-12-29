@@ -606,6 +606,7 @@ export function GET(request: Request) {
         )
         .map((post) => post.id)
     );
+    let semanticCandidates = 0;
     // Public inventory has no viewer terms. Apply the same learned topic gate locally.
     if (rankedViewer && !exploring && mastodon.length) {
       const terms = localDiscoveryTopics(network, neighbors);
@@ -613,6 +614,7 @@ export function GET(request: Request) {
         mode.data === "personalized"
           ? semanticMatches("mastodon", network.selected.interests)
           : new Set<string>();
+      semanticCandidates = semantic.size;
       for (const post of mastodon) {
         if (
           isRelatedFeedPost(post, network, terms) ||
@@ -1009,6 +1011,7 @@ export function GET(request: Request) {
       mastodon_eligible: filtered.filter((post) => post.source === "mastodon")
         .length,
       exploration,
+      semanticCandidates,
       growth_signals: trendGrowth?.size ?? 0,
       mastodon_delivered: items.filter((post) => post.source === "mastodon")
         .length,

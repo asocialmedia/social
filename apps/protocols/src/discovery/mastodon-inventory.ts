@@ -33,7 +33,7 @@ import {
   normalizeMastodonStatus,
   mastodonAttachmentSources,
 } from "./mastodon-status";
-import { scheduledTags } from "./public-sampling";
+import { crossNetworkSubjects } from "./public-sampling";
 
 const tag = z.object({ name: z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u) });
 
@@ -128,6 +128,8 @@ export async function mastodonCandidates(
     verificationFailures: number;
     samplingFailures: number;
     samplingRequests: number;
+    sharedSubjects: number;
+    sharedAuthors: number;
     sampledAuthors: number;
     sampledClips: number;
     carried: number;
@@ -136,7 +138,12 @@ export async function mastodonCandidates(
     directoryAuthors: number;
     extraVerified: number;
   }) => void,
-  plan?: { account?: string; local?: string[]; global?: string[] }
+  plan?: {
+    account?: string;
+    local?: string[];
+    global?: string[];
+    editorial?: string[];
+  }
 ) {
   const started = Date.now();
   let backoff = 0;
@@ -210,11 +217,13 @@ export async function mastodonCandidates(
   }
   const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
   const position = Math.max(0, origins.indexOf(instance));
-  const subjects = scheduledTags(
+  const { focus, tags: subjects } = crossNetworkSubjects(
     plan?.local ?? previous.flatMap((post) => post.tags ?? []),
     plan?.global ?? [],
+    plan?.editorial ?? [],
     minute,
-    position
+    position,
+    previous.flatMap((post) => post.tags ?? [])
   );
   approvePublicSubjects(subjects);
   let sampledMedia = false;
@@ -410,8 +419,29 @@ export async function mastodonCandidates(
       ? ranked
       : [first, newest, ...rest.filter((post) => post !== newest)];
   });
+  // Revalidate authors in corroborated subjects alongside emerging ones.
+  // Each author belongs to one lane and still consumes one verification slot.
+  const priority = new Map<string, ExternalPost[]>();
+  const rest: ExternalPost[] = [];
+  for (const post of others) {
+    const term = post.tags
+      ?.find((name) => focus.includes(name.toLowerCase()))
+      ?.toLowerCase();
+    if (!term) {
+      rest.push(post);
+      continue;
+    }
+    const group = priority.get(term) ?? [];
+    group.push(post);
+    priority.set(term, group);
+  }
   const selectedPosts = verificationWindow(
-    [...freshGroups, returningClips, ...returningSubjects(others)],
+    [
+      ...freshGroups,
+      returningClips,
+      ...priority.values(),
+      ...returningSubjects(rest),
+    ],
     plan ? mastodonOriginLimit : 40
   );
   const batches = Array.from(
@@ -469,6 +499,10 @@ export async function mastodonCandidates(
     verificationFailures,
     samplingFailures,
     samplingRequests: samples.length,
+    sharedSubjects: focus.length,
+    sharedAuthors: selectedPosts.filter((post) =>
+      post.tags?.some((name) => focus.includes(name.toLowerCase()))
+    ).length,
     sampledAuthors: authors.size,
     sampledClips,
     carried: returning.filter((post) => verified.has(post.id)).length,

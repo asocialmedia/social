@@ -78,3 +78,42 @@ export function scheduledTags(
   };
   return [...new Set([...choose(local, 1), ...choose(global, 2)])];
 }
+
+// Schedule agreement across independent public sources. Rotate within
+// a depth that grows with the available overlap and retain an open slot.
+export function crossNetworkSubjects(
+  local: readonly string[],
+  stream: readonly string[],
+  editorial: readonly string[],
+  minute: number,
+  position: number,
+  verified: readonly string[] = []
+) {
+  const active = new Set(stream);
+  const domestic = new Set([
+    ...local,
+    ...verified.map((name) => name.toLowerCase()),
+  ]);
+  const shared = editorial.filter(
+    (name) => active.has(name) || domestic.has(name)
+  );
+  if (!shared.length) {
+    return { focus: [], tags: scheduledTags(local, stream, minute, position) };
+  }
+  const depth = Math.ceil(Math.sqrt(shared.length));
+  const focus = shared.slice(0, depth);
+  const selected = focus[(minute + position) % depth];
+  const tags = scheduledTags(local, stream, minute, position);
+  const rare = shared[(minute + position) % shared.length];
+  const next = minute % 2 === 0 ? rare : tags.at(-1);
+  return {
+    focus,
+    tags: [
+      ...new Set(
+        [selected, tags[0], next, ...tags].filter((name): name is string =>
+          Boolean(name)
+        )
+      ),
+    ].slice(0, 3),
+  };
+}

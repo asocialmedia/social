@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { measureTopicSupply, PublicTopicIndex } from "./semantic-index";
+import {
+  editionSignals,
+  measureTopicSupply,
+  PublicTopicIndex,
+} from "./semantic-index";
 
 test("require support from distinct authors and discard hashtag stuffing", () => {
   const index = new PublicTopicIndex();
@@ -39,4 +43,23 @@ test("an unseen interest can form, decay and disappear with its public evidence"
   expect(JSON.stringify(samples)).not.toContain(seed);
   expect(index.neighbors([seed])).toContain("neighbor");
   expect(measureTopicSupply(rows.slice(1), 120).index.links()).toEqual([]);
+});
+
+test("independent editorial coverage outweighs a single prolific publisher and stale issues expire", () => {
+  const now = 1_800_000_000_000;
+  const rows = Array.from({ length: 4 }, (_, i) => ({
+    published: now,
+    source: String(i),
+    tags: ["shared", "../bad"],
+  }));
+  const repeats = rows.map((row) => ({
+    ...row,
+    source: "same",
+    tags: ["repeat"],
+  }));
+  expect(editionSignals([...repeats, ...rows], now)).toEqual([
+    "shared",
+    "repeat",
+  ]);
+  expect(editionSignals(rows, now + 8 * 86_400_000)).toEqual([]);
 });

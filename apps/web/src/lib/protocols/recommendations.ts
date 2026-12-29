@@ -347,6 +347,7 @@ function scoreExternalForViewer(
   const negative = mergeTopicWeights(profile.negativeTagWeights);
   const positiveTerms = Object.entries(positive);
   const negativeTerms = Object.entries(negative);
+  const available = new Set(posts.map((post) => post.id));
   const score = (post: ExternalPost, fit: number) => {
     const matchTopic = createExternalTopicMatcher({
       ...post,
@@ -386,7 +387,23 @@ function scoreExternalForViewer(
     value += externalRegionalRelevance(post, options.locale ?? "all") * 0.2;
     const hours = Math.max(0, (now - Date.parse(post.createdAt)) / 3_600_000);
     const counts = post.upstreamCounts;
-    value -= post.replyTo ? 0.1 : 0;
+    // A contextless reply with little independent evidence should not outrank
+    // original work simply because it has never appeared on an earlier page.
+    const support =
+      (counts.likes ?? 0) + (counts.reposts ?? 0) + (counts.quotes ?? 0);
+    const substance =
+      post.media.length || post.externalLink || post.quote
+        ? 1
+        : Math.min(1, post.text.trim().length / 100);
+    const uncertainty = (1 - substance) / Math.sqrt(1 + support);
+    if (post.replyTo) {
+      value -=
+        0.1 +
+        (options.mode === "trending" || available.has(post.replyTo)
+          ? 0
+          : uncertainty * 1.5);
+    }
+
     value +=
       Math.min(1, Math.max(0, options.socialProof?.get(post.id) ?? 0)) * 2;
     // A long tag list can match many unrelated interests. Reduce its rank
