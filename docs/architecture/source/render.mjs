@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Credit updates to their tab. Use local posts if search fails. Recheck rising trends and recover stalled Gusts.",
+      "Native Home shows saved ASM and Bluesky posts while loading, or placeholders on a miss. Credit each tab and recheck rising trends.",
     ],
     [
       "orange",

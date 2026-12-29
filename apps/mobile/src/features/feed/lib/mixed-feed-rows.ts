@@ -1,9 +1,5 @@
 import type { ExternalPost } from "@asm/protocols/contracts";
-import {
-  feedHeadFreshMs,
-  mixFeedItems,
-  reconcileFeedOrder,
-} from "@asm/protocols/discovery";
+import { mixFeedItems, reconcileFeedOrder } from "@asm/protocols/discovery";
 import type { FeedSource, MixedFeedItem } from "@asm/protocols/discovery";
 
 import type { FeedRow } from "./feed-rows";
@@ -182,19 +178,6 @@ export function latestWindow(
     pageNative: nativeEnd < 0 || nativeEnd === end,
     pageExternal: externalEnd < 0 || externalEnd === end,
   };
-}
-
-// A cached thread may have an old root and a brand new reply.
-export function staleLatestHead(rows: TimelineRow[], now: number) {
-  for (const row of rows) {
-    if (Date.parse(row.createdAt) >= now - feedHeadFreshMs) {
-      return false;
-    }
-    if (row.kind !== "asm" || !row.value.hasThreadChild) {
-      break;
-    }
-  }
-  return rows.length > 0;
 }
 
 // Cache misses return a new empty pages array on every read. Never schedule

@@ -5,7 +5,7 @@ import { cacheablePost } from "../lib/cacheable-post";
 import type { FeedVariant } from "../lib/feed-api";
 import type { PostsPage } from "../lib/feed-types";
 import { normalizePostsData } from "../lib/feed-types";
-import { reconcileFeedHead } from "./feed-store";
+import { feedCache, hydrateFeedCache, reconcileFeedHead } from "./feed-store";
 import type { TabFeed } from "./feed-store";
 
 export interface BackgroundTarget {
@@ -84,4 +84,33 @@ export async function readScheduledHead() {
   const { safeFeedEntries } = await import("./feed-privacy");
   const eligible = await safeFeedEntries({ [head.data.cacheKey]: head });
   return eligible[head.data.cacheKey];
+}
+
+// Start the scheduled read beside normal disk hydration. A late result must
+// never replace a newer foreground request or a different viewer's rows.
+export async function preloadScheduledHead(
+  viewer: string,
+  currentViewer: () => string | undefined
+) {
+  const [head] = await Promise.all([readScheduledHead(), hydrateFeedCache()]);
+  const key = head?.data.cacheKey;
+  if (
+    !head ||
+    !key ||
+    key.split(":")[1] !== viewer ||
+    currentViewer() !== viewer
+  ) {
+    return;
+  }
+  const current = feedCache.get(key);
+  const merged = mergeScheduledHead(
+    current,
+    key,
+    head.data,
+    head.fetchedAt,
+    Date.now()
+  );
+  if (merged !== current) {
+    feedCache.set(key, merged);
+  }
 }

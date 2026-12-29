@@ -2,7 +2,10 @@ import * as SecureStore from "expo-secure-store";
 import { Platform, TurboModuleRegistry } from "react-native";
 
 import { authClient } from "@/features/auth/lib/auth-client";
+import { preloadHomePreview } from "@/features/feed/lib/home-preview";
 import { hydrateMediaDimensions } from "@/features/feed/lib/media-dimensions";
+import { preloadScheduledHead } from "@/features/feed/state/background-head";
+import { hydrateFeedSource } from "@/features/feed/state/feed-source-store";
 import { hydrateFeedCache } from "@/features/feed/state/feed-store";
 import { hydrateHomeTabMemory } from "@/features/feed/state/tab-store-native";
 import { hydrateGustMute } from "@/features/gusts/state/gust-mute-store";
@@ -39,6 +42,10 @@ async function hydrateSession(): Promise<void> {
   }
 }
 
+function currentViewer() {
+  return authClient.$store.atoms.session.get().data?.user?.id;
+}
+
 let preparation: Promise<string | null> | undefined;
 export function prepareNativeStartup(): Promise<string | null> {
   preparation ??= (async () => {
@@ -47,10 +54,25 @@ export function prepareNativeStartup(): Promise<string | null> {
     if (Platform.OS === "android") {
       TurboModuleRegistry.getEnforcing("RNGestureHandlerModule");
     }
+    // Speculative reads run beside the existing launch work. Neither disk
+    // misses nor the first network response extend the splash screen.
+    void Promise.allSettled([preloadHomePreview(), hydrateFeedSource()]);
     let resumePath: string | null = null;
     await prepareStartup([
       hydrateThemePreference,
-      hydrateSession,
+      async () => {
+        await hydrateSession();
+        const viewer = currentViewer();
+        if (viewer) {
+          void Promise.allSettled([
+            preloadScheduledHead(viewer, currentViewer),
+            import("@/features/network/state/use-network-settings").then(
+              ({ preloadHomePolicy }) =>
+                preloadHomePolicy(viewer, currentViewer)
+            ),
+          ]);
+        }
+      },
       hydrateFeedCache,
       hydrateMediaDimensions,
       hydrateHomeTabMemory,

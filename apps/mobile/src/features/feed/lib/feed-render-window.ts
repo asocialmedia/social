@@ -3,7 +3,15 @@ import type { TimelineRow } from "./mixed-feed-rows";
 // FlashList 2 divides twice the draw distance between the two directions.
 // Keep a full viewport behind a fling for reversals and about three ahead.
 // Offscreen tabs only need a small buffer until they become active.
-export function feedDrawDistance(height: number, active: boolean) {
+export function feedDrawDistance(
+  height: number,
+  active: boolean,
+  presented: boolean
+) {
+  // Avoid measuring offscreen cards while Android is still showing the splash.
+  if (!presented) {
+    return 0;
+  }
   return active
     ? Math.min(2400, Math.max(1200, Math.ceil(height * 2.25)))
     : 500;

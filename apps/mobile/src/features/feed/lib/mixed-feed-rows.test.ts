@@ -9,7 +9,6 @@ import {
   mixedFeedRows,
   needsTimelineCommit,
   latestWindow,
-  staleLatestHead,
   orderedTimelineRows,
   areTimelineRowsIdentical,
   nativePostForRow,
@@ -362,11 +361,7 @@ test("Latest advances the limiting cursor and releases buffered posts in time or
   });
 });
 
-test("an old first paint waits for the second network unless the thread has a fresh reply", () => {
-  const now = Date.parse("2026-10-16T00:00:05Z");
-  expect(staleLatestHead(mixedFeedRows([], [external], "all", true), now)).toBe(
-    true
-  );
+test("a cached Latest thread stays together while another source loads", () => {
   const thread = mixedFeedRows(
     [
       {
@@ -384,9 +379,8 @@ test("an old first paint waits for the second network unless the thread has a fr
     "all",
     true
   );
-  expect(staleLatestHead(thread, now)).toBe(false);
   expect(latestWindow(thread, true, true).rows).toEqual(thread);
-  expect(staleLatestHead([], now)).toBe(false);
+  expect(latestWindow(thread, true, false).rows).toEqual(thread);
 });
 
 const cold = () => mixedFeedRows([], [], "all", true);
@@ -406,12 +400,13 @@ test("repeated cold cache misses settle without scheduling another render", () =
 
 test("the active feed prepares both fling directions and bounds the cost of hidden tabs and tablets", () => {
   for (const height of [640, 812, 960, 1024]) {
-    const distance = feedDrawDistance(height, true);
+    expect(feedDrawDistance(height, true, false)).toBe(0);
+    const distance = feedDrawDistance(height, true, true);
     expect(distance * 2 * 0.3).toBeGreaterThanOrEqual(height);
     expect(distance * 2 * 0.7).toBeGreaterThanOrEqual(3 * height);
-    expect(feedDrawDistance(height, false)).toBeLessThan(height);
+    expect(feedDrawDistance(height, false, true)).toBeLessThan(height);
   }
-  expect(feedDrawDistance(2400, true)).toBeLessThanOrEqual(2400);
+  expect(feedDrawDistance(2400, true, true)).toBeLessThanOrEqual(2400);
 });
 
 test("recycled feed cells separate text, images, videos, albums and native cards", () => {
