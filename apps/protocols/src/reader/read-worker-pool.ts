@@ -171,7 +171,7 @@ export function createReadWorkerPool(options: {
         "mastodon.public",
         "mastodon.clips",
       ].includes(operation);
-    const sampler = `${target.origin  }/sampling`;
+    const sampler = `${target.origin}/sampling`;
     const recordSlowRead = (node: typeof local) => {
       if (sampling && (node.blocked.get(sampler) ?? 0) <= now()) {
         for (const [key, sample] of node.slowOrigins) {

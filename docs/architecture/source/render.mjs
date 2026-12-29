@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Rank up to 40 candidates. Prefer unseen posts across tabs. Weak skips reduce rank. Explicit rejections exclude.",
+      "Rank up to 40 candidates. Three independent authors can support a related topic. Explicit rejections exclude.",
     ],
     [
       "purple",
@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Pause slow sampling per route. Retry media review while locations are fresh. Recheck viewer policy and withdrawals.",
+      "Pause slow sampling per route. Retry media review. Check related topics, viewer policy and withdrawals.",
     ],
   ]
 );

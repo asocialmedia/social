@@ -168,11 +168,11 @@ test("another replica's observed spend survives a lost Redis connection without 
   const key = "anon:shared";
   await a.hit(key, 60_000, 3, 10);
   await a.hit(key, 60_000, 3, 20);
-  expect(await b.hit(key, 60_000, 3, 30)).toMatchObject({hit:false});
+  expect(await b.hit(key, 60_000, 3, 30)).toMatchObject({ hit: false });
   failing = true;
-  expect(await b.hit(key, 60_000, 3, 40)).toMatchObject({hit:true});
+  expect(await b.hit(key, 60_000, 3, 40)).toMatchObject({ hit: true });
   failing = false;
-  expect(await b.hit(key, 60_000, 3, 60_000)).toMatchObject({hit:false});
+  expect(await b.hit(key, 60_000, 3, 60_000)).toMatchObject({ hit: false });
 });
 
 test("a partial pipeline reply cannot replace the local budget", async () => {
@@ -184,6 +184,10 @@ test("a partial pipeline reply cannot replace the local budget", async () => {
     }),
   };
   const store = createRedisRateLimitStore(() => incomplete as never);
-  expect(await store.hit("anon:partial", 60_000, 1, 100)).toMatchObject({hit:false});
-  expect(await store.hit("anon:partial", 60_000, 1, 200)).toMatchObject({hit:true});
+  expect(await store.hit("anon:partial", 60_000, 1, 100)).toMatchObject({
+    hit: false,
+  });
+  expect(await store.hit("anon:partial", 60_000, 1, 200)).toMatchObject({
+    hit: true,
+  });
 });

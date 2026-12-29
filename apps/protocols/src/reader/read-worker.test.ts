@@ -1838,12 +1838,12 @@ test("mixed sampling failures pause one route, keep detail reads live and allow 
   });
   const api = "https://mastodon.social/api/v1";
   expect((await pool.fetch(tags[0] ?? fullSubject, {})).status).toBe(504);
-  expect((await pool.fetch(`${api  }/trends/tags?limit=10`, {})).status).toBe(
+  expect((await pool.fetch(`${api}/trends/tags?limit=10`, {})).status).toBe(
     504
   );
   expect((await pool.fetch(tags[1] ?? fullSubject, {})).status).toBe(504);
   expect((await pool.fetch(tags[2] ?? fullSubject, {})).status).toBe(503);
-  expect((await pool.fetch(`${api  }/statuses/42`, {})).ok).toBe(true);
+  expect((await pool.fetch(`${api}/statuses/42`, {})).ok).toBe(true);
   expect(
     (
       await pool.fetch(

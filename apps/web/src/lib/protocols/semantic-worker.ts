@@ -151,7 +151,13 @@ export async function updateSemanticIndex(
         labels.set(term, vector);
       }
     }
-    installSegment(source, vectors, labels, Date.now());
+    installSegment(
+      source,
+      vectors,
+      labels,
+      Date.now(),
+      source === "mastodon" ? [] : rows
+    );
     while (cache.size > 8192) {
       cache.delete(cache.keys().next().value ?? "");
     }
