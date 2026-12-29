@@ -975,3 +975,41 @@ test("a partially filled Trending continuation uses available top-ups, retaining
     )
   ).toBe(false);
 });
+
+test("a saturated Trending head lets competitive new authors through without losing the tail", async () => {
+  const established = Array.from({ length: 20 }, (_, i) => ({
+    ...inventoryPost(i, "TypeScript", 80),
+    createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  }));
+  const rising = Array.from({ length: 4 }, (_, i) =>
+    inventoryPost(30 + i, "TypeScript", 20)
+  );
+  const rows = [...established, ...rising, inventoryPost(50, "TypeScript", 0)];
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve(rows),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore()
+  );
+  const head = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  expect(head?.items.slice(0, 17)).toEqual(established.slice(0, 17));
+  expect(head?.items.slice(17)).toEqual(rising.slice(0, 3));
+  const tail = await inventory.read(
+    "trending",
+    head?.cursor ?? undefined,
+    "en",
+    ["TypeScript"],
+    "all"
+  );
+  expect(new Set([...(head?.items ?? []), ...(tail?.items ?? [])])).toEqual(
+    new Set([...established, ...rising])
+  );
+});

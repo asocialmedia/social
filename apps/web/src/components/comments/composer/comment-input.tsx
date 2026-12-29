@@ -252,7 +252,7 @@ export default function CommentInput({
               </p>
               {onCancel && (
                 <button
-                  className="text-muted-foreground hover:text-foreground cursor-pointer text-xs transition-colors"
+                  className="btn-3d-gray inline-flex h-6.5 shrink-0 cursor-pointer items-center justify-center rounded-full px-2.5 text-[11px]! font-medium"
                   onClick={onCancel}
                   type="button"
                 >

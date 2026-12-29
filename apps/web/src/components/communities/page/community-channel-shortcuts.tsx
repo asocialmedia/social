@@ -96,6 +96,15 @@ export default function CommunityChannelShortcuts({
               />
               <span className="min-w-0 flex-1 truncate">{channel.name}</span>
               <LinkStatusHint active={active} href={href} />
+              {channel.hasUnread && !active ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="unread-dot-3d size-2.5 shrink-0"
+                  />
+                  <span className="sr-only">Unread messages</span>
+                </>
+              ) : null}
               {channel.channelType === "ANNOUNCEMENT" ? (
                 <span className="chip-3d shrink-0 px-1.5 py-0.5 text-[10px] font-medium">
                   Staff

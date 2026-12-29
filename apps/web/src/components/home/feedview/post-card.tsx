@@ -1309,7 +1309,7 @@ const PostCard: React.FC<PostCardProps> = ({
         </div>
       ) : (
         <FeedPostSurface
-          className={detail ? "border-x-0 border-b-0" : undefined}
+          className={detail ? "border-0 shadow-none" : undefined}
           contentClassName={threadPaddingClass}
           footer={commentsSection}
           rail={

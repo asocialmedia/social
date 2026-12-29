@@ -9,16 +9,14 @@ import {
   visibleCommunityHistory,
 } from "@asm/ui/lib/community-history";
 import { useRouter } from "expo-router";
-import { PanelRight, Search, X } from "lucide-react-native";
+import { PanelRight } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Pressable, Text } from "react-native";
 
 import { IconButton3D } from "@/components/surface/icon-button-3d";
-import { premiumInput } from "@/components/surface/recipes";
 import { useSidebarBack } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
-import { useSearchStore } from "@/features/search/state/search-store";
+import { RightSidebarContent } from "@/features/home/components/right-sidebar-content";
 import { SettingsCard } from "@/features/settings/components/settings-ui";
 import { formatNumber } from "@/lib/format/format-number";
 import { useScreenForeground } from "@/lib/lifecycle/use-screen-foreground";
@@ -65,8 +63,7 @@ export function useCommunityDirectoryStats({
   sidebar?: CommunityPage["sidebar"];
   onCategory: (key: string) => void;
 }) {
-  const { theme, isDark } = useAppTheme();
-  const search = premiumInput(isDark, false);
+  const { theme } = useAppTheme();
   const router = useRouter();
   const history = useCommunityHistory(viewer);
   const [open, setOpen] = useState(false);
@@ -188,81 +185,47 @@ export function useCommunityDirectoryStats({
       />
     ) : null,
     sidebar: (
-      <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom", "right"]}>
-        <View className="flex-row items-center justify-between gap-2 py-3 pr-4 pl-5">
-          <Pressable
-            accessibilityLabel="Search on asocialmedia"
-            accessibilityRole="button"
-            className="h-10 flex-1 flex-row items-center gap-2 rounded-xl px-3"
-            style={({ pressed }) => ({
-              backgroundColor: search.background,
-              boxShadow: premiumInput(isDark, pressed).shadows,
-            })}
-            onPress={() => {
-              handleClose();
-              useSearchStore.getState().open();
-            }}
-          >
-            <Search color={search.placeholder} size={16} />
-            <Text
-              className="font-sofiaProSoft text-sm"
-              style={{ color: search.placeholder }}
-            >
-              Search
-            </Text>
-          </Pressable>
-          <IconButton3D
-            icon={X}
-            size={38}
-            iconSize={19}
-            accessibilityLabel="Close sidebar"
-            onPress={handleClose}
-          />
-        </View>
-        <ScrollView>
-          <View className="gap-3 p-4">
-            {sections.map(({ title, rows }) =>
-              rows.length ? (
-                <SettingsCard key={title}>
+      <RightSidebarContent onClose={handleClose}>
+        {sections.map(({ title, rows }) =>
+          rows.length ? (
+            <SettingsCard key={title}>
+              <Text
+                accessibilityRole="header"
+                className="font-sofiaProSoftBold text-base"
+                style={{ color: theme.inputText }}
+              >
+                {title}
+              </Text>
+              {rows.map((row, index) => (
+                <Pressable
+                  key={index}
+                  accessibilityRole="button"
+                  className="py-2"
+                  onPress={() => {
+                    handleClose();
+                    row.select();
+                  }}
+                >
                   <Text
-                    accessibilityRole="header"
-                    className="font-sofiaProSoftBold text-base"
+                    numberOfLines={2}
+                    className="font-sofiaProSoftMed text-sm"
                     style={{ color: theme.inputText }}
                   >
-                    {title}
+                    {row.label}
                   </Text>
-                  {rows.map((row, index) => (
-                    <Pressable
-                      key={index}
-                      accessibilityRole="button"
-                      className="py-2"
-                      onPress={() => {
-                        handleClose();
-                        row.select();
-                      }}
-                    >
-                      <Text
-                        numberOfLines={2}
-                        className="font-sofiaProSoftMed text-sm"
-                        style={{ color: theme.inputText }}
-                      >
-                        {row.label}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        className="font-sofiaProSoft text-xs"
-                        style={{ color: theme.dividerText }}
-                      >
-                        {row.detail}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </SettingsCard>
-              ) : null
-            )}
-          </View>
-        </ScrollView>
-      </SafeAreaView>
+                  <Text
+                    numberOfLines={1}
+                    className="font-sofiaProSoft text-xs"
+                    style={{ color: theme.dividerText }}
+                  >
+                    {row.detail}
+                  </Text>
+                </Pressable>
+              ))}
+            </SettingsCard>
+          ) : null
+        )}
+      </RightSidebarContent>
     ),
   };
 }

@@ -15,11 +15,11 @@ describe("followButtonTone", () => {
   });
   test("Following wears the gray recipe with matching ink", () => {
     const light = followButtonTone(false, true);
-    expect(light.colors).toEqual(["#f7f8fa", "#e4e7ec"]);
-    expect(light.textColor).toBe("#1f2430");
+    expect(light.colors).toEqual(["#ffffff", "#eef0f4"]);
+    expect(light.textColor).toBe("#202020");
     const dark = followButtonTone(true, true);
-    expect(dark.colors).toEqual(["#4a4a4a", "#333333"]);
-    expect(dark.textColor).toBe("#ffffff");
+    expect(dark.colors).toEqual(["#343434", "#262626"]);
+    expect(dark.textColor).toBe("#eeeeee");
   });
   test("dark and light orange shadows differ", () => {
     expect(followButtonTone(false, false).shadows).not.toBe(

@@ -928,10 +928,16 @@ test("discovery rotates public subjects across origins without a viewer query", 
           },
           instance
         );
-        expect(tags).toHaveLength(2);
-        for (const path of tags) {
+        expect(tags).toHaveLength(instance === "fosstodon.org" ? 2 : 3);
+        for (const [index, path] of tags.entries()) {
           expect(path.searchParams.get("local")).toBe("true");
-          pairs.add(path.pathname);
+          expect([...path.searchParams.keys()].toSorted()).toEqual([
+            "limit",
+            "local",
+          ]);
+          if (index < 2) {
+            pairs.add(path.pathname);
+          }
         }
       }
     )

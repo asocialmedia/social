@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import authImage from "@/assets/images/auth.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
+  btnGray,
   ORANGE_GRADIENT,
   ORANGE_PRESSED_GRADIENT,
 } from "@/components/surface/recipes";
@@ -17,15 +18,6 @@ import {
   SURFACE_SHADOWS,
   SURFACE_SHADOWS_DARK,
 } from "@/theme/shadows";
-
-const GRAY_BUTTON_SHADOWS =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1.5px 2px rgba(255, 255, 255, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 1px rgba(255, 255, 255, 0.35), 0 3px 5px rgba(0, 0, 0, 0.12), 0 8px 16px -4px rgba(0, 0, 0, 0.2)";
-const GRAY_BUTTON_PRESSED_SHADOWS =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 2px rgba(255, 255, 255, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 2px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.12)";
-const GRAY_BUTTON_SHADOWS_LIGHT =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.85), inset 0 1.5px 2px rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.1), 0 1px 1px rgba(255, 255, 255, 0.6), 0 1px 2px rgba(0, 0, 0, 0.06)";
-const GRAY_BUTTON_PRESSED_SHADOWS_LIGHT =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.6), inset 0 1px 3px rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.06)";
 
 interface AuthPromptCardProps {
   description?: string;
@@ -53,16 +45,7 @@ export function AuthPromptCard({
     ? LOGIN_BUTTON_PRESSED_SHADOWS
     : LOGIN_BUTTON_PRESSED_SHADOWS_LIGHT;
   const cardShadows = isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS;
-  const grayShadows = isDark ? GRAY_BUTTON_SHADOWS : GRAY_BUTTON_SHADOWS_LIGHT;
-  const grayPressedShadows = isDark
-    ? GRAY_BUTTON_PRESSED_SHADOWS
-    : GRAY_BUTTON_PRESSED_SHADOWS_LIGHT;
-  const grayColors = isDark
-    ? (["#4a4a4a", "#333333"] as const)
-    : (["#f7f8fa", "#e4e7ec"] as const);
-  const grayPressedColors = isDark
-    ? (["#333333", "#2a2a2a"] as const)
-    : (["#dfe3e9", "#cdd2da"] as const);
+  const gray = btnGray(isDark);
 
   return (
     <Gradient3D
@@ -115,22 +98,15 @@ export function AuthPromptCard({
         >
           {({ pressed }) => (
             <Gradient3D
-              colors={pressed ? grayPressedColors : grayColors}
+              colors={pressed ? gray.pressed.colors : gray.resting.colors}
               radius={9999}
-              shadows={pressed ? grayPressedShadows : grayShadows}
+              shadows={pressed ? gray.pressed.shadows : gray.resting.shadows}
               style={[styles.actionSurface, pressed && styles.pressed]}
             >
               <Text
                 style={[
                   styles.secondaryLabel,
-                  {
-                    color: isDark ? "#ffffff" : "#1f2430",
-                    ...({
-                      textShadow: isDark
-                        ? "0 1px 1px rgba(0, 0, 0, 0.2)"
-                        : "0 1px 0 rgba(255, 255, 255, 0.7)",
-                    } as Record<string, string>),
-                  },
+                  { color: pressed ? gray.pressed.text : gray.resting.text },
                 ]}
               >
                 {secondaryLabel}
@@ -182,7 +158,7 @@ const styles = StyleSheet.create({
   },
   primaryLabel: {
     color: "#ffffff",
-    fontFamily: "SofiaProBold",
+    fontFamily: "SofiaProMed",
     fontSize: 14,
     letterSpacing: -0.3,
     ...({ textShadow: "0 1px 1px rgba(0, 0, 0, 0.2)" } as Record<
@@ -191,7 +167,7 @@ const styles = StyleSheet.create({
     >),
   },
   secondaryLabel: {
-    fontFamily: "SofiaProBold",
+    fontFamily: "SofiaProMed",
     fontSize: 14,
     letterSpacing: -0.3,
   },

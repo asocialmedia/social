@@ -208,7 +208,7 @@ export function ExternalPostMenu({
                 className="pill-3d-hover gap-3 rounded-lg px-2 py-2"
                 onSelect={() => setReporting("block")}
               >
-                <Ban className="text-destructive size-4" />
+                <Ban className="size-4" />
                 Block author on Asocialmedia
               </DropdownMenuItem>
               <DropdownMenuItem
@@ -245,11 +245,12 @@ export function ExternalPostMenu({
             <a href={post.url} rel="noopener noreferrer" target="_blank">
               {post.source === "mastodon" ? (
                 <>
-                  <MastodonIcon /> Open original
+                  <MastodonIcon monochrome /> Open original
                 </>
               ) : (
                 <>
-                  <BlueskyIcon tooltip={false} /> Open on Bluesky
+                  <BlueskyIcon className="text-current" tooltip={false} /> Open
+                  on Bluesky
                 </>
               )}
             </a>

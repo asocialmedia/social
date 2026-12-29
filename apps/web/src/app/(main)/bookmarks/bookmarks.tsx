@@ -2,8 +2,9 @@
 
 import type { HNStory as HnStoryType } from "@asm/aggregator/hackernews";
 import type { PostData, PostsPage } from "@asm/db";
-import { unavailablePostNotice } from "@asm/protocols/discovery";
+import { unavailablePostDetails } from "@asm/protocols/discovery";
 import type { LibraryAvailability } from "@asm/protocols/discovery";
+import { SIDEBAR_SWIPE_EDGE } from "@asm/ui/lib/sidebar-swipe";
 import { Tabs, TabsContent, TabsList } from "@asm/ui/shadui/tabs";
 import noBookmarksImage from "@assets/general/nonotibook.png";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -12,7 +13,9 @@ import Image from "next/image";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
 
-import BookmarksSidebar from "@/components/bookmarks/bookmarks-sidebar";
+import BookmarksSidebar, {
+  BookmarksDrawer,
+} from "@/components/bookmarks/bookmarks-sidebar";
 import { UnavailablePosts } from "@/components/bookmarks/unavailable-posts";
 import { FeedView } from "@/components/home/feed-view";
 import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trigger";
@@ -199,7 +202,10 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     },
     [activeTab]
   );
-  useFeedSwipeNavigation(feedScrollRef, handleSwipeNavigate);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  useFeedSwipeNavigation(feedScrollRef, handleSwipeNavigate, {
+    reservedRightEdge: SIDEBAR_SWIPE_EDGE,
+  });
 
   // Server props seed the cache; optimistic bookmark toggles + invalidation
   // keep the tab badges and sidebar tiles live without a reload.
@@ -266,7 +272,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     staleTime: 30_000,
   });
 
-  const unavailable = unavailablePostNotice(postsData?.pages[0]);
+  const unavailable = unavailablePostDetails(postsData?.pages[0]);
   const posts = (postsData?.pages.flatMap((page) => page.posts) || []).filter(
     Boolean
   );
@@ -285,22 +291,38 @@ const Bookmarks: React.FC<BookmarksProps> = ({
     }
   }, [fetchNextHn, hasNextHn, isFetchingHn]);
 
+  const sidebarCounts = {
+    gustBookmarkCount: gustTabCount,
+    hnBookmarkCount: hnTabCount,
+    postBookmarkCount: postsTabCount,
+  };
   if (!viewerId) {
     return null;
   }
 
   return (
-    <>
-      <div className="border-border/60 mx-auto flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
+    <div
+      ref={setHost}
+      data-sidebar-reveal=""
+      className="bg-background relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden xl:contents"
+    >
+      <div
+        data-sidebar-page=""
+        className="border-border/60 mx-auto flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl"
+      >
         <Tabs
           className="flex min-h-0 flex-1 flex-col"
           onValueChange={setActiveTab}
           value={activeTab}
         >
           <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]/90 pt-2 backdrop-blur-md">
-            <FeedPageHeader icon={Bookmark} title="Bookmarks" />
+            <FeedPageHeader
+              icon={Bookmark}
+              title="Bookmarks"
+              action={<BookmarksDrawer host={host} {...sidebarCounts} />}
+            />
             <div className="border-border/60 relative flex items-center border-b py-1.5">
-              <TabsList className="flex h-full flex-1 items-center justify-center gap-0 bg-transparent p-0 md:justify-start">
+              <TabsList className="hide-native-scrollbar flex h-full min-w-0 flex-1 items-center justify-start gap-0 overflow-x-auto bg-transparent p-0 max-md:[&>button]:flex-1 max-md:[&>button]:px-1.5!">
                 <AnimatedTabTrigger
                   active={activeTab === "posts"}
                   layoutId="bookmarks-tab-indicator"
@@ -359,8 +381,8 @@ const Bookmarks: React.FC<BookmarksProps> = ({
               >
                 {unavailable && (
                   <UnavailablePosts
-                    key={unavailable}
-                    message={unavailable}
+                    key={unavailable.message}
+                    notice={unavailable}
                     retrying={isFetchingPosts}
                     onRetry={() => retryPosts()}
                   />
@@ -393,15 +415,10 @@ const Bookmarks: React.FC<BookmarksProps> = ({
             <FeedScrollbar containerRef={feedScrollRef} />
           </div>
         </Tabs>
+        <MobileBottomNav />
       </div>
-
-      <BookmarksSidebar
-        gustBookmarkCount={gustTabCount}
-        hnBookmarkCount={hnTabCount}
-        postBookmarkCount={postsTabCount}
-      />
-      <MobileBottomNav />
-    </>
+      <BookmarksSidebar {...sidebarCounts} />
+    </div>
   );
 };
 

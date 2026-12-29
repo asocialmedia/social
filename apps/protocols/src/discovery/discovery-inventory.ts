@@ -430,7 +430,40 @@ export class DiscoveryInventory {
             : discoveryRelevance(post, topics, locale, mode),
       }))
       .toSorted((a, b) => b.score - a.score);
-    // Only personalized exploration reserves slots by recency. Trending already weighs age in its score.
+    // A busy head can freeze even as new posts clear the engagement gate.
+    // Give up to three distinct rising authors a chance when their momentum
+    // is competitive with the last ordinary slot. Keep the highest ranks intact.
+    if (!cursor && mode === "trending" && ranked.length > 20) {
+      const cutoff = (ranked[19]?.score ?? Infinity) * 0.5;
+      const head = ranked.slice(0, 17);
+      const authors = new Set(head.map(({ post }) => post.author.id));
+      const rising = ranked
+        .slice(17)
+        .filter(
+          ({ post, score }) =>
+            score > 0 &&
+            score >= cutoff &&
+            Date.parse(post.createdAt) >= now - 60 * 60_000 &&
+            (post.upstreamCounts.likes ?? 0) +
+              (post.upstreamCounts.reposts ?? 0) >=
+              2
+        )
+        .toSorted(
+          (a, b) => Date.parse(b.post.createdAt) - Date.parse(a.post.createdAt)
+        );
+      for (const entry of rising) {
+        if (authors.has(entry.post.author.id)) {
+          continue;
+        }
+        authors.add(entry.post.author.id);
+        head.push(entry);
+        if (head.length === 20) {
+          break;
+        }
+      }
+      const selected = new Set(head);
+      ranked.sort((a, b) => Number(selected.has(b)) - Number(selected.has(a)));
+    }
     if (!cursor && mode === "personalized" && ranked.length > 20) {
       const recent = ranked
         .filter(({ post }) => Date.parse(post.createdAt) >= now - 30 * 60_000)

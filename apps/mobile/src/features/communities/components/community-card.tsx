@@ -132,7 +132,15 @@ export function CommunityCard({
               {hasUnread ? (
                 <View
                   accessibilityLabel="Unread chat messages"
-                  style={[styles.unreadDot, { backgroundColor: accent }]}
+                  style={[
+                    styles.unreadDot,
+                    {
+                      backgroundColor: accent,
+                      borderColor: "rgba(255,255,255,0.55)",
+                      boxShadow:
+                        "inset 0 1px 1.5px rgba(255,255,255,0.7), 0 0 0 1px rgba(170,60,0,0.65), 0 1px 3px rgba(230,85,0,0.35)",
+                    },
+                  ]}
                 />
               ) : null}
             </View>
@@ -272,5 +280,5 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     rowGap: 4,
   },
-  unreadDot: { borderRadius: 5, height: 10, width: 10 },
+  unreadDot: { borderRadius: 5, borderWidth: 1, height: 10, width: 10 },
 });

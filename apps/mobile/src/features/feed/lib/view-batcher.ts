@@ -8,6 +8,8 @@ import { submitViewBatch } from "./feed-api";
 
 const FLUSH_DELAY_MS = 800;
 const MAX_BATCH = 100;
+const MAX_PENDING = 500;
+const RETENTION_MS = 15 * 60_000;
 // How many posts stay "already counted" for the session. A few screens of
 // scrolling is plenty; the server dedupes per (user, post) regardless, so this
 // only suppresses redundant requests.
@@ -27,7 +29,7 @@ export class ViewBatcher {
   private latest: BatcherOptions | null = null;
   // Called with reconciled counts after every flush (view-count display).
   public onFlush: ((counts: Record<string, number>) => void) | null = null;
-  private pending: string[] = [];
+  private pending = new Map<string, number>();
   // Ids already counted this session. Without this, a post that scrolls out of
   // view and back is re-marked as soon as the previous batch drains, so a slow
   // scroll produced a stream of one-id flushes (the `batchSize: 1` pattern in
@@ -108,8 +110,15 @@ export class ViewBatcher {
       this.counted.delete(postId);
       this.countedOrder = this.countedOrder.filter((id) => id !== postId);
     }
-    if (!this.pending.includes(postId)) {
-      this.pending.push(postId);
+    const now = this.now();
+    const queuedAt = this.pending.get(postId);
+    if (queuedAt === undefined || now - queuedAt >= RETENTION_MS) {
+      this.pending.delete(postId);
+      this.pending.set(postId, now);
+      const oldest = this.pending.keys().next().value;
+      if (this.pending.size > MAX_PENDING && oldest !== undefined) {
+        this.pending.delete(oldest);
+      }
     }
     this.latest = { ...options };
     this.scheduleFlush();
@@ -118,10 +127,14 @@ export class ViewBatcher {
   // Starts the flush timer only when none runs and work remains, so a slow
   // request cannot stack parallel batches.
   private scheduleFlush(): void {
-    if (!this.timer && this.pending.length > 0) {
+    if (!this.flushing && !this.timer && this.pending.size > 0) {
+      const delay = Math.min(
+        60_000,
+        FLUSH_DELAY_MS * 2 ** this.consecutiveFailures
+      );
       this.timer = setTimeout(() => {
         void this.flush();
-      }, FLUSH_DELAY_MS);
+      }, delay);
     }
   }
 
@@ -133,8 +146,15 @@ export class ViewBatcher {
     if (this.flushing) {
       return {};
     }
-    const batch = this.pending.splice(0, MAX_BATCH);
+    const now = this.now();
+    for (const [id, at] of this.pending) {
+      if (at > now || now - at >= RETENTION_MS) {
+        this.pending.delete(id);
+      }
+    }
+    const batch = [...this.pending.keys()].slice(0, MAX_BATCH);
     if (batch.length === 0 || !this.latest) {
+      this.consecutiveFailures = 0;
       return {};
     }
     this.flushing = true;
@@ -157,8 +177,9 @@ export class ViewBatcher {
         return {};
       }
       this.consecutiveFailures = 0;
-      // Only a confirmed send retires the ids. A failed batch is requeued
-      // below, and must stay eligible on the next attempt.
+      for (const id of batch) {
+        this.pending.delete(id);
+      }
       const confirmed: Record<string, number> = {};
       for (const postId of batch) {
         const count = counts[postId];
@@ -174,15 +195,10 @@ export class ViewBatcher {
       }
       return confirmed;
     } catch {
-      // Best-effort telemetry, but a transient failure must not silently
-      // drop the batch: requeue ahead of newer ids and retry on schedule.
-      // After repeated failures the endpoint is presumed down and the batch
-      // is dropped, so a dead backend cannot spin the radio forever.
-      if (generation === this.generation && this.consecutiveFailures < 3) {
-        this.consecutiveFailures += 1;
-        this.pending.unshift(
-          ...batch.filter((id) => !this.pending.includes(id))
-        );
+      // Keep each original timestamp until a response arrives. A long outage
+      // cannot extend the retention window or retire an entire batch.
+      if (generation === this.generation) {
+        this.consecutiveFailures = Math.min(7, this.consecutiveFailures + 1);
       }
       return {};
     } finally {
@@ -200,7 +216,7 @@ export class ViewBatcher {
       clearTimeout(this.timer);
     }
     this.timer = null;
-    this.pending = [];
+    this.pending.clear();
     this.counted.clear();
     this.countedOrder = [];
     this.counts.clear();
@@ -222,7 +238,7 @@ export class ViewBatcher {
   }
 
   get size(): number {
-    return this.pending.length;
+    return this.pending.size;
   }
 }
 

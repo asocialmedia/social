@@ -294,7 +294,8 @@ export function BlueskyConnectCard({
 
             <DialogFooter className="gap-2 pt-2 sm:justify-end">
               <Button
-                className="btn-3d-gray h-9 rounded-xl px-4 text-sm font-semibold"
+                variant="premium-neutral"
+                className="rounded-xl"
                 disabled={isConnecting}
                 onClick={() => setIsDialogOpen(false)}
                 type="button"

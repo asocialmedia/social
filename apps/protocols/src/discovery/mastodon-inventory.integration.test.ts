@@ -820,7 +820,7 @@ test("rotating public tag results survive a refresh only after successful origin
 test("a legacy snapshot remains readable while overflow follows revisions and withdrawals", async () => {
   const key = mastodonInventoryKey;
   const clips = `${key}:clips`;
-  const rows = Array.from({ length: 40 }, (_, index) => {
+  const rows = Array.from({ length: 60 }, (_, index) => {
     const post = normalizeMastodonStatus(
       batchRow(String(880_000 + index)),
       Date.now()
@@ -863,10 +863,10 @@ test("a legacy snapshot remains readable while overflow follows revisions and wi
     // An older coordinator can update the fence without seeing this row.
     const [withdrawn, version] = fenceKeys(last);
     await redis.set(withdrawn, "1", "EX", 60);
-    expect(await read()).toEqual(rows.slice(0, 39));
+    expect(await read()).toEqual(rows.slice(0, 59));
     await redis.del(withdrawn);
     await redis.set(version, String(Date.now()), "EX", 60);
-    expect(await read()).toEqual(rows.slice(0, 39));
+    expect(await read()).toEqual(rows.slice(0, 59));
     await restrictMastodonTarget(redis, key, last.id);
     expect(await redis.exists(key, clips)).toBe(0);
     expect(await read()).toEqual([]);

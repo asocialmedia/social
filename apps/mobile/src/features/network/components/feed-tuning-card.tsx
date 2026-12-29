@@ -8,10 +8,13 @@ import type {
   NetworkSettings,
 } from "@asm/protocols/discovery";
 import { Image } from "expo-image";
+import { useRouter } from "expo-router";
 import {
+  ArrowUpRight,
   Brain,
   Check,
   RotateCcw,
+  Rss,
   SlidersHorizontal,
 } from "lucide-react-native";
 import type { ReactNode } from "react";
@@ -48,6 +51,9 @@ const ALL_SHADOWS =
   "inset 0 0 0 1px rgba(255,255,255,0.22), inset 0 1.5px 2px rgba(255,255,255,0.3), 0 1px 2px rgba(0,0,0,0.22), 0 4px 10px -2px rgba(0,0,0,0.3)";
 const MASTODON_GRADIENT = ["#6364ff", "#563acc"] as const;
 const BLUESKY_GRADIENT = ["#159dff", "#0866df"] as const;
+const ASM_TILE_GRADIENT = ["#ffffff", "#f3f4f6"] as const;
+const ASM_TILE_SHADOWS =
+  "inset 0 0 0 1px rgba(255,255,255,0.9), 0 0 0 1px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.08)";
 const ON_BRAND_TILE_STYLE = {
   backgroundColor: "rgba(255,255,255,0.16)",
   borderColor: "rgba(255,255,255,0.38)",
@@ -78,7 +84,7 @@ const SOURCE_OPTIONS: readonly {
   value: FeedSource;
 }[] = [
   {
-    description: "asocialmedia, Bluesky and Mastodon",
+    description: "asocialmedia, Bluesky, Mastodon and RSS",
     label: "All networks",
     value: "all",
   },
@@ -133,12 +139,7 @@ function SourceOptionCard({
   let mark: ReactNode = <AllNetworksMark color="#ffffff" />;
   if (value === "asm") {
     mark = (
-      <Image
-        contentFit="contain"
-        source={asmLogo}
-        style={styles.asmLogo}
-        tintColor="#ffffff"
-      />
+      <Image contentFit="contain" source={asmLogo} style={styles.asmLogo} />
     );
   } else if (value === "bluesky") {
     mark = <BlueskyIcon color="#ffffff" />;
@@ -146,26 +147,42 @@ function SourceOptionCard({
     mark = <MastodonIcon reversed />;
   }
 
-  const iconTile = selected ? (
-    <View style={[styles.iconTile, ON_BRAND_TILE_STYLE]}>{mark}</View>
-  ) : (
-    <Gradient3D
-      colors={tileColors}
-      radius={12}
-      shadows={
-        value === "all" && !isDark
-          ? "inset 0 0 0 1px rgba(255,255,255,0.7), inset 0 1.5px 2px rgba(255,255,255,0.9), 0 1px 2px rgba(0,0,0,0.08)"
-          : tileShadows
-      }
-      style={styles.iconTile}
-    >
-      {value === "all" && !isDark ? (
-        <AllNetworksMark color={theme.inputText} />
-      ) : (
-        mark
-      )}
-    </Gradient3D>
-  );
+  let iconTile: ReactNode;
+  if (value === "asm") {
+    iconTile = (
+      <Gradient3D
+        colors={ASM_TILE_GRADIENT}
+        radius={12}
+        shadows={ASM_TILE_SHADOWS}
+        style={styles.iconTile}
+      >
+        {mark}
+      </Gradient3D>
+    );
+  } else if (selected) {
+    iconTile = (
+      <View style={[styles.iconTile, ON_BRAND_TILE_STYLE]}>{mark}</View>
+    );
+  } else {
+    iconTile = (
+      <Gradient3D
+        colors={tileColors}
+        radius={12}
+        shadows={
+          value === "all" && !isDark
+            ? "inset 0 0 0 1px rgba(255,255,255,0.7), inset 0 1.5px 2px rgba(255,255,255,0.9), 0 1px 2px rgba(0,0,0,0.08)"
+            : tileShadows
+        }
+        style={styles.iconTile}
+      >
+        {value === "all" && !isDark ? (
+          <AllNetworksMark color={theme.inputText} />
+        ) : (
+          mark
+        )}
+      </Gradient3D>
+    );
+  }
 
   const inner = (
     <View style={styles.cardBody}>
@@ -246,6 +263,7 @@ export function FeedTuningCard({
   save: (preferences: NetworkPreferences) => Promise<boolean>;
 }) {
   const { isDark, theme } = useAppTheme();
+  const router = useRouter();
   const text = themeText(isDark);
   const chip = chip3d(isDark);
   const source = useFeedSourceStore((state) => state.source);
@@ -301,6 +319,65 @@ export function FeedTuningCard({
               value={option.value}
             />
           ))}
+          <Pressable
+            accessibilityLabel="RSS feeds. News and publisher feeds on World"
+            accessibilityRole="button"
+            onPress={() => {
+              haptic();
+              router.push("/world" as "/");
+            }}
+          >
+            {({ pressed }) => (
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: theme.cardBg,
+                    borderColor: theme.cardBorder,
+                    borderWidth: 1,
+                    boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
+                  },
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <View style={styles.cardBody}>
+                  <View style={styles.cardLead}>
+                    <Gradient3D
+                      colors={ORANGE_GRADIENT}
+                      radius={12}
+                      shadows={orangeSurfaceShadows(isDark)}
+                      style={styles.iconTile}
+                    >
+                      <Rss color="#ffffff" size={20} strokeWidth={2.5} />
+                    </Gradient3D>
+                    <View style={styles.cardCopy}>
+                      <Text
+                        style={[styles.cardLabel, { color: theme.inputText }]}
+                      >
+                        RSS feeds
+                      </Text>
+                      <Text
+                        style={[
+                          styles.cardDescription,
+                          { color: theme.dividerText },
+                        ]}
+                      >
+                        News and publisher feeds on World
+                      </Text>
+                    </View>
+                  </View>
+                  <View
+                    style={[
+                      styles.checkCircle,
+                      { borderColor: chip.border, borderWidth: 1 },
+                    ]}
+                  >
+                    <ArrowUpRight color={theme.dividerText} size={14} />
+                  </View>
+                </View>
+              </View>
+            )}
+          </Pressable>
         </View>
 
         <View
@@ -385,7 +462,7 @@ export function FeedTuningCard({
 }
 
 const styles = StyleSheet.create({
-  asmLogo: { height: 18, width: 18 },
+  asmLogo: { height: 24, width: 24 },
   card: {
     alignSelf: "stretch",
     borderCurve: "continuous",

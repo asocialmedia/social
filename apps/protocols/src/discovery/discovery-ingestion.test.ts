@@ -526,40 +526,58 @@ test.each([true, false, "unavailable"])(
   }
 );
 
-test("watched roots get one delayed engagement check and deletes cancel it", async () => {
-  let now = Date.now();
-  const batches: string[][] = [];
-  const ingestion = createDiscoveryIngestion({
-    client: {
-      allowsRecommendations: () => Promise.resolve(true),
-      getPosts: () => Promise.resolve([]),
-      invalidate() {},
-    },
-    dispatch: (ids) => {
-      batches.push(ids);
-      return Promise.resolve(true);
-    },
-    now: () => now,
-    publish: async () => {},
-    store: {
-      read: () => Promise.resolve([]),
-      put: async () => {},
-      invalidate: async () => {},
-    },
-  });
-  ingestion.watch(["TypeScript"]);
-  await ingestion.event(event(1));
-  now += 5000;
-  await ingestion.event(event(2));
-  await ingestion.tick();
-  await ingestion.event(event(2, "delete"));
-  now += 290_000;
-  await ingestion.tick();
-  expect(batches).toHaveLength(1);
-  now += 15_000;
-  await ingestion.tick();
-  expect(batches[1]).toEqual([inventoryPost(1).id]);
-  now += 300_000;
-  await ingestion.tick();
-  expect(batches).toHaveLength(2);
-});
+test.each([true, false])(
+  "a sampled root gets a second counter check unless deleted, deletion=%s",
+  async (deleted) => {
+    let now = Date.now();
+    const batches: string[][] = [];
+    const ingestion = createDiscoveryIngestion({
+      client: {
+        allowsRecommendations: () => Promise.resolve(true),
+        getPosts: () => Promise.resolve([]),
+        invalidate() {},
+      },
+      dispatch: (ids) => {
+        batches.push(ids);
+        return Promise.resolve(true);
+      },
+      now: () => now,
+      publish: async () => {},
+      store: {
+        read: () => Promise.resolve([]),
+        put: async () => {},
+        invalidate: async () => {},
+      },
+    });
+    ingestion.watch(["TypeScript"]);
+    await ingestion.event(event(1));
+    now += 7500;
+    await ingestion.event(event(2));
+    await ingestion.tick();
+    await ingestion.event(event(2, "delete"));
+    now += 290_000;
+    await ingestion.tick();
+    expect(batches).toHaveLength(1);
+    now += 15_000;
+    await ingestion.tick();
+    expect(batches[1]).toEqual([inventoryPost(1).id]);
+    if (deleted) {
+      await ingestion.event(event(1, "delete"));
+    }
+    ingestion.watch(["TypeScript"]);
+    await ingestion.event(event(3));
+    await ingestion.tick();
+    now += 300_000;
+    await ingestion.tick();
+    expect(batches[3]).toEqual([inventoryPost(3).id]);
+    now += 600_000;
+    await ingestion.tick();
+    expect(batches[4]).toEqual(deleted ? undefined : [inventoryPost(1).id]);
+    now += 300_000;
+    await ingestion.tick();
+    expect(batches.at(-1)).toEqual([inventoryPost(3).id]);
+    now += 900_000;
+    await ingestion.tick();
+    expect(batches).toHaveLength(deleted ? 5 : 6);
+  }
+);

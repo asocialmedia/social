@@ -4,8 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { communityChatUiEnabled } from "@/lib/communities/chat-features";
 import { isCommunityPath } from "@/lib/communities/chat-navigation";
-import { useJoinedCommunitiesQuery } from "@/lib/communities/client";
+import {
+  useCommunityChatInboxQuery,
+  useJoinedCommunitiesQuery,
+} from "@/lib/communities/client";
 import { cn } from "@/lib/utils";
 
 import CommunityAvatar from "../card/community-avatar";
@@ -20,6 +24,15 @@ export function JoinedCommunitiesRail() {
   const { user } = useSession();
   const pathname = usePathname();
   const query = useJoinedCommunitiesQuery(Boolean(user));
+  const inboxQuery = useCommunityChatInboxQuery(
+    user?.id,
+    Boolean(user) && communityChatUiEnabled
+  );
+  const unreadIds = new Set(
+    (inboxQuery.data?.communities ?? [])
+      .filter((entry) => entry.hasUnread)
+      .map((entry) => entry.community.id)
+  );
   const joined = query.data?.joined ?? [];
 
   if (!user || joined.length === 0) {
@@ -31,6 +44,7 @@ export function JoinedCommunitiesRail() {
       {joined.slice(0, 8).map((community) => {
         const href = `/a/${community.slug}`;
         const isActive = isCommunityPath(pathname, community.slug);
+        const hasUnread = unreadIds.has(community.id);
         return (
           <Link
             aria-current={isActive ? "location" : undefined}
@@ -54,6 +68,15 @@ export function JoinedCommunitiesRail() {
               <span className="opacity-80">a/</span>
               {community.slug}
             </span>
+            {hasUnread ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="unread-dot-3d size-2.5 shrink-0"
+                />
+                <span className="sr-only">Unread chat messages</span>
+              </>
+            ) : null}
           </Link>
         );
       })}

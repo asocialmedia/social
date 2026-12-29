@@ -17,10 +17,19 @@ import {
 } from "@asm/ui/shadui/dialog";
 import { Textarea } from "@asm/ui/shadui/textarea";
 import { useQueryClient } from "@tanstack/react-query";
+import { Globe2, Users, MessageCircleOff, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { SettingsChoice } from "@/components/settings/settings-choice";
+import { ORANGE_GRADIENT_CLASS } from "@/components/settings/settings-section-card";
 import { applyPostChanges } from "@/lib/posts/cache-sync";
+
+const replyIcons = {
+  everyone: Globe2,
+  followers: Users,
+  closed: MessageCircleOff,
+};
 
 export function PostControlsDialog({
   post,
@@ -78,59 +87,79 @@ export function PostControlsDialog({
     >
       <DialogContent
         data-card-interactive
-        className="max-h-[90dvh] overflow-y-auto rounded-2xl!"
+        className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-3xl! p-0"
         onClick={(event) => event.stopPropagation()}
       >
-        <DialogHeader>
-          <DialogTitle>Edit post and replies</DialogTitle>
-          <DialogDescription>
-            {reason ??
-              `You have ${MAX_POST_EDITS - (post.editCount ?? 0)} edits left in the first 24 hours. Changes show an Edited label.`}
-          </DialogDescription>
-        </DialogHeader>
-        {!reason && (
-          <div>
-            <Textarea
-              aria-label="Post text"
-              rows={5}
-              maxLength={max}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-            />
-            <p className="text-muted-foreground mt-1 text-right text-xs tabular-nums">
-              {text.length}/{max}
-            </p>
+        <DialogHeader className="border-border/60 flex-row items-center gap-3 border-b px-4 py-4 pr-14 sm:pl-5">
+          <span
+            className={`grid size-10 shrink-0 place-items-center rounded-xl ${ORANGE_GRADIENT_CLASS}`}
+          >
+            <Pencil className="size-5" aria-hidden />
+          </span>
+          <div className="min-w-0 space-y-1">
+            <DialogTitle className="leading-tight">
+              Edit post and replies
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-5">
+              {reason ??
+                `${MAX_POST_EDITS - (post.editCount ?? 0)} of ${MAX_POST_EDITS} edits left in the first 24 hours.`}
+            </DialogDescription>
           </div>
-        )}
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold">
-            Who can reply or leave an Eddie?
-          </legend>
-          {REPLY_OPTIONS.map((option) => (
-            <label
-              key={option.value}
-              className="border-border/60 flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-3 text-sm has-checked:border-orange-500 has-checked:bg-orange-500/5"
-            >
-              <input
-                className="premium-radio"
-                type="radio"
-                name="replies"
-                checked={policy === option.value}
-                onChange={() => setPolicy(option.value)}
+        </DialogHeader>
+        <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5">
+          {!reason && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="post-edit-text"
+                  className="text-sm font-semibold"
+                >
+                  Post text
+                </label>
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {text.length} / {max}
+                </span>
+              </div>
+              <Textarea
+                id="post-edit-text"
+                rows={4}
+                disabled={busy}
+                className="max-h-52 min-h-28 resize-y leading-relaxed"
+                maxLength={max}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
               />
-              {option.label}
-            </label>
-          ))}
-          <p className="text-muted-foreground text-xs">
-            Existing replies stay visible. You can change this anytime.
-          </p>
-        </fieldset>
-        {error && (
-          <p role="alert" className="text-destructive text-sm">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
+              <p className="text-muted-foreground text-xs">
+                Changes add an Edited label to your post.
+              </p>
+            </div>
+          )}
+          <fieldset className="grid min-w-0 gap-2">
+            <legend className="mb-2 text-sm font-semibold">
+              Who can reply or leave an Eddie?
+            </legend>
+            {REPLY_OPTIONS.map((option) => (
+              <SettingsChoice
+                key={option.value}
+                name="replies"
+                icon={replyIcons[option.value]}
+                label={option.label}
+                selected={policy === option.value}
+                disabled={busy}
+                onSelect={() => setPolicy(option.value)}
+              />
+            ))}
+            <p className="text-muted-foreground text-xs leading-5">
+              Existing replies stay visible. You can change this anytime.
+            </p>
+          </fieldset>
+          {error && (
+            <p role="alert" className="text-destructive text-sm">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="border-border/60 flex shrink-0 justify-end gap-2.5 border-t p-4 sm:px-5 max-sm:[&>button]:flex-1">
           <Button variant="premium-neutral" disabled={busy} onClick={close}>
             Cancel
           </Button>

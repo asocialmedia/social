@@ -13,6 +13,7 @@ import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
+  btnGray,
   ORANGE_GRADIENT,
   premiumInput,
   themeText,
@@ -41,7 +42,7 @@ export function AltTextPanel({
   onClose: () => void;
   onSave: (altText: string) => void;
 }) {
-  const { isDark } = useAppTheme();
+  const { isDark, theme } = useAppTheme();
   const text = themeText(isDark);
   const [draft, setDraft] = useState(attachment.altText);
   const [focused, setFocused] = useState(true);
@@ -76,6 +77,7 @@ export function AltTextPanel({
     setAnalyzing(false);
   };
 
+  const gray = btnGray(isDark).resting;
   return (
     <View
       style={[
@@ -96,60 +98,80 @@ export function AltTextPanel({
         style={[styles.field, { color: input.text }]}
         value={draft}
       />
-      {attachment.mediaId ? (
-        <Pressable
-          accessibilityLabel="Auto-generate alt text from speech and text detection"
-          accessibilityRole="button"
-          disabled={analyzing}
-          onPress={() => {
-            void runAuto();
-          }}
-          style={({ pressed }) => [
-            styles.auto,
-            { boxShadow: AUTO_SHADOWS },
-            pressed && styles.pressed,
-            analyzing && styles.disabled,
-          ]}
-        >
-          {analyzing ? (
-            <Spinner3D size={14} />
-          ) : (
-            <Image
-              accessibilityLabel=""
-              contentFit="contain"
-              source={zephImage}
-              style={styles.zeph}
-            />
-          )}
-          <Text style={styles.autoText}>
-            {analyzing ? "Analyzing..." : "Auto"}
+      <View style={[styles.footer, { borderTopColor: theme.cardBorder }]}>
+        <View style={styles.footerLeft}>
+          {attachment.mediaId ? (
+            <Pressable
+              accessibilityLabel="Auto-generate alt text from speech and text detection"
+              accessibilityRole="button"
+              disabled={analyzing}
+              onPress={() => {
+                void runAuto();
+              }}
+              style={({ pressed }) => [
+                styles.auto,
+                { boxShadow: AUTO_SHADOWS },
+                pressed && styles.pressed,
+                analyzing && styles.disabled,
+              ]}
+            >
+              {analyzing ? (
+                <Spinner3D size={14} />
+              ) : (
+                <Image
+                  accessibilityLabel=""
+                  contentFit="contain"
+                  source={zephImage}
+                  style={styles.zeph}
+                />
+              )}
+              <Text style={styles.autoText}>
+                {analyzing ? "Analyzing..." : "Auto"}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Text style={[styles.counter, { color: text.muted }]}>
+            {draft.length}/1000
           </Text>
-        </Pressable>
-      ) : null}
-      <Pressable
-        accessibilityLabel="Dismiss alt text editor"
-        accessibilityRole="button"
-        hitSlop={4}
-        onPress={onClose}
-        style={styles.dismiss}
-      >
-        <X color={text.muted} size={16} />
-      </Pressable>
-      <Pressable
-        accessibilityLabel="Save alt text"
-        accessibilityRole="button"
-        onPress={() => onSave(draft.trim())}
-      >
-        {({ pressed }) => (
-          <Gradient3D
-            colors={ORANGE_GRADIENT}
-            shadows={DONE_SHADOWS}
-            style={[styles.done, pressed && styles.pressed]}
+        </View>
+        <View style={styles.footerRight}>
+          <Pressable
+            accessibilityLabel="Dismiss alt text editor"
+            accessibilityRole="button"
+            onPress={onClose}
           >
-            <Text style={styles.doneText}>Done</Text>
-          </Gradient3D>
-        )}
-      </Pressable>
+            {({ pressed }) => (
+              <Gradient3D
+                colors={gray.colors}
+                radius={9999}
+                shadows={gray.shadows}
+                style={[styles.cancel, pressed && styles.pressed]}
+              >
+                <X color={text.foreground} size={14} />
+                <Text style={[styles.cancelText, { color: text.foreground }]}>
+                  Cancel
+                </Text>
+              </Gradient3D>
+            )}
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Save alt text"
+            accessibilityRole="button"
+            onPress={() => onSave(draft.trim())}
+          >
+            {({ pressed }) => (
+              <Gradient3D
+                colors={ORANGE_GRADIENT}
+                radius={9999}
+                shadows={DONE_SHADOWS}
+                style={[styles.done, pressed && styles.pressed]}
+              >
+                <Text style={styles.doneText}>Done</Text>
+              </Gradient3D>
+            )}
+          </Pressable>
+        </View>
+      </View>
     </View>
   );
 }
@@ -166,30 +188,39 @@ const styles = StyleSheet.create({
   },
   autoText: {
     color: "#fb923c",
-    fontFamily: "SofiaProBold",
+    fontFamily: "SofiaProMed",
     fontSize: 12,
   },
   bar: {
-    alignItems: "center",
     borderRadius: 16,
-    flexDirection: "row",
-    gap: 6,
+    gap: 8,
     marginTop: 12,
-    paddingLeft: 20,
-    paddingRight: 8,
-    paddingVertical: 8,
+    padding: 12,
+  },
+  cancel: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 4,
+    height: 32,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  cancelText: {
+    fontFamily: "SofiaProMed",
+    fontSize: 12,
+  },
+  counter: {
+    fontFamily: "SofiaProReg",
+    fontSize: 11,
+    fontVariant: ["tabular-nums"],
   },
   disabled: {
     opacity: 0.5,
   },
-  dismiss: {
+  done: {
     alignItems: "center",
     height: 32,
     justifyContent: "center",
-    width: 32,
-  },
-  done: {
-    height: 32,
     paddingHorizontal: 16,
   },
   doneText: {
@@ -198,12 +229,34 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   field: {
-    flex: 1,
     fontFamily: "SofiaProReg",
     fontSize: 14,
-    maxHeight: 96,
-    minWidth: 0,
+    lineHeight: 20,
+    maxHeight: 112,
+    minHeight: 44,
     padding: 0,
+    width: "100%",
+  },
+  footer: {
+    alignItems: "center",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    justifyContent: "space-between",
+    paddingTop: 8,
+  },
+  footerLeft: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    minWidth: 0,
+  },
+  footerRight: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    marginLeft: "auto",
   },
   pressed: {
     transform: [{ translateY: 1 }],

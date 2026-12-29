@@ -45,6 +45,7 @@ const ids = z.array(z.string().min(1).max(2300));
 // Preserve the wire limits of the two previous three-origin deployments.
 const legacyReferenceLimit = legacyMastodonOriginLimit * 3;
 const previousReferenceLimit = 40 * 3;
+const compatibleLimit = 40 * 5;
 const referenceLimit = mastodonOriginLimit * mastodonDiscoveryInstances.length;
 const preparedReferences = z.array(
   z.object({
@@ -61,7 +62,10 @@ const snapshot = z.object({
     .max(previousReferenceLimit - legacyReferenceLimit)
     .default([]),
   extendedFederated: preparedReferences
-    .max(Math.max(0, referenceLimit - previousReferenceLimit))
+    .max(compatibleLimit - previousReferenceLimit)
+    .default([]),
+  directoryFederated: preparedReferences
+    .max(referenceLimit - compatibleLimit)
     .default([]),
   related: ids.max(236),
   cursor: z.uuid().nullable(),
@@ -213,6 +217,7 @@ async function load(
       ...saved.federated,
       ...saved.additionalFederated,
       ...saved.extendedFederated,
+      ...saved.directoryFederated,
     ],
     page: { items, cursor: saved.cursor, partial: saved.partial },
     related: posts.filter((post) => !primary.has(post.id)),
@@ -372,7 +377,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
       ...pool.values(),
     ]
       .filter((post) => !suppressed.has(post.id))
-      .slice(0, 256),
+      .slice(0, Math.max(256, referenceLimit)),
     context.profile,
     // Both pools have passed their topic gate. A second neighbor-only gate drops direct matches.
     {
@@ -399,7 +404,11 @@ export async function prepareDiscovery(options: RefreshOptions) {
       legacyReferenceLimit,
       previousReferenceLimit
     ),
-    extendedFederated: references.slice(previousReferenceLimit),
+    extendedFederated: references.slice(
+      previousReferenceLimit,
+      compatibleLimit
+    ),
+    directoryFederated: references.slice(compatibleLimit),
     cursor: page.cursor,
     partial: page.partial,
     relatedPartial: extra.some((batch) => !batch || batch.partial),

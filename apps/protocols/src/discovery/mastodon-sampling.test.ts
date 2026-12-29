@@ -122,7 +122,7 @@ test("expired, foreign and week-old candidates never consume verification slots"
   expect(result.items).toEqual([]);
 });
 
-test("a full rotation rechecks sparse subjects between reads without extra requests", async () => {
+test("a full rotation rechecks sparse subjects between reads with one bounded companion request", async () => {
   const start = Math.floor(Date.now() / 540_000) * 540_000;
   const clock = spyOn(Date, "now");
   let previous: Awaited<ReturnType<typeof mastodonCandidates>>["items"] = [];
@@ -164,7 +164,7 @@ test("a full rotation rechecks sparse subjects between reads without extra reque
             return Promise.resolve(new Response(null, { status: 503 }));
           }
           if (!pages.has(topic)) {
-            const sparse = topic === "anime" || topic === "manga";
+            const sparse = ["anime", "manga", "cosplay"].includes(topic);
             const rows = Array.from({ length: sparse ? 2 : 20 }, () => {
               const row = original(1000 + pool.size, topic);
               row.favourites_count = sparse ? 1 : 100;
@@ -180,10 +180,17 @@ test("a full rotation rechecks sparse subjects between reads without extra reque
         false,
         previous
       );
-      expect(tags.size).toBe(4);
+      expect(tags.size).toBeGreaterThanOrEqual(4);
+      expect(tags.size).toBeLessThanOrEqual(5);
       expect(batches.map((group) => group.length)).toEqual([20, 20]);
       expect(new Set(batches.flat()).size).toBe(40);
       previous = result.items;
+      if (minute >= 1) {
+        const representative = previous.find((post) =>
+          post.tags?.includes("cosplay")
+        );
+        expect(representative?.countersObservedAt).toBe(Date.now());
+      }
       if (minute >= 2) {
         for (const topic of ["anime", "manga"]) {
           const confirmed = previous.filter((post) =>
@@ -198,6 +205,8 @@ test("a full rotation rechecks sparse subjects between reads without extra reque
     }
     expect(counts.get("anime")).toBe(4);
     expect(counts.get("manga")).toBe(4);
+    expect(counts.get("cosplay")).toBe(2);
+    expect(counts.get("visualnovel")).toBe(1);
     for (const name of [
       "fanart",
       "animation",
@@ -308,5 +317,5 @@ test("a blocked trend request cannot idle the second slot or prevent a deeper lo
   );
   expect(result.items.map((post) => post.id)).toEqual([fresh.uri]);
   expect(peak).toBe(2);
-  expect(paths).toHaveLength(5);
+  expect(paths).toHaveLength(6);
 });

@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import CommunitySettings from "@/components/communities/page/community-settings";
+import { CommunitySettingsSkeleton } from "@/components/communities/page/community-settings-skeleton";
 import { getCommunityWorkspaceAccess } from "@/lib/communities/workspace-access";
 
 async function Settings({ params }: { params: Promise<{ slug: string }> }) {
@@ -28,7 +29,7 @@ async function Settings({ params }: { params: Promise<{ slug: string }> }) {
 }
 export default function Page(props: { params: Promise<{ slug: string }> }) {
   return (
-    <Suspense fallback={<p className="p-6">Loading settings…</p>}>
+    <Suspense fallback={<CommunitySettingsSkeleton />}>
       <Settings {...props} />
     </Suspense>
   );

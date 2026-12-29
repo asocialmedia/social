@@ -31,7 +31,17 @@ function metadataLabels(tags: string[]) {
   for (const tag of tags) {
     labels.add(normalize(tag));
     for (const part of tag.split(/\s+[&/]\s+|\s*>\s*|\s*[,;|]\s*/u)) {
-      labels.add(normalize(part));
+      const label = normalize(part);
+      labels.add(label);
+      // Interpret editorial categories such as "Anime News" without
+      // inferring a topic from the publisher or the whole article body.
+      const subject = label.replace(
+        / (?:news|reviews?|features?|interviews?)$/u,
+        ""
+      );
+      if (subject.length >= 4 && subject !== label) {
+        labels.add(subject);
+      }
     }
   }
   return [...labels].filter(Boolean);
@@ -91,6 +101,11 @@ function relevance(context: NetworkFeedContext | undefined, sort: WorldSort) {
     group.push({ words, interest });
     phrases.set(words[0], group);
   }
+  const deliberate = new Set(
+    (context && "persona" in context ? context.persona.avoidedTopics : []).map(
+      normalize
+    )
+  );
   const negative = new Set(
     Object.entries(context?.profile.negativeTagWeights ?? {})
       .filter(
@@ -99,7 +114,7 @@ function relevance(context: NetworkFeedContext | undefined, sort: WorldSort) {
       )
       .map(([tag]) => normalize(tag))
   );
-  return { terms, weights, phrases, negative };
+  return { terms, weights, phrases, negative, deliberate };
 }
 
 const tokens = (text: string) =>
@@ -343,7 +358,10 @@ export function scoreArticles(
   if (home && languages?.length && !languages.includes("en")) {
     return [];
   }
-  const { terms, weights, phrases, negative } = relevance(context, sort);
+  const { terms, weights, phrases, negative, deliberate } = relevance(
+    context,
+    sort
+  );
   const ranked: { item: WorldEntry; score: number }[] = [];
   for (const item of items) {
     if (
@@ -374,7 +392,11 @@ export function scoreArticles(
     if (
       (!search && isWorldPromotion(item)) ||
       labels.some(
-        (label) => excluded.has(label) || (home && negative.has(label))
+        (label) =>
+          excluded.has(label) ||
+          (home &&
+            negative.has(label) &&
+            (!context?.selected.interests.length || deliberate.has(label)))
       ) ||
       explicitStory(item, labels) ||
       votes.get(item.key) === -1 ||
@@ -416,6 +438,9 @@ export function scoreArticles(
     ) {
       continue;
     }
+    // Skips can attach weak negative weights to generic labels shared
+    // by a whole publisher. Downrank these matches without vetoing them.
+    const incidental = home && labels.some((label) => negative.has(label));
     const affinity = matched.reduce(
       (total, tag) =>
         total + 1 + Math.max(-0.5, Math.min(1, weights[tag] ?? 0)),
@@ -441,7 +466,7 @@ export function scoreArticles(
     }
     ranked.push({
       item: { ...item, matched },
-      score: recent.has(item.key) ? score * 0.08 : score,
+      score: score * (recent.has(item.key) ? 0.08 : 1) * (incidental ? 0.5 : 1),
     });
   }
   const scores = new Map(ranked.map(({ item, score }) => [item.key, score]));

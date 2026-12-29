@@ -25,7 +25,7 @@ export function LinkStatusHint({
     return children;
   }
   const size = cn("inline-block size-3.5 shrink-0", className);
-  if (isRouteActive(href, "/communities") || isRouteActive(href, "/a")) {
+  if (isRouteActive(href, "/a")) {
     return <Skeleton aria-busy="true" aria-label="Loading" className={size} />;
   }
   return <Spinner3D className={size} />;

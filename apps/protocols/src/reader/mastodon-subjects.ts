@@ -14,7 +14,22 @@ export const publicSubjects = [
   ["manga", "design", "animation"],
 ] as const;
 
-const approved = new Set<string>(publicSubjects.flat());
+// This extra lane is fixed and independent of demand, including on cold start.
+export const companionSubjects = [
+  "fanart",
+  "cosplay",
+  "animation",
+  "animeart",
+  "illustration",
+  "indiegames",
+  "streetphotography",
+  "astronomy",
+  "visualnovel",
+] as const;
+const approved = new Set<string>([
+  ...publicSubjects.flat(),
+  ...companionSubjects,
+]);
 export const subjectDepthHeader = "x-asm-mastodon-depth";
 
 // Only scheduled local subjects on the largest seed can use the deeper page.

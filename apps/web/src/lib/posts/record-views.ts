@@ -6,6 +6,7 @@ import { explicitContentEnabled } from "./explicit-content-enabled";
 const logger = createLogger({ serviceName: "post-views" });
 
 export async function recordPostViews(postIds: string[], userId: string) {
+  const started = Date.now();
   const rateLimit = await consumeRateLimit({
     bucket: "views-batch",
     failClosed: true,
@@ -14,6 +15,15 @@ export async function recordPostViews(postIds: string[], userId: string) {
     windowSeconds: 60,
   });
   if (!rateLimit.allowed) {
+    logger.warn(
+      {
+        event: "post.views.deferred",
+        batchSize: postIds.length,
+        reason: rateLimit.unavailable ? "limiter_unavailable" : "rate_limit",
+        retryAfter: rateLimit.retryAfterSeconds,
+      },
+      "Post view batch deferred"
+    );
     return {
       allowed: false as const,
       retryAfter: rateLimit.retryAfterSeconds,
@@ -23,6 +33,7 @@ export async function recordPostViews(postIds: string[], userId: string) {
 
   const showExplicitContent = await explicitContentEnabled(userId);
   const counts = new Map<string, { viewCount: number }>();
+  let incremented = 0;
   const outcomes = {
     qualified: 0,
     "display-only": 0,
@@ -47,6 +58,9 @@ export async function recordPostViews(postIds: string[], userId: string) {
       if (result.outcome !== "unavailable") {
         counts.set(result.id, { viewCount: result.viewCount });
       }
+      if ("incremented" in result && result.incremented) {
+        incremented += 1;
+      }
       outcomes[result.outcome] += 1;
     }
   }
@@ -54,6 +68,8 @@ export async function recordPostViews(postIds: string[], userId: string) {
     {
       event: "post.views.batch",
       batchSize: postIds.length,
+      incremented,
+      durationMs: Date.now() - started,
       qualified: outcomes.qualified,
       displayOnly: outcomes["display-only"],
       self: outcomes.self,

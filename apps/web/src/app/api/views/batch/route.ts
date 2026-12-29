@@ -1,7 +1,10 @@
+import { createLogger } from "@asm/logger";
 import { readJsonBounded } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { recordPostViews } from "@/lib/posts/record-views";
+
+const logger = createLogger({ serviceName: "post-views" });
 
 // View milestones pay aura, so only signed-in readers can add to the counter.
 export async function POST(request: Request) {
@@ -41,6 +44,22 @@ export async function POST(request: Request) {
   try {
     const session = await getSessionFromApi();
     const userId = session?.user?.id;
+    if (
+      !userId &&
+      "viewerId" in body &&
+      typeof body.viewerId === "string" &&
+      postIds.length
+    ) {
+      logger.warn(
+        {
+          event: "post.views.deferred",
+          reason: "session_missing",
+          batchSize: postIds.length,
+        },
+        "Post view session unavailable"
+      );
+      return Response.json({ error: "Sign in required" }, { status: 401 });
+    }
     // A queued observation may outlive its session during account switching.
     if (
       !userId ||
@@ -71,8 +90,11 @@ export async function POST(request: Request) {
       Array.from(result.counts, ([postId, count]) => [postId, count.viewCount])
     );
     return Response.json({ results, success: true });
-  } catch (error) {
-    console.error("Failed to batch increment views:", error);
+  } catch {
+    logger.error(
+      { event: "post.views.failed", batchSize: postIds.length },
+      "Post view batch failed"
+    );
     return Response.json(
       { error: "Failed to increment views" },
       { status: 500 }

@@ -872,3 +872,40 @@ test("ranked Home interrupts Bluesky runs with eligible news while preserving sp
   expect(publisherEdition(legacy, null)).toBe(publisherEdition(legacy, "1"));
   expect(publisherEdition(legacy, "2")).toBe(legacy);
 });
+
+test("editorial suffixes match a chosen subject even after skips on an incidental category", () => {
+  const focused = {
+    ...context,
+    profile: { ...context.profile, negativeTagWeights: { news: 0.2 } },
+  };
+  const entries = [
+    {
+      ...article("corner", ["Anime News", "News"], "animecorner"),
+      title: "Next season confirmed",
+    },
+    {
+      ...article("other", ["Sports News"], "guardian"),
+      title: "Championship schedule",
+    },
+    article("muted", ["Anime Features"], "variety"),
+    article("direct", ["Anime"], "anime"),
+    article("vote", ["Anime Reviews"], "anitrendz"),
+  ];
+  const pool = homeCandidates(
+    entries,
+    focused,
+    now,
+    "Mixed",
+    new Set(["variety"])
+  );
+  const ranked = rankArticles(
+    pool,
+    focused,
+    {},
+    new Map([["vote", -1]]),
+    now,
+    true
+  );
+  expect(ranked.map((item) => item.key)).toEqual(["direct", "corner"]);
+  expect(ranked[1]?.matched).toEqual(["anime"]);
+});

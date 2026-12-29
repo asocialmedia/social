@@ -25,3 +25,21 @@ Two consecutive three-page runs after the scheduler update returned the followin
 The signed-in network sidebar returned nine Bluesky topics, one Mastodon topic and one RSS topic. A warm guest request returned ten from each. A separate cold guest response omitted RSS. A fresh Web instance took about 2.6 seconds for the first personalized page. The focused Home RSS responses contained ten Mixed, four Trending and ten Latest candidates from two publishers. These measurements show persistent source scarcity even when pagination works.
 
 The last four of twelve disposable uploads reached ready in 2.15 seconds for a 104 KB JPEG, 1.74 seconds for a 229 KB GIF, 4.60 seconds for a 3.46 MB JPEG and 2.92 seconds for a 3.19 MB GIF. The large JPEG spent 1.62 seconds in transfer and another 2.32 seconds between finalization and observed readiness. File contents and sizes varied across runs. The tests establish successful delivery and cleanup. They do not establish a consistent improvement in end-to-end time.
+
+## December 29 follow-up
+
+Three-page checks on the same single-interest profile used the same locale, source switches and edition before and after the change. During the final check all three modes returned 60 Bluesky posts. Latest and Trending each added one Mastodon post. For You added three. No mode repeated an ID across its pages. The preceding run had no Mastodon result on Latest, so the extra supply remains intermittent. One supplemental post can still be older than the oldest visible Latest row and must wait for a continuation.
+
+| Home RSS measurement                       | Before | Final check |
+| ------------------------------------------ | -----: | ----------: |
+| Latest and Mixed matching stories per sort |     77 |         138 |
+| Latest publishers in 30 stories            |      2 |           3 |
+| Mixed publishers in 30 stories             |      2 |           4 |
+| Trending stories                           |      2 |           5 |
+| Trending publishers                        |      2 |           4 |
+
+Six publishers had relevant stories in the sampled edition. The full inventory had 33 of 34 publishers. One returned HTML instead of a feed. The browser showed five pending posts on Latest and eight on Trending. Accepting the Trending update changed the first post and cleared the indicator. A later check showed one new post. The delayed engagement check at twenty minutes was tested with a controlled clock. This sample is too short to measure its production effect.
+
+First-page browser times in the final run ranged from 1.66 to 2.08 seconds, up from 0.44 to 0.67 seconds in the initial run. The final responses reported 240–260 ms of server time. Much of the elapsed time followed the first byte. Do not infer a latency improvement from local benchmarks. With 2,000 local inventory entries the warm p95 was under 4 ms for both unchanged and incremental reads. The local 12,000-story directory benchmark uses synthetic stories and a separate Redis instance.
+
+For view recovery, send two observations each from 100 disposable readers against one local post starting at one. With 20 concurrent requests, the count reached 101 and stayed there after another 100 replays. In a second test, stop the writer and restart PostgreSQL with its original data and Redis with an empty cache. The first reader's replay returned one and the next reader raised it to two. The production check saw only self-views and repeat readers. Check `post.views.batch` for a positive `incremented` value from a genuine first reader before claiming a live increment.

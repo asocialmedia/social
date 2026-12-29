@@ -336,7 +336,7 @@ export function WorldSortMenu({
         {isCustomized ? (
           <button
             type="button"
-            className="btn-3d-gray w-full rounded-xl! px-3 py-2 text-xs font-semibold"
+            className="btn-3d-gray w-full rounded-xl! px-3 py-2 text-xs"
             onClick={reset}
           >
             Reset feed tuning

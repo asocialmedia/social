@@ -30,3 +30,18 @@ test("bookmark totals include all three categories while the strip skips empty s
   expect(html).not.toContain("flex:0");
   expect(summary(0, 0, 0)).not.toContain("segmented-3d");
 });
+
+test("the compact Bookmarks sidebar exposes a drawer trigger below desktop width", async () => {
+  const { BookmarksDrawer } = await import("./bookmarks-sidebar");
+  const html = renderToStaticMarkup(
+    <BookmarksDrawer
+      host={null}
+      gustBookmarkCount={0}
+      hnBookmarkCount={2}
+      postBookmarkCount={5}
+    />
+  );
+  expect(html).toContain('aria-label="Bookmark stats and history"');
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).toContain("xl:hidden");
+});

@@ -17,7 +17,8 @@ import noCommentsImage from "@/assets/images/nocomments.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { reelsInput } from "@/components/media/gif-picker";
-import { premiumInput, themeText } from "@/components/surface/recipes";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import { btnGray, premiumInput, themeText } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
 import { DeleteEddieDialog } from "@/features/eddies/components/delete-eddie-dialog";
 import {
@@ -238,19 +239,52 @@ export function DiscussionView({
             />
             <View style={[styles.inputShell, fieldSurface]}>
               {parent && (
-                <Pressable
-                  accessibilityLabel="Cancel reply"
-                  accessibilityRole="button"
-                  disabled={pending}
-                  onPress={() => {
-                    setParent(null);
-                    requestId.current = randomUUID();
-                  }}
-                >
-                  <Text numberOfLines={1} style={{ color: theme.dividerText }}>
-                    Replying to @{parent.username} · Cancel
+                <View style={styles.replyBanner}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.replyBannerText,
+                      { color: theme.dividerText },
+                    ]}
+                  >
+                    Replying to @{parent.username}
                   </Text>
-                </Pressable>
+                  <Pressable
+                    accessibilityLabel="Cancel reply"
+                    accessibilityRole="button"
+                    disabled={pending}
+                    hitSlop={6}
+                    onPress={() => {
+                      setParent(null);
+                      requestId.current = randomUUID();
+                    }}
+                  >
+                    {({ pressed }) => {
+                      const gray =
+                        btnGray(isDark)[pressed ? "pressed" : "resting"];
+                      return (
+                        <Gradient3D
+                          colors={gray.colors}
+                          radius={9999}
+                          shadows={gray.shadows}
+                          style={[
+                            styles.cancelReplyPill,
+                            pressed && { transform: [{ translateY: 1 }] },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.cancelReplyText,
+                              { color: gray.text },
+                            ]}
+                          >
+                            Cancel
+                          </Text>
+                        </Gradient3D>
+                      );
+                    }}
+                  </Pressable>
+                </View>
               )}
               <TextInput
                 underlineColorAndroid="transparent"
@@ -451,6 +485,16 @@ export function DiscussionView({
 }
 
 const styles = StyleSheet.create({
+  cancelReplyPill: {
+    alignItems: "center",
+    height: 26,
+    justifyContent: "center",
+    paddingHorizontal: 10,
+  },
+  cancelReplyText: {
+    fontFamily: "SofiaProMed",
+    fontSize: 11,
+  },
   composer: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -460,6 +504,20 @@ const styles = StyleSheet.create({
   },
   composerReels: { paddingHorizontal: 0, paddingTop: 4 },
   inputShell: { flex: 1, borderRadius: 18, padding: 8 },
+  replyBanner: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "space-between",
+    paddingHorizontal: 6,
+    paddingTop: 2,
+  },
+  replyBannerText: {
+    flex: 1,
+    fontFamily: "SofiaProReg",
+    fontSize: 12,
+    minWidth: 0,
+  },
   field: {
     fontFamily: "SofiaProReg",
     minHeight: 42,

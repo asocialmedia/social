@@ -180,10 +180,7 @@ function MenuItem<Action>({
     );
   }
 
-  let restingText: string = isDark ? ITEM_TEXT_DARK : ITEM_TEXT_LIGHT;
-  if (entry.destructive) {
-    restingText = isDark ? "#ff6b6b" : "#dc2626";
-  }
+  const restingText: string = isDark ? ITEM_TEXT_DARK : ITEM_TEXT_LIGHT;
   const Icon = entry.icon;
   return (
     <Pressable

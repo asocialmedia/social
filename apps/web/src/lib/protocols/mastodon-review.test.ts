@@ -49,5 +49,17 @@ test("background review reserves space for endorsed clips without admitting expi
     "d",
     "a",
     "b",
+    "c",
   ]);
+  const gallery = sample("gallery", "image", 1);
+  gallery.media = Array.from({ length: 4 }, () => gallery.media[0]);
+  const candidates = reviewCandidates(
+    [
+      gallery,
+      ...Array.from({ length: 20 }, (_, i) => sample(String(i), "image")),
+    ],
+    now
+  );
+  expect(candidates[0]).toBe(gallery);
+  expect(candidates.flatMap((post) => post.media)).toHaveLength(12);
 });

@@ -1004,12 +1004,20 @@ function unavailableByProvider(amount: number | undefined, provider: string) {
     : "";
 }
 export function unavailablePostNotice(page?: LibraryAvailability) {
-  return [
-    unavailableByProvider(page?.unavailableBluesky, "Bluesky"),
-    unavailableByProvider(page?.unavailableMastodon, "Mastodon"),
-  ]
-    .filter(Boolean)
-    .join(" ");
+  return unavailablePostDetails(page)?.message ?? "";
+}
+
+export function unavailablePostDetails(page?: LibraryAvailability) {
+  const bluesky = unavailableByProvider(page?.unavailableBluesky, "Bluesky");
+  const mastodon = unavailableByProvider(page?.unavailableMastodon, "Mastodon");
+  if (!bluesky && !mastodon) {
+    return null;
+  }
+  return {
+    bluesky,
+    mastodon,
+    message: [bluesky, mastodon].filter(Boolean).join(" "),
+  };
 }
 export {
   blueskyCollection,

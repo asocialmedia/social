@@ -9,10 +9,12 @@ import { useGoBack } from "@/hooks/use-go-back";
 
 export function FeedPageHeader({
   icon: Icon,
+  action,
   fallbackHref,
   title,
 }: {
   icon: LucideIcon | ReactElement;
+  action?: ReactElement;
   fallbackHref?: string;
   title: string;
 }) {
@@ -36,14 +38,16 @@ export function FeedPageHeader({
         )}
         <span className="min-w-0 truncate">{title}</span>
       </h1>
-      <button
-        type="button"
-        aria-label="Search asocialmedia"
-        onClick={() => openSpotlight()}
-        className="icon-btn-3d inline-flex size-10 items-center justify-center rounded-full active:scale-95 motion-safe:transition-transform md:hidden"
-      >
-        <Search className="size-5" aria-hidden />
-      </button>
+      {action ?? (
+        <button
+          type="button"
+          aria-label="Search asocialmedia"
+          onClick={() => openSpotlight()}
+          className="icon-btn-3d inline-flex size-10 items-center justify-center rounded-full active:scale-95 motion-safe:transition-transform md:hidden"
+        >
+          <Search className="size-5" aria-hidden />
+        </button>
+      )}
     </header>
   );
 }

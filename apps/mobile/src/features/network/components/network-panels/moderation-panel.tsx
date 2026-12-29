@@ -144,6 +144,7 @@ export function ModerationPanel({
 
       <PanelSection
         icon={Shield}
+        iconTone="bluesky"
         title="Bluesky labels"
         id="settings-network-bluesky-labels"
         description="Choose how labeled posts and profiles appear. Access restrictions and explicit content settings still apply."

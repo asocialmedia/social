@@ -20,7 +20,7 @@ const buttonVariants = cva(
         sm: "h-8 rounded-md px-3 text-xs",
       },
       variant: {
-        "on-brand": "btn-3d-white rounded-xl font-bold",
+        "on-brand": "btn-3d-white rounded-xl",
         mastodon: "btn-3d-mastodon rounded-full",
         bluesky: "btn-3d-bluesky rounded-full",
         "danger-clean":
@@ -34,15 +34,14 @@ const buttonVariants = cva(
         outline:
           "border-input bg-background hover:bg-accent hover:text-accent-foreground border shadow-xs",
         "on-danger":
-          "btn-3d-on-danger rounded-full font-semibold tracking-tight transition-all",
+          "btn-3d-on-danger rounded-full tracking-tight transition-all",
         "on-google":
-          "btn-3d-on-google rounded-full font-semibold tracking-tight transition-all",
+          "btn-3d-on-google rounded-full tracking-tight transition-all",
         "on-reddit":
-          "btn-3d-on-reddit rounded-full font-semibold tracking-tight transition-all",
-        premium:
-          "btn-3d rounded-full font-semibold tracking-tight transition-colors",
+          "btn-3d-on-reddit rounded-full tracking-tight transition-all",
+        premium: "btn-3d rounded-full tracking-tight transition-colors",
         "premium-neutral":
-          "btn-3d-gray rounded-full font-semibold tracking-tight transition-colors",
+          "btn-3d-gray rounded-full tracking-tight transition-colors",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80 shadow-xs",
         surface: "btn-3d-surface rounded-full font-medium transition-all",

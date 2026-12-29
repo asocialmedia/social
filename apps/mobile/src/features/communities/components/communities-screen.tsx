@@ -2,7 +2,7 @@ import { filterLemmyDirectory } from "@asm/protocols/contracts";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { Info, LayoutGrid, Plus, Search, X } from "lucide-react-native";
+import { LayoutGrid, Plus, Search, X } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import {
   Animated,
@@ -25,7 +25,6 @@ import zephImage from "@/assets/images/zeph.png";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
   SidebarHorizontalScroll,
   SidebarReveal,
@@ -107,7 +106,7 @@ function number(value: number): string {
 export function CommunitiesScreen() {
   const router = useRouter();
   const { width, fontScale } = useWindowDimensions();
-  const wide = width / fontScale >= 660;
+  const wide = width / fontScale >= 704;
   const params = useLocalSearchParams<{
     search?: string | string[];
     create?: string;
@@ -209,7 +208,6 @@ export function CommunitiesScreen() {
     userId: string;
     value: CommunityCreationQuota | null;
   } | null>(null);
-  const [gateOpen, setGateOpen] = useState(false);
   const quota = quotaResult?.userId === viewerId ? quotaResult?.value : null;
   // Unread community-chat activity for the joined rail, from the same inbox
   // web's rails read. Best effort: the rail renders without it on failure.
@@ -296,10 +294,6 @@ export function CommunitiesScreen() {
   const handleCreate = () => {
     if (!user) {
       router.push("/(auth)/login");
-      return;
-    }
-    if (quota && !quota.canCreate) {
-      setGateOpen(true);
       return;
     }
     setCreateOpen(true);
@@ -454,50 +448,42 @@ export function CommunitiesScreen() {
       onLayout={(event) => setHeroHeight(event.nativeEvent.layout.height)}
     >
       <View className="shrink">
-        {showNative ? (
-          <>
-            <View style={styles.heroStatement}>
-              <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-                Discover your
-              </Text>
-              <View style={styles.heroTitleRow}>
-                <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-                  next
-                </Text>
-                <Image
-                  contentFit="contain"
-                  source={zephImage}
-                  style={styles.heroMark}
-                />
-                <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-                  community
-                </Text>
-              </View>
-            </View>
-            <Text style={[styles.heroBody, { color: theme.dividerText }]}>
-              Find a new space to play, chill, and hang out.
-            </Text>
-          </>
-        ) : (
-          <>
+        <View className="flex-row items-center justify-between gap-2">
+          <Text
+            style={[
+              styles.heroTitle,
+              { color: theme.inputText, flexShrink: 1 },
+            ]}
+          >
+            {showNative ? "Discover your" : "Explore Lemmy"}
+          </Text>
+          {!wide && stats.button}
+        </View>
+        {showNative && (
+          <View style={styles.heroTitleRow}>
             <Text style={[styles.heroTitle, { color: theme.inputText }]}>
-              Explore Lemmy
+              next
             </Text>
-            <Text style={[styles.heroBody, { color: theme.dividerText }]}>
-              Discover public communities from across the fediverse.
+            <Image
+              contentFit="contain"
+              source={zephImage}
+              style={styles.heroMark}
+            />
+            <Text style={[styles.heroTitle, { color: theme.inputText }]}>
+              community
             </Text>
-          </>
+          </View>
         )}
+        <Text style={[styles.heroBody, { color: theme.dividerText }]}>
+          {showNative
+            ? "Find a new space to play, chill, and hang out."
+            : "Discover public communities from across the fediverse."}
+        </Text>
       </View>
-      <View className="flex-row flex-wrap items-center justify-end gap-3">
+      <View className="gap-2.5" style={wide ? { width: 288 } : undefined}>
         {showNative &&
           (quota && !quota.canCreate ? (
-            <IconButton3D
-              accessibilityLabel="Why can’t I create a community?"
-              icon={Info}
-              onPress={() => setGateOpen(true)}
-              size={32}
-            />
+            <CommunityCreationGate quota={quota} />
           ) : (
             <Pressable
               accessibilityRole="button"
@@ -516,15 +502,15 @@ export function CommunitiesScreen() {
                 style={styles.createButtonSurface}
               >
                 <Plus color="#ffffff" size={16} strokeWidth={4} />
-                <Text style={styles.createButtonText}>
-                  Create ASM community
-                </Text>
+                <Text style={styles.createButtonText}>Create community</Text>
               </Gradient3D>
             </Pressable>
           ))}
-        <CommunitySourceMenu source={source} onChange={setSource} />
-        {stats.button}
+        <View className="flex-row">
+          <CommunitySourceMenu source={source} onChange={setSource} />
+        </View>
       </View>
+      {wide && stats.button}
     </View>
   );
   const searchBand = (
@@ -834,14 +820,11 @@ export function CommunitiesScreen() {
           }}
         />
       ) : null}
-      {quota && (gateOpen || (createOpen && !quota.canCreate)) ? (
+      {quota && createOpen && !quota.canCreate ? (
         <DialogPanel
           title="Founding is earned"
           description=""
-          onClose={() => {
-            setGateOpen(false);
-            closeCreate();
-          }}
+          onClose={closeCreate}
         >
           <CommunityCreationGate quota={quota} />
         </DialogPanel>
@@ -979,7 +962,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   createButton: {
-    alignItems: "center",
+    alignItems: "stretch",
     flexShrink: 1,
   },
   createButtonSurface: {
@@ -996,8 +979,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: "center",
     color: "#ffffff",
-    fontFamily: "SofiaProBold",
-    fontSize: 15,
+    fontFamily: "SofiaProMed",
+    fontSize: 14,
   },
   empty: {
     alignItems: "center",
@@ -1029,11 +1012,10 @@ const styles = StyleSheet.create({
     paddingTop: 32,
   },
   wideHero: {
-    alignItems: "center",
+    alignItems: "flex-start",
     flexDirection: "row",
     justifyContent: "space-between",
   },
-  heroStatement: { flexShrink: 1 },
   heroMark: { height: 36, width: 40 },
   heroTitle: {
     fontFamily: "SofiaProBold",

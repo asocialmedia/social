@@ -526,7 +526,6 @@ function mockDirectory(includeNative: boolean) {
       CommunityCreateButton: () => (
         <button type="button">Create community</button>
       ),
-      CommunityCreationInfo: () => null,
     })
   );
   mock.module(
@@ -534,7 +533,10 @@ function mockDirectory(includeNative: boolean) {
     () => ({ default: () => null })
   );
   mock.module("@/components/communities/rails/communities-right-rail", () => ({
-    default: () => null,
+    default: ({ compact }: { compact?: boolean }) =>
+      compact ? (
+        <button type="button">Community stats and history</button>
+      ) : null,
   }));
 
   mock.module("@/hooks/auth/use-require-auth", () => ({
@@ -591,6 +593,12 @@ test("All waits for Lemmy during cache restoration when the ASM directory is emp
   const hero = dom.document.querySelector("header");
   expect(hero?.textContent).toContain("Create community");
   expect(hero?.textContent).toContain("All sources");
+  const sourceRow = hero?.querySelector(
+    "button[aria-label$='choose community source']"
+  )?.parentElement;
+  expect(hero?.textContent).toContain("Community stats and history");
+  expect(sourceRow?.textContent).toContain("All sources");
+  expect(sourceRow?.textContent).not.toContain("Community stats and history");
   expect(dom.document.body.textContent).not.toContain("ASM spaces");
   expect(dom.document.body.textContent).not.toContain("Read only");
   await chooseSource("ASM");

@@ -1171,7 +1171,7 @@ test("full preparation keeps the primary and 72 references readable on the previ
       mastodonDiscoveryInstances.map((instance, origin) => {
         const inventory = mastodonInventoryFor(instance);
         keys.add(inventory);
-        const rows = Array.from({ length: 40 }, (_, index) =>
+        const rows = Array.from({ length: mastodonOriginLimit }, (_, index) =>
           federated(
             `writer${origin}x${index}`,
             `Software tests for project ${origin} part ${index}`,
@@ -1191,6 +1191,10 @@ test("full preparation keeps the primary and 72 references readable on the previ
     expect(full?.federated).toHaveLength(
       mastodonOriginLimit * mastodonDiscoveryInstances.length
     );
+    delete saved.directoryFederated;
+    await redis.set(key, JSON.stringify(saved), "EX", 90);
+    const compatible = await preparedDiscovery(activity, context);
+    expect(compatible?.federated).toHaveLength(200);
     delete saved.extendedFederated;
     await redis.set(key, JSON.stringify(saved), "EX", 90);
     const previous = await preparedDiscovery(activity, context);

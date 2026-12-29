@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Ranked feeds limit repeated authors and tags. Latest resumes both sources in time order across full pages.",
+      "Trending can lift three competitive recent authors. Latest keeps time order. RSS matches subjects in editorial labels.",
     ],
     [
       "purple",
@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Hydration and rotating public tags",
+        "Counter checks and public tags",
       ],
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
@@ -638,12 +638,12 @@ flow(
     [
       "green",
       "Media safety",
-      "Web queues media checks and serves video ranges. Clients prime nearby media and report visible native posts.",
+      "Web queues complete galleries and clips. The browser retries visible post views. PostgreSQL deduplicates claims.",
     ],
     [
       "blue",
       "Active feeds",
-      "World retries incomplete editions and checks trend evidence. Mastodon labels respect language and topic filters.",
+      "Visible tabs probe quiet feeds. Trending admits rising posts. Mastodon and RSS still require topic and safety checks.",
     ],
     [
       "orange",

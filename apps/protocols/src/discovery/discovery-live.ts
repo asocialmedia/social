@@ -183,15 +183,29 @@ export function createDiscoveryLive(options: {
           );
         }
         // Limit upstream concurrency; a second tick continues the remaining pools.
-        const due = [...watches.entries()]
-          .filter(([, entry]) => entry.expires > now() && entry.due <= now())
-          .toSorted(([, first], [, second]) => first.due - second.due)
-          .slice(0, 2);
+        const timestamp = now();
+        const waiting = [...watches.entries()]
+          .filter(
+            ([, entry]) => entry.expires > timestamp && entry.due <= timestamp
+          )
+          .toSorted(([, first], [, second]) => first.due - second.due);
+        // Reserve one slot for a live reader. The oldest due scope always
+        // gets the other slot, including restored and background watches.
+        const active = waiting.find(
+          ([, entry]) =>
+            entry.watch.content === "all" && hasRecentViewer(entry.expires)
+        );
+        const due = waiting.slice(0, 2);
+        if (active && !due.includes(active)) {
+          due[1] = active;
+        }
         await Promise.all(
           due.map(async ([id, entry]) => {
             const shared = isPublicLatestPool(entry.watch);
-            const interval =
-              shared || !hasRecentViewer(entry.expires) ? 60_000 : 20_000;
+            const foreground = !shared && hasRecentViewer(entry.expires);
+            const activeInterval =
+              entry.watch.content === "all" ? 12_000 : 20_000;
+            const interval = foreground ? activeInterval : 60_000;
             entry.due = now() + interval;
             const key = `live:v1:${id}`;
             const owner = crypto.randomUUID();
@@ -214,7 +228,10 @@ export function createDiscoveryLive(options: {
                   )
                 )
                 .digest("hex");
-              entry.failures = page.partial ? entry.failures + 1 : 0;
+              // Partial pages with eligible rows can still be useful. A single
+              // unavailable source must not back off a healthy feed for minutes.
+              entry.failures =
+                page.partial && !page.items.length ? entry.failures + 1 : 0;
               entry.due =
                 now() + Math.min(120_000, interval * 2 ** entry.failures);
               await options.store.set(

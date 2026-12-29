@@ -1,7 +1,11 @@
-import { COMMUNITY_MAX_OWNED } from "@asm/db/communities";
+import { communityCreationProgress } from "@asm/ui/lib/community-creation-progress";
 import { Flame } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import Svg, { Circle, Defs, LinearGradient, Stop } from "react-native-svg";
 
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import { btnSurface, well3d } from "@/components/surface/recipes";
+import { surface3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
 
 import type { CommunityCreationQuota } from "../lib/communities-api";
@@ -11,81 +15,113 @@ export function CommunityCreationGate({
 }: {
   quota: CommunityCreationQuota;
 }) {
-  const { theme } = useAppTheme();
-  const requirement = quota.nextRequirement ?? 0;
-  const remaining = Math.max(0, requirement - quota.standing);
-  const ordinal =
-    ["1st", "2nd", "3rd", "4th"][quota.owned] ?? `${quota.owned + 1}th`;
+  const { isDark, theme } = useAppTheme();
+  const card = surface3d(isDark);
+  const well = well3d(isDark);
+  const disc = btnSurface(isDark).resting;
+  const { arc, title, detail, remaining, allowance } =
+    communityCreationProgress(quota);
   return (
-    <View style={styles.root}>
-      <Text style={[styles.hint, { color: theme.dividerText }]}>
-        Your first community is free. Earn standing to create more.
-      </Text>
-      <View style={styles.row}>
-        <View style={styles.row}>
-          <Flame color="#f97316" size={14} />
-          <Text style={[styles.hint, { color: theme.dividerText }]}>Aura</Text>
-        </View>
-        <Text style={[styles.hint, { color: theme.inputText }]}>
-          {quota.aura.toLocaleString()}
-        </Text>
-      </View>
-      <View style={styles.row}>
-        <Text style={[styles.label, { color: theme.inputText }]}>Standing</Text>
-        <Text style={[styles.label, { color: theme.inputText }]}>
-          {quota.standing.toLocaleString()}
-        </Text>
-      </View>
-      {quota.maxed ? (
-        <Text style={[styles.hint, { color: theme.dividerText }]}>
-          You have founded all {COMMUNITY_MAX_OWNED} communities.
-        </Text>
-      ) : (
-        <>
-          <View style={styles.row}>
-            <Text style={[styles.hint, { color: theme.dividerText }]}>
-              Your {ordinal} community
-            </Text>
-            <Text style={[styles.hint, { color: theme.inputText }]}>
-              Required standing {requirement.toLocaleString()}
-            </Text>
-          </View>
-          <View style={[styles.track, { backgroundColor: theme.cardBorder }]}>
-            <View
-              style={[
-                styles.progress,
-                {
-                  width: `${Math.max(0, Math.min(1, requirement > 0 ? quota.standing / requirement : 1)) * 100}%`,
-                },
-              ]}
+    <View
+      accessible
+      className="w-full gap-2 rounded-2xl border p-3"
+      style={{
+        backgroundColor: card.background,
+        borderColor: card.border,
+        boxShadow: card.shadows,
+      }}
+    >
+      <View className="flex-row items-center gap-3">
+        <View
+          className="size-16 items-center justify-center rounded-full border"
+          style={{
+            backgroundColor: well.background,
+            borderColor: well.border,
+            boxShadow: well.shadows,
+          }}
+        >
+          <Svg
+            width={62}
+            height={62}
+            viewBox="0 0 64 64"
+            fill="none"
+            style={{ position: "absolute" }}
+          >
+            <Defs>
+              <LinearGradient id="standing" x1="0%" x2="100%" y1="0%" y2="0%">
+                <Stop stopColor="#ffba47" offset="0%" />
+                <Stop stopColor="#f56a14" offset="100%" />
+              </LinearGradient>
+            </Defs>
+            <Circle
+              cx={32}
+              cy={32}
+              r={26}
+              stroke={theme.inputText}
+              strokeOpacity={0.1}
+              strokeWidth={7}
             />
-          </View>
-          <Text style={[styles.hint, { color: theme.dividerText }]}>
-            {remaining
-              ? `${remaining.toLocaleString()} more standing needed.`
-              : "You can create this community."}
+            {arc[0] > 0 && (
+              <Circle
+                cx={32}
+                cy={32}
+                r={26}
+                stroke="url(#standing)"
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeDasharray={arc}
+                transform="rotate(-90 32 32)"
+              />
+            )}
+          </Svg>
+          <Gradient3D
+            colors={disc.colors}
+            shadows={disc.shadows}
+            style={{ width: 38, height: 38 }}
+          />
+        </View>
+        <View className="flex-1 gap-0.5">
+          <Text
+            className="font-sofiaProSoftMed text-sm"
+            style={{ color: theme.inputText }}
+          >
+            {title}
           </Text>
-        </>
-      )}
-      {quota.reachAura > quota.reachCounted ? (
-        <Text style={[styles.hint, { color: theme.dividerText }]}>
-          Reach from views and shares counts up to{" "}
-          {quota.reachCounted.toLocaleString()} toward standing.
+          <Text
+            className="font-sofiaProSoft text-[13px]"
+            style={{ color: theme.dividerText }}
+          >
+            {detail}
+          </Text>
+          <View className="flex-row flex-wrap items-center gap-x-2">
+            {remaining && (
+              <Text
+                className="font-sofiaProSoft text-xs"
+                style={{ color: theme.inputText }}
+              >
+                {remaining} to go
+              </Text>
+            )}
+            <View className="flex-row items-center gap-1">
+              <Flame color="#f97316" fill="#f97316" size={14} />
+              <Text
+                className="font-sofiaProSoft text-xs"
+                style={{ color: theme.dividerText }}
+              >
+                {quota.aura.toLocaleString("en-US")} aura
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+      {allowance && (
+        <Text
+          className="font-sofiaProSoft text-xs"
+          style={{ color: theme.dividerText }}
+        >
+          {allowance}
         </Text>
-      ) : null}
+      )}
     </View>
   );
 }
-const styles = StyleSheet.create({
-  hint: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 18 },
-  label: { fontFamily: "SofiaProMed", fontSize: 14 },
-  progress: { backgroundColor: "#f97316", borderRadius: 999, height: 6 },
-  root: { gap: 12 },
-  row: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 6,
-    justifyContent: "space-between",
-  },
-  track: { borderRadius: 999, height: 6, overflow: "hidden" },
-});

@@ -125,9 +125,11 @@ export function createDiscoveryIngestion(options: {
     attempts: number;
     nextAt: number;
   }[] = [];
-  // Posts usually have no engagement on creation. Revisit a bounded sample
-  // once after the upstream cache expires, using spare batch capacity only.
-  const revisit = new Map<string, number>();
+  // Share the existing five spare slots per 25 seconds across two ages.
+  // A root can gain traction after its first counter refresh. Keep only IDs
+  // and deadlines, then recheck author permission and revisions as usual.
+  const revisit = new Map<string, { due: number; final: boolean }>();
+  let nextLaterSampleAt = 0;
   let nextSampleAt = 0;
   let nextRevisitAt = 0;
   let running = false;
@@ -246,8 +248,8 @@ export function createDiscoveryIngestion(options: {
           at >= nextSampleAt &&
           revisit.size < 120
         ) {
-          revisit.set(uri, at + 5 * 60_000);
-          nextSampleAt = at + 5000;
+          revisit.set(uri, { due: at + 5 * 60_000, final: false });
+          nextSampleAt = at + 7500;
         }
       }
     },
@@ -284,15 +286,22 @@ export function createDiscoveryIngestion(options: {
         pending.size < 20
       ) {
         let count = 0;
-        for (const [uri, due] of revisit) {
+        // Later checks interleave with new roots, so insertion order is
+        // no longer deadline order. Scan at most 120 observations per tick.
+        for (const [uri, { due, final }] of revisit) {
           if (due > timestamp) {
-            break;
+            continue;
           }
           revisit.delete(uri);
           if (timestamp - due > 300_000 || pending.has(uri)) {
             continue;
           }
           pending.set(uri, 1);
+          funnel.add(1, { stage: final ? "revisit_late" : "revisit_early" });
+          if (!final && timestamp >= nextLaterSampleAt) {
+            revisit.set(uri, { due: due + 15 * 60_000, final: true });
+            nextLaterSampleAt = timestamp + 25_000;
+          }
           count += 1;
           if (count === 5) {
             break;

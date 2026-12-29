@@ -69,6 +69,7 @@ export interface CommunityChatRoom {
   archived: boolean;
   channelType: "ANNOUNCEMENT" | "TEXT" | null;
   changeSequence: string;
+  hasUnread?: boolean;
   id: string;
   kind: "CHANNEL" | "THREAD";
   locked: boolean;

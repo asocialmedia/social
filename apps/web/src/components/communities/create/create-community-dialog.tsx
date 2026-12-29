@@ -756,19 +756,13 @@ export default function CreateCommunityDialog({
           </aside>
         </div>
 
-        {/* Compact footer on the app's 3D surfaces: back is the neutral raised
-            button (btn-3d-gray) and forward is the orange one (btn-3d via the
-            premium variant). `rounded-lg!` is important because btn-3d-gray's
-            pill radius lives in the same cascade layer as the utility and would
-            otherwise win on source order; rounded-lg matches the community
-            controls' squircle edge. text-sm! beats btn-3d's 18px display size. */}
         <footer className="border-border/60 flex shrink-0 items-center justify-between gap-2 border-t px-4 py-2.5">
           <Button
-            className="btn-3d-gray h-9 rounded-lg! px-4 text-sm!"
+            className="rounded-lg"
             disabled={step === 0 || isSubmitting}
             onClick={() => setStep((s) => Math.max(0, s - 1))}
             type="button"
-            variant="ghost"
+            variant="premium-neutral"
           >
             <ArrowLeft className="size-4" />
             Back

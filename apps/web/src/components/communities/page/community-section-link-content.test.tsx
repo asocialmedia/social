@@ -36,7 +36,7 @@ test("centers a pending skeleton while preserving the tab label and dimensions",
   }
 });
 
-test("the directory and channel shortcuts show skeletons only on a pending navigation", () => {
+test("directory links use the navigation spinner and channel shortcuts retain their skeleton", () => {
   try {
     for (const href of [
       "/communities",
@@ -46,8 +46,9 @@ test("the directory and channel shortcuts show skeletons only on a pending navig
       pending = true;
       const hint = <LinkStatusHint href={href}>Icon</LinkStatusHint>;
       const html = renderToStaticMarkup(hint);
-      expect(html).toContain("animate-pulse");
-      expect(html).not.toContain("animate-spin");
+      expect(html).toContain(
+        href.startsWith("/a/") ? "animate-pulse" : "animate-spin"
+      );
       expect(html).not.toContain("Icon");
       expect(
         renderToStaticMarkup(
