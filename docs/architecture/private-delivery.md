@@ -7,7 +7,7 @@ See the [private delivery flow](private-delivery.svg) and [ordinary message hist
 - A DM or Den can keep ordinary delivery. Opening the private inbox leaves existing messages intact.
 - Moving to private-only delivery requires every active member to approve the same membership within five minutes. Members can withdraw before the final approval. The final approval commits the change permanently. DMs use Proteus (delivery version 1) and Dens use MLS (version 2).
 - Existing message bodies and key wraps stay in place. Ordinary history retains its server recovery and search exposure. A private inbox does not retroactively protect those messages.
-- Private community threads have a separate invited roster and MLS state. Ordinary channel history and moderation remain separate.
+- Private community threads have a separate invited roster and MLS state. Web and native show device controls only for eligible builds after the server confirms the viewer belongs to the invited roster. Ordinary channel history and moderation remain separate.
 
 ## Services and trust boundaries
 
