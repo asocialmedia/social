@@ -28,10 +28,9 @@ export function CommunitySourceMenu({
   const current = COMMUNITY_SOURCES.find((option) => option.value === source);
   return (
     <SourceMenu
-      source={source}
       title="Community source"
       label={`Community source, ${current?.label ?? "All"}`}
-      onReset={() => onChange("all")}
+      onReset={source === "all" ? undefined : () => onChange("all")}
       renderTrigger={(pressed) => {
         const tone = pressed ? button.pressed : button.resting;
         return (

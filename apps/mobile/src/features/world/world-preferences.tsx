@@ -30,7 +30,6 @@ import { HnSearchBar } from "@/features/hackernews/components/hn-search-bar";
 import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import {
   SettingsButton,
-  SettingsCard,
   SettingsDialogIcon,
 } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
@@ -79,7 +78,7 @@ export function WorldPreferences({
     );
   };
   return (
-    <SettingsCard style={{ padding: 10, gap: 6 }}>
+    <View className="gap-1.5">
       {worldSorts.map((option) => {
         const Icon = icons[option];
         const active = sort === option;
@@ -274,6 +273,6 @@ export function WorldPreferences({
           }}
         />
       ) : null}
-    </SettingsCard>
+    </View>
   );
 }

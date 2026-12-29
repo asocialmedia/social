@@ -31,6 +31,7 @@ import {
 } from "@/components/surface/recipes";
 import { useSidebarBack } from "@/components/surface/sidebar-reveal";
 import { useSessionContext } from "@/features/auth/state/session";
+import { SourceMenu } from "@/features/feed/components/feed-source-menu";
 import { SidebarRecents } from "@/features/home/components/sidebar-recents";
 import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import { SettingsCard } from "@/features/settings/components/settings-ui";
@@ -67,9 +68,8 @@ export function WorldSidebar({
   const { isDark } = useAppTheme();
   const { user } = useSessionContext();
   const router = useRouter();
-  const [sorting, setSorting] = useState(false);
   const button = btnGray(isDark);
-  useSidebarBack(true, () => (sorting ? setSorting(false) : onClose()));
+  useSidebarBack(true, onClose);
   const overview =
     page?.overview ??
     worldStats(page?.stories ?? [], selected, page?.opens ?? {}, updated);
@@ -81,20 +81,27 @@ export function WorldSidebar({
   return (
     <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom", "right"]}>
       <View className="flex-row items-center gap-2 py-3 pr-3 pl-5">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Sort World"
-          accessibilityState={{ expanded: sorting }}
-          className="flex-1"
-          onPress={() => setSorting((value) => !value)}
-        >
-          {({ pressed }) => {
+        <SourceMenu
+          attached
+          label="Sort World"
+          title="Sort World"
+          renderTrigger={(pressed, expanded) => {
             const tone = pressed ? button.pressed : button.resting;
             return (
               <Gradient3D
                 colors={tone.colors}
                 shadows={tone.shadows}
-                radius={12}
+                radius={16}
+                borderRadius={
+                  expanded
+                    ? {
+                        borderTopLeftRadius: 16,
+                        borderTopRightRadius: 16,
+                        borderBottomLeftRadius: 0,
+                        borderBottomRightRadius: 0,
+                      }
+                    : undefined
+                }
                 style={{
                   height: 40,
                   flexDirection: "row",
@@ -121,13 +128,15 @@ export function WorldSidebar({
                   size={16}
                   color={tone.text}
                   style={{
-                    transform: [{ rotate: sorting ? "180deg" : "0deg" }],
+                    transform: [{ rotate: expanded ? "180deg" : "0deg" }],
                   }}
                 />
               </Gradient3D>
             );
           }}
-        </Pressable>
+        >
+          {() => <WorldPreferences sort={sort} onSort={onSort} />}
+        </SourceMenu>
         <IconButton3D
           icon={X}
           size={40}
@@ -136,7 +145,6 @@ export function WorldSidebar({
         />
       </View>
       <ScrollView
-        key={sorting ? "sorting" : "overview"}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
@@ -147,28 +155,22 @@ export function WorldSidebar({
           gap: 12,
         }}
       >
-        {sorting ? (
-          <WorldPreferences sort={sort} onSort={onSort} />
-        ) : (
-          <>
-            <StatsCard selected={selected} name={name} stats={overview.stats} />
-            {showAllSources ? <AllSources onSelect={onSelectSource} /> : null}
-            <PopularCard
-              selected={selected}
-              name={name}
-              ranked={ranked}
-              stories={overview.popular.slice(0, 10)}
-              opens={page?.opens ?? {}}
-              onVisit={onVisit}
-            />
-            {user ? (
-              <SidebarRecents
-                onClose={onClose}
-                onOpenHistory={() => router.push("/history")}
-              />
-            ) : null}
-          </>
-        )}
+        <StatsCard selected={selected} name={name} stats={overview.stats} />
+        {showAllSources ? <AllSources onSelect={onSelectSource} /> : null}
+        <PopularCard
+          selected={selected}
+          name={name}
+          ranked={ranked}
+          stories={overview.popular.slice(0, 10)}
+          opens={page?.opens ?? {}}
+          onVisit={onVisit}
+        />
+        {user ? (
+          <SidebarRecents
+            onClose={onClose}
+            onOpenHistory={() => router.push("/history")}
+          />
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );

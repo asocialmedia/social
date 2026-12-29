@@ -156,20 +156,39 @@ test("World mobile has one header search for guests and separate World sorting i
     expect(drawer?.textContent).not.toContain("Feed tuning");
     expect(drawer?.textContent).toContain("Sort World");
     expect(host.querySelectorAll('[aria-label="Primary"]').length).toBe(1);
-    await click('[role="dialog"] button[aria-expanded=false]');
-    expect(drawer?.textContent).toContain("Tune outlets");
+    const cards = drawer?.querySelector("section");
+    const trigger = 'button[aria-label^="Sort World by"]';
+    await click(trigger);
+    const overlay = document.querySelector(
+      '[role="dialog"][aria-label="Sort World"]'
+    );
+    expect(overlay?.textContent).toContain("Tune outlets");
+    expect(drawer?.contains(overlay)).toBe(false);
+    expect(drawer?.querySelector("section")).toBe(cards);
+    expect(drawer?.textContent).toContain("All Sources");
     const latest = [
-      ...host.querySelectorAll<HTMLButtonElement>(
-        '[role="dialog"] button[aria-pressed]'
-      ),
+      ...(overlay?.querySelectorAll<HTMLButtonElement>(
+        "button[aria-pressed]"
+      ) ?? []),
     ].find((el) => el.textContent?.includes("Latest"));
     await act(() => latest?.click());
     expect(latest?.getAttribute("aria-pressed")).toBe("true");
-    await click(
-      'section[aria-label="World preferences"] button[aria-expanded]'
+    await act(() =>
+      overlay
+        ?.querySelector<HTMLButtonElement>("button[aria-expanded]")
+        ?.click()
     );
-    await click('button[aria-label^="Pin "]');
+    await act(() =>
+      overlay
+        ?.querySelector<HTMLButtonElement>('button[aria-label^="Pin "]')
+        ?.click()
+    );
     expect(getPrefsSnapshot().pinned).toHaveLength(1);
+    await click(trigger);
+    expect(
+      document.querySelector('[role="dialog"][aria-label="Sort World"]')
+    ).toBeNull();
+    expect(drawer?.querySelector("section")).toBe(cards);
     await click('button[aria-label="Close sidebar"]');
     expect(host.querySelector('[role="dialog"][data-state="open"]')).toBeNull();
   } finally {

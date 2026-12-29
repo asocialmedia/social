@@ -29,7 +29,12 @@ import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { toast } from "@/components/feedback/toast";
+import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import {
+  ORANGE_GRADIENT,
+  orangeSurfaceShadows,
+} from "@/components/surface/recipes";
 import {
   SidebarReveal,
   SidebarHorizontalScroll,
@@ -55,6 +60,7 @@ import {
 } from "@/features/home/components/mobile-header";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
+import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import { ResourceCache } from "@/lib/cache/resource-cache";
 import { useCachedResource } from "@/lib/cache/use-cached-resource";
 import { swipeTab } from "@/lib/interaction/tab-swipe";
@@ -96,6 +102,65 @@ const categoryDefinitions = worldCategories.map((value) => ({
   value,
   label: value,
 }));
+
+function SourceTab({
+  label,
+  selected,
+  outlet,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  outlet?: Outlet;
+  onPress: () => void;
+}) {
+  const { theme, isDark } = useAppTheme();
+  const chip = chipRaised(isDark);
+  const color = selected ? "white" : theme.dividerText;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      hitSlop={{ top: 6, bottom: 6 }}
+      className="active:translate-y-px"
+    >
+      <Gradient3D
+        colors={selected ? ORANGE_GRADIENT : chip.colors}
+        radius={8}
+        shadows={
+          selected
+            ? orangeSurfaceShadows(isDark)
+            : `0 0 0 1px ${chip.border}, ${chip.shadows}`
+        }
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          minHeight: 30,
+        }}
+      >
+        {outlet ? (
+          <WorldOutletMark outlet={outlet} size={16} />
+        ) : (
+          <LayoutGrid size={14} color={color} />
+        )}
+        <Text
+          className="text-xs"
+          style={{
+            color,
+            fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
+          }}
+        >
+          {label}
+        </Text>
+      </Gradient3D>
+    </Pressable>
+  );
+}
 
 const StoryCard = memo(WorldCard);
 
@@ -327,87 +392,39 @@ export function WorldScreen() {
           {categoryOutlets.length > 0 ? (
             <SidebarHorizontalScroll>
               <ScrollView
-                style={{ flexGrow: 0, flexShrink: 0 }}
+                style={{
+                  flexGrow: 0,
+                  flexShrink: 0,
+                  borderBottomWidth: 1,
+                  borderBottomColor: theme.cardBorder,
+                }}
                 contentContainerStyle={{
                   gap: 6,
                   paddingHorizontal: 12,
-                  paddingVertical: 6,
+                  paddingVertical: 8,
                 }}
                 horizontal
                 showsHorizontalScrollIndicator={false}
               >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: selected === "all" }}
+                <SourceTab
+                  label={`All in ${activeCategory}`}
+                  selected={selected === "all"}
                   onPress={() => {
                     setCategory(activeCategory);
                     setSelected("all");
                   }}
-                  style={{
-                    alignItems: "center",
-                    backgroundColor:
-                      selected === "all" ? "#ed7312" : theme.containerBg,
-                    borderColor:
-                      selected === "all" ? "#ed7312" : theme.cardBorder,
-                    borderCurve: "continuous",
-                    borderRadius: 10,
-                    borderWidth: 1,
-                    flexDirection: "row",
-                    gap: 6,
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                  }}
-                >
-                  <LayoutGrid
-                    color={selected === "all" ? "white" : theme.dividerText}
-                    size={14}
-                  />
-                  <Text
-                    style={{
-                      color: selected === "all" ? "white" : theme.dividerText,
-                      fontFamily: "SofiaProMed",
-                      fontSize: 12,
-                    }}
-                  >
-                    All in {activeCategory}
-                  </Text>
-                </Pressable>
+                />
                 {categoryOutlets.map((outlet) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: selected === outlet }}
+                  <SourceTab
                     key={outlet}
+                    outlet={outlet}
+                    label={outlets[outlet]}
+                    selected={selected === outlet}
                     onPress={() => {
                       setCategory(categoryOfOutlet(outlet));
                       setSelected(outlet);
                     }}
-                    style={{
-                      alignItems: "center",
-                      backgroundColor:
-                        selected === outlet ? "#ed7312" : theme.containerBg,
-                      borderColor:
-                        selected === outlet ? "#ed7312" : theme.cardBorder,
-                      borderCurve: "continuous",
-                      borderRadius: 10,
-                      borderWidth: 1,
-                      flexDirection: "row",
-                      gap: 6,
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                    }}
-                  >
-                    <WorldOutletMark outlet={outlet} size={16} />
-                    <Text
-                      style={{
-                        color:
-                          selected === outlet ? "white" : theme.dividerText,
-                        fontFamily: "SofiaProMed",
-                        fontSize: 12,
-                      }}
-                    >
-                      {outlets[outlet]}
-                    </Text>
-                  </Pressable>
+                  />
                 ))}
               </ScrollView>
             </SidebarHorizontalScroll>

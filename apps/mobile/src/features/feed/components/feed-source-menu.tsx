@@ -380,12 +380,11 @@ export function FeedSourceMenu({
   const label = `Feed settings, source: ${source}`;
   return (
     <SourceMenu
-      source={source}
       rail={rail}
       label={label}
       attached={sidebar}
       title={sidebar ? "Feed tuning" : "Select network"}
-      onReset={() => setSource("all")}
+      onReset={source === "all" ? undefined : () => setSource("all")}
       renderTrigger={
         sidebar
           ? (pressed, expanded) => {
@@ -456,15 +455,13 @@ export function SourceMenu({
   children,
   label,
   onReset,
-  source,
   title,
   renderTrigger,
   rail = false,
 }: {
   children: (close: () => void) => ReactNode;
   label: string;
-  onReset: () => void;
-  source: FeedSource | "lemmy";
+  onReset?: () => void;
   title: string;
   attached?: boolean;
   renderTrigger?: (pressed: boolean, expanded: boolean) => ReactNode;
@@ -497,7 +494,7 @@ export function SourceMenu({
     return () => enter.stop();
   }, [anchor, progress, reduceMotion]);
 
-  const customized = source !== "all";
+  const customized = Boolean(onReset);
   const resting = rail ? RAIL_BUTTON : iconButton(isDark);
   const panel = panel3d(isDark);
   const chip = chip3d(isDark);
@@ -607,7 +604,7 @@ export function SourceMenu({
               },
             ]}
           >
-            <ScrollView bounces={false}>
+            <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
               {(!attached || customized) && (
                 <View style={styles.header}>
                   {!attached && (

@@ -17,6 +17,7 @@ import type {
 import { Input } from "@asm/ui/shadui/input";
 import { formatDistanceToNowStrict } from "date-fns";
 import {
+  ArrowDownUp,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -61,7 +62,7 @@ const EMPTY_OUTLETS: readonly Outlet[] = [];
 
 export function WorldSortMenu({
   sort,
-  inline = false,
+  sidebar = false,
   onSort,
   pinned = EMPTY_OUTLETS,
   muted = EMPTY_OUTLETS,
@@ -70,7 +71,7 @@ export function WorldSortMenu({
   onResetAll,
 }: {
   sort: WorldSort;
-  inline?: boolean;
+  sidebar?: boolean;
   onSort: (next: WorldSort) => void;
   pinned?: readonly Outlet[];
   muted?: readonly Outlet[];
@@ -304,29 +305,26 @@ export function WorldSortMenu({
     onSort("Mixed");
     onResetAll?.();
   }
-  if (inline) {
-    return (
-      <section
-        aria-label="World preferences"
-        className="surface-3d space-y-2 rounded-2xl! p-2.5"
-      >
-        {controls}
-        {isCustomized ? (
-          <button
-            type="button"
-            className="btn-3d-gray w-full rounded-xl! px-3 py-2 text-xs"
-            onClick={reset}
-          >
-            Reset World preferences
-          </button>
-        ) : null}
-      </section>
-    );
-  }
-
   return (
-    <div className="mx-2 flex shrink-0">
+    <div className={sidebar ? "flex min-w-0 flex-1" : "mx-2 flex shrink-0"}>
       <FeedSettingsMenu
+        attached={sidebar}
+        trigger={
+          sidebar ? (
+            <button
+              type="button"
+              className="btn-3d-gray flex h-10 min-w-0 flex-1 items-center gap-2 rounded-2xl! px-3 text-sm aria-expanded:rounded-b-none!"
+              aria-label={`Sort World by ${sort}`}
+            >
+              <ArrowDownUp className="size-4 shrink-0" />
+              <span>Sort World</span>
+              <span className="text-muted-foreground ml-auto truncate text-xs">
+                {sort}
+              </span>
+              <ChevronDown className="size-4 shrink-0 transition-transform [[aria-expanded=true]_&]:rotate-180" />
+            </button>
+          ) : undefined
+        }
         title="Sort World"
         label={`Sort World by ${sort}`}
         isCustomized={isCustomized}

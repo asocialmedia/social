@@ -18,14 +18,7 @@ import {
 } from "@asm/ui/shadui/sheet";
 import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import {
-  LayoutGrid,
-  Search,
-  X,
-  PanelRight,
-  Settings2,
-  ChevronDown,
-} from "lucide-react";
+import { LayoutGrid, Search, X, PanelRight } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useCallback, useEffect, useRef, useState } from "react";
 
@@ -168,14 +161,7 @@ export default function ClientWorld() {
   const wide = useMediaQuery("(min-width: 80rem)");
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [tuning, setTuning] = useState(false);
-  const handleSidebarChange = useCallback((open: boolean) => {
-    setSidebarOpen(open);
-    if (open) {
-      setTuning(false);
-    }
-  }, []);
-  useSidebarSwipe(wide ? null : host, "right", handleSidebarChange);
+  useSidebarSwipe(wide ? null : host, "right", setSidebarOpen);
 
   function togglePin(outlet: Outlet) {
     const pinned = prefs.pinned.includes(outlet)
@@ -323,7 +309,7 @@ export default function ClientWorld() {
   }
   const sortMenu = (
     <WorldSortMenu
-      inline={!wide}
+      sidebar={!wide}
       muted={prefs.muted}
       onResetAll={() => writeOutletPrefs({ muted: [], pinned: [] })}
       onSort={(next) => {
@@ -423,7 +409,7 @@ export default function ClientWorld() {
             {wide ? (
               sortMenu
             ) : (
-              <Sheet open={sidebarOpen} onOpenChange={handleSidebarChange}>
+              <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
                 <SheetTrigger asChild>
                   <button
                     aria-label="World sidebar"
@@ -440,25 +426,7 @@ export default function ClientWorld() {
                 >
                   <SheetTitle className="sr-only">World sidebar</SheetTitle>
                   <div className="flex shrink-0 items-center gap-2 p-3">
-                    <button
-                      type="button"
-                      className="btn-3d-gray flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl! px-3 text-sm"
-                      aria-expanded={tuning}
-                      onClick={() => setTuning((value) => !value)}
-                    >
-                      <Settings2 className="size-4 shrink-0" />
-                      <span>Sort World</span>
-                      <span className="text-muted-foreground ml-auto truncate text-xs">
-                        {sort}
-                      </span>
-                      <ChevronDown
-                        className={
-                          tuning
-                            ? "size-4 shrink-0 rotate-180"
-                            : "size-4 shrink-0"
-                        }
-                      />
-                    </button>
+                    {sortMenu}
                     <SheetClose
                       aria-label="Close sidebar"
                       className="icon-btn-3d grid size-10 shrink-0 place-items-center"
@@ -466,11 +434,8 @@ export default function ClientWorld() {
                       <X className="size-4" />
                     </SheetClose>
                   </div>
-                  <div
-                    key={tuning ? "settings" : "overview"}
-                    className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+1rem)] [&>*]:shrink-0"
-                  >
-                    {tuning ? sortMenu : sidebarCards}
+                  <div className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+1rem)] [&>*]:shrink-0">
+                    {sidebarCards}
                   </div>
                 </SidebarRevealContent>
               </Sheet>
