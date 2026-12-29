@@ -1,0 +1,27 @@
+import type { TimelineRow } from "./mixed-feed-rows";
+
+// FlashList 2 divides twice the draw distance between the two directions.
+// Keep a full viewport behind a fling for reversals and about three ahead.
+// Offscreen tabs only need a small buffer until they become active.
+export function feedDrawDistance(height: number, active: boolean) {
+  return active
+    ? Math.min(2400, Math.max(1200, Math.ceil(height * 2.25)))
+    : 500;
+}
+
+export function feedRowType(row: TimelineRow | { kind: "world" }) {
+  if (row.kind === "world") {
+    return "world";
+  }
+  if (row.kind === "asm") {
+    return row.value.post.attachments?.length ? "asm-media" : "asm-text";
+  }
+  const { media, externalLink } = row.value;
+  if (media.length > 1) {
+    return "external-album";
+  }
+  if (media.length) {
+    return media[0]?.type === "video" ? "external-video" : "external-image";
+  }
+  return externalLink ? "external-link" : "external-text";
+}

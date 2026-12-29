@@ -1,0 +1,83 @@
+import { expect, mock, test } from "bun:test";
+
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+let pressed = false;
+function Container({ children }: { children: ReactNode }) {
+  return <div>{children}</div>;
+}
+mock.module("react-native", () => ({
+  Pressable: ({
+    children,
+    accessibilityLabel,
+  }: {
+    children: (state: { pressed: boolean }) => ReactNode;
+    accessibilityLabel: string;
+  }) => (
+    <button type="button" aria-label={accessibilityLabel}>
+      {children({ pressed })}
+    </button>
+  ),
+  StyleSheet: { create: (styles: unknown) => styles },
+  Text: Container,
+  View: Container,
+}));
+mock.module("@/components/surface/gradient-3d", () => ({
+  Gradient3D: ({
+    children,
+    colors,
+  }: {
+    children: ReactNode;
+    colors: string[];
+  }) => <div data-fill={colors.join(",")}>{children}</div>,
+}));
+mock.module("lucide-react-native", () => ({ ArrowUp: () => <span>↑</span> }));
+mock.module("expo-image", () => ({
+  Image: ({ recyclingKey }: { recyclingKey: string }) => (
+    <span data-avatar={recyclingKey} />
+  ),
+}));
+mock.module("@/lib/network/api-env", () => ({
+  getApiBaseUrl: () => "https://example.test",
+}));
+mock.module("@/lib/cache/image-cache", () => ({
+  imageCachePolicy: () => "disk",
+}));
+mock.module("@/theme", () => ({
+  useAppTheme: () => ({ theme: { backgroundAlt: "#101010" } }),
+}));
+mock.module("../../home/components/profile-utils", () => ({
+  bskyAvatarForSize: (url: string) => url,
+  resolveAvatarWithFallback: (_url: unknown, _base: string, id: string) => id,
+}));
+
+const { NewContentPill } = await import("./new-content-pill");
+
+test("the new posts button stays opaque over feed text in both press states", () => {
+  const authors = ["first", "second", "third", "fourth"].map((id) => ({ id }));
+  for (const isPressed of [false, true]) {
+    pressed = isPressed;
+    const html = renderToStaticMarkup(
+      <NewContentPill authors={authors} count={22} onPress={mock()} />
+    );
+    expect(html).toMatch(/data-fill="#[\da-f]{6},#[\da-f]{6}"/i);
+    expect(html).toContain('aria-label="Show 20+ new posts"');
+    expect(html.match(/data-avatar="[^"]+"/g)).toEqual([
+      'data-avatar="first"',
+      'data-avatar="second"',
+      'data-avatar="third"',
+    ]);
+  }
+});
+
+const renderWithoutAuthors = (count: number) =>
+  renderToStaticMarkup(
+    <NewContentPill authors={[]} count={count} onPress={mock()} />
+  );
+
+test("the button handles missing authors and disappears when caught up", () => {
+  expect(renderWithoutAuthors(1)).toContain("Show 1 new post");
+  expect(renderWithoutAuthors(1)).not.toContain("data-avatar");
+  expect(renderWithoutAuthors(0)).toBe("");
+});

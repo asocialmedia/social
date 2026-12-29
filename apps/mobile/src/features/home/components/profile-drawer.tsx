@@ -10,6 +10,7 @@ import {
   MessagesSquare,
   Moon,
   Settings2,
+  SquarePen,
   Sun,
   UserRound,
   Users,
@@ -28,7 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import asmLogo from "@/assets/images/asm.png";
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
+import { SidebarSkeleton } from "@/components/feedback/sidebar-skeleton";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { btnSurface, metaChip, well3d } from "@/components/surface/recipes";
@@ -371,18 +372,19 @@ export function ProfileDrawer({
               color={flame.color}
               fill={flame.filled ? flame.color : "none"}
             />
-            <View>
-              <Text style={[styles.small, { color: theme.dividerText }]}>
+            <View className="items-center justify-center">
+              <Text style={[styles.auraLabel, { color: theme.dividerText }]}>
                 Aura
               </Text>
-              <Text style={[styles.name, { color: theme.inputText }]}>
+              <Text style={[styles.auraValue, { color: theme.inputText }]}>
                 {formatNumber(aura)}
               </Text>
             </View>
           </View>
         )}
-        <View style={{ flexGrow: 1, flexBasis: 124 * fontScale }}>
+        <View style={{ flexGrow: 1, flexBasis: 148 * fontScale }}>
           <AuthPrimaryButton
+            icon={SquarePen}
             label="Create Post"
             onPress={() => {
               onClose();
@@ -399,28 +401,87 @@ export function ProfileDrawer({
             onProfile={openProfile}
             stacked={stacked}
           />
-        ) : (
+        ) : null}
+        {state.status === "loading" ? (
+          <SidebarSkeleton section="profile" />
+        ) : null}
+        {state.status === "error" ? (
           <View style={styles.loading}>
-            {state.status === "loading" ? (
-              <Spinner3D size={36} />
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                onPress={onRetry}
-                style={styles.metric}
-              >
-                <Text style={[styles.name, { color: theme.auxLink }]}>
-                  Retry profile
-                </Text>
-              </Pressable>
-            )}
+            <Pressable
+              accessibilityRole="button"
+              onPress={onRetry}
+              style={styles.metric}
+            >
+              <Text style={[styles.name, { color: theme.auxLink }]}>
+                Retry profile
+              </Text>
+            </Pressable>
           </View>
-        )}
+        ) : null}
       </View>
     </>
   );
   return (
     <View style={[styles.root, { paddingLeft: insets.left }]}>
+      <View
+        style={[
+          styles.header,
+          {
+            marginLeft: -insets.left,
+            width,
+            paddingLeft: insets.left + 12,
+            paddingRight: width - drawerWidth + 12,
+            paddingTop: insets.top + 12,
+            height: insets.top + Math.max(112, Math.min(144, height * 0.16)),
+          },
+        ]}
+      >
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <ProfileDrawerCover
+            bannerUrl={
+              state.status === "ready" ? state.profile.bannerUrl : null
+            }
+          />
+          <LinearGradient
+            colors={["transparent", theme.containerBg]}
+            locations={[0.25, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="link"
+          style={{ marginRight: "auto" }}
+          accessibilityLabel="Home"
+          onPress={() => {
+            onClose();
+            if (pathname !== "/") {
+              router.dismissTo("/");
+            }
+          }}
+        >
+          <Image source={asmLogo} contentFit="contain" style={styles.logo} />
+        </Pressable>
+        <IconButton3D
+          icon={Info}
+          size={40}
+          iconSize={20}
+          accessibilityLabel="About"
+          onPress={() => {
+            onClose();
+            router.push({
+              pathname: "/legal/[document]",
+              params: { document: "about" },
+            });
+          }}
+        />
+        <IconButton3D
+          icon={X}
+          size={40}
+          iconSize={20}
+          accessibilityLabel="Close profile menu"
+          onPress={onClose}
+        />
+      </View>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
@@ -429,65 +490,6 @@ export function ProfileDrawer({
         ]}
         style={[styles.root, { width, marginLeft: -insets.left }]}
       >
-        <View
-          style={[
-            styles.header,
-            {
-              marginLeft: -insets.left,
-              marginRight: drawerWidth - width,
-              paddingLeft: insets.left + 12,
-              paddingRight: width - drawerWidth + 12,
-              paddingTop: insets.top + 12,
-              height: insets.top + Math.max(112, Math.min(144, height * 0.16)),
-            },
-          ]}
-        >
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <ProfileDrawerCover
-              bannerUrl={
-                state.status === "ready" ? state.profile.bannerUrl : null
-              }
-            />
-            <LinearGradient
-              colors={["transparent", theme.containerBg]}
-              locations={[0.25, 1]}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
-          <Pressable
-            accessibilityRole="link"
-            style={{ marginRight: "auto" }}
-            accessibilityLabel="Home"
-            onPress={() => {
-              onClose();
-              if (pathname !== "/") {
-                router.dismissTo("/");
-              }
-            }}
-          >
-            <Image source={asmLogo} contentFit="contain" style={styles.logo} />
-          </Pressable>
-          <IconButton3D
-            icon={Info}
-            size={40}
-            iconSize={20}
-            accessibilityLabel="About"
-            onPress={() => {
-              onClose();
-              router.push({
-                pathname: "/legal/[document]",
-                params: { document: "about" },
-              });
-            }}
-          />
-          <IconButton3D
-            icon={X}
-            size={40}
-            iconSize={20}
-            accessibilityLabel="Close profile menu"
-            onPress={onClose}
-          />
-        </View>
         <DrawerPages
           username={username}
           bookmarks={state.status === "ready" ? state.bookmarkTotal : null}
@@ -555,7 +557,22 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 8,
   },
+  auraLabel: {
+    fontFamily: "SofiaProReg",
+    fontSize: 12,
+    lineHeight: 14,
+    includeFontPadding: false,
+  },
+  auraValue: {
+    fontFamily: "SofiaProBold",
+    fontSize: 14,
+    lineHeight: 16,
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
   aura: {
+    alignSelf: "stretch",
+    justifyContent: "center",
     flexDirection: "row",
     gap: 6,
     borderWidth: 1,

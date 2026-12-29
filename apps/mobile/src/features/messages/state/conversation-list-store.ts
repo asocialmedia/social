@@ -93,6 +93,11 @@ export class ConversationListStore {
 
   getUpdatedAt = (): number => this.#updatedAt;
 
+  // Keep rows visible but revalidate on the next open if activity came in while closed.
+  markStale = (): void => {
+    this.#updatedAt = 0;
+  };
+
   exportCiphertextResponse(): ConversationListResponse {
     const items = this.#snapshot.rows.map(
       ({ conversation, isNew, lastMessage, unreadCount }) => ({

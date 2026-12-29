@@ -20,6 +20,7 @@ import {
 import {
   BackHandler,
   Keyboard,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -99,9 +100,15 @@ export function SidebarReveal({
   const [mounted, setMounted] = useState(open);
   const active = open || mounted;
   const handleClose = () => onOpenChange(false);
-  const shadow = isDark
-    ? "0 0 48px 8px rgba(0,0,0,0.65), 0 0 14px 2px rgba(0,0,0,0.6)"
-    : "0 0 48px 5px rgba(0,0,0,0.18), 0 0 12px rgba(0,0,0,0.15)";
+  // Android can draw the two spread shadows as hard bands on a transformed page.
+  const shadow = Platform.select({
+    android: { elevation: isDark ? 24 : 14, shadowColor: "#000000" },
+    default: {
+      boxShadow: isDark
+        ? "0 0 48px 8px rgba(0,0,0,0.65), 0 0 14px 2px rgba(0,0,0,0.6)"
+        : "0 0 48px 5px rgba(0,0,0,0.18), 0 0 12px rgba(0,0,0,0.15)",
+    },
+  });
 
   if (open && !mounted) {
     setMounted(true);
@@ -249,8 +256,8 @@ export function SidebarReveal({
               {
                 flex: 1,
                 backgroundColor: theme.backgroundAlt,
-                boxShadow: active ? shadow : undefined,
               },
+              active && shadow,
             ]}
           >
             <Animated.View

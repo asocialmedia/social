@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { useSkeletonPulse } from "@/components/feedback/use-skeleton-pulse";
+import { EddieThreadSkeleton } from "@/features/eddies/components/eddie-thread-skeleton";
 import { FeedSkeletonCard } from "@/features/feed/components/feed-skeleton";
 import { useAppTheme } from "@/theme";
 
@@ -23,8 +24,7 @@ export function PostDetailSkeleton({
         <View style={[styles.heading, block]} />
         <View style={[styles.title, block]} />
       </Animated.View>
-      <FeedSkeletonCard />
-      <FeedSkeletonCard />
+      <EddieThreadSkeleton />
     </View>
   );
 }

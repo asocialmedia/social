@@ -13,7 +13,7 @@ import {
 } from "@asm/protocols/discovery";
 import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import { worldLeadSlot } from "@asm/ui/lib/world-stories";
-// One tab's feed list: thread-grouped post cards in a FlatList with
+// One tab's feed list: thread-grouped post cards in a FlashList with
 // pull-refresh, infinite scroll, per-tab scroll memory (restores position
 // when switching tabs, like web's useFeedScrollMemory), the new-content
 // pill overlay, and loading/error/empty/end states mirroring web HomeFeed.
@@ -24,6 +24,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -43,7 +44,6 @@ import { scheduleOnRN } from "react-native-worklets";
 import noFeedImage from "@/assets/images/nofeed.png";
 import notFoundImage from "@/assets/images/notfound.png";
 import { AuthPromptCard } from "@/components/auth/auth-prompt-card";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
@@ -72,6 +72,7 @@ import {
   createFeedPrefetchQueue,
 } from "../lib/feed-prefetch";
 import type { FeedPrefetchItem } from "../lib/feed-prefetch";
+import { feedDrawDistance, feedRowType } from "../lib/feed-render-window";
 import { incomingFeedRows } from "../lib/feed-rows";
 import { orderByIndex } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
@@ -163,25 +164,8 @@ function feedRowKey(row: HomeRow): string {
   return row.id;
 }
 
-// Recycled rows keep the native views of their own kind: asm cards and
-// Bluesky cards pool separately, so a recycled cell never flashes the wrong
-// card's image while rebinding. Called per row, so it only reads the kind.
-function feedRowType(row: HomeRow): string {
-  if (row.kind !== "bluesky") {
-    return row.kind;
-  }
-  if (row.value.media.length) {
-    return "bluesky-media";
-  }
-  return row.value.externalLink ? "bluesky-link" : "bluesky-text";
-}
-
-// FlashList v2 measures rows automatically (no estimatedItemSize prop);
-// drawDistance extends the render window ahead of hard flings so recycled
-// rows are bound before they enter the viewport instead of popping in blank.
-const HOME_FEED_DRAW_DISTANCE = 500;
-// onEndReached fires this many visible heights before the end of the list.
-const FEED_PREFETCH_SCREENS = 2;
+// Start paging as the forward render window approaches the tail.
+const FEED_PREFETCH_SCREENS = 3.5;
 
 // Toggling disabled during a gesture removes FlashList's native scroll anchor.
 // Keep it mounted and follow new rows only within the head admission threshold.
@@ -346,7 +330,8 @@ export const FeedList = memo(
   }: FeedListProps) => {
     const isActive = active ?? enabled;
     const { theme } = useAppTheme();
-    const pixelWidth = feedImagePixelWidth(useWindowDimensions());
+    const viewport = useWindowDimensions();
+    const pixelWidth = feedImagePixelWidth(viewport);
     const { user } = useSessionContext();
     const network = useNetworkSettings();
     const selectedSource = useFeedSourceStore((state) => state.source);
@@ -1678,11 +1663,7 @@ export const FeedList = memo(
         return null;
       }
       if (showLoader) {
-        return (
-          <View accessibilityLabel="Loading more posts" style={styles.footer}>
-            <Spinner3D size={22} />
-          </View>
-        );
+        return <FeedSkeleton count={2} source={source} />;
       }
       if (sourceFailed && variant !== "following") {
         return (
@@ -1947,7 +1928,10 @@ export const FeedList = memo(
               }}
               data={listRows}
               maintainVisibleContentPosition={feedAnchor}
-              drawDistance={HOME_FEED_DRAW_DISTANCE}
+              drawDistance={feedDrawDistance(viewport.height, isActive)}
+              // Limit long coasting on Android so momentum cannot outrun card layout.
+              decelerationRate={Platform.OS === "android" ? "fast" : "normal"}
+              maxItemsInRecyclePool={8}
               keyExtractor={feedRowKey}
               getItemType={feedRowType}
               onEndReached={() => {
@@ -1985,8 +1969,6 @@ export const FeedList = memo(
                   void external.fetchNext();
                 }
               }}
-              // Web's infinite-scroll container prefetches about 1600px
-              // ahead; two screens keeps a fast fling off the spinner.
               onEndReachedThreshold={FEED_PREFETCH_SCREENS}
               onScroll={handleScroll}
               onViewableItemsChanged={handleViewableItemsChanged}
@@ -2095,10 +2077,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 56,
-  },
-  footer: {
-    alignItems: "center",
-    paddingVertical: 20,
   },
   group: {
     borderBottomWidth: 1,

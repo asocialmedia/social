@@ -167,57 +167,55 @@ export function MobileProfileSidebar({
           }}
         >
           <SheetTitle className="sr-only">Account for @{username}</SheetTitle>
-          <div className="hide-native-scrollbar flex min-h-0 w-screen flex-1 flex-col overflow-y-auto overscroll-contain">
-            <div className="hide-native-scrollbar shrink-0 [@media(min-height:36rem)]:min-h-0 [@media(min-height:36rem)]:shrink [@media(min-height:36rem)]:overflow-y-auto">
-              <header className="relative flex h-[calc(env(safe-area-inset-top)+clamp(7rem,16dvh,9rem))] shrink-0 items-start justify-between pt-[calc(env(safe-area-inset-top)+0.75rem)] pr-[calc(100%-var(--sidebar-reveal-width)+0.75rem)] pl-[calc(env(safe-area-inset-left)+0.75rem)]">
-                <Image
-                  key={banner}
-                  src={
-                    banner && banner !== failedBanner ? banner : defaultCover
-                  }
-                  onError={() => setFailedBanner(banner)}
-                  alt=""
-                  width={400}
-                  height={200}
-                  unoptimized
-                  className="absolute inset-0 size-full object-cover"
-                />
-                <div className="from-background via-background/55 absolute inset-0 bg-linear-to-t via-25% to-transparent to-75%" />
-                <SheetClose asChild>
-                  <Link
-                    href="/"
-                    aria-label="Home"
-                    className="relative mr-auto flex h-12 items-center"
-                  >
-                    <Image
-                      src={asmLogo}
-                      alt="asocialmedia"
-                      width={58}
-                      height={44}
-                      className="h-11 w-14.5 object-contain"
-                      priority
-                    />
-                  </Link>
-                </SheetClose>
-                <SheetClose asChild>
-                  <Link
-                    href="/about"
-                    aria-label="About"
-                    className="icon-btn-3d relative mr-2 flex size-10 items-center justify-center"
-                  >
-                    <Info className="size-5" />
-                  </Link>
-                </SheetClose>
-                <SheetClose
-                  aria-label="Close profile menu"
-                  className="icon-btn-3d relative flex size-10 items-center justify-center"
+          <div className="flex min-h-0 w-screen flex-1 flex-col">
+            <header className="relative flex h-[calc(env(safe-area-inset-top)+clamp(7rem,16dvh,9rem))] shrink-0 items-start justify-between pt-[calc(env(safe-area-inset-top)+0.75rem)] pr-[calc(100%-var(--sidebar-reveal-width)+0.75rem)] pl-[calc(env(safe-area-inset-left)+0.75rem)]">
+              <Image
+                key={banner}
+                src={banner && banner !== failedBanner ? banner : defaultCover}
+                onError={() => setFailedBanner(banner)}
+                alt=""
+                width={400}
+                height={200}
+                unoptimized
+                className="absolute inset-0 size-full object-cover"
+              />
+              <div className="from-background via-background/55 absolute inset-0 bg-linear-to-t via-25% to-transparent to-75%" />
+              <SheetClose asChild>
+                <Link
+                  href="/"
+                  aria-label="Home"
+                  className="relative mr-auto flex h-12 items-center"
                 >
-                  <X className="size-5" />
-                </SheetClose>
-              </header>
+                  <Image
+                    src={asmLogo}
+                    alt="asocialmedia"
+                    width={58}
+                    height={44}
+                    className="h-11 w-14.5 object-contain"
+                    priority
+                  />
+                </Link>
+              </SheetClose>
+              <SheetClose asChild>
+                <Link
+                  href="/about"
+                  aria-label="About"
+                  className="icon-btn-3d relative mr-2 flex size-10 items-center justify-center"
+                >
+                  <Info className="size-5" />
+                </Link>
+              </SheetClose>
+              <SheetClose
+                aria-label="Close profile menu"
+                className="icon-btn-3d relative flex size-10 items-center justify-center"
+              >
+                <X className="size-5" />
+              </SheetClose>
+            </header>
+            <div className="hide-native-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
               <nav
                 aria-label="Pages"
-                className="flex w-[var(--sidebar-reveal-width)] shrink-0 flex-col gap-1 py-1 pr-3 pl-[calc(env(safe-area-inset-left)+0.75rem)]"
+                className="hide-native-scrollbar flex w-[var(--sidebar-reveal-width)] shrink-0 flex-col gap-1 py-1 pr-3 pl-[calc(env(safe-area-inset-left)+0.75rem)] [@media(min-height:36rem)]:min-h-0 [@media(min-height:36rem)]:shrink [@media(min-height:36rem)]:overflow-y-auto"
               >
                 {profileNavigation.map((item) => {
                   const Icon = icons[item.icon];
@@ -264,89 +262,92 @@ export function MobileProfileSidebar({
                   );
                 })}
               </nav>
-            </div>
-            <div className="@container mt-auto w-[var(--sidebar-reveal-width)] shrink-0 pt-4 pr-3 pb-1 pl-[calc(env(safe-area-inset-left)+0.75rem)]">
-              <div className="mb-3 flex flex-wrap items-stretch gap-2.5">
-                {userData ? (
-                  <div
-                    className="surface-3d flex min-h-11 items-center gap-1.5 rounded-2xl px-2.5"
-                    title={String(userData.aura)}
+              <div className="@container mt-auto w-[var(--sidebar-reveal-width)] shrink-0 pt-4 pr-3 pb-1 pl-[calc(env(safe-area-inset-left)+0.75rem)]">
+                <div className="mb-3 flex flex-wrap items-stretch gap-2.5">
+                  {userData ? (
+                    <div
+                      className="surface-3d flex min-h-11 items-center gap-1.5 rounded-2xl px-2.5"
+                      title={String(userData.aura)}
+                    >
+                      <Flame
+                        className={cn(
+                          "size-5 shrink-0",
+                          getAuraFlameClass(userData.aura)
+                        )}
+                      />
+                      <div className="flex flex-col">
+                        <span className="text-muted-foreground text-xs leading-3.5">
+                          Aura
+                        </span>
+                        <span className="text-sm leading-4 font-semibold tabular-nums">
+                          {formatNumber(userData.aura)}
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="premium"
+                    className="h-auto min-h-11 flex-1 rounded-2xl px-3"
+                    onClick={() => {
+                      composeAfterClose.current = true;
+                      setOpen(false);
+                    }}
                   >
-                    <Flame
-                      className={cn(
-                        "size-5 shrink-0",
-                        getAuraFlameClass(userData.aura)
-                      )}
+                    <PenSquare
+                      aria-hidden="true"
+                      className="size-4.5 shrink-0"
                     />
-                    <div className="flex flex-col">
-                      <span className="text-muted-foreground text-xs leading-3.5">
-                        Aura
-                      </span>
-                      <span className="text-sm leading-4 font-semibold tabular-nums">
-                        {formatNumber(userData.aura)}
-                      </span>
-                    </div>
-                  </div>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="premium"
-                  className="h-auto min-h-11 flex-1 rounded-2xl px-3"
-                  onClick={() => {
-                    composeAfterClose.current = true;
-                    setOpen(false);
-                  }}
+                    Create Post
+                  </Button>
+                </div>
+                <section
+                  aria-label="Your account"
+                  className="panel-3d @container rounded-2xl! pt-1"
                 >
-                  <PenSquare className="hidden @[14rem]:block" />
-                  Create Post
-                </Button>
-              </div>
-              <section
-                aria-label="Your account"
-                className="panel-3d @container rounded-2xl! pt-1"
-              >
-                {userData ? (
-                  <>
-                    <div className="flex items-center pr-2.5">
-                      <SheetClose asChild>
-                        <Link
-                          href={profileHref}
-                          className="flex min-w-0 flex-1 items-center gap-2 py-2.5 pr-1 pl-2.5 text-left"
+                  {userData ? (
+                    <>
+                      <div className="flex items-center pr-2.5">
+                        <SheetClose asChild>
+                          <Link
+                            href={profileHref}
+                            className="flex min-w-0 flex-1 items-center gap-2 py-2.5 pr-1 pl-2.5 text-left"
+                          >
+                            <ProfileIdentity
+                              badgeClassName="h-4 w-12 @[16rem]:h-5 @[16rem]:w-15"
+                              userData={userData}
+                            />
+                          </Link>
+                        </SheetClose>
+                        <SheetClose asChild>
+                          <Link
+                            href="/settings"
+                            aria-label="Settings"
+                            className="icon-btn-3d flex size-10 shrink-0 items-center justify-center"
+                          >
+                            <Settings2 className="size-4.5" />
+                          </Link>
+                        </SheetClose>
+                      </div>
+                      <ProfileCounts userData={userData} />
+                    </>
+                  ) : (
+                    <div className="flex min-h-28 items-center justify-center">
+                      {isError ? (
+                        <Button
+                          variant="surface"
+                          className="min-h-11"
+                          onClick={() => refetch()}
                         >
-                          <ProfileIdentity
-                            badgeClassName="h-4 w-12 @[16rem]:h-5 @[16rem]:w-15"
-                            userData={userData}
-                          />
-                        </Link>
-                      </SheetClose>
-                      <SheetClose asChild>
-                        <Link
-                          href="/settings"
-                          aria-label="Settings"
-                          className="icon-btn-3d flex size-10 shrink-0 items-center justify-center"
-                        >
-                          <Settings2 className="size-4.5" />
-                        </Link>
-                      </SheetClose>
+                          Retry profile
+                        </Button>
+                      ) : (
+                        <Spinner3D className="size-9" label="Loading profile" />
+                      )}
                     </div>
-                    <ProfileCounts userData={userData} />
-                  </>
-                ) : (
-                  <div className="flex min-h-28 items-center justify-center">
-                    {isError ? (
-                      <Button
-                        variant="surface"
-                        className="min-h-11"
-                        onClick={() => refetch()}
-                      >
-                        Retry profile
-                      </Button>
-                    ) : (
-                      <Spinner3D className="size-9" label="Loading profile" />
-                    )}
-                  </div>
-                )}
-              </section>
+                  )}
+                </section>
+              </div>
             </div>
           </div>
           <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 pt-3 pr-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] pl-[calc(env(safe-area-inset-left)+1rem)]">

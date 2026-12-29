@@ -65,8 +65,8 @@ export function pushSetupCopy(status: PushSetupStatus): {
       // prompt only about twice, so it is spent on a reader who asked.
       return {
         action: "Turn on notifications",
-        body: "Get an alert when someone replies, mentions you or sends you a message. You can change this any time in settings.",
-        title: "Don't miss replies and messages",
+        body: "Get alerts for replies, mentions and direct messages. You can turn them off in Settings.",
+        title: "Don’t miss a reply",
       };
     }
     case "ios-unsupported": {

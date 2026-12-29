@@ -4,6 +4,9 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 let signedIn = true;
+let loading = false;
+let cached = true;
+let localReady = false;
 const actions = new Map<string, () => void>();
 const push = mock();
 const refetch = mock();
@@ -24,7 +27,7 @@ function Surface({
       onPress
     );
   }
-  return <span>{label ?? children}</span>;
+  return <span aria-label={accessibilityLabel}>{label ?? children}</span>;
 }
 
 mock.module("react-native", () => ({
@@ -47,13 +50,23 @@ mock.module("lucide-react-native", () => ({
   X: Surface,
   ShieldAlert: Surface,
   TrendingUp: Surface,
+  UserRound: Surface,
 }));
 mock.module("@/theme", () => ({ useAppTheme: () => ({ theme: {} }) }));
 mock.module("@/lib/interaction/open-url", () => ({ openExternalUrl: mock() }));
 mock.module("@/lib/network/api-env", () => ({
   getApiBaseUrl: () => "https://example.com",
 }));
-mock.module("@/components/feedback/spinner-3d", () => ({ Spinner3D: Surface }));
+mock.module("@/components/feedback/spinner-3d", () => ({
+  Spinner3D: () => "Spinner",
+}));
+mock.module("react-native-reanimated", () => ({
+  default: { View: Surface },
+  useAnimatedStyle: (read: () => { opacity: number }) => read(),
+}));
+mock.module("@/components/feedback/use-skeleton-pulse", () => ({
+  useSkeletonPulse: () => ({ get: () => 0.6 }),
+}));
 mock.module("@/components/avatar/user-avatar", () => ({ UserAvatar: Surface }));
 mock.module("@/components/surface/recipes", () => ({
   metaChip: () => ({}),
@@ -94,39 +107,60 @@ mock.module("@/features/feed/components/feed-source-menu", () => ({
     sidebar: boolean;
   }) => (sidebar && following ? "Following controls" : "Feed controls"),
 }));
-mock.module("@/features/network/components/discovery-suggestions", () => ({
-  DiscoverySuggestions: () => "Who to follow",
+mock.module("@/features/auth/lib/auth-client", () => ({ authClient: {} }));
+mock.module("@/features/explore/lib/explore-api", () => ({
+  mutateExploreFollow: mock(),
+}));
+mock.module("@/features/feed/state/use-external-follow", () => ({
+  useExternalFollow: () => ({}),
+}));
+mock.module("@/features/network/lib/network-api", () => ({
+  networkRequest: mock(),
+}));
+mock.module("@/features/network/state/use-discovery-suggestions", () => ({
+  useDiscoverySuggestions: () => ({
+    loading,
+    data: cached ? { accounts: [] } : undefined,
+    network: { ready: true, settings: { preferences: { profiles: [] } } },
+  }),
 }));
 mock.module("@/features/explore/components/explore-trends", () => ({
-  useTrends: (source: string) => ({
-    refetch,
-    data:
+  useTrends: (source: string) => {
+    const ready = localReady && source === "asm";
+    const data =
       source === "asm"
         ? {
             items: [{ type: "hashtag", hashtag: "photography", count: 2 }],
             topAura: [{ type: "aura", username: "ivy", aura: 500 }],
           }
-        : { items: [{ type: "bluesky_topic", topic: "Night sky" }] },
-  }),
+        : { items: [{ type: "bluesky_topic", topic: "Night sky" }] };
+    return {
+      refetch,
+      loading: loading && !ready,
+      data: cached || ready ? data : undefined,
+    };
+  },
 }));
 mock.module("@/features/feed/state/use-post-history", () => ({
   usePostHistory: () => ({
     network: { ready: true },
-    query: {},
-    posts: [
-      { id: "post1", content: "Visited post" },
-      { id: "post2", content: "Hidden text", moderated: true },
-      {
-        id: "post3",
-        content: "Post with gated media",
-        explicitContent: true,
-        external: {
-          source: "bluesky",
-          id: "uri",
-          externalLink: { thumbnailUrl: "https://example.com/photo.jpg" },
-        },
-      },
-    ].map((post) => ({ ...post, createdAt: new Date().toISOString() })),
+    query: { loading, data: cached ? {} : undefined },
+    posts: cached
+      ? [
+          { id: "post1", content: "Visited post" },
+          { id: "post2", content: "Hidden text", moderated: true },
+          {
+            id: "post3",
+            content: "Post with gated media",
+            explicitContent: true,
+            external: {
+              source: "bluesky",
+              id: "uri",
+              externalLink: { thumbnailUrl: "https://example.com/photo.jpg" },
+            },
+          },
+        ].map((post) => ({ ...post, createdAt: new Date().toISOString() }))
+      : [],
   }),
 }));
 const { HomeRightSidebar } = await import("./home-right-sidebar");
@@ -169,4 +203,37 @@ test("native guests can browse trends and sign up without seeing personal cards"
   actions.get("Sign up")?.();
   expect(close).toHaveBeenCalledTimes(1);
   expect(push).toHaveBeenCalledWith("/(auth)/signup");
+});
+
+test("sidebar skeletons resolve independently and cached rows stay visible on refresh", () => {
+  signedIn = true;
+  loading = true;
+  cached = false;
+  const sidebar = <HomeRightSidebar following={false} onClose={mock()} />;
+  try {
+    const initial = renderToStaticMarkup(sidebar);
+    for (const part of [
+      "trending topics",
+      "top aura",
+      "suggestions",
+      "recent posts",
+    ]) {
+      expect(initial).toContain(`Loading ${part}`);
+    }
+    expect(initial).not.toMatch(/Spinner|not available|Posts you visit/);
+    localReady = true;
+    const partial = renderToStaticMarkup(sidebar);
+    expect(partial).toMatch(
+      /photography.*ivy.*Loading suggestions.*Loading recent posts/
+    );
+    expect(partial).not.toMatch(/Loading top aura|Loading trending topics/);
+    cached = true;
+    const refreshing = renderToStaticMarkup(sidebar);
+    expect(refreshing).toMatch(/Night sky.*Visited post/);
+    expect(refreshing).not.toMatch(/Loading |Spinner/);
+  } finally {
+    cached = true;
+    localReady = false;
+    loading = false;
+  }
 });

@@ -21,6 +21,7 @@ import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { MotionModal } from "@/components/surface/motion-modal";
 import { panel3d, themeText } from "@/components/surface/recipes";
 import { useInstall } from "@/features/auth/state/install";
+import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
 import { useProfileMediaCropper } from "@/features/profile/components/profile-media-cropper";
 import {
   SettingsButton,
@@ -239,6 +240,7 @@ export function CommunityCreateDialog({
             : "Your community is ready. You can retry its imagery in settings.",
           title: "Community created",
         });
+        invalidateProtocolResources("community-directory:joined:");
         onCreated(result.slug);
       } else if (result?.kind === "error") {
         setFormError(result.message);

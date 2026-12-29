@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
+import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 
 import {
@@ -227,6 +228,7 @@ export function useCommunityMembership({
       return;
     }
 
+    invalidateProtocolResources("community-directory:joined:");
     patch({
       canModerate: result.state.canModerate,
       membership: result.state.membership,

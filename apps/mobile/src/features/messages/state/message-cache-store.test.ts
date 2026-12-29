@@ -68,6 +68,17 @@ test("background conversation refresh retains plaintext in memory and never expo
   expect(store.getSnapshot().rows[0]?.payload).toBeUndefined();
 });
 
+test("activity between drawer opens expires freshness without removing chat shortcuts", () => {
+  const store = new ConversationListStore();
+  store.replaceAll(list(), "me", 123);
+  const { rows } = store.getSnapshot();
+  store.markStale();
+  expect(store.getUpdatedAt()).toBe(0);
+  expect(store.getSnapshot().rows).toBe(rows);
+  store.replaceAll(list(), "me", 456);
+  expect(store.getUpdatedAt()).toBe(456);
+});
+
 test("first-page conversation polling retains already loaded older pages and cursor", () => {
   const store = new ConversationListStore();
   store.replaceAll(list("first"), "me");

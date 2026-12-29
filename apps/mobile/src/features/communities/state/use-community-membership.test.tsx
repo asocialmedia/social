@@ -19,6 +19,9 @@ mock.module("@/features/auth/state/install", () => ({
 mock.module("@/lib/network/api-env", () => ({
   getApiBaseUrl: () => "https://asm.test",
 }));
+const { useProtocolResource } =
+  await import("@/features/network/state/use-protocol-resource");
+const readJoined = mock(() => Promise.resolve([]));
 const { useCommunityMembership } = await import("./use-community-membership");
 const dom = new Window();
 const originals = new Map<string, PropertyDescriptor | undefined>();
@@ -46,6 +49,7 @@ afterAll(async () => {
 });
 let controls: CommunityMembership;
 function Probe() {
+  useProtocolResource("community-directory:joined:test", readJoined);
   const state = useCommunityMembership({
     isLoggedIn: true,
     slug: "test",
@@ -63,6 +67,7 @@ const joined = {
 };
 function checkJoin(success: boolean) {
   test(`late membership read after a ${success ? "successful" : "failed"} join preserves notification preferences`, async () => {
+    readJoined.mockClear();
     const first = Promise.withResolvers<Response>();
     let reads = 0;
     const request = spyOn(globalThis, "fetch").mockImplementation(
@@ -101,6 +106,7 @@ function checkJoin(success: boolean) {
       });
       expect(controls.subscribed).toBe(true);
       expect(controls.membership).toEqual(success ? joined.membership : null);
+      expect(readJoined).toHaveBeenCalledTimes(success ? 2 : 1);
       expect(reads).toBe(success ? 1 : 2);
     } finally {
       await act(() => root.unmount());

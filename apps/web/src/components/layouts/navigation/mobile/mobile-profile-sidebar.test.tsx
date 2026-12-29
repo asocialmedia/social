@@ -151,6 +151,10 @@ test("the mobile avatar reveals account details and actions beside the current p
   );
   expect(trigger?.classList.contains("invisible")).toBe(true);
   expect(drawer?.getAttribute("role")).toBe("dialog");
+  const header = drawer?.querySelector("header");
+  const pages = drawer?.querySelector('nav[aria-label="Pages"]');
+  expect(header?.closest(".overflow-y-auto")).toBeNull();
+  expect(pages?.closest(".overflow-y-auto")).toBeTruthy();
   expect(drawer?.querySelector('[aria-label="Loading profile"]')).toBeTruthy();
   const cover = () => drawer?.querySelector('header img[alt=""]');
   expect(cover()?.getAttribute("src")).toStartWith("data:image/svg+xml");
@@ -243,6 +247,9 @@ test("the mobile avatar reveals account details and actions beside the current p
   expect(trigger?.getAttribute("aria-expanded")).toBe("true");
   const createPost = app.querySelector("[data-sidebar-drawer] button.btn-3d");
   expect(createPost?.textContent).toBe("Create Post");
+  const composeIcon = createPost?.querySelector('svg[aria-hidden="true"]');
+  expect(composeIcon).toBeTruthy();
+  expect(composeIcon?.classList.contains("hidden")).toBe(false);
   expect(useComposerStore.getState().isOpen).toBe(false);
   await act(() => createPost?.click());
   await act(async () => {

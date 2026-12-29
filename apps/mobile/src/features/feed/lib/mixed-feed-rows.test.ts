@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { groupFeedUpdates, toggleUpdateGroup } from "@asm/protocols/discovery";
 
+import { feedDrawDistance, feedRowType } from "./feed-render-window";
 import type { FeedRow } from "./feed-rows";
 import {
   mixedFeedRows,
@@ -401,4 +402,45 @@ test("repeated cold cache misses settle without scheduling another render", () =
       false
     )
   ).toBe(false);
+});
+
+test("the active feed prepares both fling directions and bounds the cost of hidden tabs and tablets", () => {
+  for (const height of [640, 812, 960, 1024]) {
+    const distance = feedDrawDistance(height, true);
+    expect(distance * 2 * 0.3).toBeGreaterThanOrEqual(height);
+    expect(distance * 2 * 0.7).toBeGreaterThanOrEqual(3 * height);
+    expect(feedDrawDistance(height, false)).toBeLessThan(height);
+  }
+  expect(feedDrawDistance(2400, true)).toBeLessThanOrEqual(2400);
+});
+
+test("recycled feed cells separate text, images, videos, albums and native cards", () => {
+  const image = {
+    type: "image" as const,
+    url: "https://example.com/photo",
+    alt: "",
+  };
+  const video = { ...image, type: "video" as const };
+  const variants = [[], [image], [video], [image, image]].map(
+    (media, index) => ({ ...external, id: String(index), media })
+  );
+  const native = {
+    hasThreadChild: false,
+    hasThreadParent: false,
+    post: { id: "native", userId: "me", createdAt: external.createdAt },
+  };
+  const rows = mixedFeedRows(
+    [
+      native,
+      {
+        ...native,
+        post: { ...native.post, id: "photo", attachments: [{ id: "img" }] },
+      },
+    ],
+    variants,
+    "all",
+    true
+  );
+  expect(new Set(rows.map(feedRowType)).size).toBe(6);
+  expect(feedRowType({ kind: "world" })).toBe("world");
 });

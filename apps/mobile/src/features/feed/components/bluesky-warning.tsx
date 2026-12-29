@@ -15,6 +15,7 @@ import { useAppTheme } from "@/theme";
 
 interface WarningProps {
   item: BlueskyContentLabels;
+  contentKey?: string;
   children: ReactNode;
 }
 
@@ -75,6 +76,7 @@ export function BlueskyWarning(props: WarningProps) {
   return blueskyLabelDecision(props.item).visibility === "show" ? (
     props.children
   ) : (
-    <LabeledContent {...props} />
+    // Reset reveal consent per post without remounting unlabelled feed cards.
+    <LabeledContent key={props.contentKey} {...props} />
   );
 }

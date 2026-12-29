@@ -4,7 +4,7 @@ import { Flame, Hash, RefreshCw, Rss, TrendingUp } from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
+import { SidebarSkeleton } from "@/components/feedback/sidebar-skeleton";
 import { metaChip } from "@/components/surface/recipes";
 import { useTrends } from "@/features/explore/components/explore-trends";
 import type { Trends } from "@/features/explore/lib/trends";
@@ -157,6 +157,10 @@ export function HomeSidebarTrends({ onClose }: { onClose: () => void }) {
   );
   const leaders = local.data?.topAura ?? [];
   const pending = local.loading || remote.loading;
+  const loadingTopics =
+    !rows.length &&
+    ((local.loading && !local.data) || (remote.loading && !remote.data));
+  const loadingLeaders = local.loading && !local.data;
   const error = local.error || remote.error;
   const refresh = () => {
     void local.refetch(true);
@@ -180,11 +184,11 @@ export function HomeSidebarTrends({ onClose }: { onClose: () => void }) {
           className="size-7 items-center justify-center"
           onPress={refresh}
         >
-          {pending ? (
-            <Spinner3D size={16} />
-          ) : (
-            <RefreshCw color={theme.dividerText} size={14} />
-          )}
+          <RefreshCw
+            color={theme.dividerText}
+            size={14}
+            opacity={pending ? 0.4 : 1}
+          />
         </Pressable>
       </View>
       {!pending && !rows.length && !leaders.length ? (
@@ -197,6 +201,7 @@ export function HomeSidebarTrends({ onClose }: { onClose: () => void }) {
             : "No trending topics are available right now."}
         </Text>
       ) : null}
+      {loadingTopics ? <SidebarSkeleton section="topics" /> : null}
       {rows.map((item) => (
         <TrendRow
           key={`${item.type}:${trendLink(item).target}`}
@@ -204,7 +209,7 @@ export function HomeSidebarTrends({ onClose }: { onClose: () => void }) {
           onClose={onClose}
         />
       ))}
-      {leaders.length ? (
+      {leaders.length || loadingLeaders ? (
         <View
           className="mt-2 flex-row items-center gap-2 border-t px-2 pt-2 pb-1"
           style={{ borderColor: theme.cardBorder }}
@@ -218,6 +223,7 @@ export function HomeSidebarTrends({ onClose }: { onClose: () => void }) {
           </Text>
         </View>
       ) : null}
+      {loadingLeaders ? <SidebarSkeleton section="leaders" /> : null}
       {leaders.map((item) => (
         <TrendRow key={item.username} item={item} onClose={onClose} />
       ))}

@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react-native";
 import { Pressable, StyleSheet, Text } from "react-native";
 // Shared 3D primary button (btn-3d / premium), the native build of web's
 // `variant="premium"` Button. It rides a Gradient3D rather than a View
@@ -24,6 +25,7 @@ import {
 
 interface AuthPrimaryButtonProps {
   disabled?: boolean;
+  icon?: LucideIcon;
   label: string;
   loading?: boolean;
   onPress: () => void;
@@ -55,6 +57,7 @@ function btn3dTone(isDark: boolean, isDisabled: boolean, pressed: boolean) {
 
 export function AuthPrimaryButton({
   disabled,
+  icon: Icon,
   label,
   loading,
   onPress,
@@ -79,6 +82,9 @@ export function AuthPrimaryButton({
             shadows={tone.shadows}
             style={[styles.btn, pressed && !isDisabled && styles.pressed]}
           >
+            {Icon && !loading ? (
+              <Icon accessible={false} color="#ffffff" size={18} />
+            ) : null}
             {loading ? <Spinner3D color="#ffffff" size={24} /> : null}
             <Text
               className="text-base tracking-tight text-white"
@@ -97,13 +103,16 @@ const styles = StyleSheet.create({
   btn: {
     flexDirection: "row",
     gap: 8,
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 8,
     paddingHorizontal: 16,
   },
   fullWidth: {
     width: "100%",
   },
   label: {
+    flexShrink: 1,
+    textAlign: "center",
     fontFamily: "SofiaProBold",
     fontWeight: "normal",
     letterSpacing: -0.3,

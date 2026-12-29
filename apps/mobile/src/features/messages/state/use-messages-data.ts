@@ -85,7 +85,9 @@ export interface MessagesApiContext {
 
 function useMessagesApiContext(): MessagesApiContext {
   const { user } = useSessionContext();
-  const [cookie, setCookie] = useState<string | null>(null);
+  const [auth, setAuth] = useState<{ userId: string; cookie: string } | null>(
+    null
+  );
   const apiBase = getApiBaseUrl();
 
   // The session cookie lives in SecureStore, so it is read asynchronously and every
@@ -93,7 +95,7 @@ function useMessagesApiContext(): MessagesApiContext {
   useEffect(() => {
     if (!user?.id) {
       // oxlint-disable-next-line react/set-state-in-effect -- signing out has to clear the credential the pollers below are holding
-      setCookie(null);
+      setAuth(null);
       return;
     }
     let cancelled = false;
@@ -101,7 +103,7 @@ function useMessagesApiContext(): MessagesApiContext {
       const value = await authClient.getCookie();
       if (!cancelled) {
         // oxlint-disable-next-line react/set-state-in-effect -- reading a stored credential is an external system; its value cannot be derived during render
-        setCookie(value ?? null);
+        setAuth({ userId: user.id, cookie: value });
       }
     })();
     return () => {
@@ -109,12 +111,16 @@ function useMessagesApiContext(): MessagesApiContext {
     };
   }, [user?.id]);
 
-  return { apiBase, cookie };
+  return {
+    apiBase,
+    cookie: auth && auth.userId === user?.id ? auth.cookie : null,
+  };
 }
 
 // ---- conversation list --------------------------------------------------------
 
 export function useConversationList(): ConversationListSnapshot & {
+  mediaAuth: { userId: string; cookie: string } | null;
   refreshManually: () => void;
   refresh: () => void;
   loadMore: () => void;
@@ -267,7 +273,14 @@ export function useConversationList(): ConversationListSnapshot & {
     conversationListStore.setSnapshot({ refreshing: true });
     refresh();
   }, [foreground, userId, cookie, refresh]);
-  return { ...snapshot, loadMore, loadingMore, refresh, refreshManually };
+  return {
+    ...snapshot,
+    mediaAuth: userId && cookie ? { userId, cookie } : null,
+    loadMore,
+    loadingMore,
+    refresh,
+    refreshManually,
+  };
 }
 
 export { useUnreadMessageCount } from "./use-unread-message-count";

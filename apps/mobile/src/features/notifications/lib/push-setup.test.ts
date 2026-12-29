@@ -90,6 +90,17 @@ describe("pushSetupCopy", () => {
     const copy = pushSetupCopy({ detail: "expo-go", reason: "expo-go" });
     expect(copy.title).toContain("dev build");
   });
+  test("the opt-in card distinguishes the system prompt from a trip to Settings", () => {
+    const prompt = pushSetupCopy({
+      detail: "",
+      reason: "permission-not-requested",
+    });
+    expect(prompt.action).toBe("Turn on notifications");
+    expect(prompt.body).toContain("mentions");
+    expect(
+      pushSetupCopy({ detail: "", reason: "permission-denied" }).action
+    ).toBe("Open settings");
+  });
   test("ready is empty", () => {
     expect(pushSetupCopy({ detail: "ok", reason: "ready" }).title).toBe("");
   });
