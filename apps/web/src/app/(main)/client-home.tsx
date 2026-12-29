@@ -184,7 +184,7 @@ const ClientHome: React.FC<ClientHomeProps> = ({
           onValueChange={handleTabChange}
           value={tab}
         >
-          <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]/90 backdrop-blur-md">
+          <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]">
             <CollapsibleTopBar hidden={hideTopBar}>
               <MobileTopBar />
             </CollapsibleTopBar>

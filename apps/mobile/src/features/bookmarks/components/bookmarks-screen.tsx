@@ -10,9 +10,16 @@ import {
   Clapperboard,
   Radio,
   PanelRight,
+  Search,
 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, StyleSheet, Text, View } from "react-native";
+import {
+  FlatList,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -42,6 +49,7 @@ import { GustRowCard } from "@/features/gusts/components/gust-row-card";
 import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { chip3d } from "@/features/network/components/network-panels/panel-ui";
+import { useSearchStore } from "@/features/search/state/search-store";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import {
   fetchSavedWorld,
@@ -132,6 +140,7 @@ export function BookmarksScreen() {
   const router = useRouter();
   const { theme, isDark } = useAppTheme();
   const chip = chip3d(isDark);
+  const { width } = useWindowDimensions();
   const { user, isPending } = useSessionContext();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<BookmarkTab>("posts");
@@ -421,6 +430,7 @@ export function BookmarksScreen() {
       onOpenChange={setSidebarOpen}
       sidebar={
         <BookmarksSidebar
+          activeTab={tab}
           counts={counts}
           onClose={closeSidebar}
           onSelect={setTab}
@@ -430,16 +440,18 @@ export function BookmarksScreen() {
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
         <View style={{ paddingTop: insets.top }}>
           <View className="flex-row items-center justify-between gap-2 px-4 py-2">
-            <IconButton3D
-              accessibilityLabel="Back"
-              size={40}
-              iconSize={20}
-              icon={ArrowLeft}
-              onPress={() =>
-                router.canGoBack() ? router.back() : router.replace("/")
-              }
-            />
-            <View className="flex-1 flex-row items-center justify-center gap-2">
+            <View className="min-w-10 flex-1 items-start">
+              <IconButton3D
+                accessibilityLabel="Back"
+                size={40}
+                iconSize={20}
+                icon={ArrowLeft}
+                onPress={() =>
+                  router.canGoBack() ? router.back() : router.replace("/")
+                }
+              />
+            </View>
+            <View className="shrink flex-row items-center justify-center gap-2">
               <Bookmark
                 color="#f97316"
                 fill="#f97316"
@@ -458,7 +470,7 @@ export function BookmarksScreen() {
               >
                 Bookmarks
               </Text>
-              {total === null ? null : (
+              {total === null || width < 360 ? null : (
                 <View
                   accessibilityLabel={`${total} bookmarks in total`}
                   style={[
@@ -476,16 +488,26 @@ export function BookmarksScreen() {
                 </View>
               )}
             </View>
-            <IconButton3D
-              accessibilityLabel="Bookmark stats and history"
-              size={40}
-              iconSize={20}
-              icon={PanelRight}
-              onPress={() => setSidebarOpen(true)}
-            />
+            <View className="min-w-[88px] flex-1 flex-row items-center justify-end gap-2">
+              <IconButton3D
+                accessibilityLabel="Search asocialmedia"
+                size={40}
+                iconSize={20}
+                icon={Search}
+                onPress={() => useSearchStore.getState().open()}
+              />
+              <IconButton3D
+                accessibilityLabel="Bookmark stats and history"
+                size={40}
+                iconSize={20}
+                icon={PanelRight}
+                onPress={() => setSidebarOpen(true)}
+              />
+            </View>
           </View>
         </View>
         <FeedTabs
+          scrollable
           active={tab}
           tabs={TABS}
           onChange={setTab}
@@ -498,7 +520,9 @@ export function BookmarksScreen() {
                   numberOfLines={1}
                   style={[
                     styles.tabText,
-                    { color: selected ? theme.inputText : theme.dividerText },
+                    {
+                      color: selected ? theme.inputText : theme.dividerText,
+                    },
                   ]}
                 >
                   {definition.label}

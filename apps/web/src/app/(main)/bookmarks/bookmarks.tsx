@@ -315,14 +315,24 @@ const Bookmarks: React.FC<BookmarksProps> = ({
           onValueChange={setActiveTab}
           value={activeTab}
         >
-          <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]/90 pt-2 backdrop-blur-md">
+          <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))] pt-2">
             <FeedPageHeader
               icon={Bookmark}
               title="Bookmarks"
-              action={<BookmarksDrawer host={host} {...sidebarCounts} />}
+              action={
+                <BookmarksDrawer
+                  host={host}
+                  {...sidebarCounts}
+                  activeTab={activeTab}
+                  onSelect={setActiveTab}
+                />
+              }
             />
             <div className="border-border/60 relative flex items-center border-b py-1.5">
-              <TabsList className="hide-native-scrollbar flex h-full min-w-0 flex-1 items-center justify-start gap-0 overflow-x-auto bg-transparent p-0 max-md:[&>button]:flex-1 max-md:[&>button]:px-1.5!">
+              <TabsList
+                data-sidebar-scroll-x=""
+                className="hide-native-scrollbar flex h-full min-w-0 flex-1 items-center justify-start gap-0 overflow-x-auto bg-transparent p-0 max-md:[&>button]:flex-auto max-md:[&>button]:px-1.5!"
+              >
                 <AnimatedTabTrigger
                   active={activeTab === "posts"}
                   layoutId="bookmarks-tab-indicator"

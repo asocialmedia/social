@@ -76,7 +76,7 @@ afterEach(async () => {
   dom = undefined;
 });
 
-test("home puts feed tuning and the desktop cards in a mobile drawer and restores the wide control", async () => {
+function setupMobileWindow() {
   dom = new Window({ url: "http://localhost:3000/" });
   dom.happyDOM.setViewport({ width: 390, height: 844 });
   const bindings = {
@@ -108,6 +108,11 @@ test("home puts feed tuning and the desktop cards in a mobile drawer and restore
     });
   }
 
+  return dom;
+}
+
+test("home puts feed tuning and the desktop cards in a mobile drawer and restores the wide control", async () => {
+  const browser = setupMobileWindow();
   const { HomeSidebarControl } = await import("./right-side-bar");
   const { MainShell } = await import("@/components/layouts/shell/main-shell");
   const { useFeedSourceStore } = await import("@/store/feed-source-store");
@@ -174,8 +179,8 @@ test("home puts feed tuning and the desktop cards in a mobile drawer and restore
       },
     ],
   });
-  const app = dom.document.createElement("div");
-  dom.document.body.append(app);
+  const app = browser.document.createElement("div");
+  browser.document.body.append(app);
   root = createRoot(app as unknown as HTMLElement);
   await act(() =>
     root?.render(
@@ -223,16 +228,64 @@ test("home puts feed tuning and the desktop cards in a mobile drawer and restore
   await act(() =>
     drawer?.querySelector('button[aria-label^="Feed settings"]')?.click()
   );
-  expect(dom.document.body.textContent).toContain("Following shows");
-  const bluesky = [...dom.document.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Public AT Protocol discovery")
+  expect(browser.document.body.textContent).toContain("Following shows");
+  const bluesky = [...browser.document.querySelectorAll("button")].find(
+    (button) => button.textContent?.includes("Public AT Protocol discovery")
   );
   await act(() => bluesky?.click());
   expect(useFeedSourceStore.getState().source).toBe("bluesky");
   expect(trigger?.getAttribute("aria-expanded")).toBe("true");
-  await act(() => dom?.happyDOM.setViewport({ width: 1440, height: 900 }));
+  await act(() => browser.happyDOM.setViewport({ width: 1440, height: 900 }));
   expect(app.querySelector("[data-sidebar-drawer]")).toBeNull();
   expect(
     app.querySelector('button[aria-label="Feed settings, source: bluesky"]')
   ).toBeTruthy();
+});
+
+test("Bookmarks opens a category from the drawer and keeps search in the page header", async () => {
+  const browser = setupMobileWindow();
+  const { BookmarksDrawer } =
+    await import("@/components/bookmarks/bookmarks-sidebar");
+  const select = mock();
+  const host = browser.document.createElement("div");
+  host.dataset.sidebarReveal = "";
+  const app = browser.document.createElement("div");
+  app.dataset.sidebarPage = "";
+  host.append(app);
+  browser.document.body.append(host);
+  root = createRoot(app as unknown as HTMLElement);
+  await act(() =>
+    root?.render(
+      <QueryClientProvider client={client}>
+        <BookmarksDrawer
+          host={host as unknown as HTMLDivElement}
+          activeTab="posts"
+          postBookmarkCount={9}
+          gustBookmarkCount={2}
+          hnBookmarkCount={1}
+          onSelect={select}
+        />
+      </QueryClientProvider>
+    )
+  );
+  const trigger = app.querySelector(
+    'button[aria-label="Bookmark stats and history"]'
+  );
+  await act(() => trigger?.click());
+  const drawer = host.querySelector('[data-sidebar-drawer="right"]');
+  expect(drawer?.textContent).toMatch(
+    /Your Bookmarks.*12 saved.*Fleets.*Gusts.*World.*Recents.*Privacy/
+  );
+  expect(
+    drawer?.querySelector('[aria-label="Search on asocialmedia"]')
+  ).toBeNull();
+  expect(drawer?.querySelector('[aria-current="true"]')?.textContent).toContain(
+    "Fleets"
+  );
+  const world = [...host.querySelectorAll("[data-sidebar-drawer] button")].find(
+    (button) => button.textContent?.includes("World")
+  );
+  await act(() => world?.click());
+  expect(select).toHaveBeenCalledWith("world");
+  expect(trigger?.getAttribute("aria-expanded")).toBe("false");
 });

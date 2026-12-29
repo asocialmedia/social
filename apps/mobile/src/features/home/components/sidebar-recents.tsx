@@ -1,6 +1,7 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import {
+  ChevronRight,
   Eye,
   Flame,
   History,
@@ -139,29 +140,55 @@ function RecentPost({
   );
 }
 
-export function HomeSidebarRecents({ onClose }: { onClose: () => void }) {
+export function SidebarRecents({
+  onClose,
+  onOpenHistory,
+}: {
+  onClose: () => void;
+  onOpenHistory?: () => void;
+}) {
   const { theme } = useAppTheme();
   const { query, posts, network } = usePostHistory();
+  const heading = (
+    <>
+      <SettingsDialogIcon icon={History} />
+      <View className="flex-1">
+        <Text
+          className="font-sofiaProSoftBold text-sm"
+          style={{ color: theme.inputText }}
+        >
+          Recents
+        </Text>
+        <Text
+          className="font-sofiaProSoft text-xs"
+          style={{ color: theme.dividerText }}
+        >
+          Recently visited posts
+        </Text>
+      </View>
+    </>
+  );
   const pending = !network.ready || (query.loading && !query.data);
   return (
     <SettingsCard padded={false} style={{ padding: 8 }}>
-      <View className="flex-row items-center gap-2 px-2 pt-0.5 pb-1">
-        <SettingsDialogIcon icon={History} />
-        <View className="flex-1">
-          <Text
-            className="font-sofiaProSoftBold text-sm"
-            style={{ color: theme.inputText }}
-          >
-            Recents
-          </Text>
-          <Text
-            className="font-sofiaProSoft text-xs"
-            style={{ color: theme.dividerText }}
-          >
-            Recently visited posts
-          </Text>
+      {onOpenHistory ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Open post history"
+          className="min-h-11 flex-row items-center gap-2 px-2 pt-0.5 pb-1"
+          onPress={() => {
+            onClose();
+            onOpenHistory();
+          }}
+        >
+          {heading}
+          <ChevronRight size={16} color={theme.dividerText} />
+        </Pressable>
+      ) : (
+        <View className="flex-row items-center gap-2 px-2 pt-0.5 pb-1">
+          {heading}
         </View>
-      </View>
+      )}
       {pending ? <Spinner3D size={24} /> : null}
       {query.error ? (
         <Text
