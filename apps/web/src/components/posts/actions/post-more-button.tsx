@@ -28,6 +28,7 @@ import {
   Subtitles,
   Trash2,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import type * as React from "react";
 import { useCallback, useContext, useState } from "react";
 
@@ -39,7 +40,6 @@ import {
 import { SafetyDialog } from "@/components/lazy-safety-dialog";
 import { ExternalPostMenu } from "@/components/protocols/external-post-controls";
 import { markRecommendationNotInterested } from "@/components/recommendations/recommendation-tracker";
-import { PostMetaEditorDialog } from "@/components/tags/post-meta-editor-dialog";
 import { useToast } from "@/lib/gooey-toast";
 import { canModeratePost } from "@/lib/moderation/moderation";
 import { setPopupOpen } from "@/lib/popup-tracker";
@@ -51,10 +51,18 @@ import { cn } from "@/lib/utils";
 import { useHideRecommendationPostMutation } from "@/recommendations/mutations";
 import { useComposerStore } from "@/store/composer-store";
 
-import DeletePostDialog from "./delete-post-dialog";
 import { PostAuthorFollow } from "./post-author-follow";
-import { PostControlsDialog } from "./post-controls-dialog";
-import PostModerationDialog from "./post-moderation-dialog";
+
+const DeletePostDialog = dynamic(() => import("./delete-post-dialog"));
+const PostModerationDialog = dynamic(() => import("./post-moderation-dialog"));
+const PostControlsDialog = dynamic(() =>
+  import("./post-controls-dialog").then((module) => module.PostControlsDialog)
+);
+const PostMetaEditorDialog = dynamic(() =>
+  import("@/components/tags/post-meta-editor-dialog").then(
+    (module) => module.PostMetaEditorDialog
+  )
+);
 
 const mediaButtonClass =
   "group inline-flex h-10 w-10 items-center justify-center rounded-full border-0 bg-linear-to-b from-[#3a3f4a] to-[#23262e] p-0 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15),inset_0_1px_2px_rgba(255,255,255,0.18),0_2px_6px_rgba(0,0,0,0.35)] transition-all duration-200 hover:brightness-110 active:translate-y-px";
@@ -134,9 +142,10 @@ function NativePostMoreButton({
   // un-hiding (see handleNotInterested).
   const [safety, setSafety] = useState<string | null>(null);
   const [controls, setControls] = useState(false);
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const [showEditDialog, setShowEditDialog] = useState(false);
-  const [showModerationDialog, setShowModerationDialog] = useState(false);
+  // Leave dialogs mounted after first use so close animations and focus restoration finish.
+  const [showDeleteDialog, setShowDeleteDialog] = useState<boolean>();
+  const [showEditDialog, setShowEditDialog] = useState<boolean>();
+  const [showModerationDialog, setShowModerationDialog] = useState<boolean>();
 
   // Moderators are the app admin and the author of the post itself. Guests and
   // other users never see the moderation entries.
@@ -389,7 +398,7 @@ function NativePostMoreButton({
         </Dialog>
       ) : null}
 
-      {canModerate ? (
+      {canModerate && showModerationDialog !== undefined ? (
         <PostModerationDialog
           onClose={handleCloseModerationDialog}
           open={showModerationDialog}
@@ -432,21 +441,25 @@ function NativePostMoreButton({
           }}
         />
       )}
-      <DeletePostDialog
-        onClose={handleCloseDeleteDialog}
-        open={showDeleteDialog}
-        post={post}
-      />
+      {showDeleteDialog === undefined ? null : (
+        <DeletePostDialog
+          onClose={handleCloseDeleteDialog}
+          open={showDeleteDialog}
+          post={post}
+        />
+      )}
 
-      <PostMetaEditorDialog
-        mentions={(post.mentions ?? []).map(
-          (m) => (m as unknown as { user: UserData }).user
-        )}
-        onClose={handleCloseEditDialog}
-        open={showEditDialog}
-        postId={post.id}
-        tags={post.tags ?? []}
-      />
+      {showEditDialog === undefined ? null : (
+        <PostMetaEditorDialog
+          mentions={(post.mentions ?? []).map(
+            (m) => (m as unknown as { user: UserData }).user
+          )}
+          onClose={handleCloseEditDialog}
+          open={showEditDialog}
+          postId={post.id}
+          tags={post.tags ?? []}
+        />
+      )}
     </>
   );
 }

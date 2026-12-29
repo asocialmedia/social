@@ -94,3 +94,37 @@ export function findHeldMedia(
   );
   return index === -1 ? null : { element, index };
 }
+
+// Only the active press needs global capture. Keep listening through a
+// completed hold until that finger releases, including outside the card.
+export function trackMediaPointer(
+  gesture: ReturnType<typeof createMediaHoldGesture>,
+  pointerId: number
+) {
+  const controller = new AbortController();
+  const options = { capture: true, signal: controller.signal };
+  const stop = () => controller.abort();
+  const release = (event: PointerEvent) => {
+    if (event.pointerId === pointerId) {
+      gesture.release(pointerId);
+      stop();
+    }
+  };
+  const interrupt = () => {
+    gesture.interrupt();
+    stop();
+  };
+  window.addEventListener("pointerup", release, options);
+  window.addEventListener("pointercancel", release, options);
+  window.addEventListener(
+    "pointermove",
+    (event) => {
+      gesture.move(event.pointerId, event.clientX, event.clientY);
+    },
+    options
+  );
+  window.addEventListener("scroll", gesture.cancel, options);
+  window.addEventListener("blur", interrupt, options);
+  document.addEventListener("visibilitychange", interrupt, options);
+  return stop;
+}
