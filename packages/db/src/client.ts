@@ -495,6 +495,7 @@ export interface PostData extends Omit<
   editedAt?: Date | null;
   editCount?: number;
   replyPolicy?: string;
+  threadReplyRestriction?: string | null;
   recommendation?: { requestId: string };
   networkRecommendationToken?: string;
   recommendationSources?: RecommendationSource[];

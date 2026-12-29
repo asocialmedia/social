@@ -16,6 +16,7 @@ import {
   postContentReadable,
   postsForReader,
 } from "@/lib/posts/reader-content-policy";
+import { withThreadReplyRestrictions } from "@/lib/posts/thread-reply-restrictions";
 import { deletePost, updatePostModeration } from "@/posts/actions";
 import type { PostModerationChanges } from "@/posts/actions";
 
@@ -81,9 +82,13 @@ export async function GET(
     ancestors = await getPostAncestors(hydrated.parentPostId, userId);
   }
 
+  const [detail, ...parents] = await withThreadReplyRestrictions(
+    [hydrated, ...ancestors],
+    userId
+  );
   return Response.json({
-    ancestors: postsForReader(ancestors, showExplicitContent),
-    post: postsForReader([hydrated], showExplicitContent)[0],
+    ancestors: postsForReader(parents, showExplicitContent),
+    post: postsForReader([detail], showExplicitContent)[0],
   });
 }
 

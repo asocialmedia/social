@@ -664,12 +664,14 @@ export async function enqueueMediaAnalyze(
 
 export async function enqueuePostAnalyze(
   postId: string,
-  options?: { backfill?: boolean }
+  options?: { backfill?: boolean; editCount?: number }
 ): Promise<void> {
+  // An active job may already be classifying the previous text.
+  const revision = options?.editCount ? `-edit-${options.editCount}` : "";
   await addWithFreshId(
     getQueue(MEDIA_ANALYZE_QUEUE),
     "post-analyze",
-    `post-analyze-${postId}`,
+    `post-analyze-${postId}${revision}`,
     { backfill: options?.backfill ?? false, postId },
     {
       ...mediaJobOptions("analyze", postId),

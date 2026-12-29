@@ -8,6 +8,7 @@ import {
   and,
   communityVisibilityWhere,
   consumeRateLimit,
+  enqueuePostAnalyze,
   fromPrismaDateTime,
   hasSafetyRestriction,
   lockActiveAccount,
@@ -59,7 +60,7 @@ export async function PATCH(
   if (!rate.allowed) {
     return failure("Too many changes. Try again later.", 429);
   }
-  const response = await prisma.transaction(async (tx) => {
+  const result = await prisma.transaction(async (tx) => {
     if (!(await lockActiveAccount(tx, userId))) {
       return failure("Account unavailable", 403);
     }
@@ -168,18 +169,27 @@ export async function PATCH(
     if (!updated) {
       return failure("Post not found", 404);
     }
-    return Response.json({
+    return {
+      editing,
       post: {
         ...updated,
         editedAt: updated.editedAt
           ? fromPrismaDateTime(updated.editedAt)
           : null,
       },
-    });
+    };
   });
-  if (response.ok) {
-    revalidateTag("og-post-card", { expire: 0 });
-    await publishFeedChange();
+  if (result instanceof Response) {
+    return result;
   }
-  return response;
+  revalidateTag("og-post-card", { expire: 0 });
+  if (result.editing) {
+    try {
+      await enqueuePostAnalyze(postId, { editCount: result.post.editCount });
+    } catch (error) {
+      console.error("Failed to enqueue edited post classification", error);
+    }
+  }
+  await publishFeedChange();
+  return Response.json({ post: result.post });
 }

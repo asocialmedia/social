@@ -643,6 +643,15 @@ test("locking replies blocks actual comments until independent appeal restoratio
   const { createComment } =
     await import("@/components/comments/data/comment-service");
   const post = await db.Posts.create({ userId: subject, content: "Thread" });
+  const { threadStreamContent } =
+    await import("@/lib/posts/thread-stream-policy");
+  const response = await db.Posts.create({
+    content: "Earlier response",
+    userId: reporter,
+    parentPostId: post.id,
+    rootPostId: post.id,
+  });
+  const readResponse = () => threadStreamContent(response, reporter, false);
   actor = reporter;
   const result = await send({
     kind: "post",
@@ -657,6 +666,9 @@ test("locking replies blocks actual comments until independent appeal restoratio
   actor = reviewer;
   expect(await act("claim", 0)).toBe(200);
   expect(await act("lockReplies", 1)).toBe(200);
+  expect(await readResponse()).toMatchObject({
+    threadReplyRestriction: "Replies are locked for this post.",
+  });
   const reply = () =>
     createComment({ postId: post.id, content: "Reply", userId: reporter });
   await expect(reply()).rejects.toThrow("Replies are locked");
@@ -665,6 +677,7 @@ test("locking replies blocks actual comments until independent appeal restoratio
   await expect(reply()).rejects.toThrow("Replies are locked");
   actor = second;
   expect(await act("accept", 3)).toBe(200);
+  expect(await readResponse()).toMatchObject({ threadReplyRestriction: null });
   const { requireOpenReplies } =
     await import("@/lib/moderation/post-enforcement");
   await expect(

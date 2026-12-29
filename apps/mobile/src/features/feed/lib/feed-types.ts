@@ -110,6 +110,7 @@ export interface FeedPost {
   editCount?: number;
   editedAt?: string | null;
   replyPolicy?: string;
+  threadReplyRestriction?: string | null;
   networkRecommendationToken?: string;
   discoveryContext?: ExternalPost["discoveryContext"];
   external?: ExternalPost;

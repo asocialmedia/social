@@ -29,6 +29,7 @@ export function editUnavailable(
 export function replyRestriction(
   post: {
     replyPolicy?: string;
+    threadReplyRestriction?: string | null;
     userId: string;
     user?: { followers?: { followerId: string }[] };
   },
@@ -44,5 +45,5 @@ export function replyRestriction(
   ) {
     return "Only followers of the author can reply or leave an Eddie.";
   }
-  return null;
+  return post.threadReplyRestriction ?? null;
 }

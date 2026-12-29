@@ -31,3 +31,21 @@ test("only the author and followers can respond to a followers-only post", () =>
     replyRestriction({ ...post, replyPolicy: "everyone" }, "other")
   ).toBeNull();
 });
+
+test("an open response inherits the root restriction without overriding its own policy", () => {
+  const post = {
+    userId: "responder",
+    replyPolicy: "everyone",
+    threadReplyRestriction: "Replies and Eddies are off.",
+  };
+  expect(replyRestriction(post, "responder")).toBe(post.threadReplyRestriction);
+  expect(
+    replyRestriction({ ...post, threadReplyRestriction: null }, "reader")
+  ).toBeNull();
+  expect(
+    replyRestriction(
+      { ...post, threadReplyRestriction: null, replyPolicy: "closed" },
+      "reader"
+    )
+  ).toContain("off");
+});

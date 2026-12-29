@@ -1,0 +1,83 @@
+import { expect, mock, test } from "bun:test";
+
+const cacheTag = mock((_tag: string) => {});
+let visibility = "PUBLIC";
+const readPost = mock(() =>
+  Promise.resolve({
+    id: "12345678",
+    content: "A public preview",
+    community: { slug: "test" },
+    user: { username: "author" },
+    createdAt: new Date(),
+    tags: [],
+    attachments: [{ id: "media", type: "VIDEO" }],
+  })
+);
+mock.module("next/cache", () => ({ cacheLife: () => {}, cacheTag }));
+mock.module("@asm/db", () => ({
+  getCommunityBySlug: () => Promise.resolve({ type: visibility }),
+  getPostDataQuery: () => ({ where: () => ({ first: readPost }) }),
+  communityVisibilityWhere: () => () => {},
+  mapPostData: (value: unknown) => value,
+  prisma: { orm: {} },
+}));
+mock.module("@/app/(main)/posts/[postId]/client-post", () => ({
+  default: () => null,
+}));
+mock.module("@/app/(main)/posts/[postId]/media/[index]/media-page", () => ({
+  default: () => null,
+}));
+mock.module("@/lib/auth/session", () => ({ getSessionFromApi: () => null }));
+mock.module("@/hooks/users/use-user-data", () => ({ getUserData: () => null }));
+mock.module("@/lib/posts/reader-content-policy", () => ({
+  postContentReadable: () => true,
+  postsForReader: (posts: unknown[]) => posts,
+}));
+mock.module("@/components/media/watch-video-player", () => ({
+  WatchVideoPlayer: () => null,
+}));
+const { generateMetadata: videoMetadata } =
+  await import("@/app/(watch)/watch/[postId]/[mediaId]/page");
+const { generatePostMetadata } = await import("./post-route");
+const { generatePostMediaMetadata } = await import("./post-media-route");
+
+test("community settings expire both visibility and content for post and media previews", async () => {
+  const params = { communitySlug: "test", postId: "12345678" };
+  const previews = [
+    () => generatePostMetadata({ ...params, slug: "a-public-preview" }),
+    () =>
+      generatePostMediaMetadata({
+        params: { ...params, index: "0" },
+        searchParams: { mediaId: "media" },
+      }),
+  ];
+  const publicPreviews = await Promise.all(
+    previews.map((preview) => preview())
+  );
+  for (const metadata of publicPreviews) {
+    expect(metadata.description).toContain("A public preview");
+  }
+  expect(cacheTag.mock.calls).toEqual(
+    Array.from({ length: 4 }, () => ["og-post-card"])
+  );
+
+  cacheTag.mockClear();
+  const video = await videoMetadata({
+    params: Promise.resolve({ postId: params.postId, mediaId: "media" }),
+  });
+  expect(video.description).toContain("A public preview");
+  expect(cacheTag).toHaveBeenCalledWith("og-post-card");
+
+  visibility = "PRIVATE";
+  readPost.mockClear();
+  const privatePreviews = await Promise.all(
+    previews.map((preview) => preview())
+  );
+  for (const metadata of privatePreviews) {
+    expect(metadata).toEqual({
+      title: "Private community",
+      robots: { follow: false, index: false },
+    });
+  }
+  expect(readPost).not.toHaveBeenCalled();
+});

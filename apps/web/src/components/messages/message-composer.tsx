@@ -34,6 +34,7 @@ import KlipyGifPicker from "@/components/comments/composer/klipy-gif-picker";
 import type { KlipyGif } from "@/components/comments/composer/klipy-gif-picker";
 import { MessageAttachmentStrip } from "@/components/messages/message-attachment-strip";
 import { MessageComposerInput } from "@/components/messages/message-composer-input";
+import { MessageGifTab } from "@/components/messages/message-gif-tab";
 import { useMessagesIdentity } from "@/components/messages/message-identity-provider";
 import { MessageReactionPicker } from "@/components/messages/message-reaction-picker";
 import { StickerPicker } from "@/components/messages/sticker-picker";
@@ -987,17 +988,14 @@ export function MessageComposer({
                 title="Emoji"
               />
             </TabsContent>
-            <TabsContent
-              value="gifs"
-              className="h-[min(40dvh,320px)] overflow-y-auto"
-            >
+            <MessageGifTab active={activeTool === "gifs"}>
               <KlipyGifPicker
                 disabled={busy}
                 onSelect={(gif) => {
                   void handleGifSelect(gif);
                 }}
               />
-            </TabsContent>
+            </MessageGifTab>
             <TabsContent
               value="stickers"
               className="h-[min(40dvh,320px)] overflow-y-auto"

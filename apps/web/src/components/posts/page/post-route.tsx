@@ -9,7 +9,7 @@ import {
 } from "@asm/db";
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata } from "next";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
@@ -27,6 +27,7 @@ import {
   postContentReadable,
   postsForReader,
 } from "@/lib/posts/reader-content-policy";
+import { withThreadReplyRestrictions } from "@/lib/posts/thread-reply-restrictions";
 import { buildSocialPostJsonLd } from "@/lib/seo/post-schema";
 import {
   absoluteUrl,
@@ -140,16 +141,23 @@ async function resolveCanonicalPost(params: PostRouteParams) {
 // every query with a crypto.randomUUID() plan id) and aborts the prerender.
 // The viewer id is passed as "" because no emitted field depends on it, which
 // keeps one shared cache entry per post instead of one per account.
-async function getMetadataPost(postId: string, slug?: string) {
+export async function getMetadataPost(
+  postId: string,
+  identity: PostMatchIdentity
+) {
   "use cache";
   cacheLife("hours");
+  cacheTag("og-post-card");
 
-  return await getPost(postId, "", { slug });
+  return await getPost(postId, "", identity);
 }
 
-async function metadataCommunityIsPrivate(slug: string): Promise<boolean> {
+export async function metadataCommunityIsPrivate(
+  slug: string
+): Promise<boolean> {
   "use cache";
   cacheLife("hours");
+  cacheTag("og-post-card");
   const { getCommunityBySlug } = await import("@asm/db");
   const community = await getCommunityBySlug(slug);
   return community?.type === "PRIVATE";
@@ -172,7 +180,7 @@ export async function generatePostMetadata(
   // OUTSIDE this try.
   let post: Awaited<ReturnType<typeof getPost>>;
   try {
-    post = await getMetadataPost(params.postId, params.slug);
+    post = await getMetadataPost(params.postId, { slug: params.slug });
   } catch {
     notFound();
   }
@@ -256,6 +264,10 @@ export async function PostRoute({ params }: { params: PostRouteParams }) {
       )
     : [];
 
+  const [detail, ...parents] = await withThreadReplyRestrictions(
+    [post, ...ancestors],
+    viewer
+  );
   const authorUsername = post.user?.username || "unknown";
   const authorDisplayName =
     post.user?.displayName || post.user?.username || "Anonymous";
@@ -318,7 +330,7 @@ export async function PostRoute({ params }: { params: PostRouteParams }) {
   return (
     <>
       <JsonLd data={[postJsonLd, breadcrumbJsonLd]} />
-      <ClientPost ancestors={ancestors} post={post} userData={null} />
+      <ClientPost ancestors={parents} post={detail} userData={null} />
       {post.attachments.some((media) => media.type === "VIDEO") ? (
         <nav aria-label="Watch videos" className="px-4 py-3 text-sm">
           {post.attachments

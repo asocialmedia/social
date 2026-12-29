@@ -5,7 +5,6 @@ import {
   preparePersonalizedFeed,
   registerFeedActivity,
   getPostDataQuery,
-  hydrateViewCounts,
   mapPostData,
   prisma,
   toPrismaDateTime,
@@ -15,6 +14,7 @@ import { feedHistoryStart } from "@asm/protocols/discovery";
 import { after } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 import { filterNetworkFeed } from "@/lib/recommendations/filter-network-feed";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 
@@ -195,7 +195,7 @@ export async function GET(request: Request) {
 
       data = {
         nextCursor,
-        posts: await hydrateViewCounts(posts),
+        posts: await hydrateViewerPosts(posts, userId),
       };
     }
   }
@@ -243,7 +243,7 @@ export async function GET(request: Request) {
         )) ?? [];
     }
 
-    const hydrated = await hydrateViewCounts(posts.slice(0, pageSize));
+    const hydrated = await hydrateViewerPosts(posts.slice(0, pageSize), userId);
     data = {
       nextCursor: posts.length > pageSize ? posts[pageSize - 1].id : null,
       posts: hydrated,

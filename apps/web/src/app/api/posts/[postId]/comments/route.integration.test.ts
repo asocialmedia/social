@@ -2,6 +2,10 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
   closePrisma,
+  closeQueueConnections,
+  enqueuePostAnalyze,
+  getQueue,
+  MEDIA_ANALYZE_QUEUE,
   prisma,
   readNetworkPreferences,
   redis,
@@ -84,6 +88,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  await closeQueueConnections();
   redis.disconnect();
   await closePrisma();
 });
@@ -294,5 +299,94 @@ test("followers-only checks the direction of the follow and closing keeps old Ed
   const existing = await listComments();
   expect(await existing.json()).toMatchObject({
     comments: [{ content: "Allowed" }],
+  });
+});
+
+test("only committed text revisions enqueue analysis, even with an earlier job pending", async () => {
+  viewer = author;
+  const queue = getQueue(MEDIA_ANALYZE_QUEUE);
+  const jobId = `post-analyze-${postId}`;
+  await enqueuePostAnalyze(postId);
+  const policy = await update({ replyPolicy: "closed" });
+  expect(policy.status).toBe(200);
+  const unchanged = await update({ content: "Commentable", editCount: 0 });
+  expect(unchanged.status).toBe(200);
+  expect(await queue.getJob(`${jobId}-edit-1`)).toBeUndefined();
+
+  const edited = await update({ content: "New text", editCount: 0 });
+  expect(edited.status).toBe(200);
+  expect(await queue.getJob(`${jobId}-edit-1`)).toMatchObject({
+    data: {
+      postId,
+      backfill: false,
+    },
+  });
+  const stale = await update({ content: "Stale text", editCount: 0 });
+  expect(stale.status).toBe(409);
+  expect(await queue.getJob(`${jobId}-edit-2`)).toBeUndefined();
+  const latest = await update({ content: "Latest text", editCount: 1 });
+  expect(latest.status).toBe(200);
+  expect(await queue.getJob(`${jobId}-edit-2`)).toMatchObject({
+    data: {
+      postId,
+    },
+  });
+});
+
+test("response detail and branch use the viewer's permission at the thread root", async () => {
+  const { GET: detail } = await import("../route");
+  const { GET: responses } = await import("../responses/route");
+  const child = await tables.Posts.create({
+    userId: fixtureViewer,
+    content: "Open response",
+    parentPostId: postId,
+    rootPostId: postId,
+  });
+  const nested = await tables.Posts.create({
+    userId: fixtureViewer,
+    content: "Nested response",
+    parentPostId: child.id,
+    threadTopId: child.id,
+    rootPostId: postId,
+  });
+  const request = new Request("http://localhost/api/posts/test");
+  async function read() {
+    const response = await detail(request, {
+      params: Promise.resolve({ postId: nested.id }),
+    });
+    const body = await response.json();
+    return body.post;
+  }
+
+  await tables.Posts.where({ id: postId }).updateFirst({
+    replyPolicy: "closed",
+  });
+  expect(await read()).toMatchObject({
+    replyPolicy: "everyone",
+    threadReplyRestriction: "Replies and Eddies are off.",
+  });
+  const branch = await responses(request, context());
+  const page = await branch.json();
+  expect(page.responses).toMatchObject([
+    { id: child.id, threadReplyRestriction: "Replies and Eddies are off." },
+    { id: nested.id, threadReplyRestriction: "Replies and Eddies are off." },
+  ]);
+
+  await tables.Posts.where({ id: postId }).updateFirst({
+    replyPolicy: "followers",
+  });
+  expect(await read()).toMatchObject({
+    threadReplyRestriction: expect.stringContaining("followers"),
+  });
+  await tables.Follows.create({
+    followerId: fixtureViewer,
+    followingId: author,
+  });
+  expect(await read()).toMatchObject({ threadReplyRestriction: null });
+  viewer = author;
+  expect(await read()).toMatchObject({ threadReplyRestriction: null });
+  await tables.Posts.where({ id: postId }).deleteAndCount();
+  expect(await read()).toMatchObject({
+    threadReplyRestriction: "Post unavailable",
   });
 });

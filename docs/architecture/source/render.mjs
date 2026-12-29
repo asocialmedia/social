@@ -581,7 +581,7 @@ flow(
       [
         "Worker gateway",
         "ASM Media + gateway",
-        "Check media and promotion text",
+        "Check media, posts and text edits",
       ],
       [
         "Worker link server",
@@ -601,7 +601,7 @@ flow(
       [
         "PostgreSQL",
         "Native posts and permissions",
-        "Check post access and reply policy",
+        "Check access and thread reply rules",
       ],
       ["feed", "Page assembly", "Check visibility and add eligible RSS"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],

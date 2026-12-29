@@ -23,6 +23,10 @@ The [private delivery guide](private-delivery.md) explains which history remains
 
 ## Feed delivery and freshness
 
+After a text edit commits, Web queues post analysis with the edit count in the job ID. This lets the media worker refresh semantic tags, explicit text checks and embeddings even when an older revision is still running. Changing only the reply policy skips analysis.
+
+For responses, Web checks each thread root once per page and returns the viewer’s reply restriction without exposing the root’s content. Web and mobile combine this with the response author’s policy. Writes recheck both policies under lock. Changing community visibility immediately expires cached post, media and video previews.
+
 The [Mastodon sampler](mastodon.md) keeps two reads in flight per origin and verifies the resulting authors in batches. Compare sampling requests, authors, clips and carried candidates with checked rows in `discovery.mastodon.stages`.
 
 The shared web and mobile reader asks for direct matches first, then related subjects. Only unfocused profiles can broaden to the public feed. An eligible head can display while other sources load. The first video page can be prefetched into a scoped, single-use 30-second cache. Prefetch does not record a served impression. The stream coordinator samples short clips before a video watch arrives. Guest and cold Gusts can admit a reviewed Mastodon clip from the last week with a like or repost. The [Mastodon guide](mastodon.md) details the local endorsement, recency and focused profile rules. Ranked discovery discounts long hashtag lists with little original commentary. Changing profile, policy or source separates that state. A web preference save with no avoided topics can use the cached scope while enrichment runs after the response.

@@ -4,7 +4,6 @@ import {
   getNotInterestedPostIds,
   getPostDataQuery,
   getSubscribedCommunityIds,
-  hydrateViewCounts,
   mapPostData,
   networkLanguageMatches,
   or,
@@ -19,6 +18,7 @@ import {
 } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 import { filterNetworkFeed } from "@/lib/recommendations/filter-network-feed";
 
 const TAKE_PATTERN = /^[1-9]\d*$/;
@@ -139,7 +139,7 @@ export async function GET(request: Request) {
   const postRows = await query.limit(pageSize + 1).all();
   const posts = postRows.map(mapPostData);
 
-  const hydrated = await hydrateViewCounts(posts.slice(0, pageSize));
+  const hydrated = await hydrateViewerPosts(posts.slice(0, pageSize), userId);
   const data: PostsPage = {
     nextCursor:
       posts.length > pageSize ? (posts[pageSize - 1]?.id ?? null) : null,

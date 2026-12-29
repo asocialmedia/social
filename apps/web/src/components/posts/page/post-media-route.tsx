@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { cacheLife } from "next/cache";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { connection } from "next/server";
 
 import MediaPage from "@/app/(main)/posts/[postId]/media/[index]/media-page";
 import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { withThreadReplyRestrictions } from "@/lib/posts/thread-reply-restrictions";
 import {
   absoluteUrl,
   buildPostMediaRequestPath,
@@ -18,7 +18,11 @@ import {
   siteConfig,
 } from "@/lib/seo/seo";
 
-import { getPost } from "./post-route";
+import {
+  getMetadataPost,
+  getPost,
+  metadataCommunityIsPrivate,
+} from "./post-route";
 
 // The index segment must be a strictly decimal non-negative integer, so
 // suffixes like "3abc" are rejected instead of silently parsing to 3.
@@ -108,18 +112,6 @@ async function resolveCanonicalMedia(
   return { post, resolvedIndex, session };
 }
 
-// Same reasoning as getMetadataPost in post-route.tsx: metadata is emitted per
-// URL for every viewer, generateMetadata cannot sit behind a Suspense boundary,
-// and a Prisma read in that scope trips the sync-IO check (Prisma 8 stamps
-// every query with a crypto.randomUUID() plan id). No emitted field depends on
-// the viewer, so the entry is shared rather than duplicated per account.
-async function getMetadataMediaPost(postId: string, mediaId?: string) {
-  "use cache";
-  cacheLife("hours");
-
-  return await getPost(postId, "", { mediaId });
-}
-
 export async function generatePostMediaMetadata({
   params,
   searchParams,
@@ -137,7 +129,13 @@ export async function generatePostMediaMetadata({
   }
   const parsedIndex = Math.trunc(Number(index));
 
-  const post = await getMetadataMediaPost(postId, searchParams.mediaId);
+  if (communitySlug && (await metadataCommunityIsPrivate(communitySlug))) {
+    return {
+      robots: { follow: false, index: false },
+      title: "Private community",
+    };
+  }
+  const post = await getMetadataPost(postId, { mediaId: searchParams.mediaId });
   const canonicalPath = getPostMediaPath(post, parsedIndex);
   // Enforce the canonical namespace in metadata too, so a crawler that lands on
   // the global path for a community post follows the redirect rather than
@@ -231,5 +229,9 @@ export async function PostMediaRoute({
     notFound();
   }
 
-  return <MediaPage initialMediaIndex={resolvedIndex} post={post} />;
+  const [detail] = await withThreadReplyRestrictions(
+    [post],
+    session?.user?.id ?? ""
+  );
+  return <MediaPage initialMediaIndex={resolvedIndex} post={detail} />;
 }
