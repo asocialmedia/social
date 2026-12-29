@@ -270,6 +270,18 @@ export default function RootLayout() {
                     />
                     <Stack.Screen name="a/[slug]" />
                     <Stack.Screen
+                      name="a/[slug]/chat"
+                      options={{ animation: "none" }}
+                    />
+                    <Stack.Screen
+                      name="a/[slug]/chat/[channel-id]"
+                      options={{ animation: "none" }}
+                    />
+                    <Stack.Screen
+                      name="a/[slug]/chat/[channel-id]/threads/[thread-id]"
+                      options={{ animation: "none" }}
+                    />
+                    <Stack.Screen
                       name="legal/[document]"
                       options={{
                         animation: "fade",

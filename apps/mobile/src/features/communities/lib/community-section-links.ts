@@ -114,3 +114,56 @@ export function defaultCommunityChatChannel<T extends { slug: string }>(
 ) {
   return channels.find((channel) => channel.slug === "general") ?? channels[0];
 }
+
+export function drawerChatHref(
+  viewerId: string | undefined,
+  slug: string,
+  channels: readonly { id: string; slug: string }[],
+  current?: string
+): `/a/${string}` {
+  const remembered = communityChatHref(viewerId, slug, current);
+  if (
+    !channels.length ||
+    channels.some((channel) => remembered === `/a/${slug}/chat/${channel.id}`)
+  ) {
+    return remembered;
+  }
+  return communityChatHref(
+    viewerId,
+    slug,
+    defaultCommunityChatChannel(channels)?.id
+  );
+}
+
+// Only unwind the current community. A deep link can sit above a different feed.
+export function communityReturnDepth(
+  routes: readonly { name: string; params?: object }[],
+  index: number,
+  slug: string,
+  target: string
+) {
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const route = routes[i];
+    if (
+      !route?.params ||
+      !("slug" in route.params) ||
+      route.params.slug !== slug
+    ) {
+      break;
+    }
+    if (route.name === "a/[slug]") {
+      return target === `/a/${slug}` ? index - i : 0;
+    }
+    if (!route.name.startsWith("a/[slug]/chat")) {
+      break;
+    }
+    if (
+      route.name === "a/[slug]/chat/[channel-id]" &&
+      "channel-id" in route.params &&
+      target === `/a/${slug}/chat/${route.params["channel-id"]}`
+    ) {
+      return index - i;
+    }
+  }
+  return 0;
+}

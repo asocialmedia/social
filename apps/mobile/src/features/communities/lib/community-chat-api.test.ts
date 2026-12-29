@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   CommunityChatApiError,
+  createCommunityChatChannel,
   sendCommunityChatMessage,
   fetchCommunityChatPins,
   fetchCommunityChatThreadFollowing,
@@ -255,4 +256,28 @@ describe("community channel settings", () => {
       "https://example.test/api/communities/a%2Fb/chat/channels/room%2F1"
     );
   });
+});
+
+test("channel creation sends the web payload and retains permission failures", async () => {
+  const { options, requests } = transport();
+  await createCommunityChatChannel(
+    "a b",
+    { channelType: "ANNOUNCEMENT", name: "  Updates  " },
+    options
+  );
+  expect(requests[0]?.url).toBe(
+    "https://example.test/api/communities/a%20b/chat/channels"
+  );
+  expect(requests[0]?.method).toBe("POST");
+  expect(requests[0]?.body).toEqual({
+    channelType: "ANNOUNCEMENT",
+    name: "Updates",
+  });
+  await expect(
+    createCommunityChatChannel(
+      "group",
+      { channelType: "TEXT", name: "chat" },
+      transport(403).options
+    )
+  ).rejects.toMatchObject({ status: 403 });
 });
