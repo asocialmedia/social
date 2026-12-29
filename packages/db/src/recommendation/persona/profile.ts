@@ -419,3 +419,18 @@ export function buildUserProfile(
     topicAffinities,
   };
 }
+
+type SkipEvidence = Pick<UserProfile, "incidentalSkips" | "negativeTagWeights">;
+
+export function mergeIncidentalSkips(
+  base: SkipEvidence,
+  profile: SkipEvidence
+) {
+  const weakBase = new Set(base.incidentalSkips);
+  const weakProfile = new Set(profile.incidentalSkips);
+  return [...new Set([...weakBase, ...weakProfile])].filter(
+    (tag) =>
+      (!base.negativeTagWeights?.[tag] || weakBase.has(tag)) &&
+      (!profile.negativeTagWeights?.[tag] || weakProfile.has(tag))
+  );
+}

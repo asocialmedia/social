@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
 
@@ -1095,3 +1095,27 @@ test.each(["personalized", "trending", "latest"] as const)(
     expect(new Set(ids).size).toBe(size + 20);
   }
 );
+
+test("a cached candidate loses rising eligibility when its counters expire", async () => {
+  const now = Date.now();
+  const post = { ...inventoryPost(1, "news", 3), countersObservedAt: now };
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([post]),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore()
+  );
+  const read = () =>
+    inventory.read("trending", undefined, "en", ["news"], "all", false);
+  try {
+    const first = await read();
+    expect(first?.items).toEqual([post]);
+    setSystemTime(now + 16 * 60_000);
+    const stale = await read();
+    expect(stale?.items ?? []).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
+});

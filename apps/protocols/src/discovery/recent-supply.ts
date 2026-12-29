@@ -177,3 +177,16 @@ export async function fetchSupply(
     trending: permitted.filter((post) => isExternalTrendingPost(post)).length,
   };
 }
+
+// A failed public sample must not suspend a watch with a usable inventory.
+export async function tryRecentSupply(
+  options: Parameters<typeof refreshRecentSupply>[0],
+  onFailure: (error: unknown) => void
+) {
+  try {
+    return await refreshRecentSupply(options);
+  } catch (error) {
+    onFailure(error);
+    return null;
+  }
+}

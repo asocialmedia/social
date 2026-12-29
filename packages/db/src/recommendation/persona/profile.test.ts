@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { buildUserProfile } from "./profile";
+import { buildUserProfile, mergeIncidentalSkips } from "./profile";
 import type { ProfileSignal } from "./profile";
 
 test("taste vectors exclude unknown embeddings and isolate the dominant model", () => {
@@ -334,4 +334,17 @@ test("weak skips keep a penalty without blocking local discovery", () => {
       []
     );
   }
+});
+
+test("weak skips survive either input but never override a deliberate rejection", () => {
+  const base = {
+    incidentalSkips: ["a", "b", "c"],
+    negativeTagWeights: { a: 1, b: 1, c: 1, d: 2 },
+  };
+  const profile = {
+    incidentalSkips: ["a", "d", "e"],
+    negativeTagWeights: { a: 1, c: 2, d: 1, e: 1 },
+  };
+  expect(mergeIncidentalSkips(base, profile)).toEqual(["a", "b", "e"]);
+  expect(mergeIncidentalSkips(profile, base).toSorted()).toEqual(["a", "b", "e"]);
 });

@@ -35,7 +35,11 @@ import {
 import { observeAudience, topicOrders } from "../topics/topic-learning";
 import { readAccountPolicy, readNetworkPreferences } from "./account-policy";
 import { adult, correctBirthday } from "./age";
-import { buildUserProfile, SIGNAL_WEIGHTS } from "./profile";
+import {
+  buildUserProfile,
+  mergeIncidentalSkips,
+  SIGNAL_WEIGHTS,
+} from "./profile";
 import type { ProfileSignal, UserProfile } from "./profile";
 
 export const networkSql = readSqlBundle(source, {
@@ -657,10 +661,7 @@ async function buildNetworkPersona(
         base.negativeAuthorWeights,
         profile.negativeAuthorWeights
       ),
-      incidentalSkips: profile.incidentalSkips?.filter(
-        (tag) =>
-          !base.negativeTagWeights?.[tag] || base.incidentalSkips?.includes(tag)
-      ),
+      incidentalSkips: mergeIncidentalSkips(base, profile),
       negativeTagWeights: strongestWeights(
         base.negativeTagWeights,
         profile.negativeTagWeights

@@ -685,7 +685,7 @@ export async function startProtocols() {
     subscriber.on("error", () => {
       // Existing health and storage logging owns Redis availability reporting.
     });
-    const { refreshRecentSupply } = await import("./discovery/recent-supply");
+    const { tryRecentSupply } = await import("./discovery/recent-supply");
     const live = createDiscoveryLive({
       inventory: inventoryStore,
       publish: (channel, message) => publisher.publish(channel, message),
@@ -701,21 +701,41 @@ export async function startProtocols() {
           hydrationReads &&
           process.env.ASM_RECENT_SUPPLY !== "0"
         ) {
-          const sampled = await refreshRecentSupply({
-            client: {
-              searchPosts: effectiveClient.searchPosts.bind(effectiveClient),
-              allowsRecommendations:
-                hydrationReads.client.allowsRecommendations,
+          const onFailure = (error: unknown) => {
+            logger.warn(
+              {
+                event: "discovery.recent.failed",
+                mode,
+                content,
+                error: error instanceof Error ? error.name : "unknown",
+              },
+              "Optional discovery sample failed"
+            );
+          };
+          const sampled = await tryRecentSupply(
+            {
+              client: {
+                searchPosts: effectiveClient.searchPosts.bind(effectiveClient),
+                allowsRecommendations:
+                  hydrationReads.client.allowsRecommendations,
+              },
+              acquire: async (key) =>
+                (await publisher.set(key, "1", "EX", 75, "NX")) === "OK",
+              inventory: inventoryStore,
+              publish: (ids) =>
+                publisher.publish(
+                  INVENTORY_EVENTS_CHANNEL,
+                  JSON.stringify(ids)
+                ),
+              watch: { mode, locale, topics, content, explicit },
+              head: local?.items ?? [],
+              now: Date.now(),
             },
-            acquire: async (key) =>
-              (await publisher.set(key, "1", "EX", 75, "NX")) === "OK",
-            inventory: inventoryStore,
-            publish: (ids) =>
-              publisher.publish(INVENTORY_EVENTS_CHANNEL, JSON.stringify(ids)),
-            watch: { mode, locale, topics, content, explicit },
-            head: local?.items ?? [],
-            now: Date.now(),
-          });
+            onFailure
+          );
+          if (sampled === null && local?.items.length) {
+            return local;
+          }
           if (sampled) {
             logger.info(
               { event: "discovery.recent", ...sampled },
@@ -724,14 +744,12 @@ export async function startProtocols() {
             // Re-read through all watch gates. A rising candidate can enter
             // Latest immediately but cannot enter Trending until it qualifies.
             const updated = sampled.eligible
-              ? await liveInventory.read(
-                  mode,
-                  undefined,
-                  locale,
-                  topics,
-                  content,
-                  false
-                )
+              ? await liveInventory
+                  .read(mode, undefined, locale, topics, content, false)
+                  .catch((error: unknown) => {
+                    onFailure(error);
+                    return local;
+                  })
               : local;
             if (updated) {
               return updated;

@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Rank up to 40 scoped and public candidates. Prefer unseen posts across ranked tabs. Keep topic exclusions.",
+      "Rank up to 40 candidates. Prefer unseen posts across tabs. Weak skips reduce rank. Explicit rejections exclude.",
     ],
     [
       "purple",
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Credit accepted updates to their own tab. Recheck saved pages and recover Gusts playback after scroll stalls.",
+      "Credit updates to their tab. Use local posts if search fails. Recheck rising trends and recover stalled Gusts.",
     ],
     [
       "orange",

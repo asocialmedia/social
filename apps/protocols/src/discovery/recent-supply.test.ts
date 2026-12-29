@@ -4,7 +4,11 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 
 import { inventoryPost } from "./discovery-fixtures";
 import { matchesInventoryWatch } from "./discovery-inventory";
-import { recentSupplyPlan, refreshRecentSupply } from "./recent-supply";
+import {
+  recentSupplyPlan,
+  refreshRecentSupply,
+  tryRecentSupply,
+} from "./recent-supply";
 
 const now = Date.now();
 const hour = 3_600_000;
@@ -174,7 +178,11 @@ test("when the source fails no historical page or watch is rewritten", async () 
   const sample = scenario([]);
   sample.options.client.searchPosts = () =>
     Promise.reject(new Error("cooldown"));
-  await expect(refreshRecentSupply(sample.options)).rejects.toThrow("cooldown");
+  const failures: unknown[] = [];
+  expect(
+    await tryRecentSupply(sample.options, (error) => failures.push(error))
+  ).toBeNull();
+  expect(failures).toEqual([new Error("cooldown")]);
   expect(sample.retained).toEqual([]);
   expect(await refreshRecentSupply(sample.options)).toBeUndefined();
 });

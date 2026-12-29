@@ -47,30 +47,37 @@ type ReadSource = (
   content: DiscoveryContent
 ) => Promise<DiscoveryPage>;
 
+interface InventoryWatch {
+  mode: DiscoveryMode;
+  locale: string;
+  topics: string[];
+  content: DiscoveryContent;
+  explicit: boolean;
+}
+
+function timely(post: ExternalPost, mode: DiscoveryMode, now: number) {
+  return (
+    isFreshDiscoveryPost(post, now) &&
+    (mode !== "trending" || isExternalTrendingPost(post))
+  );
+}
+
 export function matchesInventoryWatch(
   post: ExternalPost,
-  {
-    mode,
-    locale,
-    topics,
-    content,
-    explicit,
-  }: {
-    mode: DiscoveryMode;
-    locale: string;
-    topics: string[];
-    content: DiscoveryContent;
-    explicit: boolean;
-  },
+  watch: InventoryWatch,
   now: number
+) {
+  return timely(post, watch.mode, now) && matchesContent(post, watch);
+}
+
+function matchesContent(
+  post: ExternalPost,
+  { locale, topics, content, explicit }: InventoryWatch
 ) {
   if (
     (!explicit && blueskyMediaIsExplicit(post)) ||
     hasRestrictedDiscoveryLabels(post)
   ) {
-    return false;
-  }
-  if (!isFreshDiscoveryPost(post, now)) {
     return false;
   }
   if (
@@ -80,10 +87,7 @@ export function matchesInventoryWatch(
     return false;
   }
   // The unscoped pool also supplies guest previews, which require proven engagement.
-  if (
-    (!topics.length && !hasEstablishedEngagement(post)) ||
-    (mode === "trending" && !isExternalTrendingPost(post))
-  ) {
+  if (!topics.length && !hasEstablishedEngagement(post)) {
     return false;
   }
   if (topics.length) {
@@ -199,14 +203,14 @@ export class DiscoveryInventory {
       this.matches.set(scope, matches);
     }
     const eligible = (post: ExternalPost) => {
-      if (known.has(post.id) || !isFreshDiscoveryPost(post, now)) {
+      if (known.has(post.id) || !timely(post, mode, now)) {
         return false;
       }
       const cached = matches.get(post);
       if (cached !== undefined) {
         return cached;
       }
-      const allowed = matchesInventoryWatch(post, watch, now);
+      const allowed = matchesContent(post, watch);
       matches.set(post, allowed);
       return allowed;
     };
