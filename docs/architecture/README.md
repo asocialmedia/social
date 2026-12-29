@@ -23,6 +23,8 @@ The [private delivery guide](private-delivery.md) explains which history remains
 
 ## Feed delivery and freshness
 
+Deploy the Protocols coordinator with a [start-first handoff](external-sources.md#coordinator-handoff). During overlap, either healthy instance can serve public reads. Only the current Redis lease holder runs each ingestion loop.
+
 After a text edit commits, Web queues post analysis with the edit count in the job ID. This lets the media worker refresh semantic tags, explicit text checks and embeddings even when an older revision is still running. Changing only the reply policy skips analysis.
 
 For responses, Web checks each thread root once per page and returns the viewer’s reply restriction without exposing the root’s content. Web and mobile combine this with the response author’s policy. Writes recheck both policies under lock. Changing community visibility immediately expires cached post, media and video previews.
