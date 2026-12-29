@@ -236,3 +236,20 @@ test("an opted out author never reaches inventory even on an otherwise successfu
   });
   expect(sample.retained).toEqual([]);
 });
+
+test("a full search page wakes readers in bounded frames after author checks and storage", async () => {
+  const sample = scenario(
+    Array.from({ length: 50 }, (_, i) => inventoryPost(i + 1, topic))
+  );
+  const events: string[][] = [];
+  sample.options.client.allowsRecommendations = (did) =>
+    Promise.resolve(did !== inventoryPost(1, topic).author.id);
+  sample.options.publish = (ids) => {
+    expect(sample.retained.length).toBe(49);
+    events.push(ids);
+    return Promise.resolve();
+  };
+  await refreshRecentSupply(sample.options);
+  expect(events.map((event) => event.length)).toEqual([25, 24]);
+  expect(events.flat()).toEqual(sample.retained.map((post) => post.id));
+});

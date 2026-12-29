@@ -297,7 +297,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Bluesky Jetstream",
           "blue",
           "Bluesky",
-          "Streams, top posts and recent clips",
+          "Streams, public topics and clips",
         ],
         [
           910,
@@ -305,7 +305,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Mastodon",
           "purple",
           "Mastodon APIs",
-          "Public trends and shared tags",
+          "Shared and editorial subjects",
         ],
         [
           1270,
@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Pace and growth inform trends. Profiles govern exploration. Mixed news balances outlets and age. Latest keeps time order.",
+      "Public neighbors supply exploration. Pace and growth inform trends. Mixed news balances outlets. Latest keeps time order.",
     ],
     [
       "purple",
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Fresh endorsements qualify rising posts. Visible tabs recheck approved arrivals and recover missed updates.",
+      "Verified searches and streams wake readers. Tabs recheck rising posts and recover missed updates.",
     ],
     [
       "orange",

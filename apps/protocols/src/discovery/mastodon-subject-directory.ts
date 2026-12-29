@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import { fetchFederatedSubject } from "../reader/mastodon-read";
 import { acceptedReference } from "./mastodon-status";
+import { isPublicSubject } from "./public-sampling";
 
 const minute = 60_000;
 const seeds: readonly string[] = mastodonDiscoveryInstances;
@@ -52,18 +53,29 @@ export function federatedPlan(
   now: number
 ) {
   const tick = Math.floor(now / minute);
-  const active = new Set(stream);
-  const shared = editorial.filter((name) => active.has(name));
-  const eligible = [...new Set([...shared, ...editorial, ...stream])].filter(
-    (name) => /^[\p{L}\p{N}_]{3,48}$/u.test(name)
-  );
-  const depth = Math.ceil(Math.sqrt(shared.length || eligible.length));
-  const focus = eligible[tick % depth];
+  const edition = [...new Set(editorial.filter(isPublicSubject))];
+  const active = new Set(stream.filter(isPublicSubject));
+  const shared = edition.filter((name) => active.has(name));
+  const eligible = [...new Set([...edition, ...active])];
+  const primary = shared.length ? shared : eligible;
+  const focus = primary[tick % Math.ceil(Math.sqrt(primary.length))];
   if (!focus) {
     return [];
   }
-  const others = eligible.filter((name) => name !== focus);
-  const explore = others[tick % others.length] ?? focus;
+  // Keep one corroborating cohort on shared subjects. The other gives
+  // recurring turns to publisher subjects even when Jetstream is quiet.
+  const recurring = edition.slice(0, Math.ceil(Math.sqrt(edition.length)));
+  const wide = !recurring.length || tick % 3 === 2;
+  let turn = tick;
+  if (recurring.length) {
+    turn = wide ? Math.floor(tick / 3) : tick - Math.floor(tick / 3);
+  }
+  const pool = wide ? eligible : recurring;
+  const others = pool.filter((name) => name !== focus);
+  const explore =
+    others[turn % others.length] ??
+    eligible.find((name) => name !== focus) ??
+    focus;
   return seeds.map((issuer, index) => ({
     issuer,
     term:

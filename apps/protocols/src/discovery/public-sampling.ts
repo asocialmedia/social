@@ -1,3 +1,9 @@
+import { isExplicitTagOrTopic } from "@asm/protocols/discovery";
+
+export function isPublicSubject(name: string) {
+  return /^[\p{L}\p{N}_]{3,48}$/u.test(name) && !isExplicitTagOrTopic(name);
+}
+
 // Learn from the public stream before watch matching. A viewer cannot turn a
 // private interest into a remote hashtag request. Do not persist DIDs or text.
 export class PublicSampling {

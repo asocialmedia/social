@@ -148,3 +148,28 @@ export function semanticNeighbors(
   }
   return [...matches];
 }
+
+// Reorder only the public edition's own subjects. A reciprocal neighbor can
+// join the recurring sample early, even if it has fewer publishers. Never
+// export a private term, a document, or a label from another vocabulary.
+export function prioritizeEditionNeighbors(
+  subjects: readonly string[],
+  now = Date.now()
+) {
+  const allowed = new Set(subjects);
+  const order = new Set<string>();
+  const depth = Math.ceil(Math.sqrt(allowed.size));
+  for (const term of subjects.slice(0, depth)) {
+    if (order.has(term)) {
+      continue;
+    }
+    order.add(term);
+    const neighbor = semanticNeighbors([term], now).find(
+      (candidate) => allowed.has(candidate) && !order.has(candidate)
+    );
+    if (neighbor) {
+      order.add(neighbor);
+    }
+  }
+  return [...new Set([...order, ...subjects])];
+}

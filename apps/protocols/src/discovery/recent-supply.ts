@@ -76,19 +76,38 @@ export function recentSupplyPlan(
 
 // Use one scheduled read in place of a head refresh. Share the budget across
 // modes and replicas. Keep the rest of the page for other views and rechecks.
-export async function refreshRecentSupply(options: {
+interface SupplyOptions {
   client: Pick<BlueskyClient, "searchPosts" | "allowsRecommendations">;
-  acquire: (key: string) => Promise<boolean>;
   inventory: Pick<InventoryStore, "put">;
-  watch: Watch;
-  head: ExternalPost[];
+  publish?: (ids: string[]) => Promise<unknown>;
   now: number;
-}) {
+}
+
+export async function refreshRecentSupply(
+  options: SupplyOptions & {
+    watch: Watch;
+    head: ExternalPost[];
+    acquire: (key: string) => Promise<boolean>;
+  }
+) {
   const { watch, head, now } = options;
   const plan = recentSupplyPlan(watch, head, now);
   if (!plan || !(await options.acquire(plan.lease))) {
     return;
   }
+  return fetchSupply(options, plan, watch);
+}
+
+export async function fetchSupply(
+  options: SupplyOptions,
+  plan: Pick<
+    NonNullable<ReturnType<typeof recentSupplyPlan>>,
+    "kind" | "topic" | "since" | "language" | "hours"
+  >,
+  watch: Watch,
+  sample?: { known: ReadonlySet<string>; authors: number }
+) {
+  const { now } = options;
   const clips = plan.kind === "clips";
   const page = await options.client.searchPosts(
     plan.topic,
@@ -116,7 +135,8 @@ export async function refreshRecentSupply(options: {
       post.source !== "bluesky" ||
       post.replyTo ||
       seen.has(post.id) ||
-      count >= 2 ||
+      sample?.known.has(post.id) ||
+      count >= (sample ? 1 : 2) ||
       !(published >= Date.parse(plan.since) && published <= now + 5000) ||
       !matchesInventoryWatch(post, expected, now)
     ) {
@@ -125,6 +145,9 @@ export async function refreshRecentSupply(options: {
     seen.add(post.id);
     authors.set(post.author.id, count + 1);
     accepted.push(post);
+    if (sample && authors.size >= sample.authors) {
+      break;
+    }
   }
   const { permitted, failure } = await verifyDiscoveryAuthors(
     options.client,
@@ -132,6 +155,13 @@ export async function refreshRecentSupply(options: {
   );
   if (permitted.length) {
     await options.inventory.put(permitted, now);
+    if (options.publish) {
+      const ids = permitted.map((post) => post.id);
+      await Promise.all([
+        options.publish(ids.slice(0, 25)),
+        ...(ids.length > 25 ? [options.publish(ids.slice(25))] : []),
+      ]);
+    }
   }
   return {
     kind: plan.kind,

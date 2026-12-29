@@ -13,6 +13,7 @@ import {
   publicAnchors,
   replaceAssociations,
 } from "@/lib/protocols/recommendations";
+import { prioritizeEditionNeighbors } from "@/lib/protocols/semantic-retrieval";
 import { updateSemanticIndex } from "@/lib/protocols/semantic-worker";
 
 import { worldFeed } from "./feed";
@@ -115,14 +116,19 @@ export const watchWorld = createWorldWatcher(async () => {
   if (!acquired) {
     return;
   }
+  const schedule = prioritizeEditionNeighbors(subjects);
+  const depth = Math.ceil(Math.sqrt(subjects.length));
   await redis
-    .set(editionSignalsKey, JSON.stringify(subjects), "EX", 180)
+    .set(editionSignalsKey, JSON.stringify(schedule), "EX", 180)
     .catch(() => null);
   const changed = await announceInventory(feed.stories.map((item) => item.key));
   getWebLogger()?.info(
     {
       event: "world.inventory",
       subjects: subjects.length,
+      promoted_neighbors: schedule
+        .slice(0, depth)
+        .filter((term) => subjects.indexOf(term) >= depth).length,
       topics: supply.topics,
       links: links.length,
       samples: JSON.stringify(supply.samples),

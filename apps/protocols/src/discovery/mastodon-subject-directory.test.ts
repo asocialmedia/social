@@ -231,3 +231,29 @@ test("peer media requires origin control, a canonical ID and matching preview wh
   }
   expect(read({ id: "111222334" })).toBeNull();
 });
+
+test("editorial coverage does not require a matching stream burst and both cohorts keep quorum", () => {
+  const shared = crypto.randomUUID().replaceAll("-", "");
+  const edition = [
+    shared,
+    ...Array.from({ length: 24 }, (_, i) => `topic${i}`),
+  ];
+  const tail = "extra";
+  const coverage = new Map<string, number>();
+  for (let tick = 0; tick < 90; tick += 1) {
+    const rows = federatedPlan([shared, tail], edition, now + tick * 60_000);
+    const groups = new Set(rows.map(({ term }) => term));
+    expect(groups.has(shared)).toBe(true);
+    for (const name of groups) {
+      expect(rows.filter((entry) => entry.term === name)).toHaveLength(
+        name === shared ? 3 : 2
+      );
+      coverage.set(name, (coverage.get(name) ?? 0) + 1);
+    }
+  }
+  expect(coverage.size).toBe(edition.length + 1);
+  expect(coverage.get("topic0")).toBeGreaterThan(coverage.get(tail) ?? 0);
+  expect(
+    federatedPlan(["bad+path"], ["#term", "@someone", "nsfw"], now)
+  ).toEqual([]);
+});

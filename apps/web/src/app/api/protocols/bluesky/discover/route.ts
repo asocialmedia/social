@@ -460,6 +460,8 @@ export function GET(request: Request) {
     const breadth = explorationMode(network.selected);
     const localTopics = localDiscoveryTopics(network, neighbors);
     const adjacentTopics = localTopics.slice(0, 5);
+    let adjacentRead = "skipped";
+    let adjacentReceived = 0;
     const readAdjacent = async () => {
       if (
         !rankedViewer ||
@@ -503,6 +505,8 @@ export function GET(request: Request) {
           ),
           signal
         ));
+      adjacentRead = cachedAdjacent ? "cache" : "inventory";
+      adjacentReceived = adjacent.items.length;
       if (!cachedAdjacent && adjacent.items.length) {
         after(async () => {
           await saveDiscoveryHead(key, adjacent, adjacentStarted).catch(
@@ -560,7 +564,12 @@ export function GET(request: Request) {
     };
     const [adjacent, page, excluded, social, followed, history, mastodon] =
       await Promise.all([
-        skipPrimary ? [] : readAdjacent().catch(() => []),
+        skipPrimary
+          ? []
+          : readAdjacent().catch(() => {
+              adjacentRead = "deferred";
+              return [];
+            }),
         readPrimary(),
         viewer
           ? readExternalFeedback(viewer)
@@ -1035,6 +1044,13 @@ export function GET(request: Request) {
       primary: page.items.length,
       primary_deferred: deferredPrimary.length,
       adjacent: adjacent.length,
+      adjacent_terms: adjacentTopics.length,
+      adjacent_received: adjacentReceived,
+      adjacent_novel: relatedIds.size,
+      adjacent_eligible: filtered.filter((post) => relatedIds.has(post.id))
+        .length,
+      graph_partial: Number(Boolean(social?.partial || followed?.partial)),
+      primary_partial: Number(Boolean(page.partial)),
       unique: candidates.length,
       visible: candidates.filter(
         (post) => !hidden.has(post.id) && !hidden.has(post.author.id)
@@ -1056,6 +1072,7 @@ export function GET(request: Request) {
       getWebLogger()?.info(
         {
           event: "feed.discovery.coverage",
+          adjacent_read: adjacentRead,
           mode: mode.data,
           content: content.data,
           ...counts,

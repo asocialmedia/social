@@ -707,6 +707,8 @@ export async function startProtocols() {
             acquire: async (key) =>
               (await publisher.set(key, "1", "EX", 75, "NX")) === "OK",
             inventory: inventoryStore,
+            publish: (ids) =>
+              publisher.publish(INVENTORY_EVENTS_CHANNEL, JSON.stringify(ids)),
             watch: { mode, locale, topics, content, explicit },
             head: local?.items ?? [],
             now: Date.now(),
@@ -892,6 +894,64 @@ export async function startProtocols() {
     const { createDiscoveryRotation } =
       await import("./discovery/discovery-rotation");
     const refreshQueue = ingestionQueue;
+    const inventoryBusy = async () => {
+      if (!ingestion || ingestion.pendingCount >= 20) {
+        return true;
+      }
+      if (!refreshQueue) {
+        return false;
+      }
+      const counts = await refreshQueue.queue.getJobCounts(
+        "wait",
+        "active",
+        "delayed"
+      );
+      return Object.values(counts).reduce((sum, n) => sum + n, 0) >= 8;
+    };
+    const { createPublicSampler } = await import("./discovery/public-supply");
+    const samplePublic =
+      config.jetstreamEnabled &&
+      inventoryStore &&
+      ingestion &&
+      hydrationReads &&
+      process.env.ASM_PUBLIC_SAMPLING !== "0"
+        ? createPublicSampler({
+            client: {
+              searchPosts: effectiveClient.searchPosts.bind(effectiveClient),
+              allowsRecommendations:
+                hydrationReads.client.allowsRecommendations,
+            },
+            redis: publisher,
+            inventory: inventoryStore,
+            publish: (ids) =>
+              publisher.publish(INVENTORY_EVENTS_CHANNEL, JSON.stringify(ids)),
+            busy: async () => {
+              const upstream = upstreamHealth.snapshot();
+              return (
+                upstream.limited > 0 ||
+                upstream.failed > upstream.succeeded ||
+                (await inventoryBusy())
+              );
+            },
+          })
+        : undefined;
+    const sampleSubjectsForInventory = async () => {
+      if (!samplePublic || !ingestion) {
+        return;
+      }
+      const now = Date.now();
+      const result = await samplePublic(
+        editorial.until > now ? editorial.terms : [],
+        ingestion.publicSubjects,
+        now
+      );
+      if (result) {
+        logger.info(
+          { event: "discovery.public_sample", ...result },
+          "Public subject coverage"
+        );
+      }
+    };
     const rotate =
       inventoryStore &&
       ingestion &&
@@ -902,17 +962,7 @@ export async function startProtocols() {
             read: () => inventoryStore.read(),
             watched: ingestion.watchedTopics,
             enqueue: refreshQueue.enqueue,
-            busy: async () => {
-              if (ingestion.pendingCount >= 20) {
-                return true;
-              }
-              const counts = await refreshQueue.queue.getJobCounts(
-                "wait",
-                "active",
-                "delayed"
-              );
-              return Object.values(counts).reduce((sum, n) => sum + n, 0) >= 8;
-            },
+            busy: inventoryBusy,
           })
         : undefined;
     const rotateInventory = async () => {
@@ -1093,6 +1143,14 @@ export async function startProtocols() {
         // A failed reconciliation is retried by the next tick.
       });
       void ingestion?.tick();
+      if (samplePublic) {
+        void sampleSubjectsForInventory().catch(() =>
+          logger.warn(
+            { event: "discovery.public_sample.failed" },
+            "Public subject refresh deferred"
+          )
+        );
+      }
       if (config.jetstreamEnabled && rotate) {
         void rotateInventory().catch(() =>
           logger.warn(
