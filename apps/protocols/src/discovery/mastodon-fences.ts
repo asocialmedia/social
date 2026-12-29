@@ -52,10 +52,12 @@ local function inventoryRows(key)
  local data=redis.call('GET',key)
  if not data then return {} end
  local rows=cjson.decode(data)
- local overflow=redis.call('HGET',key..':clips','overflow')
- if overflow then
-  for _,entry in ipairs(cjson.decode(overflow)) do
-   table.insert(rows,{id=entry.id,revision=entry.revision,author={id=entry.actor}})
+ for _,field in ipairs({'overflow','directory'}) do
+  local extra=redis.call('HGET',key..':clips',field)
+  if extra then
+   for _,entry in ipairs(cjson.decode(extra)) do
+    table.insert(rows,{id=entry.id,revision=entry.revision,author={id=entry.actor}})
+   end
   end
  end
  return rows

@@ -8,8 +8,8 @@ import {
 import { isPrivateOrReservedHost } from "./public-host";
 
 export const mastodonInventoryKey = "asm:protocols:{mastodon:v1}:inventory";
-// Two batches of twenty status IDs fit the per-origin verification budget.
-export const mastodonOriginLimit = 40;
+// Two baseline batches and one independent directory batch of twenty.
+export const mastodonOriginLimit = 60;
 export const legacyMastodonOriginLimit = 24;
 
 // All coordinator versions clear the source hash on replacement or invalidation.
@@ -32,7 +32,12 @@ if not base then return false end
 local overflow=redis.call('HGET',KEYS[2],'overflow')
 if not overflow then return base end
 local extra={}
-for _,entry in ipairs(cjson.decode(overflow)) do
+local entries=cjson.decode(overflow)
+local directory=redis.call('HGET',KEYS[2],'directory')
+if directory then
+ for _,entry in ipairs(cjson.decode(directory)) do table.insert(entries,entry) end
+end
+for _,entry in ipairs(entries) do
  local id=string.match(entry.id,'(%d+)$')
  if redis.call('GET',KEYS[1]..':revision:'..id)==entry.version and
     redis.call('EXISTS',KEYS[1]..':withdrawn:'..id,KEYS[1]..':restricted:'..entry.actor)==0 then

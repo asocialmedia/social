@@ -1,5 +1,6 @@
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
+  FEED_EVENTS_CHANNEL,
   mastodonInventoryFor,
   mastodonOriginLimit,
   legacyMastodonOriginLimit,
@@ -23,6 +24,11 @@ import {
   publicSubjects,
   mastodonSubjectPages,
 } from "../reader/mastodon-subjects";
+import {
+  directoryState,
+  learnCreators,
+  selectCreator,
+} from "./creator-directory";
 import { acceptRevision, fenceKeys, revisionArgs } from "./mastodon-fences";
 import {
   normalizeMastodonStatus,
@@ -150,15 +156,18 @@ function localTimeline(instance: MastodonInstance) {
 
 // Limit each input to one author per pass. A dense trend page cannot take
 // every verification slot ahead of a fresh subject, clip or previous rotation.
-export function verificationWindow(groups: readonly ExternalPost[][]) {
+export function verificationWindow(
+  groups: readonly ExternalPost[][],
+  limit = 40
+) {
   const window: ExternalPost[] = [];
-  for (let index = 0; index < mastodonOriginLimit; index += 1) {
+  for (let index = 0; index < limit; index += 1) {
     const before = window.length;
     for (const group of groups) {
       const candidate = group[index];
       if (candidate) {
         window.push(candidate);
-        if (window.length === mastodonOriginLimit) {
+        if (window.length === limit) {
           return window;
         }
       }
@@ -198,7 +207,11 @@ export async function mastodonCandidates(
     sampledClips: number;
     carried: number;
     cancelled: boolean;
-  }) => void
+    directoryRead: boolean;
+    directoryAuthors: number;
+    extraVerified: number;
+  }) => void,
+  plan?: { account?: string }
 ) {
   const started = Date.now();
   let backoff = 0;
@@ -284,6 +297,8 @@ export async function mastodonCandidates(
   // need no trend response. A late tag list only adds missing public reads.
   let subjects = publicTags(instance, minute, []);
   const requested = new Set<string>();
+  let directoryRead = false;
+  let directoryAuthors = 0;
   const refills: MastodonRead[] = [];
   const nextSample = (): MastodonRead | undefined => {
     const first = initial.shift();
@@ -296,6 +311,10 @@ export async function mastodonCandidates(
         requested.add(key);
         return { kind: "tag", tag: name };
       }
+    }
+    if (plan?.account && !directoryRead) {
+      directoryRead = true;
+      return { kind: "posts", id: plan.account };
     }
     return refills.shift();
   };
@@ -359,7 +378,24 @@ export async function mastodonCandidates(
         }
       }
     }
-    accept(rows, operation.kind === "clips");
+    if (operation.kind === "posts") {
+      const before = authors.size;
+      accept(
+        rows.filter(
+          (row) =>
+            typeof row === "object" &&
+            row !== null &&
+            "account" in row &&
+            typeof row.account === "object" &&
+            row.account !== null &&
+            "id" in row.account &&
+            row.account.id === operation.id
+        )
+      );
+      directoryAuthors += authors.size - before;
+    } else {
+      accept(rows, operation.kind === "clips");
+    }
   }
   const sampledClips = [...posts.values()].filter(
     (post) => post.media[0]?.type === "video"
@@ -443,13 +479,17 @@ export async function mastodonCandidates(
       ? ranked
       : [first, newest, ...rest.filter((post) => post !== newest)];
   });
-  const selectedPosts = verificationWindow([
-    ...freshGroups,
-    returningClips,
-    ...returningSubjects(others, instance, minute),
-  ]);
-  const batches = [selectedPosts.slice(0, 20), selectedPosts.slice(20)].filter(
-    (group) => group.length
+  const selectedPosts = verificationWindow(
+    [
+      ...freshGroups,
+      returningClips,
+      ...returningSubjects(others, instance, minute),
+    ],
+    plan ? mastodonOriginLimit : 40
+  );
+  const batches = Array.from(
+    { length: Math.ceil(selectedPosts.length / 20) },
+    (_, index) => selectedPosts.slice(index * 20, (index + 1) * 20)
   );
   const clips = new Map<string, string>();
   const verified = new Map<string, ExternalPost>();
@@ -506,11 +546,17 @@ export async function mastodonCandidates(
     sampledClips,
     carried: returning.filter((post) => verified.has(post.id)).length,
     cancelled: signal.aborted,
+    directoryRead,
+    directoryAuthors,
+    extraVerified: selectedPosts
+      .slice(40)
+      .filter((post) => verified.has(post.id)).length,
   });
   const complete =
     checks.length === batches.length &&
     checks.every((check) => check.status === "fulfilled");
   return {
+    ...(directoryRead && plan?.account ? { attempted: plan.account } : {}),
     ...(clips.size ? { clips } : {}),
     ...(cursor && complete ? { cursor } : {}),
     backoff,
@@ -528,7 +574,8 @@ export function createMastodonRefresh(
   read: (
     signal: AbortSignal,
     since: string | undefined,
-    previous: readonly ExternalPost[]
+    previous: readonly ExternalPost[],
+    account?: string
   ) => ReturnType<typeof mastodonCandidates>,
   instance: MastodonInstance = "mastodon.social",
   reconcile?: (signal: AbortSignal, owner: string) => Promise<void>
@@ -563,11 +610,20 @@ export function createMastodonRefresh(
       const since = localTimeline(instance)
         ? mastodonLocalId.safeParse(await redis.get(cursorKey)).data
         : undefined;
-      const { items, failed, backoff, cursor, clips } = await read(
+      const directoryKey = `${inventory}:creators:v1`;
+      const [previous, rawDirectory] = await Promise.all([
+        readMastodonInventory(redis, inventory),
+        redis.get(directoryKey).catch(() => null),
+      ]);
+      const directory = directoryState(rawDirectory, Date.now());
+      const prior = previousCandidates(previous);
+      const snapshot = await read(
         signal,
         since,
-        previousCandidates(await readMastodonInventory(redis, inventory))
+        prior,
+        selectCreator(directory, Date.now())?.id
       );
+      const { items, failed, backoff, cursor, clips } = snapshot;
       // Cancellation vetoes publication, but the current owner still owes the server its pause.
       const cancelled = signal.aborted;
       // Keep the published array inside the reader's size guard even for long galleries.
@@ -596,6 +652,7 @@ if tonumber(ARGV[2])>redis.call('PTTL',KEYS[5]) and tonumber(ARGV[2])>0 then red
 if ARGV[3]=='cancelled' or (redis.call('GET',KEYS[4]) or '0')~=ARGV[5] then return -1 end
 local rows={}
 local overflow={}
+local directory={}
 local sources=cjson.decode(ARGV[#ARGV-1])
 redis.call('DEL',KEYS[6])
 for i=7,#KEYS,3 do
@@ -604,7 +661,8 @@ for i=7,#KEYS,3 do
   if #rows<${legacyMastodonOriginLimit} then
    table.insert(rows,ARGV[i+1])
   else
-   table.insert(overflow,{id=post.id,actor=post.author.id,revision=post.revision,version=ARGV[i-1],raw=ARGV[i+1]})
+   local bucket=#overflow<16 and overflow or directory
+   table.insert(bucket,{id=post.id,actor=post.author.id,revision=post.revision,version=ARGV[i-1],raw=ARGV[i+1]})
   end
   remember(KEYS[2],post.id,ARGV[#ARGV])
   for index,url in ipairs(sources[1+(i-7)/3]) do
@@ -613,10 +671,11 @@ for i=7,#KEYS,3 do
  end
 end
 if #overflow>0 then redis.call('HSET',KEYS[6],'overflow',cjson.encode(overflow)) end
+if #directory>0 then redis.call('HSET',KEYS[6],'directory',cjson.encode(directory)) end
 redis.call('EXPIRE',KEYS[6],90)
 if ARGV[4]~='' then redis.call('SET',KEYS[3],ARGV[4],'EX',3600) end
 redis.call('SET',KEYS[2],'['..table.concat(rows,',')..']','EX',90)
-return #rows+#overflow+1`,
+return #rows+#overflow+#directory+1`,
         6 + keys.length,
         leaseKey,
         inventory,
@@ -636,6 +695,43 @@ return #rows+#overflow+1`,
       );
       if (typeof count === "number" && count > 0) {
         report(count - 1, failed);
+        // Learn only from a successful, fenced publication. Directory loss
+        // is harmless and must not turn a completed refresh into an outage.
+        if (count > 1 && !backoff) {
+          const current = previousCandidates(
+            await readMastodonInventory(redis, inventory).catch(() => null)
+          );
+          const known = new Map(prior.map((post) => [post.id, post.revision]));
+          const added = current.some(
+            (post) => known.get(post.id) !== post.revision
+          );
+          const learned = learnCreators(
+            directory,
+            current,
+            Date.now(),
+            "attempted" in snapshot ? snapshot.attempted : undefined
+          );
+          if (current.length) {
+            await redis
+              .eval(
+                `if redis.call('GET',KEYS[1])~=ARGV[1] or (redis.call('GET',KEYS[2]) or '0')~=ARGV[2] then return 0 end
+redis.call('SET',KEYS[3],ARGV[3],'EX',86400)
+if ARGV[4]=='1' then redis.call('PUBLISH',ARGV[5],ARGV[6]) end
+return 1`,
+                3,
+                leaseKey,
+                `${inventory}:generation`,
+                directoryKey,
+                owner,
+                generation,
+                JSON.stringify(learned),
+                Number(added),
+                FEED_EVENTS_CHANNEL,
+                JSON.stringify({ source: "mastodon" })
+              )
+              .catch(() => null);
+          }
+        }
       } else if (count === -1 && !shutdown.aborted) {
         report(0, Math.max(1, failed));
       }

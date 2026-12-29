@@ -545,7 +545,7 @@ export async function startProtocols() {
             "Mastodon inventory refresh"
           );
         },
-        (signal, since, previous) =>
+        (signal, since, previous, account) =>
           mastodonCandidates(
             signal,
             pool?.fetch,
@@ -557,7 +557,8 @@ export async function startProtocols() {
               logger.info(
                 { event: "discovery.mastodon.stages", instance, ...stats },
                 "Mastodon verification stages"
-              )
+              ),
+            { account }
           ),
         instance,
         pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
