@@ -43,3 +43,41 @@ Six publishers had relevant stories in the sampled edition. The full inventory h
 First-page browser times in the final run ranged from 1.66 to 2.08 seconds, up from 0.44 to 0.67 seconds in the initial run. The final responses reported 240–260 ms of server time. Much of the elapsed time followed the first byte. Do not infer a latency improvement from local benchmarks. With 2,000 local inventory entries the warm p95 was under 4 ms for both unchanged and incremental reads. The local 12,000-story directory benchmark uses synthetic stories and a separate Redis instance.
 
 For view recovery, send two observations each from 100 disposable readers against one local post starting at one. With 20 concurrent requests, the count reached 101 and stayed there after another 100 replays. In a second test, stop the writer and restart PostgreSQL with its original data and Redis with an empty cache. The first reader's replay returned one and the next reader raised it to two. The production check saw only self-views and repeat readers. Check `post.views.batch` for a positive `incremented` value from a genuine first reader before claiming a live increment.
+
+## Public retrieval and exploration checks
+
+Run [the public retrieval benchmark](../../apps/web/scripts/benchmark-public-discovery.ts) from the web workspace with the model files present. Pass a JSON array of public headline and tag-list pairs in edition order. Keep the same input for every variant. The benchmark hides editorial tags from the encoder and uses them as proxy judgments for the most frequent labels. This measures title retrieval alone. The production feed can also use publisher metadata.
+
+In a December 29 sample of 959 headlines and 20 labels, literal matching found 30 labeled pairs. The local model selected 55 additional pairs, of which 17 had a matching label. That gave 47 confirmed pairs out of 814 available. Many labels describe formats or platforms that rarely appear in titles. Missing tags leave the other 38 candidates unconfirmed. This is a small offline test with no human relevance judgments. Encoding took 3.46 seconds cold and 1 ms with cached vectors.
+
+In the isolated 12,000-story World directory test, warm head p95 was 19.4 ms for Mixed, 7.0 ms for Latest and 232.7 ms for Trending. The test used local PostgreSQL and Redis while other checks were running. It excludes browser delivery.
+
+### Live recovery
+
+A visible community page submitted a three-post batch that timed out at ten seconds. The same tab retried 1.5 seconds later, received HTTP 200 in 691 ms and emptied its pending queue. OpenObserve recorded two duplicates and a self-view on both attempts. Earlier local checks established the first-reader increment and restart behavior. The live retry only establishes recovery and deduplication.
+
+### Public supply and delivery
+
+The public index averaged 185 Mastodon candidates and 139.5 reviewed documents per refresh in 15 observations between 11:24 and 11:31 UTC. After the coordinator discovered three corroborated origins, eight observations between 11:37:10 and 11:41 averaged 203.1 candidates and 163.5 reviewed documents. Pending classification averaged 34.9 and 25.3 respectively. Each observation includes previously seen posts. These counts measure the working set. Timing, publisher activity and classification progress could also affect the comparison.
+
+In the first eight refreshes across three new origins, 26 of 58 optional sampling reads failed. All verification requests succeeded. The three origins supplied 17 distinct authors in an early snapshot. To reproduce, group the sampling and verification counters by origin class and compare them with Web review and semantic index sizes in the same interval.
+
+A separate eligibility check fetched up to forty public local rows from each of five seeds for one subject. Of 200 rows, 107 exceeded seven days, 80 lacked one or both author permissions, three were bots and two failed media checks. Eight passed normalization before review, language, ranking and viewer filtering. This was a point-in-time diagnostic outside the scheduler. The scheduler never sends a reader's preferences upstream.
+
+Across three runs immediately before adding origins and three after, the same single-interest profile returned the following counts per three-page run. Each mode returned 60 Bluesky posts with no repeated social IDs within a run.
+
+| Mode | Mastodon before | Mastodon after | Median first page before | Median first page after |
+| --- | --: | --: | --: | --: |
+| For You | 1 | 0 | 982 ms | 1,002 ms |
+| Latest | 0 | 0 | 571 ms | 619 ms |
+| Trending | 1 | 0 | 789 ms | 894 ms |
+
+The signed-in browser showed 17 pending posts on Latest and three on Trending. Accepting each cleared the indicator. The first matching post link did not change in either check. In two successive Trending checks the three-page ID set was identical. Do not equate the badge with newly published posts or assume that every acceptance changed the first item.
+
+For RSS, the single-interest edition grew from 139 to 140 matching stories in Latest and Mixed. Across the full 140, six outlets contributed and one supplied 98. Mixed showed four or five publishers in the first thirty rows across both sets of runs. The control before publisher rebalancing had three. Latest retained three, while Trending had five stories from four outlets. The public directory had 33 active publishers out of 34 configured. One returned HTML from the production network. The counts do not establish sustained reader benefit or a reduction in Bluesky dominance.
+
+### Adaptive depth check
+
+After the depth change, four of the five seeds requested deeper tag pages during the first complete rotation. The seed requests included six depth hints. Additional origins received none. An older reader can still return twenty rows. OpenObserve showed 207 candidates at the time of the signed-in check. One matched on the personalized head and none qualified for delivery. Latest and Trending had no matches. Three pages in each mode returned 60 Bluesky posts with zero repeated IDs and no Mastodon posts. The separate RSS edition had 141 stories in Mixed and Latest, with five and three outlets in the first thirty respectively. Trending had six stories from four outlets.
+
+Check the rendered articles by their post IDs, since outbound links may stay fixed while the feed changes. In the final browser check, accepting two pending posts on Trending and six on Latest changed the first visible article and cleared both alerts. The number of mounted articles can also change as the browser fills the viewport. The alerts are independent of the number of new Mastodon matches.
