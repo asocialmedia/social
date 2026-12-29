@@ -131,7 +131,7 @@ export function createReadWorkerPool(options: {
     return Math.min(120_000, 10_000 * 2 ** Math.min(failures - 1, 4));
   };
   let next = 0;
-  const read: PublicFetch = async (raw, init) => {
+  const read = async (raw: string, init: RequestInit, inventory: boolean) => {
     const target = publicReadTarget(raw);
     if (
       !target ||
@@ -143,7 +143,18 @@ export function createReadWorkerPool(options: {
     }
     const readNodes = nodes;
     const attempted = new Set<string>();
-    const deadline = now() + (options.requestTimeoutMs ?? 2500);
+    const readBudget = options.requestTimeoutMs ?? 2500;
+    // Only the background inventory has separate sampling and verification
+    // deadlines. Give local verification room after the remote hop. The caller
+    // signal still cancels all work at the enclosing phase deadline.
+    const recovery = inventory && !target.pathname.startsWith("/xrpc/");
+    const budget = recovery
+      ? Math.max(
+          readBudget,
+          Math.min(5000, readBudget + (options.timeoutMs ?? 1800))
+        )
+      : readBudget;
+    const deadline = now() + budget;
     const search =
       target.pathname === "/xrpc/app.bsky.feed.searchPosts" ||
       target.pathname === "/xrpc/app.bsky.feed.searchPostsV2";
@@ -388,12 +399,13 @@ export function createReadWorkerPool(options: {
       };
       try {
         const headers = publicReadHeaders(mastodon ? undefined : init.headers);
-        let url = raw;
+        const subject = mastodonSubjectPages(target);
+        const smallerPage = recovery && attempt > 0 && subject?.full === raw;
+        let url = smallerPage ? subject.legacy : raw;
         if (node.url) {
           // Older readers recognize the 20-row target and ignore the hint.
           // Upgraded readers reconstruct the approved 40-row target locally.
-          const subject = mastodonSubjectPages(target);
-          if (subject?.full === raw) {
+          if (subject?.full === url) {
             url = subject.legacy;
             headers.set(subjectDepthHeader, "40");
           }
@@ -691,7 +703,8 @@ export function createReadWorkerPool(options: {
     );
   };
   return {
-    fetch: read,
+    fetch: (raw: string, init: RequestInit) => read(raw, init, false),
+    fetchInventory: (raw: string, init: RequestInit) => read(raw, init, true),
     status: () =>
       nodes.map((node) => ({
         active: node.active,

@@ -593,7 +593,7 @@ export async function startProtocols() {
         (signal, since, previous, account, local) =>
           mastodonCandidates(
             signal,
-            pool?.fetch,
+            pool?.fetchInventory,
             instance,
             since,
             config.jetstreamEnabled || Date.now() < mastodonVideoUntil,

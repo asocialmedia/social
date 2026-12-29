@@ -639,7 +639,7 @@ export function createMastodonRefresh(
       }
       next = Date.now() + 60_000;
       // Allow 2.5 s for reconciliation, 7 s for sampling and a separate
-      // 3.5 s verification attempt, with a margin for Redis and parsing.
+      // 5 s verification attempt, with a margin for Redis and parsing.
       const signal = AbortSignal.any([shutdown, AbortSignal.timeout(14_000)]);
       if (await redis.get(`${inventory}:pause`)) {
         return;

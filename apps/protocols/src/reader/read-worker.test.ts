@@ -1887,3 +1887,34 @@ test("a slow successful batch yields to spare capacity without penalizing profil
   await pool.fetch(batch, {});
   expect(calls.slice(-2)).toEqual(["remote", "local"]);
 });
+
+test("only inventory can recover a failed deep read at standard depth within the phase budget", async () => {
+  approvePublicSubjects("mastodon.social", ["anime"], ["anime"]);
+  let now = 0;
+  const calls: string[] = [];
+  const pool = createReadWorkerPool({
+    nodes: [node],
+    logger: logger(),
+    now: () => now,
+    timeoutMs: 1800,
+    requestTimeoutMs: 3500,
+    fetch: async (raw) => {
+      calls.push(raw);
+      if (raw.startsWith(node.url)) {
+        now += 1800;
+        return response([], 504);
+      }
+      return response([]);
+    },
+  });
+  await pool.fetch(profile, {});
+  const result = await pool.fetchInventory(fullSubject, {});
+  expect(result.ok).toBe(true);
+  expect(calls).toHaveLength(3);
+  expect(calls.at(-1)).toBe(legacySubject);
+  const cancelled = AbortSignal.abort();
+  await expect(
+    pool.fetchInventory(fullSubject, { signal: cancelled })
+  ).rejects.toThrow();
+  expect(calls).toHaveLength(3);
+});

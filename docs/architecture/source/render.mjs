@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Prefer fast routes and pause slow sampling. Retry media review. Check topics, viewer policy and withdrawals.",
+      "Prefer fast routes. Retry deep tags at standard depth. Recheck media, topics, viewer policy and withdrawals.",
     ],
   ]
 );
