@@ -729,6 +729,61 @@ export async function startProtocols() {
         // The subscriber reconnects in the background.
       });
     }
+    const { measureTopicSupply, externalPostTopics, publicAssociationKey } =
+      await import("@asm/protocols/contracts");
+    const {
+      isFeedPromotion,
+      hasRestrictedDiscoveryLabels,
+      blueskyMediaIsExplicit,
+    } = await import("@asm/protocols/discovery");
+    let nextSupplyAt = 0;
+    const measureSupply = async () => {
+      if (
+        !inventoryStore ||
+        !(await publisher.set(
+          `${publicAssociationKey}:lease`,
+          "1",
+          "EX",
+          55,
+          "NX"
+        ))
+      ) {
+        return;
+      }
+      const inventoryRows = await inventoryStore.read();
+      const supply = measureTopicSupply(
+        inventoryRows.map((post) => ({
+          author: post.author.id,
+          topics: externalPostTopics(post),
+          at: Date.parse(post.createdAt),
+          ready:
+            !post.replyTo &&
+            !isFeedPromotion(post) &&
+            !hasRestrictedDiscoveryLabels(post) &&
+            !blueskyMediaIsExplicit(post),
+        })),
+        Date.now()
+      );
+      const links = supply.index.links();
+      await publisher.set(
+        publicAssociationKey,
+        JSON.stringify(links),
+        "EX",
+        120
+      );
+      logger.info(
+        {
+          event: "discovery.supply",
+          protocol: "bluesky",
+          stage: "inventory",
+          rows: inventoryRows.length,
+          topics: supply.topics,
+          links: links.length,
+          samples: JSON.stringify(supply.samples),
+        },
+        "Public topic supply"
+      );
+    };
     let renewPublicWatchAt = 0;
     let workerRoster: RedisConnection | undefined;
     if (config.workerRosterRedisUrl) {
@@ -806,6 +861,15 @@ export async function startProtocols() {
       }
       if (publisher.status !== "ready") {
         return;
+      }
+      if (Date.now() >= nextSupplyAt) {
+        nextSupplyAt = Date.now() + 60_000;
+        void measureSupply().catch(() =>
+          logger.warn(
+            { event: "discovery.supply.failed" },
+            "Public inventory report deferred"
+          )
+        );
       }
       if (config.jetstreamEnabled && Date.now() >= renewPublicWatchAt) {
         // Keep an engagement-qualified shared pool warm even without viewer watches.

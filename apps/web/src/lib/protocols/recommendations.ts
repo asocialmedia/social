@@ -89,39 +89,34 @@ export function relatedFeedTopics(context: NetworkFeedContext) {
   return topics.length || !scoped?.length ? topics : choose(scoped);
 }
 
-// Related discovery uses the existing four-slot budget. These public tag
-// relationships help new profiles before the shared graph has enough edges.
-// Never use them for direct matches, upstream fetches, or general search.
-const publicNeighbors = new Map<string, string[]>([
-  [
-    "anime",
-    [
-      "manga",
-      "animeart",
-      "sakuga",
-      "animation",
-      "cosplay",
-      "fanart",
-      "animefanart",
-      "studioghibli",
-      "ghibli",
-      "animesketch",
-      "manhwa",
-      "visualnovel",
-    ],
-  ],
-  ["manga", ["anime", "mangaart", "manhwa"]],
-  ["animation", ["sakuga", "anime", "stopmotion"]],
-  ["gaming", ["gamedev", "indiegames", "indiedev"]],
-  ["gamedev", ["indiedev", "indiegames", "pixelart"]],
-  [
-    "photography",
-    ["streetphotography", "naturephotography", "astrophotography"],
-  ],
-  ["programming", ["coding", "opensource", "webdev"]],
-  ["art", ["illustration", "digitalart", "fanart", "pixelart"]],
-  ["space", ["astronomy", "astrophotography"]],
-]);
+// Replace complete public snapshots so deletions and stale publishers age out.
+const associations = new Map<
+  string,
+  { until: number; topics: Map<string, string[]> }
+>();
+export function replaceAssociations(
+  source: string,
+  links: readonly { term: string; related: string[] }[]
+) {
+  associations.set(source, {
+    until: Date.now() + 180_000,
+    topics: new Map(links.map((row) => [row.term, row.related])),
+  });
+}
+export function publicNeighbors(roots: readonly string[]) {
+  const now = Date.now();
+  return [
+    ...new Set(
+      [...associations.values()].flatMap((snapshot) =>
+        snapshot.until > now
+          ? roots.flatMap(
+              (root) => snapshot.topics.get(root.toLowerCase()) ?? []
+            )
+          : []
+      )
+    ),
+  ];
+}
 
 export function localDiscoveryTopics(
   context: NetworkFeedContext,
@@ -130,20 +125,18 @@ export function localDiscoveryTopics(
 ) {
   const excluded = [
     ...context.preferences.avoidedTopics,
+    ...("persona" in context ? context.persona.avoidedTopics : []),
     ...Object.keys(context.profile.negativeTagWeights ?? {}).filter(
       (key) => (context.profile.negativeTagWeights?.[key] ?? 0) > 0
     ),
   ];
-  const neighbors = normalizeDiscoveryTopics(interests).flatMap(
-    (root) => publicNeighbors.get(root) ?? []
-  );
+  const neighbors = publicNeighbors(normalizeDiscoveryTopics(interests));
   return [
-    ...new Set([
-      ...learned.slice(0, 15),
-      ...neighbors.filter(
+    ...new Set(
+      [...learned.slice(0, 15), ...neighbors].filter(
         (topic) => !matchesAvoidedTopic(topic, [topic], excluded)
-      ),
-    ]),
+      )
+    ),
   ].slice(0, 40);
 }
 

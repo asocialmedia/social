@@ -1,18 +1,35 @@
 import {
+  externalMediaSafetyInput,
+  externalMediaVerdicts,
   filterExternalMediaSafety,
   hiddenExternalTargets,
   redis,
 } from "@asm/db";
+import {
+  publicAssociationKey,
+  externalPostTopics,
+  measureTopicSupply,
+} from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   isFeedPromotion,
   blueskyMediaIsExplicit,
 } from "@asm/protocols/discovery";
+import { z } from "zod";
 
 import { getWebLogger } from "@/lib/otel";
 import { readFeedAuthority } from "@/lib/recommendations/feed-authority";
 
 import { readMastodonCandidates } from "./mastodon-candidates";
+import { replaceAssociations } from "./recommendations";
+
+function parseLinks(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
 
 const endorsements = (post: ExternalPost) =>
   (post.upstreamCounts.likes ?? 0) + (post.upstreamCounts.reposts ?? 0);
@@ -70,25 +87,61 @@ export function reviewCandidates(posts: ExternalPost[], now = Date.now()) {
 // Start review before the first reader sees a new public snapshot. Existing
 // queue caps, source fences, verdict checks and viewer policy still apply.
 async function prepareMedia() {
-  const authority = await readFeedAuthority();
-  if (
-    !authority.acceptSafetyJobs ||
-    !(await redis.set("asm:mastodon:review:v1", "1", "EX", 28, "NX"))
-  ) {
-    return;
+  const [authority, rows, raw] = await Promise.all([
+    readFeedAuthority(),
+    readMastodonCandidates(redis, AbortSignal.timeout(500)),
+    redis.get(publicAssociationKey).catch(() => null),
+  ]);
+  if (raw && raw.length < 1_000_000) {
+    const parsed = z
+      .array(
+        z.object({
+          term: z.string().max(48),
+          related: z.array(z.string().max(48)).max(6),
+        })
+      )
+      .max(512)
+      .safeParse(parseLinks(raw));
+    if (parsed.success) {
+      replaceAssociations("bluesky", parsed.data);
+    }
   }
-  const rows = reviewCandidates(
-    await readMastodonCandidates(redis, AbortSignal.timeout(500))
-  );
   if (!rows.length) {
     return;
   }
   const hidden = await hiddenExternalTargets(
     rows.flatMap((post) => [post.id, post.author.id])
   );
-  const visible = rows.filter(
-    (post) => !hidden.has(post.id) && !hidden.has(post.author.id)
+  const candidates = rows.filter(
+    (post) =>
+      !hidden.has(post.id) &&
+      !hidden.has(post.author.id) &&
+      !isFeedPromotion(post) &&
+      !blueskyMediaIsExplicit(post)
   );
+  const inputs = candidates.map(externalMediaSafetyInput);
+  const verdicts = await externalMediaVerdicts(inputs, { enqueue: false });
+  const supply = measureTopicSupply(
+    candidates.map((post, i) => ({
+      author: post.author.id,
+      topics: externalPostTopics(post),
+      at: Date.parse(post.createdAt),
+      ready: !inputs[i].images.length || verdicts.get(inputs[i].key) === "safe",
+    })),
+    Date.now()
+  );
+  const links = supply.index.links();
+  replaceAssociations("mastodon", links);
+  if (
+    !authority.acceptSafetyJobs ||
+    !(await redis.set("asm:mastodon:review:v1", "1", "EX", 28, "NX"))
+  ) {
+    return;
+  }
+  const pending = candidates.filter(
+    (_, i) => inputs[i].images.length && !verdicts.get(inputs[i].key)
+  );
+  const visible = reviewCandidates(pending);
   const ready = await filterExternalMediaSafety(visible, {
     enqueueLimit: 14,
     feed: true,
@@ -97,6 +150,11 @@ async function prepareMedia() {
     {
       event: "feed.mastodon.review",
       candidates: visible.length,
+      inventory: rows.length,
+      unclassified: pending.length,
+      topics: supply.topics,
+      links: links.length,
+      samples: JSON.stringify(supply.samples),
       clips: visible.filter((post) => post.media[0]?.type === "video").length,
       galleries: visible.filter((post) => post.media.length > 1).length,
       ready: ready.length,

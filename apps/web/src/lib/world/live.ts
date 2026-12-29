@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 
 import { redis } from "@asm/db";
+import { measureTopicSupply } from "@asm/protocols/contracts";
 import { abortable, FEED_EVENTS_CHANNEL } from "@asm/protocols/discovery";
 
 import { getWebLogger } from "@/lib/otel";
+import { replaceAssociations } from "@/lib/protocols/recommendations";
 
 import { worldFeed } from "./feed";
 
@@ -69,6 +71,17 @@ export function createWorldWatcher(run: () => Promise<unknown>) {
 export const watchWorld = createWorldWatcher(async () => {
   const started = Date.now();
   const feed = await worldFeed(undefined, true);
+  const supply = measureTopicSupply(
+    feed.stories.map((story) => ({
+      author: story.source,
+      topics: story.tags,
+      at: story.published,
+      ready: true,
+    })),
+    Date.now()
+  );
+  const links = supply.index.links();
+  replaceAssociations("world", links);
   const acquired = await abortable(
     redis.set("asm:world:watch:v1", "1", "EX", 60, "NX"),
     AbortSignal.timeout(750)
@@ -80,6 +93,9 @@ export const watchWorld = createWorldWatcher(async () => {
   getWebLogger()?.info(
     {
       event: "world.inventory",
+      topics: supply.topics,
+      links: links.length,
+      samples: JSON.stringify(supply.samples),
       publishers: new Set(feed.stories.map((story) => story.source)).size,
       stories: feed.stories.length,
       delayed: feed.delayed,

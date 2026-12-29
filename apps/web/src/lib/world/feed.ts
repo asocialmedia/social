@@ -16,6 +16,27 @@ import { sections } from "./sections";
 import { boundedStories, sources } from "./stories";
 import type { Outlet, WorldStory } from "./stories";
 
+// Estimate cadence from the last issue. Cap slow-feed backoff so a quiet
+// publisher can still break a story. Publisher cache directives take priority.
+export function issueInterval(times: number[], section: boolean, now: number) {
+  const recent = [...new Set(times.filter((time) => time > 0 && time <= now))]
+    .toSorted((a, b) => b - a)
+    .slice(0, 12);
+  const floor = section ? 300_000 : 120_000;
+  if (recent.length < 3) {
+    return section ? 600_000 : 180_000;
+  }
+  const gaps = recent
+    .slice(1)
+    .map((time, index) => recent[index] - time)
+    .toSorted((a, b) => a - b);
+  const cadence = gaps[Math.floor(gaps.length / 2)];
+  return Math.max(
+    floor,
+    Math.min(section ? 1_200_000 : 300_000, Math.round(cadence / 4))
+  );
+}
+
 const urls = {
   guardian: "https://www.theguardian.com/world/rss",
   toi: "https://timesofindia.indiatimes.com/rssfeedstopstories.cms",
@@ -114,8 +135,13 @@ async function refresh(
       )?.groups?.seconds ?? 0
     );
     const interval = Math.max(
-      source === "lobsters" ? 7_200_000 : 180_000,
-      url === urls[source] ? 0 : 600_000,
+      source === "lobsters"
+        ? 7_200_000
+        : issueInterval(
+            previous.stories.map((item) => item.published ?? 0),
+            url !== urls[source],
+            checked
+          ),
       Math.min(day, maxAge * 1000)
     );
     const next = {

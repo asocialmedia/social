@@ -1,3 +1,4 @@
+export * from "./semantic-index";
 export {
   blueskyThread,
   blueskyThreadSummary,
