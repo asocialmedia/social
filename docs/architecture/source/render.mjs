@@ -638,7 +638,7 @@ flow(
     [
       "green",
       "Media safety",
-      "Web queues complete galleries and clips. The browser retries visible post views. PostgreSQL deduplicates claims.",
+      "Delay galleries until all downloads fit. Keep unreviewed media hidden. PostgreSQL deduplicates view claims.",
     ],
     [
       "blue",
@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Scoped labels take priority. Recheck withdrawals and viewer policy on saved pages. Cold models keep lexical reads.",
+      "Back off slow tag routes per origin. Recheck withdrawals and viewer policy. Cold models keep lexical reads.",
     ],
   ]
 );

@@ -7,6 +7,7 @@ import { redis, cacheRedis, mediaSafetyInput } from "@asm/db";
 import { isPrivateOrReservedHost } from "@asm/protocols/contracts";
 import {
   abortable,
+  retryAfterMs,
   mastodonActorForPost,
   mastodonAttachmentSource,
   mastodonInventoryFor,
@@ -24,6 +25,10 @@ import {
   runFfmpeg,
   enforceDecoderLimits,
 } from "../../pipeline/transcode/ffmpeg";
+import {
+  reserveDownloads,
+  ExternalMediaDownloadDeferredError,
+} from "./download-budget";
 
 export class ExpiredMastodonMediaError extends Error {
   constructor() {
@@ -81,7 +86,16 @@ async function download(source: string, photo = false) {
     Number(response.headers.get("content-length")) > limit
   ) {
     await response.body?.cancel();
-    throw new Error("Unusable clip response");
+    const temporary =
+      response.status === 408 ||
+      response.status === 429 ||
+      response.status >= 500;
+    const delay = retryAfterMs(response.headers.get("retry-after")) ?? 30_000;
+    throw new ExternalMediaDownloadDeferredError(
+      `Mastodon ${photo ? "photo" : "clip"} unavailable (HTTP ${response.status})`,
+      Date.now() + Math.max(1000, Math.min(delay, 300_000)),
+      temporary ? response.status : 422
+    );
   }
   const parts: Uint8Array[] = [];
   let size = 0;
@@ -95,7 +109,11 @@ async function download(source: string, photo = false) {
       }
       size += next.value.byteLength;
       if (size > limit) {
-        throw new Error("Oversized clip");
+        throw new ExternalMediaDownloadDeferredError(
+          "Mastodon attachment exceeds byte limit",
+          Date.now(),
+          422
+        );
       }
       parts.push(next.value);
     }
@@ -192,15 +210,7 @@ async function preparePhotos(
   ) {
     throw new Error("Unverified photo origin");
   }
-  const count = await redis.eval(
-    "local n=redis.call('INCRBY',KEYS[1],ARGV[1]) if n==tonumber(ARGV[1]) then redis.call('EXPIRE',KEYS[1],60) end return n",
-    1,
-    "asm:mastodon:downloads",
-    sources.length
-  );
-  if (Number(count) > 36) {
-    throw new Error("Mastodon photo budget reached");
-  }
+  await reserveDownloads("asm:mastodon:downloads", sources.length, 36);
   const photos: {
     output: string;
     source: string;
@@ -349,14 +359,7 @@ return redis.call('HMGET',key,unpack(ARGV,2))`,
   if (!mastodonAttachmentAllowed(origin, source) || input.images.length !== 1) {
     throw new Error("Unverified video origin");
   }
-  const admitted = await redis.eval(
-    "local n=redis.call('INCR',KEYS[1]) if n==1 then redis.call('EXPIRE',KEYS[1],60) end return n",
-    1,
-    "asm:mastodon:video:downloads"
-  );
-  if (Number(admitted) > 8) {
-    throw new Error("Clip budget reached");
-  }
+  await reserveDownloads("asm:mastodon:video:downloads", 1, 8);
   const { clip, paths, poster } = await transcodeClip(
     await download(source),
     directory

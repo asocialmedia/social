@@ -1783,3 +1783,34 @@ test("depth grants bind the topic to a specific seed and cannot expand peer read
   approvePublicSubjects("mastodon.online", [name]);
   expect(publicReadTarget(second)).toBeUndefined();
 });
+
+test("repeated slow scheduled subjects pause only that seed's tag route and recover after cooldown", async () => {
+  const subjects = Array.from({ length: 5 }, () =>
+    crypto.randomUUID().replaceAll("-", "")
+  );
+  approvePublicSubjects("mastodon.social", subjects, subjects);
+  let now = Date.now();
+  const calls: string[] = [];
+  const pool = createReadWorkerPool({
+    nodes: [],
+    logger: logger(),
+    now: () => now,
+    fetch: async (raw) => {
+      calls.push(raw);
+      return Response.json([], { status: calls.length <= 3 ? 504 : 200 });
+    },
+  });
+  const tags = subjects.map((tag) => fullSubject.replace("anime", tag));
+  for (const tag of tags.slice(0, 3)) {
+    // oxlint-disable-next-line no-await-in-loop -- Each failure must precede the next admission.
+    expect((await pool.fetch(tag, {})).status).toBe(504);
+  }
+  expect((await pool.fetch(tags[3] ?? fullSubject, {})).status).toBe(503);
+  expect(calls).toHaveLength(3);
+  expect(
+    (await pool.fetch("https://mastodon.social/api/v1/statuses/42", {})).ok
+  ).toBe(true);
+  now += 11_000;
+  expect((await pool.fetch(tags[4] ?? fullSubject, {})).ok).toBe(true);
+  expect(calls).toHaveLength(5);
+});
