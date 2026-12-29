@@ -227,10 +227,8 @@ export async function prepareDiscovery(options: RefreshOptions) {
   }
   const at = Date.now();
   const topics = focusedDiscoveryTopics(context);
-  const neighbors = localDiscoveryTopics(
-    context,
-    relatedFeedTopics(context)
-  ).slice(0, 15);
+  const learned = relatedFeedTopics(context);
+  const neighbors = localDiscoveryTopics(context, learned).slice(0, 15);
   const signal = AbortSignal.timeout(3000);
   const read = (terms: string[]) =>
     blueskySource.discover(
@@ -284,7 +282,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
         context.preferences,
         context.topicScope
       ) &&
-      isRelatedFeedPost(post, context, neighbors)
+      isRelatedFeedPost(post, context, neighbors, learned)
     ) {
       pool.set(post.id, post);
     }
@@ -318,7 +316,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
             context.selected.interests,
             context.topicScope
           ) ||
-            (isRelatedFeedPost(post, context, neighbors) &&
+            (isRelatedFeedPost(post, context, neighbors, learned) &&
               externalNetworkPostAllowed(
                 post,
                 context.preferences,

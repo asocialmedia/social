@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   createExternalTopicMatcher,
   externalPostTopics,
+  externalRegionalRelevance as regionalRelevance,
 } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
@@ -13,6 +14,8 @@ import {
   externalTrendingMomentum,
 } from "@asm/protocols/discovery";
 import { francAll } from "franc-min";
+
+export { externalRegionalRelevance as regionalRelevance } from "@asm/protocols/contracts";
 
 const rankCaption = cacheCaptionRanks(francAll, (body) =>
   createHash("sha256").update(body).digest("base64url")
@@ -29,30 +32,6 @@ export function matchesDiscoveryLanguage(post: ExternalPost, locale: string) {
     [locale],
     rankCaption
   );
-}
-
-const regionTerms: Record<string, RegExp> = {
-  AU: /\b(?:australia|australian|sydney|melbourne|brisbane)\b/i,
-  CA: /\b(?:canada|canadian|toronto|vancouver|montreal)\b/i,
-  GB: /\b(?:britain|british|united kingdom|london|scotland|wales|nhs)\b/i,
-  IN: /\b(?:india|indian|delhi|mumbai|bengaluru|bangalore|chennai|hyderabad|kolkata|pune|kerala|tamil nadu|ipl|bcci|rupees)\b/i,
-};
-
-export function regionalRelevance(post: ExternalPost, locale: string) {
-  const [, region] = locale.split("-");
-  if (!region) {
-    return 0;
-  }
-  if (
-    post.languages.some((tag) => tag.toLowerCase() === locale.toLowerCase())
-  ) {
-    return 2;
-  }
-  return regionTerms[region]?.test(
-    `${post.text} ${post.author.description ?? ""}`
-  )
-    ? 1
-    : 0;
 }
 
 // Discount tag lists before the first 20 rows consume a cursor. Captioned
@@ -108,7 +87,7 @@ export function discoveryRelevance(
   );
   return (
     (popularity +
-      regionalRelevance(post, locale) * 2 +
+      regionalRelevance(post, locale) * 0.2 +
       (mode === "personalized" ? interest + 2 / (1 + hours) : 0)) *
     (mode === "latest" ? 1 : captionWeight(post.text))
   );

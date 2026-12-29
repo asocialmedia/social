@@ -549,7 +549,7 @@ export function GET(request: Request) {
         ? localTopics.slice(0, 15)
         : adjacentTopics;
       return adjacent.items
-        .filter((post) => isRelatedFeedPost(post, network, terms))
+        .filter((post) => isRelatedFeedPost(post, network, terms, neighbors))
         .slice(0, 20);
     };
     const window = federated
@@ -692,7 +692,7 @@ export function GET(request: Request) {
       semanticCandidates = semantic.size;
       for (const post of mastodon) {
         if (
-          isRelatedFeedPost(post, network, terms) ||
+          isRelatedFeedPost(post, network, terms, neighbors) ||
           (semantic.size > 0 &&
             semantic.has(JSON.stringify([post.id, post.revision])) &&
             externalNetworkInterestScore(

@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Captions and public neighbors inform ranking. Isolated skips lower scores. Explicit exclusions still apply.",
+      "Captions carry more weight than scattered tags. Related slots favor new creators. Topic exclusions still apply.",
     ],
     [
       "purple",
@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Weak skips only affect local ranking. Expired posts need fresh source checks. Missing vectors leave ordinary reads available.",
+      "Public neighbors need labels or independent evidence. Expired posts require rechecks. Cold models keep lexical reads.",
     ],
   ]
 );

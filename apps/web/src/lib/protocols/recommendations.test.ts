@@ -21,6 +21,7 @@ import {
   discoveryTopics,
   diversifyDiscoverySources,
   isRetrievalTopic,
+  isRelatedFeedPost,
   rankExternalForViewer,
   scheduleExternalForViewer,
   relatedDiscoveryTopics,
@@ -709,7 +710,10 @@ test.each([26, 28, 30, 50])(
   (count) => {
     const primary = makePosts("primary", 20);
     const social = makePosts("social", count);
-    const related = makePosts("related", 4);
+    const related = makePosts("related", 4).map((item) => ({
+      ...item,
+      author: { ...item.author, id: item.id },
+    }));
     const ids = new Set(related.map((item) => item.id));
     const { items: result } = boundDiscoveryPage(
       [...related, ...social, ...primary],
@@ -1149,4 +1153,90 @@ test("a passive skip cannot erase a public neighbor or authorize a remote search
       [candidate]
     )
   ).toEqual([]);
+});
+
+test("a public subject needs an authored label while a learned subject can use prose", () => {
+  const context = {
+    preferences: defaultNetworkPreferences(),
+    profile,
+    selected: { id: "default", name: "Sample", interests: ["drawing"] },
+    revision: 1,
+    topicScope: undefined,
+  };
+  const credit = post(
+    "credit",
+    "Scholarship exchange. Illustration by the research group."
+  );
+  const topic = ["illustration"];
+  expect(isRelatedFeedPost(credit, context, topic)).toBe(false);
+  expect(isRelatedFeedPost({ ...credit, tags: topic }, context, topic)).toBe(
+    true
+  );
+  expect(
+    isRelatedFeedPost(post("art", "My new #Illustration"), context, topic)
+  ).toBe(true);
+  expect(
+    isRelatedFeedPost(
+      post("related", "Illustration workshop"),
+      context,
+      topic,
+      topic
+    )
+  ).toBe(true);
+  expect(
+    isRelatedFeedPost(
+      post("direct", "Drawing and #illustration"),
+      context,
+      topic,
+      topic
+    )
+  ).toBe(false);
+});
+
+const work = (id: string, author: string) => {
+  const original = post(id, id);
+  return { ...original, author: { ...original.author, id: author } };
+};
+test("related slots bring new creators even for a serial release", () => {
+  const root = work("direct", "one");
+  const others = [
+    work("episode1", "two"),
+    work("episode2", "two"),
+    work("duplicate", "one"),
+    work("new", "three"),
+  ];
+  const ranked = boundDiscoveryPage(
+    [root, ...others],
+    [root],
+    new Set(others.map((row) => row.id))
+  );
+  expect(ranked.items.map((row) => row.id)).toEqual([
+    "direct",
+    "episode1",
+    "new",
+  ]);
+});
+
+test("caption evidence outranks an incidental tag on a competing work", () => {
+  const target = "sketching";
+  const tags = [target, "cycling", "fitness"];
+  const weak = {
+    ...post("weak", "Morning bike ride #sketching #cycling #fitness"),
+    tags,
+  };
+  const strong = {
+    ...post("strong", "Sketching a bicycle in motion #cycling #fitness"),
+    tags,
+  };
+  const viewer = { tagWeights: {}, authorWeights: {} };
+  const options = { interests: [target], now: Date.parse(strong.createdAt) };
+  expect(rankExternalForViewer([weak, strong], viewer, options)[0]?.id).toBe(
+    "strong"
+  );
+  expect(
+    rankExternalForViewer([weak, strong], viewer, {
+      ...options,
+      captionConfidence: (p) => (p.id === weak.id ? 0.8 : 0),
+    })[0]?.id
+  ).toBe("weak");
 });

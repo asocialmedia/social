@@ -452,3 +452,21 @@ test("a long tag list alone or an isolated response is insufficient but a captio
   ).toBeUndefined();
   expect(discoveryContextGap({ ...root, text: "#春 #空" })).toBeUndefined();
 });
+
+test("localized region names work without country lists, city guesses or author biographies", () => {
+  for (const locale of ["de-DE", "ja-JP", "it-IT", "es-MX", "fr-FR"]) {
+    const location = new Intl.Locale(locale);
+    const name = new Intl.DisplayNames([location.language], {
+      type: "region",
+    }).of(location.region ?? "");
+    expect(
+      externalRegionalRelevance({ ...post(), text: name ?? "" }, locale)
+    ).toBe(2);
+  }
+  const uncertain = {
+    ...post(),
+    languages: ["en"],
+    text: "Bengaluru and Mumbai",
+  };
+  expect(externalRegionalRelevance(uncertain, "en-IN")).toBe(0);
+});

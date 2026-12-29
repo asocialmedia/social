@@ -2,6 +2,9 @@ import type { UserProfile } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   externalRegionalRelevance,
+  discoveryLinkText,
+  externalPostTopics,
+  publicEvidence,
   createExternalTopicMatcher,
   mergeTopicWeights,
 } from "@asm/protocols/contracts";
@@ -9,6 +12,7 @@ import {
   discoveryTopicsSchema,
   matchesAvoidedTopic,
   networkInterestTerms,
+  networkInterestScore,
   isExternalTrendingPost,
   externalTrendEvidence,
   externalTrendingMomentum,
@@ -187,17 +191,59 @@ export function localDiscoveryTopics(
 export function isRelatedFeedPost(
   post: ExternalPost,
   context: NetworkFeedContext,
-  neighbors: readonly string[]
+  neighbors: readonly string[],
+  learned: readonly string[] = []
 ) {
-  return (
-    neighbors.length > 0 &&
-    externalNetworkInterestScore(post, neighbors) > 0 &&
+  if (
+    !neighbors.length ||
     externalNetworkInterestScore(
       post,
       context.selected.interests,
       context.topicScope
-    ) === 0
+    ) > 0
+  ) {
+    return false;
+  }
+  // Public neighbors are exploratory. A word in a credit, attachment or
+  // quoted reply is insufficient. A learned subject can use authored prose.
+  const tags = publicEvidence(externalPostTopics(post), post.text);
+  if (tags.some((tag) => neighbors.includes(tag))) {
+    return true;
+  }
+  const personal = learned.filter((term) => neighbors.includes(term));
+  return (
+    personal.length > 0 && networkInterestScore(post.text, [], personal) > 0
   );
+}
+
+// Hashtags can describe an audience as well as the actual subject. When
+// only labels match, distribute confidence among the author's distinct tags.
+// A caption, meaningful title or independent semantic match restores it.
+function topicFocus(
+  post: ExternalPost,
+  interests: readonly string[],
+  scope: NetworkTopicScope | undefined,
+  confidence: number
+) {
+  if (!interests.length || confidence > 0) {
+    return 1;
+  }
+  const tags = publicEvidence(externalPostTopics(post), post.text);
+  if (tags.length < 2) {
+    return 1;
+  }
+  const words = post.text.replaceAll(
+    /https?:\/\/\S+|@\S+|#[\p{L}\p{M}\p{N}_]+/giu,
+    " "
+  );
+  return networkInterestScore(
+    `${words} ${discoveryLinkText(post)}`,
+    [],
+    interests,
+    scope
+  )
+    ? 1
+    : 1 / Math.sqrt(tags.length);
 }
 
 export function viewerDiscoveryTopics(
@@ -440,6 +486,8 @@ function scoreExternalForViewer(
     // Positive evidence can lift a substantive caption. Missing vectors,
     // short visual works and a temporarily cold index receive no penalty.
     const confidence = options.captionConfidence?.(post) ?? 0;
+    const focus = topicFocus(post, interests, options.topicScope, confidence);
+    const affinityFit = fit * focus;
     if (Number.isFinite(confidence) && value >= 0) {
       value += 2 * Math.max(0, Math.min(1, confidence));
     }
@@ -461,8 +509,8 @@ function scoreExternalForViewer(
         : 0;
       // Favor direct matches over incidental mentions, with diminishing returns for keyword lists.
       const affinity =
-        Math.min(1, fit) * 2 +
-        Math.max(0, Math.min(3, fit) - 1) * 0.4 +
+        Math.min(1, affinityFit) * 2 +
+        Math.max(0, Math.min(3, affinityFit) - 1) * 0.4 +
         2 * Math.tanh(value / 3);
       // An old topic match is not evidence of renewed activity. Retain negative feedback in full.
       const hasEndorsement =
@@ -494,8 +542,8 @@ function scoreExternalForViewer(
         Math.min(4, Math.log1p(engagement) * 0.5) / (1 + hours / 24) ** 0.8;
     }
     const personalized =
-      Math.min(1, fit) * 4 +
-      Math.max(0, Math.min(3, fit) - 1) * 0.5 +
+      Math.min(1, affinityFit) * 4 +
+      Math.max(0, Math.min(3, affinityFit) - 1) * 0.5 +
       2 / (1 + hours / 2) +
       value -
       seen;
@@ -812,8 +860,24 @@ export function boundDiscoveryPage(
       return true;
     })
     .slice(0, limit);
+  const represented = new Set(result.map((post) => post.author.id));
+  // A niche with one creator can still offer a different subject. In a
+  // larger pool spend exploration on authors missing from the main page.
+  if (
+    !unique.some(
+      (post) => relatedIds.has(post.id) && !represented.has(post.author.id)
+    )
+  ) {
+    represented.clear();
+  }
   const related = unique
-    .filter((post) => relatedIds.has(post.id))
+    .filter((post) => {
+      if (!relatedIds.has(post.id) || represented.has(post.author.id)) {
+        return false;
+      }
+      represented.add(post.author.id);
+      return true;
+    })
     .slice(0, Math.min(exploration, limit - result.length));
   for (const [index, item] of related.entries()) {
     result.splice(

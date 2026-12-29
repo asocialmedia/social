@@ -316,7 +316,7 @@ test("language matching trusts explicit tags and detects long untagged text", ()
     regionalRelevance(
       {
         ...post(0),
-        text: "Bengaluru and Mumbai are hosting this year's event.",
+        text: "India is hosting this year's event.",
       },
       "en-IN"
     )
