@@ -4,7 +4,7 @@ import {
   homeFeedTabs,
 } from "@asm/ui/lib/home-feed-controls";
 import type { DiscoveryFleetFeed } from "@asm/ui/lib/home-feed-controls";
-import { ChevronDown, Flame, Sparkles } from "lucide-react-native";
+import { ChevronDown, Flame, Sparkles, PanelRight } from "lucide-react-native";
 import type { LucideProps } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
@@ -17,8 +17,8 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
-import { FeedSourceMenu } from "@/features/feed/components/feed-source-menu";
 import { FeedTabs } from "@/features/feed/components/feed-tabs";
 import { MoreMenu } from "@/features/feed/components/more-menu";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
@@ -135,11 +135,13 @@ export function HomeFeedControls({
   active,
   discovery,
   onChange,
+  onOpenSidebar,
   userId,
 }: {
   active: HomeTab;
   discovery: DiscoveryFleetFeed;
   onChange: (tab: HomeTab) => void;
+  onOpenSidebar: () => void;
   userId?: string;
 }) {
   const { theme } = useAppTheme();
@@ -153,7 +155,7 @@ export function HomeFeedControls({
   const tabs = homeFeedTabs(discovery);
   return (
     // Web's phone header: `grid-cols-[2.75rem_minmax(0,1fr)_2.75rem]`, an empty
-    // 44px column balancing the settings button, so the tabs stay centred on
+    // 44px column balancing the sidebar button, so the tabs stay centred on
     // the screen rather than on the space the button leaves.
     <View
       renderToHardwareTextureAndroid
@@ -252,7 +254,13 @@ export function HomeFeedControls({
         />
       </View>
       <View style={styles.side}>
-        <FeedSourceMenu following={active === "following"} />
+        <IconButton3D
+          icon={PanelRight}
+          accessibilityLabel="Home sidebar"
+          size={36}
+          iconSize={16}
+          onPress={onOpenSidebar}
+        />
       </View>
       <MoreMenu<{ type: "personalized" | "trending" }>
         align="start"

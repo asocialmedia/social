@@ -25,6 +25,10 @@ import Reanimated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import {
+  SidebarReveal,
+  useSidebarBack,
+} from "@/components/surface/sidebar-reveal";
 import { useSessionContext } from "@/features/auth/state/session";
 import { PostEditor } from "@/features/composer/components/post-editor";
 import { useComposerStore } from "@/features/composer/state/composer-store";
@@ -50,6 +54,7 @@ import { useAppTheme } from "@/theme";
 
 import { GuestAuthBar } from "./guest-auth-bar";
 import { HomeFeedControls } from "./home-feed-controls";
+import { HomeRightSidebar } from "./home-right-sidebar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { headerSlide, MobileHeader } from "./mobile-header";
 
@@ -61,6 +66,9 @@ export default function HomeScreen() {
   // A background session refresh keeps the cached account and layout visible.
   const showUser = Boolean(user);
   const isLoggedIn = showUser;
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+  useSidebarBack(sidebarOpen, closeSidebar);
   const memoryReady = useHomeTabMemoryReady();
   const storedHome = useTabStore((state) =>
     user?.id ? state.homeByUserId[user.id] : state.home
@@ -205,134 +213,148 @@ export default function HomeScreen() {
   }
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-      <MobileHeader
-        onSearchPress={() => useSearchStore.getState().open()}
-        unreadCount={unreadCount}
-        user={
-          showUser && user
-            ? {
-                avatarUrl: user.image ?? null,
-                id: user.id,
-                image: user.image ?? null,
-                username: user.username ?? user.name,
-              }
-            : null
-        }
-      />
-      <Animated.View
-        style={[
-          styles.content,
-          {
-            // The content extends by the bar height below the fold so
-            // translating up does not leave a blank strip below the feed.
-            marginBottom: -HEADER_BAR_HEIGHT,
-            transform: [{ translateY: followUp }],
-          },
-        ]}
-      >
-        <HomeFeedControls
-          active={tab}
-          discovery={discovery}
-          onChange={handleTabChange}
-          userId={user?.id}
+    <SidebarReveal
+      side="right"
+      open={sidebarOpen}
+      enabled={false}
+      onOpenChange={setSidebarOpen}
+      sidebar={
+        <HomeRightSidebar
+          following={tab === "following"}
+          onClose={closeSidebar}
         />
-        <FeedPager
-          activeIndex={activeIndex}
-          onIndexChange={handleIndexChange}
-          overlay={
-            isLoggedIn && !composerOpen ? (
-              <Reanimated.View
-                collapsable={false}
-                onLayout={(event) =>
-                  setComposerHeight(event.nativeEvent.layout.height)
+      }
+    >
+      <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
+        <MobileHeader
+          onSearchPress={() => useSearchStore.getState().open()}
+          unreadCount={unreadCount}
+          user={
+            showUser && user
+              ? {
+                  avatarUrl: user.image ?? null,
+                  id: user.id,
+                  image: user.image ?? null,
+                  username: user.username ?? user.name,
                 }
-                style={[styles.composer, composerStyle]}
-              >
-                <PostEditor key={user?.id} variant="feed" />
-              </Reanimated.View>
-            ) : null
+              : null
           }
-        >
-          {tabs.map((def, index) => (
-            // Neighbour tabs preload their data in the background so
-            // switching lands on cached rows instead of a skeleton; only
-            // the visible tab autoplays video and publishes viewability.
-            // Public tabs fetch immediately as guest instead of waiting for
-            // the session: first paint wins, and the session upgrade
-            // re-keys (guest to user) and refetches with identity.
-            <View
-              collapsable={false}
-              key={index === 0 ? "discovery" : def.value}
-              style={styles.content}
-            >
-              {(index === 0
-                ? (["personalized", "trending"] as const)
-                : [def.value]
-              ).map((variant) => (
-                <View
-                  key={variant}
-                  collapsable={false}
-                  style={[
-                    styles.content,
-                    variant !== def.value && styles.hiddenFeed,
-                  ]}
-                >
-                  {isLoggedIn && composerHeight === 0 ? null : (
-                    <FeedList
-                      active={
-                        isFocused &&
-                        index === activeIndex &&
-                        variant === def.value
-                      }
-                      bottomInset={feedBottomPad}
-                      enabled={
-                        isFocused &&
-                        variant === def.value &&
-                        Math.abs(index - activeIndex) <= 1 &&
-                        // For you and Following are account-only; a guest sees the
-                        // sign-in prompt in FeedList instead, and nothing is fetched.
-                        (variant === "following" || variant === "personalized"
-                          ? isLoggedIn
-                          : true)
-                      }
-                      headerHeight={isLoggedIn ? composerHeight : 0}
-                      headerScrollOffset={composerScrollOffset}
-                      key={`${variant}:${user?.id ?? "guest"}`}
-                      userId={user?.id}
-                      variant={variant}
-                    />
-                  )}
-                </View>
-              ))}
-            </View>
-          ))}
-        </FeedPager>
-      </Animated.View>
-      {showGuestBar ? (
+        />
         <Animated.View
-          onLayout={(event) => {
-            setBannerHeight(event.nativeEvent.layout.height);
-          }}
-          style={{
-            bottom: 0,
-            left: 0,
-            pointerEvents: "box-none",
-            position: "absolute",
-            right: 0,
-            transform: [{ translateY: bannerTranslate }],
-            // Above the dock so it slides out underneath the banner.
-            zIndex: 60,
-          }}
+          style={[
+            styles.content,
+            {
+              // The content extends by the bar height below the fold so
+              // translating up does not leave a blank strip below the feed.
+              marginBottom: -HEADER_BAR_HEIGHT,
+              transform: [{ translateY: followUp }],
+            },
+          ]}
         >
-          <GuestAuthBar />
+          <HomeFeedControls
+            active={tab}
+            discovery={discovery}
+            onChange={handleTabChange}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            userId={user?.id}
+          />
+          <FeedPager
+            activeIndex={activeIndex}
+            onIndexChange={handleIndexChange}
+            overlay={
+              isLoggedIn && !composerOpen ? (
+                <Reanimated.View
+                  collapsable={false}
+                  onLayout={(event) =>
+                    setComposerHeight(event.nativeEvent.layout.height)
+                  }
+                  style={[styles.composer, composerStyle]}
+                >
+                  <PostEditor key={user?.id} variant="feed" />
+                </Reanimated.View>
+              ) : null
+            }
+          >
+            {tabs.map((def, index) => (
+              // Neighbour tabs preload their data in the background so
+              // switching lands on cached rows instead of a skeleton; only
+              // the visible tab autoplays video and publishes viewability.
+              // Public tabs fetch immediately as guest instead of waiting for
+              // the session: first paint wins, and the session upgrade
+              // re-keys (guest to user) and refetches with identity.
+              <View
+                collapsable={false}
+                key={index === 0 ? "discovery" : def.value}
+                style={styles.content}
+              >
+                {(index === 0
+                  ? (["personalized", "trending"] as const)
+                  : [def.value]
+                ).map((variant) => (
+                  <View
+                    key={variant}
+                    collapsable={false}
+                    style={[
+                      styles.content,
+                      variant !== def.value && styles.hiddenFeed,
+                    ]}
+                  >
+                    {isLoggedIn && composerHeight === 0 ? null : (
+                      <FeedList
+                        active={
+                          isFocused &&
+                          index === activeIndex &&
+                          variant === def.value
+                        }
+                        bottomInset={feedBottomPad}
+                        enabled={
+                          isFocused &&
+                          variant === def.value &&
+                          Math.abs(index - activeIndex) <= 1 &&
+                          // For you and Following are account-only; a guest sees the
+                          // sign-in prompt in FeedList instead, and nothing is fetched.
+                          (variant === "following" || variant === "personalized"
+                            ? isLoggedIn
+                            : true)
+                        }
+                        headerHeight={isLoggedIn ? composerHeight : 0}
+                        headerScrollOffset={composerScrollOffset}
+                        key={`${variant}:${user?.id ?? "guest"}`}
+                        userId={user?.id}
+                        variant={variant}
+                      />
+                    )}
+                  </View>
+                ))}
+              </View>
+            ))}
+          </FeedPager>
         </Animated.View>
-      ) : null}
-      <MobileBottomNav
-        onHeightChange={setDockHeight}
-        onHiddenChange={setDockHidden}
-      />
-    </View>
+        {showGuestBar ? (
+          <Animated.View
+            onLayout={(event) => {
+              setBannerHeight(event.nativeEvent.layout.height);
+            }}
+            style={{
+              bottom: 0,
+              left: 0,
+              pointerEvents: "box-none",
+              position: "absolute",
+              right: 0,
+              transform: [{ translateY: bannerTranslate }],
+              // Above the dock so it slides out underneath the banner.
+              zIndex: 60,
+            }}
+          >
+            <GuestAuthBar />
+          </Animated.View>
+        ) : null}
+        <MobileBottomNav
+          onHeightChange={setDockHeight}
+          onHiddenChange={setDockHidden}
+        />
+      </View>
+    </SidebarReveal>
   );
 }
 

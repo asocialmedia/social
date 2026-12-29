@@ -58,7 +58,7 @@ export function FeedSettingsMenu({
       <PopoverContent
         align="end"
         aria-label={title}
-        className="w-76 max-w-[calc(100vw-1.5rem)] p-2.5 sm:w-84"
+        className="max-h-[var(--radix-popover-content-available-height)] w-76 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain p-2.5 sm:w-84"
         sideOffset={8}
       >
         <div className="flex items-center justify-between gap-2 px-1 pb-2">

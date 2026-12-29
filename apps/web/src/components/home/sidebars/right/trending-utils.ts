@@ -4,12 +4,11 @@ import {
   networkInterestScore,
 } from "@asm/protocols/discovery";
 import type { NetworkTopicScope } from "@asm/protocols/discovery";
+import { weaveTrendingItems } from "@asm/ui/lib/sidebar-trends";
 
 import type {
   TrendingAuraUser,
   TrendingFeed,
-  NetworkTopic,
-  TrendingHashtag,
   TrendingItem,
   TrendingMention,
 } from "./trending-actions";
@@ -90,65 +89,7 @@ export function selectTopAuraUsers(
   return topAura.slice(0, 3);
 }
 
-// Interleaves network topics into the trending list without disturbing
-// the relative order of existing ASM trending items (hashtags and mentions).
-// Keep the top two local rows. With all three external sources present,
-// alternate after that so the third source still fits in seven visible rows.
-export function weaveTrendingItems(
-  asmItems: (TrendingHashtag | TrendingMention)[],
-  networkTopics: NetworkTopic[],
-  maxItems = 7
-): TrendingItem[] {
-  if (networkTopics.length === 0) {
-    return asmItems.slice(0, maxItems);
-  }
-  if (asmItems.length === 0) {
-    return networkTopics.slice(0, maxItems);
-  }
-
-  const result: TrendingItem[] = [];
-  let asmIndex = 0;
-  let networkIndex = 0;
-  const mixed = new Set(networkTopics.map((topic) => topic.source)).size >= 3;
-
-  while (
-    result.length < maxItems &&
-    (asmIndex < asmItems.length || networkIndex < networkTopics.length)
-  ) {
-    for (
-      let i = 0;
-      i < (mixed && networkIndex > 0 ? 1 : 2) &&
-      asmIndex < asmItems.length &&
-      result.length < maxItems;
-      i += 1
-    ) {
-      const nextAsm = asmItems[asmIndex];
-      asmIndex += 1;
-      if (nextAsm) {
-        result.push(nextAsm);
-      }
-    }
-    if (networkIndex < networkTopics.length && result.length < maxItems) {
-      const nextBsky = networkTopics[networkIndex];
-      networkIndex += 1;
-      if (nextBsky) {
-        result.push(nextBsky);
-      }
-    }
-    if (asmIndex >= asmItems.length) {
-      while (networkIndex < networkTopics.length && result.length < maxItems) {
-        const remainingBsky = networkTopics[networkIndex];
-        networkIndex += 1;
-        if (remainingBsky) {
-          result.push(remainingBsky);
-        }
-      }
-      break;
-    }
-  }
-
-  return result;
-}
+export { weaveTrendingItems } from "@asm/ui/lib/sidebar-trends";
 
 function sourceOf(item: TrendingItem) {
   if (item.type === "hashtag") {

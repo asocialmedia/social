@@ -8,7 +8,13 @@
 import type { FeedSource } from "@asm/protocols/discovery";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Brain, Check, RotateCcw, Settings2 } from "lucide-react-native";
+import {
+  Brain,
+  Check,
+  ChevronDown,
+  RotateCcw,
+  Settings2,
+} from "lucide-react-native";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -212,9 +218,13 @@ export function SourceRow({
 
 export function FeedSourceMenu({
   following,
+  onNavigate,
+  sidebar = false,
   rail = false,
 }: {
   following: boolean;
+  onNavigate?: () => void;
+  sidebar?: boolean;
   rail?: boolean;
 }) {
   const { isDark, theme } = useAppTheme();
@@ -249,6 +259,49 @@ export function FeedSourceMenu({
     <SourceMenu
       source={source}
       rail={rail}
+      renderTrigger={
+        sidebar
+          ? (pressed) => {
+              const tone = pressed ? btnGray(isDark).pressed : neutral;
+              return (
+                <Gradient3D
+                  colors={tone.colors}
+                  shadows={tone.shadows}
+                  radius={16}
+                  style={{
+                    minHeight: 44,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingHorizontal: 12,
+                    paddingVertical: 5,
+                  }}
+                >
+                  <Settings2 color={tone.text} size={16} />
+                  <View className="flex-1">
+                    <Text
+                      className="font-sofiaProSoftMed text-sm leading-tight"
+                      style={{ color: tone.text }}
+                    >
+                      Feed tuning
+                    </Text>
+                    <Text
+                      className="font-sofiaProSoft text-xs"
+                      numberOfLines={1}
+                      style={{ color: tone.text, opacity: 0.75 }}
+                    >
+                      {
+                        SOURCE_OPTIONS.find((option) => option.value === source)
+                          ?.label
+                      }
+                    </Text>
+                  </View>
+                  <ChevronDown color={tone.text} size={16} />
+                </Gradient3D>
+              );
+            }
+          : undefined
+      }
       label={`Feed settings, source: ${source}`}
       title="Feed tuning"
       onReset={() => setSource("all")}
@@ -273,6 +326,7 @@ export function FeedSourceMenu({
                   hitSlop={6}
                   onPress={() => {
                     close();
+                    onNavigate?.();
                     router.push("/settings?tab=network&section=profiles");
                   }}
                 >
@@ -345,6 +399,7 @@ export function FeedSourceMenu({
               className="flex-row items-center gap-2 px-2 py-3"
               onPress={() => {
                 close();
+                onNavigate?.();
                 router.push("/bluesky-feeds");
               }}
             >

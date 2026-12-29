@@ -1,7 +1,6 @@
-import { networkPostAllowed } from "@asm/protocols/discovery";
-import { useIsFocused, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { ChevronLeft, RefreshCw } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -11,73 +10,23 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { z } from "zod";
 
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import { FeedSkeleton } from "@/features/feed/components/feed-skeleton";
 import { ManagedPostCard } from "@/features/feed/components/managed-post-card";
 import { ShareSheet } from "@/features/feed/components/share-sheet";
-import { normalizePostsData } from "@/features/feed/lib/feed-types";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
-import { networkRequest } from "@/features/network/lib/network-api";
-import { useNetworkSettings } from "@/features/network/state/use-network-settings";
-import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
+import { usePostHistory } from "@/features/feed/state/use-post-history";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
-const historySchema = z.object({
-  posts: z.array(
-    z.custom<FeedPost>((value) =>
-      Boolean(
-        value &&
-        typeof value === "object" &&
-        "id" in value &&
-        typeof value.id === "string"
-      )
-    )
-  ),
-});
 export default function HistoryRoute() {
-  const focused = useIsFocused();
-  const network = useNetworkSettings();
   const { theme } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
-  const query = useProtocolResource(
-    `post-history:${network.viewer}:${network.scope}`,
-    async (signal) =>
-      historySchema.parse(
-        await networkRequest("/api/posts/history", { signal })
-      ),
-    focused && network.viewer !== "guest" && network.ready
-  );
-  const posts = useMemo(
-    () =>
-      normalizePostsData(query.data?.posts ?? []).filter((post) =>
-        networkPostAllowed(
-          post,
-          network.settings.preferences,
-          network.settings.topicScope
-        )
-      ),
-    [query.data, network.settings.preferences, network.settings.topicScope]
-  );
-  // Web's history card refetches every 30s; the route mirrors that while a
-  // signed-in viewer has it open.
-  const refetchHistory = query.refetch;
-  useEffect(() => {
-    if (!focused || network.viewer === "guest" || !network.ready) {
-      return;
-    }
-    const timer = setInterval(() => {
-      if (AppState.currentState === "active") {
-        void refetchHistory();
-      }
-    }, 30_000);
-    return () => clearInterval(timer);
-  }, [focused, network.ready, network.viewer, refetchHistory]);
+  const { network, posts, query, refetchHistory } = usePostHistory();
   const renderItem = useCallback(
     ({ item }: { item: FeedPost }) =>
       item.external ? (

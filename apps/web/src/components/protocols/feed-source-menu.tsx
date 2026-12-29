@@ -1,7 +1,7 @@
 "use client";
 
 import type { FeedSource } from "@asm/protocols/discovery";
-import { Brain, Check } from "lucide-react";
+import { Brain, Check, ChevronDown, Settings2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useSyncExternalStore } from "react";
 
@@ -69,7 +69,13 @@ function useMounted(): boolean {
   );
 }
 
-export function FeedSourceMenu({ following }: { following: boolean }) {
+export function FeedSourceMenu({
+  following,
+  sidebar = false,
+}: {
+  following: boolean;
+  sidebar?: boolean;
+}) {
   const { user } = useSession();
   const network = useNetworkSettings({ optimistic: true });
   const mounted = useMounted();
@@ -96,6 +102,29 @@ export function FeedSourceMenu({ following }: { following: boolean }) {
   return (
     <FeedSettingsMenu
       label={`Feed settings, source: ${activeSource}`}
+      trigger={
+        sidebar ? (
+          <button
+            type="button"
+            className="btn-3d-surface flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl px-3 py-1.5 text-left"
+            aria-label={`Feed settings, source: ${activeSource}`}
+          >
+            <Settings2 className="size-4 shrink-0" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-sm leading-tight font-medium">
+                Feed tuning
+              </span>
+              <span className="text-muted-foreground truncate text-xs">
+                {
+                  SOURCE_OPTIONS.find((option) => option.value === activeSource)
+                    ?.label
+                }
+              </span>
+            </span>
+            <ChevronDown className="size-4 shrink-0 transition-transform [[aria-expanded=true]_&]:rotate-180" />
+          </button>
+        ) : undefined
+      }
       isCustomized={isCustomized}
       onReset={handleReset}
     >

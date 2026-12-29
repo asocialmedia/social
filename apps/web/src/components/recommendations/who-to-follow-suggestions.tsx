@@ -123,7 +123,7 @@ export function WhoToFollowSuggestions({
             <button
               type="button"
               aria-label={`Dismiss ${account.displayName}`}
-              className="text-muted-foreground absolute top-0.5 right-0 flex size-5 items-center justify-center rounded-full opacity-0 group-hover:opacity-70 focus-visible:opacity-100"
+              className="text-muted-foreground absolute top-0.5 right-0 flex size-5 items-center justify-center rounded-full opacity-0 group-hover:opacity-70 focus-visible:opacity-100 [@media(hover:none)]:opacity-70"
               onClick={async () => {
                 setDismissals((current) => ({
                   ids: new Set([
