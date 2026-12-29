@@ -65,6 +65,9 @@ mock.module("@/components/surface/recipes", () => ({
 }));
 mock.module("expo-image", () => ({ Image: Surface }));
 mock.module("@/components/feedback/spinner-3d", () => ({ Spinner3D: Surface }));
+mock.module("@/components/feedback/sidebar-skeleton", () => ({
+  SidebarSkeleton: Surface,
+}));
 mock.module("@/features/feed/components/mastodon-icon", () => ({
   ExternalSourceIcon: Surface,
 }));
