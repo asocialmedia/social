@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Pause slow sampling per route. Retry media review. Check related topics, viewer policy and withdrawals.",
+      "Prefer fast routes and pause slow sampling. Retry media review. Check topics, viewer policy and withdrawals.",
     ],
   ]
 );

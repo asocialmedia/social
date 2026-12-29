@@ -60,6 +60,7 @@ const createNode = (node: ReadWorkerNode, now: () => number) => ({
   blocked: new Map<string, number>(),
   busy: new Map<string, number>(),
   blockedSearches: new Map<string, number>(),
+  routeCost: new Map<string, { at: number; cost: number }>(),
   slowOrigins: new Map<
     string,
     { at: number; operations: Set<string>; resources: Set<string> }
@@ -172,7 +173,32 @@ export function createReadWorkerPool(options: {
         "mastodon.clips",
       ].includes(operation);
     const sampler = `${target.origin}/sampling`;
+    // Share evidence between scheduled subjects without retaining their names or IDs.
+    // A batch verification has a different payload and must learn its own route.
+    const route =
+      sampling || operation === "mastodon.batch" ? operationKey : "";
+    const routeCost = (node: typeof local) => {
+      const sample = node.routeCost.get(route);
+      if (!sample) {
+        return 0;
+      }
+      return sample.cost * Math.max(0, 1 - (now() - sample.at) / 120_000);
+    };
+    const observeRoute = (node: typeof local, cost: number) => {
+      if (!route) {
+        return;
+      }
+      const previous = routeCost(node);
+      if (node.routeCost.size >= 256 && !node.routeCost.has(route)) {
+        node.routeCost.delete(node.routeCost.keys().next().value ?? "");
+      }
+      node.routeCost.set(route, {
+        at: now(),
+        cost: cost >= previous ? cost : (previous + cost * 3) / 4,
+      });
+    };
     const recordSlowRead = (node: typeof local) => {
+      observeRoute(node, 1);
       if (sampling && (node.blocked.get(sampler) ?? 0) <= now()) {
         for (const [key, sample] of node.slowOrigins) {
           if (now() - sample.at >= 30_000) {
@@ -303,7 +329,11 @@ export function createReadWorkerPool(options: {
           scheduledSubject && slow && now() - slow.at < 30_000
             ? slow.resources.size
             : 0;
-        return candidate.active / (candidate.capacity ?? 8) + penalty;
+        return (
+          candidate.active / (candidate.capacity ?? 8) +
+          penalty +
+          routeCost(candidate)
+        );
       };
       const node =
         (attempt > 0
@@ -546,6 +576,12 @@ export function createReadWorkerPool(options: {
           }
           return { error: "UpstreamRejected" };
         });
+        if (response.ok && route) {
+          // Penalize reads that used most of their time slice. Leave equally
+          // healthy workers in rotation and re-probe idle paths after decay.
+          const fraction = (now() - startedAt) / attemptTimeoutMs;
+          observeRoute(node, Math.min(1, Math.max(0, fraction - 0.25)));
+        }
         if (sampling) {
           node.slowOrigins.delete(sampler);
           node.operationFailures.delete(sampler);

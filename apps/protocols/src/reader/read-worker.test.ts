@@ -1861,3 +1861,29 @@ test("mixed sampling failures pause one route, keep detail reads live and allow 
   expect((await pool.fetch(tags[4] ?? fullSubject, {})).ok).toBe(true);
   expect(calls).toBe(7);
 });
+
+test("a slow successful batch yields to spare capacity without penalizing profiles or starving recovery", async () => {
+  let now = Date.now();
+  const calls: string[] = [];
+  const pool = createReadWorkerPool({
+    nodes: [node],
+    logger: logger(),
+    now: () => now,
+    fetch: async (raw) => {
+      const remote = raw.startsWith(node.url);
+      calls.push(remote ? "remote" : "local");
+      now += remote ? 100 : 2000;
+      return response([]);
+    },
+  });
+  const batch = "https://mastodon.social/api/v1/statuses?id%5B%5D=42";
+  await pool.fetch(batch, {});
+  await pool.fetch(batch, {});
+  await pool.fetch(batch, {});
+  await pool.fetch("https://mastodon.social/api/v1/statuses/42", {});
+  expect(calls).toEqual(["local", "remote", "remote", "local"]);
+  now += 120_001;
+  await pool.fetch(batch, {});
+  await pool.fetch(batch, {});
+  expect(calls.slice(-2)).toEqual(["remote", "local"]);
+});

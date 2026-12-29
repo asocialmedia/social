@@ -60,6 +60,8 @@ The [write service](../../apps/web/src/lib/protocols/mastodon-write.ts) checks t
 
 With background feed refresh and Mastodon reads enabled, one web replica checks recently verified public candidates every 30 seconds under a Redis lease. Each pass can submit up to two clips and twelve images, including complete galleries, with a first pass across distinct tags to the existing review queue before a viewer arrives. The reviewer checks current verdicts before allocating slots. Already assessed galleries consume no admission budget. Endorsed posts take priority. Review preserves the queue limits and viewer eligibility checks. The `feed.mastodon.review` event reports candidate, clip, gallery and ready counts.
 
+For each origin and operation, the coordinator tracks how much of the available time each worker used. Fast routes rotate at equal load. A slow response or timeout favors alternatives for up to two minutes, and subsequent fast reads reduce that penalty. Verification batches and public sampling have separate histories. Viewer lookups do not share these penalties.
+
 A stalled scheduled topic first affects only its own URL. A worker that fails on three different topics at one origin in 30 seconds backs off tag reads for that origin. Another worker can still serve it. A successful read resets the streak. A 429 still covers the entire origin across workers.
 
 The media worker reserves all downloads for a gallery atomically. When capacity runs out, BullMQ defers the job until the window resets, with a small random delay. No rejected reservation spends the remaining allowance. Oversized and unsupported attachments remain unavailable. Temporary upstream failures are retried within the job lifetime.
