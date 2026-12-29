@@ -16,10 +16,16 @@ export async function readProtocolResource(
     fetch?: (url: string, init: RequestInit) => Promise<Response>;
     wait?: typeof waitForReadRetry;
     timeoutMs?: number;
+    preview?: boolean;
   } = {}
 ): Promise<unknown> {
-  const budget = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  // Parent cards share the connection with the visible post and its media.
+  const attempts = options.preview ? 2 : 3;
+  const budget = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(options.preview ? 8000 : 20_000),
+  ]);
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     budget.throwIfAborted();
     const bounded = AbortSignal.any([
       budget,
@@ -43,7 +49,7 @@ export async function readProtocolResource(
       const failure = bounded.aborted ? new FeedReadError(408) : error;
       const delay =
         failure instanceof FeedReadError ? failure.retryAfter : 1000;
-      if (attempt === 2 || !canRetryRead(failure) || delay > 5000) {
+      if (attempt + 1 === attempts || !canRetryRead(failure) || delay > 5000) {
         throw failure;
       }
       await (options.wait ?? waitForReadRetry)(

@@ -41,7 +41,12 @@ export async function readMastodonResource(
   });
   if (!response.ok) {
     await response.body?.cancel();
-    throw new ProtocolGatewayError(503, "source_read_failed");
+    throw new ProtocolGatewayError(
+      503,
+      response.status >= 500
+        ? "mastodon_transport_failed"
+        : "source_read_failed"
+    );
   }
   const schema =
     input.kind === "thread" ? mastodonThreadSchema : mastodonResourceSchema;

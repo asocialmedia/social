@@ -14,7 +14,7 @@ Auth warms the state Redis connection at startup. The shared counter remains aut
 | [Feed delivery](feed-delivery.svg) | How native, Bluesky, Mastodon and RSS posts reach the home timeline, including hydration retries, media checks, promotion assessment and visibility filtering |
 | [External sources](external-sources.md) | How public reads, linked writes, feed pins, Starter Pack imports and label choices work on web and mobile |
 | [Federated communities](lemmy.md) and [read path](federated-communities.svg) | How web and mobile cache and rank Lemmy directories, share public discussion links and preview comments while preserving ASM membership, moderation and Aura |
-| [Mastodon](mastodon.md) | How WebFinger, live search, OAuth, local actions and withdrawals work across servers |
+| [Mastodon](mastodon.md) | How WebFinger, live search, OAuth, discussion recovery and withdrawals work across servers |
 | [Recommendations](recommendation-system.svg) | How direct and related matches reach ranking and how Web checks the worker result |
 | [Ordinary messages](encrypted-messages.svg) | Where key recovery and search indexing apply to existing history |
 | [Private delivery](private-delivery.svg) | How devices enroll, members approve the switch and the relay handles new messages |

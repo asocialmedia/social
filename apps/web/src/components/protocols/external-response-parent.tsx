@@ -2,6 +2,7 @@
 
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
+import { useInView } from "react-intersection-observer";
 
 import { ResponseParentRow } from "@/components/responses/response-parent-card";
 import { externalPostView } from "@/lib/posts/presentation";
@@ -17,10 +18,16 @@ export function ExternalResponseParent({
   uri: string;
   quotedBy?: string;
 }) {
-  const query = useExternalPost(uri, undefined, false, quotedBy);
+  const { ref, inView } = useInView({
+    fallbackInView: true,
+    rootMargin: "300px",
+    triggerOnce: true,
+  });
+  const query = useExternalPost(uri, undefined, false, quotedBy, inView);
   if (query.isPending) {
     return (
       <div
+        ref={ref}
         aria-label="Loading original post"
         aria-busy="true"
         className="flex gap-3 pb-3"
