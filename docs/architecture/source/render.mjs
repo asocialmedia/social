@@ -553,7 +553,7 @@ flow(
     [
       "purple",
       "Background work",
-      "The scheduler selects one worker by capacity and affinity. Redis leases coalesce equivalent requests across replicas.",
+      "Web refreshes graph candidates after delivery. Redis leases coalesce reads and the scheduler selects a ranking worker.",
     ],
     [
       "orange",
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Check revisions, visibility and RSS"],
+      ["feed", "Page assembly", "Check graph scope, visibility and RSS"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],

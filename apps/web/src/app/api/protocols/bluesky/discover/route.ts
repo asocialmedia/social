@@ -451,9 +451,14 @@ export function GET(request: Request) {
       !cursor &&
       !exploring &&
       !sourceStatus;
+    const graphPolicy = {
+      includeExplicit,
+      labels: network.preferences.blueskyLabels,
+      revision: String(network.revision),
+    };
     const graphSignal = AbortSignal.any([
       request.signal,
-      AbortSignal.timeout(content.data === "video" ? 180 : 500),
+      AbortSignal.timeout(180),
     ]);
     const viewer = session?.user.id;
     const historySurface = `bluesky:${exploring ? "explore" : "home"}:${content.data}:${network.selected.id}`;
@@ -614,22 +619,22 @@ export function GET(request: Request) {
                 viewer,
                 includeSocialCandidates,
                 graphSignal,
-                id
+                id,
+                graphPolicy
               ),
               graphSignal
             ).catch(() => null)
           )
         : null,
       viewer && !skipPrimary && !sourceStatus && mode.data !== "latest"
-        ? timing.measure("graph", () =>
+        ? timing.measure("following", () =>
             abortable(
               followedExternalRecommendations(
                 viewer,
                 includeSocialCandidates,
                 graphSignal,
                 id,
-                String(network.revision),
-                includeExplicit
+                graphPolicy
               ),
               graphSignal
             ).catch(() => null)
@@ -1113,6 +1118,14 @@ export function GET(request: Request) {
       adjacent_novel: relatedIds.size,
       adjacent_eligible: filtered.filter((post) => relatedIds.has(post.id))
         .length,
+      social_candidates: social?.items.length ?? 0,
+      following_candidates: followed?.items.length ?? 0,
+      social_deferred: Number(
+        Boolean(includeSocialCandidates && viewer && !skipPrimary && !social)
+      ),
+      following_deferred: Number(
+        Boolean(includeSocialCandidates && viewer && !skipPrimary && !followed)
+      ),
       graph_partial: Number(Boolean(social?.partial || followed?.partial)),
       primary_partial: Number(Boolean(page.partial)),
       unique: candidates.length,

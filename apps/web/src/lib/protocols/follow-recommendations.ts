@@ -1,55 +1,71 @@
 import { externalFollowAuthors } from "@asm/db";
-import { after } from "next/server";
 
-import { readFollowingFeed } from "./following-feed";
+import { graphWindow } from "@/lib/recommendations/graph-window";
+import type { GraphPolicy } from "@/lib/recommendations/graph-window";
+
+import { readBlueskyProfileResource } from "./service";
+
+// Rotate through a bounded set without consuming cursors or a lease from
+// Following. One public head per selected account is enough for discovery.
+export function sampledFollows(authors: string[], now: number) {
+  const capacity = Math.min(authors.length, 5);
+  if (!capacity) {
+    return [];
+  }
+  const offset = (Math.floor(now / 60_000) * capacity) % authors.length;
+  return [...authors.slice(offset), ...authors.slice(0, offset)].slice(
+    0,
+    capacity
+  );
+}
 
 export async function followedExternalRecommendations(
   userId: string,
   includeCandidates: boolean,
   signal: AbortSignal,
   requestId: string,
-  policy: string,
-  includeExplicit: boolean
+  policy: GraphPolicy
 ) {
-  const authors = await externalFollowAuthors(userId);
-  const followed = new Set(
-    authors
-      .filter((author) => author.status === "active")
-      .map((author) => author.did)
-  );
+  const members = await externalFollowAuthors(userId);
+  const authors = members.filter((author) => author.status === "active");
+  const followed = new Set(authors.map((author) => author.did));
   if (!includeCandidates || !followed.size) {
     return { followed, items: [], partial: false };
   }
-  try {
-    const page = await readFollowingFeed(
-      userId,
-      undefined,
-      signal,
-      requestId,
-      policy,
-      false,
-      includeExplicit,
-      true
-    );
-    if (page.partial && !page.items.length) {
-      after(async () => {
-        try {
-          await readFollowingFeed(
-            userId,
-            undefined,
-            AbortSignal.timeout(15_000),
+  const page = await graphWindow({
+    source: "following",
+    viewerId: userId,
+    membership: authors.map((author) => [author.did, author.followedAt]),
+    policy,
+    signal,
+    eligible: (post) => followed.has(post.author.id),
+    load: async (deadline) => {
+      const sample = sampledFollows([...followed], Date.now());
+      const results = await Promise.allSettled(
+        sample.map(async (actor) => {
+          const head = await readBlueskyProfileResource(
+            "author-feed",
+            new URLSearchParams({ actor, limit: "5", pins: "0", tab: "posts" }),
+            deadline,
             requestId,
-            policy,
-            false,
-            includeExplicit
+            policy.includeExplicit,
+            policy.labels
           );
-        } catch {
-          // Following stays usable independently if an optional Home candidate source is down.
-        }
-      });
-    }
-    return { followed, items: page.items, partial: page.partial };
-  } catch {
-    return { followed, items: [], partial: true };
-  }
+          if (!("items" in head)) {
+            throw new Error("Invalid author page");
+          }
+          return head.items
+            .filter((entry) => entry.author.id === actor)
+            .slice(0, 5);
+        })
+      );
+      return {
+        items: results.flatMap((result) =>
+          result.status === "fulfilled" ? result.value : []
+        ),
+        partial: results.some((result) => result.status === "rejected"),
+      };
+    },
+  });
+  return { followed, ...page };
 }

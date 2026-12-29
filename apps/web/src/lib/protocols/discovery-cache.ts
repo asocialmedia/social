@@ -69,15 +69,16 @@ export async function cachedDiscoveryHead(key: string, explicit = false) {
 export async function saveDiscoveryHead(
   key: string,
   page: unknown,
-  at = Date.now()
+  at = Date.now(),
+  options: { ttl?: number; saveEmpty?: boolean } = {}
 ) {
   const parsed = discoveryPageSchema.parse(page);
-  if (parsed.items.length) {
+  if (parsed.items.length || options.saveEmpty) {
     await cacheRedis.set(
       key,
       JSON.stringify({ at, page: parsed }),
       "EX",
-      RETENTION_SECONDS
+      Math.min(RETENTION_SECONDS, options.ttl ?? RETENTION_SECONDS)
     );
   }
 }

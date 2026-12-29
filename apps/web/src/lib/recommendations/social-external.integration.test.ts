@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import {
+  cacheRedis,
   closePrisma,
   prisma,
   redis,
@@ -73,15 +74,21 @@ afterEach(async () => {
 
 afterAll(async () => {
   await closePrisma();
+  cacheRedis.disconnect();
   redis.disconnect();
 });
 
-function recommend(includeCandidates: boolean) {
+function recommend(
+  includeCandidates: boolean,
+  revision = "1",
+  includeExplicit = false
+) {
   return socialExternalRecommendations(
     viewer,
     includeCandidates,
     new AbortController().signal,
-    "test"
+    "test",
+    { revision, includeExplicit }
   );
 }
 
@@ -94,7 +101,10 @@ test("an empty social graph returns no candidates without hydrating", async () =
 
 test("followed amplifications hydrate the strongest candidates inside the protocol batch limit", async () => {
   const snapshots = await seedAmplifications(30);
-  await recommend(true);
+  const result = await recommend(true);
+  expect(result).toMatchObject({ items: [], partial: true });
+  expect(hydrate).not.toHaveBeenCalled();
+  await background.shift()?.();
   expect(hydrate).toHaveBeenCalledTimes(1);
   expect(hydrate).toHaveBeenCalledWith(
     snapshots
@@ -103,7 +113,10 @@ test("followed amplifications hydrate the strongest candidates inside the protoc
       .map(({ id }) => id),
     expect.any(AbortSignal),
     "test",
-    true
+    true,
+    false,
+    false,
+    undefined
   );
   expect(background).toHaveLength(0);
 
@@ -116,25 +129,78 @@ test("followed amplifications hydrate the strongest candidates inside the protoc
   }
 });
 
-test("optional graph failures warm in the background instead of failing healthy discovery", async () => {
-  await seedAmplifications(1);
-  hydrate.mockRejectedValueOnce(new Error("temporary outage"));
-  const result = await recommend(true);
-  expect(result).toMatchObject({ items: [], partial: true });
-  expect(background).toHaveLength(1);
-  await background[0]?.();
-  expect(hydrate).toHaveBeenCalledTimes(2);
-});
-
-test("optional hydration cannot hold discovery past its deadline when the provider ignores cancellation", async () => {
-  await seedAmplifications(1);
+test("a cold graph never waits on remote posts, even when the provider stalls", async () => {
+  const [snapshot] = await seedAmplifications(1);
   const stalled = Promise.withResolvers<ExternalPost[]>();
   hydrate.mockReturnValueOnce(stalled.promise);
+  const cold = await recommend(true);
+  expect(cold).toMatchObject({ items: [], partial: true });
+  expect(hydrate).not.toHaveBeenCalled();
+  const warming = background.shift()?.();
+  const concurrent = await recommend(true);
+  expect(concurrent.partial).toBe(true);
+  stalled.resolve([snapshot, post(snapshot.author.id, 400)]);
+  await Promise.all([warming, background.shift()?.()]);
+  expect(hydrate).toHaveBeenCalledTimes(1);
+  expect(await recommend(true)).toMatchObject({
+    items: [{ id: snapshot.id }],
+    partial: false,
+  });
+  expect(background).toHaveLength(0);
+});
+
+test("a successful empty response is cached but errors leave the graph partial", async () => {
+  await seedAmplifications(1);
+  hydrate.mockRejectedValueOnce(new Error("temporary outage"));
+  await recommend(true);
+  await background.shift()?.();
+  expect(await recommend(true)).toMatchObject({ items: [], partial: true });
+  await background.shift()?.();
+  expect(hydrate).toHaveBeenCalledTimes(1);
+  await recommend(true, "changed");
+  await background.shift()?.();
+  expect(await recommend(true, "changed")).toMatchObject({
+    items: [],
+    partial: false,
+  });
+});
+
+test("current policy, active relationships and invalidations fence cached recommendations", async () => {
+  const [snapshot] = await seedAmplifications(1);
+  hydrate.mockResolvedValue([snapshot]);
+  await recommend(true);
+  await background.shift()?.();
+  const warm = await recommend(true);
+  expect(warm.items).toHaveLength(1);
+  expect(await recommend(true, "new-policy")).toMatchObject({ items: [] });
+  expect(await recommend(true, "1", true)).toMatchObject({ items: [] });
+  const fence = "asm:protocols:{inventory:v2}:invalidated";
   try {
-    const result = await Promise.race([recommend(true), Bun.sleep(2000)]);
-    expect(result).toMatchObject({ items: [], partial: true });
-    expect(background).toHaveLength(1);
+    await redis.hset(fence, snapshot.author.id, Date.now());
+    expect(await recommend(true)).toMatchObject({ items: [] });
   } finally {
-    stalled.resolve([]);
+    await redis.hdel(fence, snapshot.author.id);
+  }
+  await tables.Follows.where({ followerId: viewer }).deleteAndCount();
+  expect(await recommend(true)).toMatchObject({ items: [], partial: false });
+});
+
+test("a cold head may use only the current approved inventory revision", async () => {
+  const [snapshot] = await seedAmplifications(1);
+  const prefix = "asm:protocols:{inventory:v2}";
+  try {
+    await redis.hset(`${prefix}:posts`, snapshot.id, JSON.stringify(snapshot));
+    await redis.zadd(`${prefix}:time`, Date.now(), snapshot.id);
+    expect(await recommend(true)).toMatchObject({
+      items: [{ id: snapshot.id }],
+      partial: true,
+    });
+    await redis.hset(`${prefix}:invalidated`, snapshot.id, Date.now());
+    expect(await recommend(true)).toMatchObject({ items: [] });
+    expect(hydrate).not.toHaveBeenCalled();
+  } finally {
+    await redis.zrem(`${prefix}:time`, snapshot.id);
+    await redis.hdel(`${prefix}:posts`, snapshot.id);
+    await redis.hdel(`${prefix}:invalidated`, snapshot.id);
   }
 });

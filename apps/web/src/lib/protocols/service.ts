@@ -337,7 +337,8 @@ export async function readBlueskyPosts(
   requestId?: string,
   recommendations = false,
   requireComplete = false,
-  includeExplicit?: boolean
+  includeExplicit?: boolean,
+  advisory?: BlueskyLabels
 ) {
   const service = process.env.PROTOCOLS_SERVICE_URL;
   const token = process.env.PROTOCOLS_INTERNAL_TOKEN;
@@ -361,7 +362,7 @@ export async function readBlueskyPosts(
   if (requireComplete) {
     url.searchParams.set("presence", "1");
   }
-  const labels = await applyViewerMediaPolicy(url, includeExplicit);
+  const labels = await applyViewerMediaPolicy(url, includeExplicit, advisory);
   const boundedSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
     : AbortSignal.timeout(15_000);
