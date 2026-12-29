@@ -881,6 +881,38 @@ test("a personalized head rotates recently served posts without dropping the fal
   expect(page.items.map((item) => item.id)).toEqual([second.id, first.id]);
 });
 
+test.each(["personalized", "trending"] as const)(
+  "a %s head rotates ties from the other tab and signs the correct delivery surface",
+  async (mode) => {
+    const base = "bluesky:home:all:default";
+    const trending = `${base}:trending`;
+    const peer = mode === "personalized" ? trending : base;
+    const own = mode === "personalized" ? base : trending;
+    const first = post("shared", "Software engineering with a compiler");
+    const second = post("unseen", "Software engineering with a debugger");
+    second.createdAt = first.createdAt;
+    upstream.items = [first, second];
+    keys.add(servedSetKey(viewerId, peer));
+    keys.add(servedSetKey(viewerId, own));
+    await recordServedIds(viewerId, peer, [first.id]);
+    const response = await GET(
+      new Request(
+        `http://localhost/api/protocols/bluesky/discover?mode=${mode}&mixed=1&federated=1&refresh=1`
+      )
+    );
+    expect(response.status).toBe(200);
+    const page: DiscoveryPage = await response.json();
+    expect(page.items.map((row) => row.id)).toEqual([second.id, first.id]);
+    const proof = await verifyNetworkObservation(
+      viewerId,
+      page.items[0]?.networkRecommendationToken ?? "",
+      "delivery"
+    );
+    expect(proof.historySurface).toBe(own);
+    expect(await redis.zcard(servedSetKey(viewerId, own))).toBe(0);
+  }
+);
+
 test("graph neighbors admit a learned topic but reject avoided and unrelated posts", async () => {
   // Namespace both ends so previous runs cannot dilute the graph's specificity scores.
   const suffix = viewerId.replaceAll("-", "").slice(0, 8);

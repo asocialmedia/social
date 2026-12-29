@@ -16,6 +16,7 @@ import {
   isExternalTrendingPost,
   externalTrendEvidence,
   externalTrendingMomentum,
+  isPromotionCommentary,
 } from "@asm/protocols/discovery";
 import type { NetworkTopicScope } from "@asm/protocols/discovery";
 
@@ -403,6 +404,7 @@ function scoreExternalForViewer(
     interests?: readonly string[];
     topicScope?: NetworkTopicScope;
     recentlyServed?: ReadonlySet<string>;
+    peerServed?: ReadonlySet<string>;
     primaryIds?: ReadonlySet<string>;
     socialProof?: ReadonlyMap<string, number>;
     captionConfidence?: (post: ExternalPost) => number;
@@ -501,7 +503,22 @@ function scoreExternalForViewer(
       4,
       Math.max(0, tags.size - 4) * (caption.length < 24 ? 0.8 : 0.35)
     );
-    const seen = (options.recentlyServed?.has(post.id) ? 3 : 0) + stuffing;
+    // Repeated price tiers are weak evidence of a catalogue. Preserve
+    // commentary and single prices. A ranking cost never hides a post.
+    const prices = new Set(
+      caption.normalize("NFKC").match(/\p{Sc}\s*\d+(?:[.,]\d+)*/gu)
+    );
+    const listing =
+      prices.size > 1 && !isPromotionCommentary(caption)
+        ? Math.min(3, Math.log2(prices.size) * 1.5)
+        : 0;
+    // Exposure in the other ranked tab only breaks close contests. Keep
+    // strong trends and never remove the fallback in a sparse window.
+    const seen =
+      (options.recentlyServed?.has(post.id) ? 3 : 0) +
+      (options.peerServed?.has(post.id) ? 1.5 : 0) +
+      stuffing +
+      listing;
     if (options.mode === "trending") {
       const observed = options.trendGrowth?.get(post.id) ?? 0;
       const growth = Number.isFinite(observed)

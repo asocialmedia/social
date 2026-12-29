@@ -592,6 +592,39 @@ test("personalized discovery rotates comparable posts and keeps a sparse pool av
   expect(rankExternalForViewer([seen], profile, options)).toEqual([seen]);
 });
 
+test.each(["personalized", "trending"] as const)(
+  "recent delivery on another tab breaks ties without excluding a sparse %s candidate",
+  (mode) => {
+    const other = post("other", "Field notes on coastal birds");
+    const original = post("original", "Field notes on mountain trails");
+    other.upstreamCounts.likes = 20;
+    original.upstreamCounts.likes = 20;
+    const options = {
+      mode,
+      now: Date.parse(original.createdAt),
+      peerServed: new Set([other.id]),
+    };
+    expect(rankExternalForViewer([other, original], profile, options)).toEqual([
+      original,
+      other,
+    ]);
+    expect(rankExternalForViewer([other], profile, options)).toEqual([other]);
+  }
+);
+
+test("several offer prices reduce rank while price discussions and lone amounts remain eligible", () => {
+  const listing = post("listing", "Custom art packages from €10, €20 and €45");
+  const discussion = post(
+    "discussion",
+    "Would you pay €10, €20 or €45 for a painting?"
+  );
+  const single = post("single", "I bought a paint set for €10 at a market.");
+  const options = { now: Date.parse(listing.createdAt) };
+  expect(
+    rankExternalForViewer([listing, discussion, single], profile, options)
+  ).toEqual([discussion, single, listing]);
+});
+
 test("a common parent topic still leaves room for a new subtopic", () => {
   const posts = [
     post("a", "A new telescope"),

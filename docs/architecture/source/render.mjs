@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Match public and permitted scoped rows together. Rank up to 40 local candidates. Keep topic exclusions.",
+      "Rank up to 40 scoped and public candidates. Prefer unseen posts across ranked tabs. Keep topic exclusions.",
     ],
     [
       "purple",
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Ranked pages recheck saved candidates. Tabs recover missed updates. Gusts rechecks playback after scroll stalls.",
+      "Credit accepted updates to their own tab. Recheck saved pages and recover Gusts playback after scroll stalls.",
     ],
     [
       "orange",

@@ -484,7 +484,11 @@ export function GET(request: Request) {
     const historySurface = `bluesky:${exploring ? "explore" : "home"}:${content.data}:${network.selected.id}`;
     const rankedViewer = mode.data !== "latest" && viewer;
     const servedSurface =
-      mode.data === "trending" ? `${historySurface}:trending` : historySurface;
+      mode.data === "personalized"
+        ? historySurface
+        : `${historySurface}:${mode.data}`;
+    const peerSurface =
+      mode.data === "trending" ? historySurface : `${historySurface}:trending`;
     const adjacentMode = mode.data === "trending" ? "trending" : "personalized";
     // Only inventory reads may expand using aggregated public evidence.
     const breadth = explorationMode(network.selected);
@@ -625,6 +629,7 @@ export function GET(request: Request) {
       social,
       followed,
       history,
+      peerHistory,
       mastodon,
       captions,
     ] = await Promise.all([
@@ -669,6 +674,9 @@ export function GET(request: Request) {
       rankedViewer && !cursor
         ? readServedIds(rankedViewer, servedSurface, 200)
         : [],
+      rankedViewer && !cursor && !exploring && !mastodonOnly && level.data === 0
+        ? readServedIds(rankedViewer, peerSurface, 80)
+        : [],
       window?.read(continuation, request.signal, prepared?.federated) ?? [],
       breadth === "focused" || !captionEvidence.candidates.length
         ? []
@@ -699,6 +707,7 @@ export function GET(request: Request) {
       )
     );
     const recentlyServed = new Set<string>(history);
+    const peerServed = new Set<string>(peerHistory);
     const relatedIds = new Set(
       adjacent
         .filter(
@@ -882,6 +891,7 @@ export function GET(request: Request) {
               mode: mode.data,
               primaryIds: new Set(page.items.map((post) => post.id)),
               recentlyServed,
+              peerServed,
               socialProof: social?.weights,
               captionConfidence: captionEvidence.confidence,
               topicScope: network.topicScope,
@@ -1070,10 +1080,7 @@ export function GET(request: Request) {
                   () =>
                     signNetworkObservation(viewer, {
                       authorId: post.author.id,
-                      historySurface:
-                        post.source === "mastodon"
-                          ? servedSurface
-                          : historySurface,
+                      historySurface: servedSurface,
                       hasImage: post.media.some(
                         (media) => media.type === "image"
                       ),
@@ -1133,6 +1140,9 @@ export function GET(request: Request) {
           ).length
         : 0,
       head_repeated: items.filter((item) => recentlyServed.has(item.id)).length,
+      peer_repeated: items.filter((item) => peerServed.has(item.id)).length,
+      peer_candidates: filtered.filter((item) => peerServed.has(item.id))
+        .length,
       primary_deferred: deferredPrimary.length,
       adjacent: adjacent.length,
       caption_anchors: catalog?.edges.length ?? 0,
