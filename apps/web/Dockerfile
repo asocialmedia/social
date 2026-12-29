@@ -78,6 +78,7 @@ ENV COMMUNITY_CHAT_ENABLED=true
 ENV COMMUNITY_CHAT_WRITES_ENABLED=true
 ENV PORT=3000
 ENV NODE_ENV=production
+RUN node scripts/verify-runtime.mjs
 HEALTHCHECK --interval=30s --timeout=20s --start-period=45s --retries=3 \
     CMD ["curl", "-fsS", "--max-time", "19", "-o", "/dev/null", "http://127.0.0.1:3000/favicon/favicon-16x16.png"]
 CMD ["sh", "-c", "exec node \"$(node -p 'require.resolve(\"next/dist/bin/next\")')\" start"]

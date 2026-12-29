@@ -51,6 +51,10 @@ function initialScripts(page: string) {
         !code.includes("wbgetentities"),
         `${page} loads the Wikibase SDK`
       );
+      assert.ok(
+        !code.includes("hlsManifestParsed"),
+        `${page} loads the adaptive video decoder before a clip is selected`
+      );
       size = gzipSync(code).length;
       sizes.set(src, size);
     }
