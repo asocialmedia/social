@@ -17,7 +17,10 @@ export {
   externalObjectIdentity,
   mastodonPeerKey,
   mastodonPeerLimit,
+  mastodonSubjectKey,
+  mastodonSubjectLimit,
   readMastodonPeers,
+  readMastodonSubjectPeers,
 } from "./mastodon";
 export { mastodonMark, mastodonWhiteMark } from "./mastodon-mark";
 export { isPrivateOrReservedHost } from "./public-host";

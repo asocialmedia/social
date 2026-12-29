@@ -495,15 +495,20 @@ export function mastodonActionOptions(
 // The directory can fill spare inventory space without enlarging cursor snapshots.
 export const mastodonPeerKey = "asm:protocols:{mastodon:v1}:discovery-peers";
 export const mastodonPeerLimit = 3;
+export const mastodonSubjectKey = `${mastodonPeerKey}:subjects`;
+export const mastodonSubjectLimit = 8;
 export function readMastodonPeers(raw: string | null): string[] {
-  if (!raw || raw.length > 1024) {
+  return readPeerList(raw, mastodonPeerLimit);
+}
+export function readMastodonSubjectPeers(raw: string | null): string[] {
+  return readPeerList(raw, mastodonSubjectLimit);
+}
+function readPeerList(raw: string | null, limit: number): string[] {
+  if (!raw || raw.length > Math.max(1024, limit * 260)) {
     return [];
   }
   try {
-    const peers = z
-      .array(mastodonInstance)
-      .max(mastodonPeerLimit)
-      .parse(JSON.parse(raw));
+    const peers = z.array(mastodonInstance).max(limit).parse(JSON.parse(raw));
     return [...new Set(peers)].filter(
       (host) => !mastodonDiscoveryInstances.some((seed) => seed === host)
     );

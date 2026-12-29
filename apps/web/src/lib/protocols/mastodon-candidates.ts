@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { mastodonPeerKey, readMastodonPeers } from "@asm/protocols/contracts";
+import {
+  mastodonPeerKey,
+  mastodonSubjectKey,
+  readMastodonPeers,
+  readMastodonSubjectPeers,
+} from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   abortable,
@@ -100,22 +105,44 @@ async function loadInventory(
     if (process.env.ASM_MASTODON_PEERS === "0" || !store.get) {
       return [];
     }
-    const raw = await abortable(
-      store.get(mastodonPeerKey),
-      AbortSignal.any([signal, AbortSignal.timeout(50)])
-    ).catch(() => null);
-    return Promise.all(
-      readMastodonPeers(raw).map((origin) => readOrigin(origin, true))
-    );
+    const readList = (key: string) =>
+      abortable(
+        store.get?.(key) ?? Promise.resolve(null),
+        AbortSignal.any([signal, AbortSignal.timeout(50)])
+      ).catch(() => null);
+    const [broad, exact] = await Promise.all([
+      readList(mastodonPeerKey),
+      readList(mastodonSubjectKey),
+    ]);
+    const names = new Set([
+      ...readMastodonPeers(broad),
+      ...readMastodonSubjectPeers(exact),
+    ]);
+    return Promise.all([...names].map((origin) => readOrigin(origin, true)));
   };
   const [seeds, peers] = await Promise.all([
     Promise.all(mastodonDiscoveryInstances.map((origin) => readOrigin(origin))),
     extra(),
   ]);
-  // Preserve legacy cursor bounds. Additional origins can only fill unused capacity.
-  return [...seeds, ...peers]
-    .flat()
-    .slice(0, mastodonDiscoveryInstances.length * mastodonOriginLimit);
+  // Preserve cursor bounds without letting a busy seed erase a smaller origin.
+  const groups = [...seeds, ...peers];
+  const limit = mastodonDiscoveryInstances.length * mastodonOriginLimit;
+  if (groups.reduce((total, rows) => total + rows.length, 0) <= limit) {
+    return groups.flat();
+  }
+  const selected: ExternalPost[] = [];
+  for (let index = 0; index < mastodonOriginLimit; index += 1) {
+    for (const rows of groups) {
+      const row = rows[index];
+      if (row) {
+        selected.push(row);
+        if (selected.length === limit) {
+          return selected;
+        }
+      }
+    }
+  }
+  return selected;
 }
 
 const references = z

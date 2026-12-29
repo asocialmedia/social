@@ -3,6 +3,7 @@ import type { ProtocolDiagnostic } from "@asm/protocols/contracts";
 import type RedisConnection from "ioredis";
 
 import { version } from "../package.json";
+import type { SubjectNomination } from "./discovery/mastodon-subject-directory";
 import type { ProtocolIngestionQueue } from "./ingestion/ingestion-queue";
 import { loadProtocolsEnvironment } from "./runtime/load-env";
 
@@ -535,7 +536,8 @@ export async function startProtocols() {
     let nextSavedCheck = 0;
     let mastodonActiveUntil = 0;
     let mastodonVideoUntil = 0;
-    const { editionSignalsKey } = await import("@asm/protocols/contracts");
+    const { editionSignalsKey, mastodonSubjectKey } =
+      await import("@asm/protocols/contracts");
     let editorial: { until: number; terms: string[] } = { until: 0, terms: [] };
     const refreshEditorial = async () => {
       const raw = await publisher.get(editionSignalsKey);
@@ -556,7 +558,11 @@ export async function startProtocols() {
     };
     const { OriginSampling } = await import("./discovery/origin-sampling");
     const { createPeerDirectory } = await import("./discovery/mastodon-peers");
+    const { sampleSubjects, targetOrigins } =
+      await import("./discovery/mastodon-subject-directory");
     const directory = createPeerDirectory(redis);
+    let targets: SubjectNomination[] = [];
+    let exactOrigins = new Set<string>();
     const acceptPeers = process.env.ASM_MASTODON_PEERS !== "0";
     const nominate = (issuer: string, rows: unknown[]) => {
       void directory
@@ -603,6 +609,8 @@ export async function startProtocols() {
               local,
               sampler,
               peerPosition,
+              targets: Date.now() < peerExpiry ? targets : [],
+              exactOnly: exactOrigins.has(instance),
               nominate: !peer && acceptPeers ? nominate : undefined,
               global: ingestion?.publicSubjects(),
               editorial: editorial.until > Date.now() ? editorial.terms : [],
@@ -619,7 +627,20 @@ export async function startProtocols() {
     let peerExpiry = 0;
     let nextPeers = 0;
     const renewPeers = async () => {
-      const names = await directory.refresh();
+      const [broad, sample] = await Promise.all([
+        directory.refresh(),
+        sampleSubjects(
+          redis,
+          abort.signal,
+          ingestion?.publicSubjects() ?? [],
+          editorial.until > Date.now() ? editorial.terms : []
+        ).catch(() => null),
+      ]);
+      targets = sample?.targets ?? [];
+      const exact = targetOrigins(targets, broad);
+      exactOrigins = new Set(exact);
+      const names = [...broad, ...exact];
+      await redis.set(mastodonSubjectKey, JSON.stringify(exact), "EX", 130);
       peers = new Map(
         names.map((name, index) => [
           name,
@@ -628,7 +649,15 @@ export async function startProtocols() {
       );
       peerExpiry = Date.now() + 90_000;
       logger.info(
-        { event: "discovery.peers", origins: peers.size },
+        {
+          event: "discovery.peers",
+          origins: peers.size,
+          exactOrigins: exact.length,
+          targets: targets.length,
+          sampled: sample?.sampled ?? 0,
+          confirmed: sample?.confirmed ?? 0,
+          failed: sample?.failed ?? 1,
+        },
         "Public origin directory refreshed"
       );
     };

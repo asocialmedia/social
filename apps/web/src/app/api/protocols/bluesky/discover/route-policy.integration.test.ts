@@ -18,7 +18,7 @@ import {
   saveNetworkPreferences,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { mastodonPeerKey } from "@asm/protocols/contracts";
+import { mastodonPeerKey, mastodonSubjectKey } from "@asm/protocols/contracts";
 import {
   defaultNetworkPreferences,
   DISCOVERY_WATCH_CHANNEL,
@@ -2139,7 +2139,14 @@ test("a corroborated origin fills spare capacity, rejects foreign rows and disap
   const query = "mode=latest&mixed=1&federated=1&source=mastodon";
   const current = await getMixedDiscovery(query);
   expect(current.items.map((row) => row.id)).toEqual([local.id]);
+  keys.add(mastodonSubjectKey);
+  await redis.set(mastodonSubjectKey, JSON.stringify([host]), "EX", 60);
+  const both = await getMixedDiscovery(query);
+  expect(both.items.map((row) => row.id)).toEqual([local.id]);
   await redis.del(mastodonPeerKey);
+  const exact = await getMixedDiscovery(query);
+  expect(exact.items.map((row) => row.id)).toEqual([local.id]);
+  await redis.del(mastodonSubjectKey);
   const after = await getMixedDiscovery(query);
   expect(after.items).toEqual([]);
 });

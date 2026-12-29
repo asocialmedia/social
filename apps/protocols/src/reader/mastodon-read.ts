@@ -4,6 +4,7 @@ import { isPrivateOrReservedHost } from "@asm/protocols/contracts";
 import {
   abortable,
   mastodonBatchIds,
+  mastodonDiscoveryInstances,
   mastodonInstance,
   mastodonLocalId,
 } from "@asm/protocols/discovery";
@@ -200,6 +201,37 @@ export async function fetchMastodon(
   if (!mastodonOperation(target)) {
     throw new Error("Unsupported Mastodon operation");
   }
+  return await fetchPinned(target, init, resolve);
+}
+
+// The coordinator chooses public subjects independently of any viewer.
+// The interactive reader cannot supply a federated URL or extra parameters.
+export async function fetchFederatedSubject(
+  issuer: string,
+  term: string,
+  signal: AbortSignal
+) {
+  if (
+    process.env.ASM_MASTODON_READS === "0" ||
+    !mastodonDiscoveryInstances.some((seed) => seed === issuer) ||
+    !tagName.safeParse(term).success
+  ) {
+    throw new Error("Unsupported Mastodon subject");
+  }
+  const target = new URL(
+    `https://${issuer}/api/v1/timelines/tag/${encodeURIComponent(term)}?limit=40`
+  );
+  return await fetchPinned(target, { signal }, lookup);
+}
+
+async function fetchPinned(
+  target: URL,
+  init: RequestInit,
+  resolve: (
+    host: string,
+    options: { all: true }
+  ) => Promise<{ address: string; family: number }[]>
+) {
   const host = target.hostname;
   const addresses = await abortable(
     resolve(host, { all: true }),

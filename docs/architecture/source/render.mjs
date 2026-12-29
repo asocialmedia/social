@@ -305,7 +305,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Mastodon",
           "purple",
           "Mastodon APIs",
-          "Seeds and corroborated origins",
+          "Public trends and shared tags",
         ],
         [
           1270,
@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Adaptive reads by topic and origin",
+        "Check votes and original posts",
       ],
       ["Bluesky worker", "Protocols worker", "Verify arrivals and recheck IDs"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
