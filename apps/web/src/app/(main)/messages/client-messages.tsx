@@ -12,12 +12,13 @@ import { CommunityChatStrip } from "@/components/messages/community-chat-strip";
 import { ConversationList } from "@/components/messages/conversation-list";
 import { useMessagesIdentity } from "@/components/messages/message-identity-provider";
 import { MessageIdentityLocked } from "@/components/messages/message-identity-recovery";
-import { MessageThread } from "@/components/messages/message-thread";
 import { MessagesErrorState } from "@/components/messages/messages-error-state";
 import { MessagesSkeleton } from "@/components/messages/messages-skeleton";
+import { MessageThread, warmThread } from "@/components/messages/thread-loader";
 import { useGoBack } from "@/hooks/use-go-back";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { conversationListLayout } from "@/lib/messages/conversation-list-layout";
+import { inboxHref } from "@/lib/messages/inbox-navigation";
 import { cn } from "@/lib/utils";
 import { useMessagesSidebarStore } from "@/store/messages-sidebar-store";
 
@@ -67,6 +68,11 @@ function MessagesPanes() {
   // The identity is provisioned automatically by the provider, so the
   // conversation the user was trying to reach just works once ready.
   const pendingConversation = conversationId;
+  useEffect(() => {
+    if (conversationId || dmUserId) {
+      warmThread();
+    }
+  }, [conversationId, dmUserId]);
 
   // Arriving on /messages is arriving at the list, so with no conversation open
   // the sidebar is open by default: the collapse flag is a reading view state
@@ -91,36 +97,31 @@ function MessagesPanes() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("dm");
     const query = params.toString();
-    router.replace(query ? `/messages?${query}` : "/messages", {
-      scroll: false,
-    });
+    window.history.replaceState(
+      null,
+      "",
+      query ? `/messages?${query}` : "/messages"
+    );
     window.dispatchEvent(
       new CustomEvent("messages:new-conversation", {
         detail: { userId: dmUserId },
       })
     );
-  }, [dmUserId, router, searchParams, status]);
+  }, [dmUserId, searchParams, status]);
 
   const selectConversation = useCallback(
     (id: string | null) => {
-      const params = new URLSearchParams(searchParams.toString());
       if (id) {
-        params.set("c", id);
-        params.delete("mid");
-        params.delete("searchNav");
-        // Rail the list away while reading a conversation. Not persisted as a
-        // preference: arriving on /messages must always find the list open, so
-        // the collapse is a view state for this conversation, not a setting.
-        setCollapsed(true);
-      } else {
-        params.delete("c");
-        params.delete("mid");
-        params.delete("searchNav");
-        setCollapsed(false);
+        warmThread();
       }
-      router.replace(`/messages?${params.toString()}`, { scroll: false });
+      setCollapsed(Boolean(id));
+      window.history.replaceState(
+        null,
+        "",
+        inboxHref(searchParams.toString(), id)
+      );
     },
-    [router, searchParams, setCollapsed]
+    [searchParams, setCollapsed]
   );
 
   const selectMessage = useCallback(
@@ -129,13 +130,17 @@ function MessagesPanes() {
       setSearchNavigationSequence((sequence) => sequence + 1);
       lastSearchNavigationRef.current = navigationId;
       setCollapsed(false);
-      const params = new URLSearchParams(searchParams.toString());
-      params.set("c", id);
-      params.set("mid", messageId);
-      params.set("searchNav", navigationId);
-      router.push(`/messages?${params.toString()}`, { scroll: false });
+      warmThread();
+      window.history.pushState(
+        null,
+        "",
+        inboxHref(searchParams.toString(), id, {
+          messageId,
+          navigationId,
+        })
+      );
     },
-    [router, searchNavigationSequence, searchParams, setCollapsed]
+    [searchNavigationSequence, searchParams, setCollapsed]
   );
 
   const backFromThread = useCallback(() => {
@@ -236,7 +241,8 @@ function MessagesPanes() {
                 requestedMessageNavigationId ?? undefined
               }
             />
-          ) : (
+          ) : null}
+          {!pendingConversation && desktopList ? (
             <>
               {/* Keep the header line continuous when no thread is open. */}
               <div className="border-border/60 flex h-14 shrink-0 items-center justify-end border-b px-4">
@@ -251,7 +257,7 @@ function MessagesPanes() {
               </div>
               <EmptyThreadState />
             </>
-          )}
+          ) : null}
         </div>
 
         <ActiveFriendsRail

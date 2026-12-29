@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useEffect, useRef } from "react";
 
 import UserAvatar from "@/components/layouts/user/user-avatar";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import type { PresenceUser } from "@/lib/messages/client";
 import { usePresence } from "@/lib/messages/use-presence";
 import { cn } from "@/lib/utils";
@@ -32,7 +33,9 @@ export function ActiveFriendsRail({
   onSelect,
   open,
 }: ActiveFriendsRailProps) {
-  const users = usePresence(true);
+  const desktop = useMediaQuery("(min-width: 64rem)");
+  const showAside = desktop && !desktopSuperseded;
+  const users = usePresence(open || showAside);
   const online = users.filter((user) => user.status === "online");
   const idle = users.filter((user) => user.status === "idle");
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
@@ -114,12 +117,12 @@ export function ActiveFriendsRail({
     <>
       {/* Desktop rail: always visible on lg+ with no conversation open, and
           replaced by the thread's details pane while one is. */}
-      {desktopSuperseded ? null : (
+      {showAside ? (
         <aside className="hide-native-scrollbar bg-background border-border/60 hidden w-72 shrink-0 flex-col overflow-y-auto border-l lg:flex">
           <RailHeader onlineCount={online.length} />
           <div className="flex flex-1 flex-col px-4 py-4">{body}</div>
         </aside>
-      )}
+      ) : null}
 
       {/* Mobile drawer: toggled by the header button, overlays the page. */}
       {open ? (
