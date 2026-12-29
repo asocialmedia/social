@@ -253,7 +253,8 @@ export async function readBlueskyDiscovery(
   includeExplicit = false,
   content: DiscoveryContent = "all",
   inventoryOnly = false,
-  advisory = false
+  advisory = false,
+  expanded = false
 ) {
   const service = process.env.PROTOCOLS_SERVICE_URL;
   const token = process.env.PROTOCOLS_INTERNAL_TOKEN;
@@ -272,6 +273,9 @@ export async function readBlueskyDiscovery(
   url.searchParams.set("content", content);
   if (advisory) {
     url.searchParams.set("advisory", "1");
+  }
+  if (expanded && !cursor && mode !== "latest" && !advisory) {
+    url.searchParams.set("pool", "expanded");
   }
   if (inventoryOnly) {
     url.searchParams.set("inventory", "1");

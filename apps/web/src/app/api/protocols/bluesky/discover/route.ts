@@ -110,7 +110,7 @@ import { socialExternalRecommendations } from "@/lib/recommendations/social-exte
 const federatedTail = "00000000-0000-0000-0000-000000000000";
 
 // This reserved UUID pairs with a viewer-scoped window, never an upstream request.
-const latestOverflow = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+const primaryOverflow = "ffffffff-ffff-4fff-bfff-ffffffffffff";
 
 const publicHead =
   concurrentPublicRead<Awaited<ReturnType<typeof readBlueskyDiscovery>>>();
@@ -224,9 +224,9 @@ export function GET(request: Request) {
       query.get("federated") === "1" &&
       level.data === 0;
     const resumeTail = federated && parts?.[0] === federatedTail;
-    const resumeLatest = parts?.[0] === latestOverflow;
+    const resumePrimary = parts?.[0] === primaryOverflow;
     const clips = query.get("clips") === "1";
-    const skipPrimary = mastodonOnly || resumeTail || resumeLatest;
+    const skipPrimary = mastodonOnly || resumeTail || resumePrimary;
     if (mastodonOnly && !federated) {
       return Response.json({ items: [], cursor: null, partial: false });
     }
@@ -266,7 +266,19 @@ export function GET(request: Request) {
           // Replenish related inventory before the reader reaches a sparse continuation.
         });
     }
-    const cacheKey =
+    // A mixed window can resume unserved primary rows. Keep its larger
+    // inventory shortlist isolated from guests and legacy client heads.
+    const expanded = Boolean(
+      session?.user.id &&
+      federated &&
+      !skipPrimary &&
+      !cursor &&
+      !advisory &&
+      !exploring &&
+      mode.data !== "latest" &&
+      level.data === 0
+    );
+    const baseCacheKey =
       discoveryCacheKey(
         mode.data,
         locale.data,
@@ -274,6 +286,7 @@ export function GET(request: Request) {
         includeExplicit,
         content.data
       ) + (advisory ? ":advisory" : "");
+    const cacheKey = expanded ? `${baseCacheKey}:expanded` : baseCacheKey;
     const authority = await readFeedAuthority();
     let sourceStatus = mixed && !skipPrimary ? authority.bluesky : undefined;
     const refresh = query.get("refresh") === "1";
@@ -326,7 +339,14 @@ export function GET(request: Request) {
     });
     const read = async (signal: AbortSignal, inventoryOnly = false) => {
       const startedAt = Date.now();
-      const policyArguments: [boolean?, boolean?] = inventoryOnly ? [true] : [];
+      const policyArguments: [boolean?, boolean?, boolean?] = inventoryOnly
+        ? [true]
+        : [];
+      if (expanded) {
+        policyArguments[0] = inventoryOnly;
+        policyArguments[1] = false;
+        policyArguments[2] = true;
+      }
       if (advisory) {
         policyArguments[0] = inventoryOnly;
         policyArguments[1] = true;
@@ -573,14 +593,19 @@ export function GET(request: Request) {
     // expiry always invalidates the remainder, including on a repeated cursor.
     let primaryReadAt = Date.now();
     const readPrimary = async () => {
-      if (!resumeLatest) {
+      if (!resumePrimary) {
         const primary = skipPrimary ? deferredPage() : await readForViewer();
         if (cached && primary === cached.page) {
           primaryReadAt = cached.at;
         }
         return primary;
       }
-      if (!window || mastodonOnly || !continuation || mode.data !== "latest") {
+      if (
+        !window ||
+        mastodonOnly ||
+        !continuation ||
+        (mode.data !== "latest" && !viewer)
+      ) {
         throw new ProtocolGatewayError(410, "expired_cursor");
       }
       const saved = await cachedDiscoveryHead(
@@ -880,8 +905,7 @@ export function GET(request: Request) {
         (post) => externalNetworkInterestScore(post, exploreSeeds) > 0
       );
     }
-    // The primary cursor consumes every primary row. Never discard a safe
-    // supplement merely because a small primary window was ranked ahead of it.
+    // Mix source winners before splitting the ranked inventory window.
     if (mode.data !== "latest" && federated) {
       items = diversifyDiscoverySources(items, policy.demoted);
     }
@@ -914,7 +938,8 @@ export function GET(request: Request) {
           page.items,
           relatedIds,
           federated && mode.data === "latest" && !sourceStatus,
-          exploration
+          exploration,
+          expanded ? 20 : 50
         );
     ({ items } = bounded);
     if (mode.data !== "latest" && policy.demoted.size) {
@@ -942,7 +967,7 @@ export function GET(request: Request) {
       const remaining = page.cursor
         ? mastodon.filter(canResume)
         : bounded.deferred.filter((post) => post.source === "mastodon");
-      nextCursor = await window.save(latestOverflow, remaining, items);
+      nextCursor = await window.save(primaryOverflow, remaining, items);
       // Use the same schema, invalidation fences and lifetime as a discovery head.
       // Save only upstream rows, before annotations and signed observation tokens.
       await abortable(
@@ -1101,6 +1126,13 @@ export function GET(request: Request) {
       mastodon_delivered: items.filter((post) => post.source === "mastodon")
         .length,
       primary: page.items.length,
+      expanded_window: Number(expanded && page.items.length > 20),
+      head_from_tail: expanded
+        ? items.filter(
+            (item) => page.items.findIndex((post) => post.id === item.id) >= 20
+          ).length
+        : 0,
+      head_repeated: items.filter((item) => recentlyServed.has(item.id)).length,
       primary_deferred: deferredPrimary.length,
       adjacent: adjacent.length,
       caption_anchors: catalog?.edges.length ?? 0,

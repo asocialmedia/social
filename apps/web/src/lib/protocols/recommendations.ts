@@ -818,13 +818,14 @@ export function explorationBudget(
   return Math.round((ceiling * (2 + likes)) / (3 + likes + skips));
 }
 
-// Ranked feeds consume the primary cursor immediately. Latest can resume both sources.
+// A mixed page can defer primary rows under a viewer-scoped continuation.
 export function boundDiscoveryPage(
   ranked: ExternalPost[],
   primary: ExternalPost[],
   relatedIds: ReadonlySet<string>,
   chronological = false,
-  exploration = 4
+  exploration = 4,
+  primaryLimit = 50
 ) {
   const limit = 50;
   const consumed = new Set(primary.map((post) => post.id));
@@ -842,12 +843,21 @@ export function boundDiscoveryPage(
     return { items: unique.slice(0, limit), deferred: unique.slice(limit) };
   }
   const regular = unique.filter((post) => !relatedIds.has(post.id));
-  const reserved = regular.filter((post) => consumed.has(post.id)).length;
+  // A sparse or heavily filtered shortlist fits directly. Splitting a few
+  // extra rows into a separate request would make the next scroll shallow.
+  const available = regular.filter((post) => consumed.has(post.id)).length;
+  const reserved = available >= primaryLimit * 1.5 ? primaryLimit : available;
+  let primaryRemaining = reserved;
   const deferred: ExternalPost[] = [];
   let remaining = Math.max(0, limit - reserved);
   const result = regular
     .filter((post) => {
       if (consumed.has(post.id)) {
+        if (primaryRemaining <= 0) {
+          deferred.push(post);
+          return false;
+        }
+        primaryRemaining -= 1;
         return true;
       }
       if (!remaining) {

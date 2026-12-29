@@ -383,11 +383,12 @@ export async function startProtocols() {
     locale = "",
     topics = [],
     content = "all",
-    inventoryOnly = false
+    inventoryOnly = false,
+    expanded = false
   ) => {
     ingestion?.watch(topics);
     const local = await inventory
-      ?.read(mode, cursor, locale, topics, content, !inventoryOnly)
+      ?.read(mode, cursor, locale, topics, content, !inventoryOnly, expanded)
       .catch((error: unknown) => {
         if (cursor) {
           throw error;
@@ -476,7 +477,8 @@ export async function startProtocols() {
     locale = "",
     topics = [],
     content = "all",
-    inventoryOnly = false
+    inventoryOnly = false,
+    expanded = false
   ) => {
     ingestion?.watch(topics);
     const local = await explicitInventory?.read(
@@ -485,7 +487,8 @@ export async function startProtocols() {
       locale,
       topics,
       content,
-      !inventoryOnly
+      !inventoryOnly,
+      expanded
     );
     if (local) {
       // Safe cached candidates can render immediately while the opt-in pool replenishes separately.

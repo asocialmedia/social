@@ -263,15 +263,14 @@ afterEach(async () => {
   }
   subscriber.disconnect();
   for (const args of read.mock.calls) {
-    keys.add(
-      discoveryCacheKey(
-        args[0],
-        args[4] ?? "en",
-        args[5] ?? [],
-        args[6],
-        args[7]
-      )
+    const key = discoveryCacheKey(
+      args[0],
+      args[4] ?? "en",
+      args[5] ?? [],
+      args[6],
+      args[7]
     );
+    keys.add(args[10] ? `${key}:expanded` : key);
   }
   if (keys.size) {
     await redis.del(...keys);
@@ -1803,6 +1802,69 @@ test.each([false, true])(
     } finally {
       await redis.hdel(invalidated, primary.id);
     }
+  }
+);
+
+test.each(["personalized", "trending"] as const)(
+  "a ranked %s window reranks the second half, isolates its tail and continues upstream",
+  async (mode) => {
+    const items = Array.from({ length: 40 }, (_, index) => {
+      const row = post(
+        `candidate${index}`,
+        `Software design journal entry ${index}`
+      );
+      if (index < 20) {
+        row.createdAt = new Date(Date.now() - 18 * 3_600_000).toISOString();
+        row.upstreamCounts.likes = 15;
+      }
+      return row;
+    });
+    upstream = { cursor: crypto.randomUUID(), partial: false, items };
+    const query = `mode=${mode}&mixed=1&federated=1`;
+    const head = await getMixedDiscovery(`${query}&refresh=1`);
+    expect(read.mock.calls.some((args) => args[10])).toBe(true);
+    expect(head.items).toHaveLength(20);
+    expect(
+      head.items.some((item) =>
+        items.slice(20).some((row) => item.id === row.id)
+      )
+    ).toBe(true);
+    const calls = read.mock.calls.length;
+    const resume = `${query}&cursor=${head.cursor}`;
+    const getStatus = async (requestedMode: string) => {
+      const params = resume.replace(mode, requestedMode);
+      const response = await GET(
+        new Request(`http://localhost/api/protocols/bluesky/discover?${params}`)
+      );
+      return response.status;
+    };
+    expect(await getStatus("latest")).toBe(410);
+    const tail = await getMixedDiscovery(resume);
+    expect(read.mock.calls).toHaveLength(calls);
+    expect(tail.items).toHaveLength(20);
+    expect(
+      [...head.items, ...tail.items].map((item) => item.id).toSorted()
+    ).toEqual(items.map((item) => item.id).toSorted());
+    expect(tail.cursor?.split(".")[0]).toBe(upstream.cursor);
+    const invalidated = "asm:protocols:{inventory:v2}:invalidated";
+    const withdrawn = tail.items[0]?.id;
+    if (!withdrawn) {
+      throw new Error("Missing deferred primary post");
+    }
+    await redis.hset(invalidated, withdrawn, Date.now());
+    try {
+      expect(await getStatus(mode)).toBe(410);
+    } finally {
+      await redis.hdel(invalidated, withdrawn);
+    }
+    upstream = {
+      cursor: null,
+      partial: false,
+      items: [post("last", "Software testing and static typing")],
+    };
+    const last = await getMixedDiscovery(`${query}&cursor=${tail.cursor}`);
+    expect(last.cursor).toBeNull();
+    expect(last.items.map((item) => item.id)).toEqual([upstream.items[0]?.id]);
   }
 );
 

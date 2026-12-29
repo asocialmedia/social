@@ -1025,3 +1025,41 @@ test("a saturated Trending head lets competitive new authors through without los
     new Set([...established, ...rising])
   );
 });
+
+test.each(["personalized", "trending", "latest"] as const)(
+  "expanded %s heads reserve a local window once and never replay it",
+  async (mode) => {
+    const posts = Array.from({ length: 70 }, (_, i) => inventoryPost(i));
+    const inventory = new DiscoveryInventory(
+      {
+        put: () => Promise.resolve(),
+        invalidate: () => Promise.resolve(),
+        read: () => Promise.resolve(posts),
+      },
+      new MemoryDiscoveryStore()
+    );
+    const read = (cursor?: string, expanded = true) =>
+      inventory.read(
+        mode,
+        cursor,
+        "en",
+        ["typescript"],
+        "all",
+        false,
+        expanded
+      );
+    const head = await read();
+    const regular = await read(undefined, false);
+    const size = mode === "latest" ? 20 : 40;
+    expect(head?.items).toHaveLength(size);
+    expect(regular?.items).toHaveLength(20);
+    expect(head?.items.slice(0, 20)).toEqual(regular?.items);
+    expect(head?.cursor).toBeTruthy();
+    const next = await read(head?.cursor ?? undefined);
+    expect(next?.items).toHaveLength(20);
+    const ids = [...(head?.items ?? []), ...(next?.items ?? [])].map(
+      (item) => item.id
+    );
+    expect(new Set(ids).size).toBe(size + 20);
+  }
+);

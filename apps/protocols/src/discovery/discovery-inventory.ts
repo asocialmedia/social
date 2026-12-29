@@ -131,7 +131,8 @@ export class DiscoveryInventory {
     locale: string,
     topics: string[],
     content: DiscoveryContent,
-    replenish = true
+    replenish = true,
+    expanded = false
   ): Promise<DiscoveryPage | null> {
     // Rank with the current weights but keep the cursor when the same terms merely change order.
     const scopeFor = (terms: string[]) =>
@@ -506,9 +507,12 @@ export class DiscoveryInventory {
       }
       ranked.sort((a, b) => b.score - a.score);
     }
+    // Only a signed ranked head asks for a wider local shortlist. Scope,
+    // refill limits and cursor history stay identical for the next read.
+    const pageSize = expanded && !cursor && mode !== "latest" ? 40 : 20;
     const selected: ExternalPost[] = [];
     const authors = new Map<string, number>();
-    while (ranked.length && selected.length < 20) {
+    while (ranked.length && selected.length < pageSize) {
       const index =
         mode === "latest"
           ? 0
@@ -528,7 +532,7 @@ export class DiscoveryInventory {
     let next: string | null = null;
     if (
       ranked.length ||
-      selected.length === 20 ||
+      selected.length >= 20 ||
       (this.readSource && (!sourceStarted || sourceCursor))
     ) {
       next = crypto.randomUUID();

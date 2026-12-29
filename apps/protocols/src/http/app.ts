@@ -75,7 +75,8 @@ export interface ProtocolsAppOptions {
     locale?: string,
     topics?: string[],
     content?: "all" | "video",
-    inventoryOnly?: boolean
+    inventoryOnly?: boolean,
+    expanded?: boolean
   ) => Promise<unknown>;
 }
 
@@ -403,6 +404,7 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
               ),
               cursor: t.Optional(t.String({ format: "uuid" })),
               inventory: t.Optional(t.Literal("1")),
+              pool: t.Optional(t.Literal("expanded")),
               locale: t.Optional(
                 t.String({
                   maxLength: 8,
@@ -443,13 +445,25 @@ export function createProtocolsApp(options: ProtocolsAppOptions) {
                   discover = options.advisoryDiscover(explicit(request));
                 }
                 try {
+                  const local: [boolean?, boolean?] =
+                    query.inventory === "1" ? [true] : [];
+                  if (
+                    query.pool === "expanded" &&
+                    !query.cursor &&
+                    (query.mode === "personalized" ||
+                      query.mode === "trending") &&
+                    !advisory(request)
+                  ) {
+                    local[0] = query.inventory === "1";
+                    local[1] = true;
+                  }
                   return await discover(
                     query.mode ?? "latest",
                     query.cursor,
                     query.locale,
                     query.topic,
                     query.content,
-                    ...(query.inventory === "1" ? ([true] as const) : [])
+                    ...local
                   );
                 } catch (error) {
                   if (

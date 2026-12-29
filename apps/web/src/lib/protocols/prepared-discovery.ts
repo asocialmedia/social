@@ -62,7 +62,7 @@ const preparedReferences = z.array(
 );
 const snapshot = z.object({
   at: z.number().finite(),
-  primary: ids.max(20),
+  primary: ids.max(40),
   federated: preparedReferences.max(legacyReferenceLimit).default([]),
   additionalFederated: preparedReferences
     .max(previousReferenceLimit - legacyReferenceLimit)
@@ -113,7 +113,7 @@ export function discoveryActivity(
     networkScope: createHash("sha256")
       .update(
         JSON.stringify([
-          "bluesky-v1",
+          federated ? "bluesky-ranked-window" : "bluesky-v1",
           bluesky,
           context.revision,
           context.preferences.contentLanguages,
@@ -230,7 +230,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
   const learned = relatedFeedTopics(context);
   const neighbors = localDiscoveryTopics(context, learned).slice(0, 15);
   const signal = AbortSignal.timeout(3000);
-  const read = (terms: string[]) =>
+  const read = (terms: string[], expanded = false) =>
     blueskySource.discover(
       {
         mode,
@@ -239,11 +239,12 @@ export async function prepareDiscovery(options: RefreshOptions) {
         includeExplicit: context.preferences.showExplicitContent,
         content,
         inventoryOnly: true,
+        expanded,
       },
       { signal, requestId: crypto.randomUUID() }
     );
   const [page, extra, previous, supplement] = await Promise.all([
-    read(topics),
+    read(topics, options.bluesky.federated),
     Promise.all(
       Array.from({ length: Math.ceil(neighbors.length / 5) }, (_, i) =>
         read(neighbors.slice(i * 5, i * 5 + 5)).catch(() => null)

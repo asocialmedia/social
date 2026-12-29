@@ -705,6 +705,32 @@ test("a niche topic can expand from direct graph neighbors without a taxonomy", 
 const makePosts = (group: string, size: number) =>
   Array.from({ length: size }, (_, i) => post(group + i, group + i));
 
+test("a ranked shortlist preserves both its winners and the unserved remainder", () => {
+  const primary = makePosts("primary", 40);
+  const social = makePosts("social", 32);
+  const order = [...primary].toReversed();
+  const page = boundDiscoveryPage(
+    [...social, ...order],
+    primary,
+    new Set(),
+    false,
+    4,
+    20
+  );
+  expect(page.items).toEqual([...social.slice(0, 30), ...order.slice(0, 20)]);
+  expect(page.deferred).toEqual(order.slice(20));
+  const filtered = boundDiscoveryPage(
+    order.slice(0, 24),
+    primary,
+    new Set(),
+    false,
+    4,
+    20
+  );
+  expect(filtered.items).toHaveLength(24);
+  expect(filtered.deferred).toEqual([]);
+});
+
 test.each([26, 28, 30, 50])(
   "preserves the entire consumed page alongside %i social posts",
   (count) => {

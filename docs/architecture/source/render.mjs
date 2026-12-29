@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Captions carry more weight than scattered tags. Related slots favor new creators. Topic exclusions still apply.",
+      "Rank up to 40 local candidates. Favor captions and distinct related creators. Preserve topic exclusions.",
     ],
     [
       "purple",
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Tabs recover missed updates. Gusts rechecks the centered clip when scroll events stall.",
+      "Ranked pages recheck saved candidates. Tabs recover missed updates. Gusts rechecks playback after scroll stalls.",
     ],
     [
       "orange",

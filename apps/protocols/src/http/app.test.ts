@@ -531,6 +531,15 @@ test("the internal discovery boundary preserves repeated interest terms and reje
   );
   expect(inventoryResponse.status).toBe(200);
   expect((seen.at(-1) as unknown[]).at(-1)).toBe(true);
+  const expanded = await request(
+    "/v1/bluesky/discover?mode=trending&pool=expanded&inventory=1"
+  );
+  expect(expanded.status).toBe(200);
+  expect((seen.at(-1) as unknown[]).slice(-2)).toEqual([true, true]);
+  const excessive = await request(
+    "/v1/bluesky/discover?mode=trending&pool=unbounded"
+  );
+  expect(excessive.status).toBe(400);
   const invalid = await request(
     `/v1/bluesky/discover?${new URLSearchParams(
       Array.from({ length: 6 }, (_, i) => ["topic", `topic${i}`])
