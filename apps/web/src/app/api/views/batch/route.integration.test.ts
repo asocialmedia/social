@@ -187,3 +187,22 @@ test("a queued view for an earlier session cannot count toward the current reade
   expect(await response.json()).toEqual({ results: {}, success: true });
   expect(await posts.first({ id: post.id })).toMatchObject({ viewCount: 4 });
 });
+
+test("a temporary session loss leaves an identified view retryable", async () => {
+  const post = await create(1);
+  const send = () =>
+    POST(
+      new Request(url, {
+        body: JSON.stringify({ postIds: [post.id], viewerId: viewer }),
+        method: "POST",
+      })
+    );
+  session.mockReturnValueOnce(null);
+  const deferred = await send();
+  const delivered = await send();
+  const replay = await send();
+  expect(deferred.status).toBe(401);
+  expect(delivered.status).toBe(200);
+  expect(replay.status).toBe(200);
+  expect(await posts.first({ id: post.id })).toMatchObject({ viewCount: 2 });
+});

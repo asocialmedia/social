@@ -7,6 +7,7 @@ import type { PrismaTransaction } from "../prisma";
 import { computeViewMilestoneAura } from "./engine";
 import { invalidateAuraSignals } from "./signals";
 import { clearPendingViewAbuseConfirmations } from "./view-abuse";
+import { viewDelta } from "./view-policy";
 
 const logger = createLogger({ serviceName: "view-aura" });
 const HOUR = 60 * 60 * 1000;
@@ -179,13 +180,17 @@ export async function recordQualifiedPostView(
     }
     const claims = tx.orm.public.PostViewReaders;
     const claim = await claims.where({ postId, userId }).first();
-    const accepted =
-      !claim ||
-      now.getTime() - fromPrismaDateTime(claim.lastViewedAt).getTime() >= DAY;
-    const qualified =
-      !claim?.eligibleAt &&
-      viewer.emailVerified &&
-      now.getTime() - fromPrismaDateTime(viewer.createdAt).getTime() >= 2 * DAY;
+    const delta = viewDelta(
+      Number(Boolean(claim)),
+      claim
+        ? now.getTime() - fromPrismaDateTime(claim.lastViewedAt).getTime()
+        : 0,
+      Number(viewer.emailVerified),
+      now.getTime() - fromPrismaDateTime(viewer.createdAt).getTime(),
+      Number(Boolean(claim?.eligibleAt))
+    );
+    const accepted = delta === 1 || delta === 3;
+    const qualified = delta === 2 || delta === 3;
     if (!accepted && !qualified) {
       return { outcome: "duplicate" as const, viewCount: post.viewCount };
     }
@@ -213,6 +218,7 @@ export async function recordQualifiedPostView(
       : null;
     return {
       authorId: post.userId,
+      incremented: accepted,
       award,
       eligibleViews,
       outcome: qualified ? ("qualified" as const) : ("display-only" as const),
