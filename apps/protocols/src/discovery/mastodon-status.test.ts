@@ -1094,3 +1094,36 @@ test("active public clip sampling staggers the first three origin requests", asy
   );
   expect(tags.size).toBe(3);
 });
+
+test("timeline support is learned per origin without blocking its other public feeds", async () => {
+  const { OriginSampling } = await import("./origin-sampling");
+  const sampler = new OriginSampling();
+  let timeline = 0;
+  let trends = 0;
+  const refresh = () =>
+    mastodonCandidates(
+      new AbortController().signal,
+      (url) => {
+        if (url.includes("timelines/public")) {
+          timeline += 1;
+          return Promise.resolve(new Response(null, { status: 422 }));
+        }
+        if (url.includes("trends/tags")) {
+          trends += 1;
+        }
+        return Promise.resolve(Response.json([]));
+      },
+      "mastodon.online",
+      undefined,
+      false,
+      [],
+      undefined,
+      { sampler }
+    );
+  const first = await refresh();
+  expect(first.failed).toBe(1);
+  const second = await refresh();
+  expect(second.failed).toBe(0);
+  expect(timeline).toBe(1);
+  expect(trends).toBe(2);
+});

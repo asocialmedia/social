@@ -6,6 +6,7 @@ import {
   redis,
 } from "@asm/db";
 import {
+  publicEvidence,
   publicAssociationKey,
   externalPostTopics,
   measureTopicSupply,
@@ -125,7 +126,7 @@ async function prepareMedia() {
   const supply = measureTopicSupply(
     candidates.map((post, i) => ({
       author: post.author.id,
-      topics: externalPostTopics(post),
+      topics: publicEvidence(externalPostTopics(post), post.text),
       at: Date.parse(post.createdAt),
       ready: !inputs[i].images.length || verdicts.get(inputs[i].key) === "safe",
     })),
@@ -144,7 +145,7 @@ async function prepareMedia() {
                 .replaceAll(/https?:\/\/\S+|@\S+/gu, " ")
                 .slice(0, 512),
               author: post.author.id,
-              tags: externalPostTopics(post),
+              tags: publicEvidence(externalPostTopics(post), post.text),
             },
           ]
         : []

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { OriginSampling } from "./origin-sampling";
 import {
   crossNetworkSubjects,
   PublicSampling,
@@ -38,4 +39,25 @@ test("cross-network selection follows new corroboration without adding a request
   expect(plan.tags.length).toBeLessThanOrEqual(3);
   expect(plan.tags).not.toContain("unseen");
   expect(crossNetworkSubjects([], [], [topic], 12, 2).tags).toEqual([]);
+});
+
+test("an origin retries unsupported local timelines and learns only from productive public pages", () => {
+  const sampler = new OriginSampling();
+  const plan = {
+    tags: ["rotating", "local", "open"],
+    focus: ["quiet", "emerging", "rotating"],
+  };
+  sampler.timelineResponse(422, 10);
+  expect(sampler.canReadTimeline(100)).toBe(false);
+  expect(sampler.canReadTimeline(3_600_010)).toBe(true);
+  sampler.record("quiet", 0, 0);
+  sampler.record("emerging", 4, 0);
+  expect(sampler.choose(plan, 4000)).toEqual(plan.tags);
+  expect(sampler.choose(plan, 180_000)).toEqual([
+    "rotating",
+    "emerging",
+    "open",
+  ]);
+  expect(sampler.choose(plan, 2_000_000)).toEqual(plan.tags);
+  expect(new OriginSampling().choose(plan, 180_000)).toEqual(plan.tags);
 });

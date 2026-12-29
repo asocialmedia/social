@@ -186,3 +186,22 @@ export function editionSignals(
     .slice(0, 128)
     .map((row) => row.term);
 }
+
+// Some public clients omit structured facets. Extract only standalone hashtags for
+// aggregate evidence, without promoting incidental text to editorial metadata.
+export function publicEvidence(tags: readonly string[], text: string) {
+  const body = text
+    .slice(0, 2048)
+    .normalize("NFKC")
+    .replaceAll(/https?:\/\/\S+|@\S+/giu, " ");
+  const inferred = [
+    ...body.matchAll(/(?:^|\s)#(?<tag>[\p{L}\p{N}_]{3,48})(?![\p{L}\p{N}_])/gu),
+  ].map((match) => match.groups?.tag ?? "");
+  return [
+    ...new Set(
+      [...tags, ...inferred].map((name) =>
+        name.trim().toLowerCase().replace(/^#/u, "")
+      )
+    ),
+  ];
+}

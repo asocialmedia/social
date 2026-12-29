@@ -33,6 +33,7 @@ import {
   normalizeMastodonStatus,
   mastodonAttachmentSources,
 } from "./mastodon-status";
+import type { OriginSampling } from "./origin-sampling";
 import { crossNetworkSubjects } from "./public-sampling";
 
 const tag = z.object({ name: z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u) });
@@ -73,10 +74,6 @@ function returningSubjects(posts: ExternalPost[]) {
     ordered.flatMap((rows) => rows.slice(0, 1)),
     ordered.flatMap((rows) => rows.slice(1)),
   ];
-}
-
-function localTimeline(instance: MastodonInstance) {
-  return instance === "fosstodon.org" || instance === "mastodon.world";
 }
 
 // Limit each input to one author per pass. A dense trend page cannot take
@@ -143,6 +140,7 @@ export async function mastodonCandidates(
     local?: string[];
     global?: string[];
     editorial?: string[];
+    sampler?: OriginSampling;
   }
 ) {
   const started = Date.now();
@@ -161,6 +159,9 @@ export async function mastodonCandidates(
       redirect: "error",
       signal: deadline,
     });
+    if (operation.kind === "public") {
+      plan?.sampler?.timelineResponse(response.status, Date.now());
+    }
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
         backoff = Math.max(backoff, 15 * 60_000);
@@ -212,12 +213,12 @@ export async function mastodonCandidates(
     { kind: "trends", offset: 0 },
     { kind: "tags" },
   ];
-  if (localTimeline(instance)) {
+  if (since && (plan?.sampler?.canReadTimeline(started) ?? true)) {
     initial.push({ kind: "public", since });
   }
   const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
   const position = Math.max(0, origins.indexOf(instance));
-  const { focus, tags: subjects } = crossNetworkSubjects(
+  const rotation = crossNetworkSubjects(
     plan?.local ?? previous.flatMap((post) => post.tags ?? []),
     plan?.global ?? [],
     plan?.editorial ?? [],
@@ -225,12 +226,17 @@ export async function mastodonCandidates(
     position,
     previous.flatMap((post) => post.tags ?? [])
   );
+  const { focus } = rotation;
+  const subjects = plan?.sampler?.choose(rotation, started) ?? rotation.tags;
   approvePublicSubjects(subjects);
   let sampledMedia = false;
   const requested = new Set<string>();
   let directoryRead = false;
   let directoryAuthors = 0;
   const refills: MastodonRead[] = [];
+  if (!since && plan?.sampler?.canReadTimeline(started)) {
+    refills.push({ kind: "public" });
+  }
   const nextSample = (): MastodonRead | undefined => {
     const first = initial.shift();
     if (first) {
@@ -318,8 +324,8 @@ export async function mastodonCandidates(
         }
       }
     }
+    const before = authors.size;
     if (operation.kind === "posts") {
-      const before = authors.size;
       accept(
         rows.filter(
           (row) =>
@@ -335,6 +341,13 @@ export async function mastodonCandidates(
       directoryAuthors += authors.size - before;
     } else {
       accept(rows, operation.kind === "clips");
+      if (operation.kind === "tag") {
+        plan?.sampler?.record(
+          operation.tag.toLowerCase(),
+          authors.size - before,
+          started
+        );
+      }
     }
   }
   const sampledClips = [...posts.values()].filter(
@@ -569,9 +582,7 @@ export function createMastodonRefresh(
         }
       }
       const generation = (await redis.get(`${inventory}:generation`)) ?? "0";
-      const since = localTimeline(instance)
-        ? mastodonLocalId.safeParse(await redis.get(cursorKey)).data
-        : undefined;
+      const since = mastodonLocalId.safeParse(await redis.get(cursorKey)).data;
       const directoryKey = `${inventory}:creators:v1`;
       const [previous, rawDirectory] = await Promise.all([
         readMastodonInventory(redis, inventory),

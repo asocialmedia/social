@@ -554,8 +554,10 @@ export async function startProtocols() {
         editorial = { until: Date.now() + 90_000, terms };
       }
     };
-    const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) =>
-      createMastodonRefresh(
+    const { OriginSampling } = await import("./discovery/origin-sampling");
+    const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) => {
+      const sampler = new OriginSampling();
+      return createMastodonRefresh(
         redis,
         abort.signal,
         (accepted, failed) => {
@@ -580,14 +582,15 @@ export async function startProtocols() {
             {
               account,
               local,
+              sampler,
               global: ingestion?.publicSubjects(),
               editorial: editorial.until > Date.now() ? editorial.terms : [],
             }
           ),
         instance,
         pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
-      )
-    );
+      );
+    });
     const refreshMastodon = () =>
       mastodonRefreshers[
         mastodonRefreshSlot(Date.now(), mastodonRefreshers.length)
@@ -753,8 +756,12 @@ export async function startProtocols() {
         // The subscriber reconnects in the background.
       });
     }
-    const { measureTopicSupply, externalPostTopics, publicAssociationKey } =
-      await import("@asm/protocols/contracts");
+    const {
+      measureTopicSupply,
+      externalPostTopics,
+      publicAssociationKey,
+      publicEvidence,
+    } = await import("@asm/protocols/contracts");
     const {
       isFeedPromotion,
       hasRestrictedDiscoveryLabels,
@@ -778,7 +785,7 @@ export async function startProtocols() {
       const supply = measureTopicSupply(
         inventoryRows.map((post) => ({
           author: post.author.id,
-          topics: externalPostTopics(post),
+          topics: publicEvidence(externalPostTopics(post), post.text),
           at: Date.parse(post.createdAt),
           ready:
             !post.replyTo &&

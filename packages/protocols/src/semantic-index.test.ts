@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  publicEvidence,
   editionSignals,
   measureTopicSupply,
   PublicTopicIndex,
@@ -62,4 +63,15 @@ test("independent editorial coverage outweighs a single prolific publisher and s
     "repeat",
   ]);
   expect(editionSignals(rows, now + 8 * 86_400_000)).toEqual([]);
+});
+
+test("discovery recovers missing hashtags while ignoring handles, fragments and partial long tags", () => {
+  expect(
+    publicEvidence(
+      ["declared"],
+      `＃Declared #試験的 https://host/#secret @a#tag C#embed #${"z".repeat(
+        49
+      )}`
+    )
+  ).toEqual(["declared", "試験的"]);
 });
