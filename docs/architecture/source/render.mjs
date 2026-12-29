@@ -507,7 +507,7 @@ flow(
     ],
     [
       ["Redis TLS proxy", "Queue Redis link", "Lease owner alone can publish"],
-      ["rank", "Local Rust recsys", "Live requests and background fallback"],
+      ["rank", "Local Rust recsys", "Live ranks with local recovery"],
       ["filter", "Seven candidate pools", "Redistribute unused slots"],
       ["filter", "Same ranking policy", "Author, topic and duplicate limits"],
     ],
@@ -558,7 +558,7 @@ flow(
     [
       "orange",
       "Worker loss",
-      "An unhealthy worker cools down. The scheduler can retry on a remaining worker without exposing database credentials.",
+      "After a live worker failure, one scheduler slot can score locally. Web checks the order and retains its own fallback.",
     ],
   ]
 );

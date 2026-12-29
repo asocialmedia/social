@@ -1,6 +1,6 @@
 [package]
 name = "asm-scheduler"
-version = "0.1.15"
+version = "0.1.16"
 edition = "2024"
 publish = false
 
@@ -13,6 +13,8 @@ telemetry.workspace = true
 anyhow.workspace = true
 common.workspace = true
 contracts.workspace = true
+ranking.workspace = true
+rayon.workspace = true
 coordination.workspace = true
 database.workspace = true
 axum.workspace = true
