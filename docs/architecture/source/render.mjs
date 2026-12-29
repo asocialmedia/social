@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Verified searches and streams wake readers. Tabs recheck rising posts and recover missed updates.",
+      "Searches and streams wake readers. Tabs recover missed updates. Gusts plays the centered clip.",
     ],
     [
       "orange",
