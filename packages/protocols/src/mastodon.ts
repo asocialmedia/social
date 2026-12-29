@@ -491,3 +491,23 @@ export function mastodonActionOptions(
     },
   ] satisfies { label: string; input: MastodonWrite }[];
 }
+
+// The directory can fill spare inventory space without enlarging cursor snapshots.
+export const mastodonPeerKey = "asm:protocols:{mastodon:v1}:discovery-peers";
+export const mastodonPeerLimit = 3;
+export function readMastodonPeers(raw: string | null): string[] {
+  if (!raw || raw.length > 1024) {
+    return [];
+  }
+  try {
+    const peers = z
+      .array(mastodonInstance)
+      .max(mastodonPeerLimit)
+      .parse(JSON.parse(raw));
+    return [...new Set(peers)].filter(
+      (host) => !mastodonDiscoveryInstances.some((seed) => seed === host)
+    );
+  } catch {
+    return [];
+  }
+}

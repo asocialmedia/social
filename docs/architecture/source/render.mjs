@@ -305,7 +305,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Mastodon",
           "purple",
           "Mastodon APIs",
-          "WebFinger, tags and profiles",
+          "Seeds and corroborated origins",
         ],
         [
           1270,
@@ -332,7 +332,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Network mixer",
-          "ASM, Bluesky and Mastodon",
+          "ASM and verified network posts",
         ],
         [
           900,
@@ -367,7 +367,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Home timeline",
-          "ASM, Bluesky and Mastodon",
+          "ASM and verified network posts",
         ],
         [
           1075,
@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Timelines and topic yield",
+        "Public topics and verified origins",
       ],
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],

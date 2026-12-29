@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { mastodonPeerKey, readMastodonPeers } from "@asm/protocols/contracts";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   abortable,
@@ -15,7 +16,9 @@ import { z } from "zod";
 
 import { concurrentPublicRead } from "./public-read";
 
-type InventoryStore = Parameters<typeof readMastodonInventory>[0];
+type InventoryStore = Parameters<typeof readMastodonInventory>[0] & {
+  get?: (key: string) => Promise<string | null>;
+};
 const inventoryRead = concurrentPublicRead<ExternalPost[], InventoryStore>();
 const inventoryDeadline = 200;
 const snapshot = z.array(z.unknown()).max(mastodonOriginLimit);
@@ -37,64 +40,82 @@ async function loadInventory(
   store: InventoryStore,
   signal: AbortSignal
 ): Promise<ExternalPost[]> {
-  const batches = await Promise.all(
-    mastodonDiscoveryInstances.map(async (instance) => {
-      const deadline = AbortSignal.timeout(inventoryDeadline);
-      try {
-        const raw = await abortable(
-          readMastodonInventory(store, mastodonInventoryFor(instance)),
-          AbortSignal.any([signal, deadline])
-        );
-        if (!raw || raw.length > 512_000) {
-          inventory.add(1, { instance, outcome: raw ? "oversized" : "absent" });
-          return [];
-        }
-        const now = Date.now();
-        const rows = snapshot.parse(JSON.parse(raw));
-        const accepted: ExternalPost[] = [];
-        for (const row of rows) {
-          const parsed = mastodonPostSchema.safeParse(row);
-          if (!parsed.success) {
-            inventory.add(1, { instance, outcome: "invalid_row" });
-            continue;
-          }
-          const post = parsed.data;
-          if (
-            (post.reading?.instance ?? "mastodon.social") !== instance ||
-            !post.author.id.startsWith(`https://${instance}/`) ||
-            post.asm ||
-            post.networkRecommendationToken !== undefined
-          ) {
-            inventory.add(1, { instance, outcome: "wrong_scope" });
-            continue;
-          }
-          if (
-            post.countersObservedAt > now + 5000 ||
-            now - post.countersObservedAt >= 90_000
-          ) {
-            inventory.add(1, { instance, outcome: "stale" });
-            continue;
-          }
-          accepted.push(post);
-        }
-        inventory.add(accepted.length, { instance, outcome: "accepted" });
-        return accepted;
-      } catch (error) {
-        let outcome = "read_error";
-        if (deadline.aborted) {
-          outcome = "timeout";
-        } else if (
-          error instanceof SyntaxError ||
-          error instanceof z.ZodError
-        ) {
-          outcome = "invalid_snapshot";
-        }
-        inventory.add(1, { instance, outcome });
+  const readOrigin = async (instance: string, peer = false) => {
+    const label = peer ? "peer" : instance;
+    const deadline = AbortSignal.timeout(inventoryDeadline);
+    try {
+      const raw = await abortable(
+        readMastodonInventory(store, mastodonInventoryFor(instance)),
+        AbortSignal.any([signal, deadline])
+      );
+      if (!raw || raw.length > 512_000) {
+        inventory.add(1, {
+          instance: label,
+          outcome: raw ? "oversized" : "absent",
+        });
         return [];
       }
-    })
-  );
-  return batches.flat();
+      const now = Date.now();
+      const rows = snapshot.parse(JSON.parse(raw));
+      const accepted: ExternalPost[] = [];
+      for (const row of rows) {
+        const parsed = mastodonPostSchema.safeParse(row);
+        if (!parsed.success) {
+          inventory.add(1, { instance: label, outcome: "invalid_row" });
+          continue;
+        }
+        const post = parsed.data;
+        if (
+          (post.reading?.instance ?? "mastodon.social") !== instance ||
+          !post.author.id.startsWith(`https://${instance}/`) ||
+          post.asm ||
+          post.networkRecommendationToken !== undefined
+        ) {
+          inventory.add(1, { instance: label, outcome: "wrong_scope" });
+          continue;
+        }
+        if (
+          post.countersObservedAt > now + 5000 ||
+          now - post.countersObservedAt >= 90_000
+        ) {
+          inventory.add(1, { instance: label, outcome: "stale" });
+          continue;
+        }
+        accepted.push(post);
+      }
+      inventory.add(accepted.length, { instance: label, outcome: "accepted" });
+      return accepted;
+    } catch (error) {
+      let outcome = "read_error";
+      if (deadline.aborted) {
+        outcome = "timeout";
+      } else if (error instanceof SyntaxError || error instanceof z.ZodError) {
+        outcome = "invalid_snapshot";
+      }
+      inventory.add(1, { instance: label, outcome });
+      return [];
+    }
+  };
+  const extra = async () => {
+    if (process.env.ASM_MASTODON_PEERS === "0" || !store.get) {
+      return [];
+    }
+    const raw = await abortable(
+      store.get(mastodonPeerKey),
+      AbortSignal.any([signal, AbortSignal.timeout(50)])
+    ).catch(() => null);
+    return Promise.all(
+      readMastodonPeers(raw).map((origin) => readOrigin(origin, true))
+    );
+  };
+  const [seeds, peers] = await Promise.all([
+    Promise.all(mastodonDiscoveryInstances.map((origin) => readOrigin(origin))),
+    extra(),
+  ]);
+  // Preserve legacy cursor bounds. Additional origins can only fill unused capacity.
+  return [...seeds, ...peers]
+    .flat()
+    .slice(0, mastodonDiscoveryInstances.length * mastodonOriginLimit);
 }
 
 const references = z

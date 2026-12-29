@@ -13,7 +13,12 @@ export {
   hackerNewsCard,
 } from "./source-adapter";
 export type { SourceAdapter, SourceReadContext } from "./source-adapter";
-export { externalObjectIdentity } from "./mastodon";
+export {
+  externalObjectIdentity,
+  mastodonPeerKey,
+  mastodonPeerLimit,
+  readMastodonPeers,
+} from "./mastodon";
 export { mastodonMark, mastodonWhiteMark } from "./mastodon-mark";
 export { isPrivateOrReservedHost } from "./public-host";
 export {

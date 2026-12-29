@@ -18,6 +18,7 @@ import {
   saveNetworkPreferences,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { mastodonPeerKey } from "@asm/protocols/contracts";
 import {
   defaultNetworkPreferences,
   DISCOVERY_WATCH_CHANNEL,
@@ -1110,7 +1111,7 @@ function federated(
   text: string,
   localId = 1,
   stamp = new Date().toISOString(),
-  instance: (typeof mastodonDiscoveryInstances)[number] = "mastodon.social"
+  instance = "mastodon.social"
 ) {
   const url = `https://${instance}/@${name}`;
   const id = `https://${instance}/users/${name}`;
@@ -2104,4 +2105,31 @@ test("an empty primary does not hide verified arrivals and reordered snapshots c
   } finally {
     await scopedSubscriber.quit();
   }
+});
+
+test("a corroborated origin fills spare capacity, rejects foreign rows and disappears when its roster expires", async () => {
+  const host = "peer.example.net";
+  const key = mastodonInventoryFor(host);
+  keys.add(key);
+  keys.add(mastodonPeerKey);
+  const local = federated(
+    "tester",
+    "Software design notes",
+    1,
+    undefined,
+    host
+  );
+  const foreign = federated("foreign", "Software review", 2);
+  const old = {
+    ...federated("expired", "Software update", 3, undefined, host),
+    countersObservedAt: Date.now() - 120_000,
+  };
+  await redis.set(key, JSON.stringify([local, foreign, old]), "EX", 60);
+  await redis.set(mastodonPeerKey, JSON.stringify([host]), "EX", 60);
+  const query = "mode=latest&mixed=1&federated=1&source=mastodon";
+  const current = await getMixedDiscovery(query);
+  expect(current.items.map((row) => row.id)).toEqual([local.id]);
+  await redis.del(mastodonPeerKey);
+  const after = await getMixedDiscovery(query);
+  expect(after.items).toEqual([]);
 });

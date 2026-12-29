@@ -141,6 +141,8 @@ export async function mastodonCandidates(
     global?: string[];
     editorial?: string[];
     sampler?: OriginSampling;
+    peerPosition?: number;
+    nominate?: (issuer: string, rows: unknown[]) => void;
   }
 ) {
   const started = Date.now();
@@ -209,15 +211,16 @@ export async function mastodonCandidates(
     }
   };
   const minute = Math.floor(started / 60_000);
-  const initial: MastodonRead[] = [
-    { kind: "trends", offset: 0 },
-    { kind: "tags" },
-  ];
+  const peer = plan?.peerPosition !== undefined;
+  const initial: MastodonRead[] = [{ kind: "trends", offset: 0 }];
+  if (!peer) {
+    initial.push({ kind: "tags" });
+  }
   if (since && (plan?.sampler?.canReadTimeline(started) ?? true)) {
     initial.push({ kind: "public", since });
   }
   const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
-  const position = Math.max(0, origins.indexOf(instance));
+  const position = plan?.peerPosition ?? Math.max(0, origins.indexOf(instance));
   const rotation = crossNetworkSubjects(
     plan?.local ?? previous.flatMap((post) => post.tags ?? []),
     plan?.global ?? [],
@@ -227,7 +230,9 @@ export async function mastodonCandidates(
     previous.flatMap((post) => post.tags ?? [])
   );
   const { focus } = rotation;
-  const subjects = plan?.sampler?.choose(rotation, started) ?? rotation.tags;
+  const selectedSubjects =
+    plan?.sampler?.choose(rotation, started) ?? rotation.tags;
+  const subjects = peer ? selectedSubjects.slice(0, 1) : selectedSubjects;
   approvePublicSubjects(subjects);
   let sampledMedia = false;
   const requested = new Set<string>();
@@ -243,7 +248,7 @@ export async function mastodonCandidates(
       return first;
     }
     const clipSubject = subjects[(minute + position) % subjects.length];
-    if (videoActive && !sampledMedia && clipSubject) {
+    if (!peer && videoActive && !sampledMedia && clipSubject) {
       sampledMedia = true;
       return {
         kind: "clips",
@@ -257,7 +262,7 @@ export async function mastodonCandidates(
         return { kind: "tag", tag: name };
       }
     }
-    if (plan?.account && !directoryRead) {
+    if (!peer && plan?.account && !directoryRead) {
       directoryRead = true;
       return { kind: "posts", id: plan.account };
     }
@@ -294,7 +299,10 @@ export async function mastodonCandidates(
         subjects.push(...selected);
       } else if (operation.kind === "trends" && operation.offset === 0) {
         accept(entry.rows);
-        if (entry.rows.length === 40 && authors.size < 8) {
+        if (!peer) {
+          plan?.nominate?.(instance, entry.rows);
+        }
+        if (!peer && entry.rows.length === 40 && authors.size < 8) {
           refills.push(
             { kind: "trends", offset: 40 },
             { kind: "trends", offset: 80 }
@@ -448,6 +456,7 @@ export async function mastodonCandidates(
     group.push(post);
     priority.set(term, group);
   }
+  const limit = plan ? mastodonOriginLimit : 40;
   const selectedPosts = verificationWindow(
     [
       ...freshGroups,
@@ -455,7 +464,7 @@ export async function mastodonCandidates(
       ...priority.values(),
       ...returningSubjects(rest),
     ],
-    plan ? mastodonOriginLimit : 40
+    peer ? 20 : limit
   );
   const batches = Array.from(
     { length: Math.ceil(selectedPosts.length / 20) },

@@ -70,7 +70,7 @@ const reference = z.object({
   spoiler_text: z.literal(""),
   url: z.string(),
 });
-function acceptedReference(input: unknown, reader: MastodonInstance) {
+export function acceptedReference(input: unknown, reader: MastodonInstance) {
   const row = reference.safeParse(input).data;
   if (!row) {
     return;

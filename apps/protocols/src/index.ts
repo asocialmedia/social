@@ -555,14 +555,29 @@ export async function startProtocols() {
       }
     };
     const { OriginSampling } = await import("./discovery/origin-sampling");
-    const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) => {
+    const { createPeerDirectory } = await import("./discovery/mastodon-peers");
+    const directory = createPeerDirectory(redis);
+    const acceptPeers = process.env.ASM_MASTODON_PEERS !== "0";
+    const nominate = (issuer: string, rows: unknown[]) => {
+      void directory
+        .observe(issuer, rows)
+        .catch(() =>
+          logger.warn(
+            { event: "discovery.peers.report_failed" },
+            "Peer report deferred"
+          )
+        );
+    };
+    const refresher = (instance: string, peerPosition?: number) => {
+      const peer = peerPosition !== undefined;
+      const origin = peer ? "peer" : instance;
       const sampler = new OriginSampling();
       return createMastodonRefresh(
         redis,
         abort.signal,
         (accepted, failed) => {
           logger.info(
-            { event: "discovery.mastodon", instance, accepted, failed },
+            { event: "discovery.mastodon", instance: origin, accepted, failed },
             "Mastodon inventory refresh"
           );
         },
@@ -576,13 +591,19 @@ export async function startProtocols() {
             previous,
             (stats) =>
               logger.info(
-                { event: "discovery.mastodon.stages", instance, ...stats },
+                {
+                  event: "discovery.mastodon.stages",
+                  instance: origin,
+                  ...stats,
+                },
                 "Mastodon verification stages"
               ),
             {
               account,
               local,
               sampler,
+              peerPosition,
+              nominate: !peer && acceptPeers ? nominate : undefined,
               global: ingestion?.publicSubjects(),
               editorial: editorial.until > Date.now() ? editorial.terms : [],
             }
@@ -590,11 +611,41 @@ export async function startProtocols() {
         instance,
         pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
       );
-    });
-    const refreshMastodon = () =>
-      mastodonRefreshers[
-        mastodonRefreshSlot(Date.now(), mastodonRefreshers.length)
-      ]?.();
+    };
+    const seeds = mastodonDiscoveryInstances.map((instance) =>
+      refresher(instance)
+    );
+    let peers = new Map<string, ReturnType<typeof refresher>>();
+    let peerExpiry = 0;
+    let nextPeers = 0;
+    const renewPeers = async () => {
+      const names = await directory.refresh();
+      peers = new Map(
+        names.map((name, index) => [
+          name,
+          peers.get(name) ?? refresher(name, seeds.length + index),
+        ])
+      );
+      peerExpiry = Date.now() + 90_000;
+      logger.info(
+        { event: "discovery.peers", origins: peers.size },
+        "Public origin directory refreshed"
+      );
+    };
+    const refreshMastodon = () => {
+      const now = Date.now();
+      if (acceptPeers && now >= nextPeers) {
+        nextPeers = now + 60_000;
+        void renewPeers().catch(() =>
+          logger.warn(
+            { event: "discovery.peers.failed" },
+            "Peer refresh deferred"
+          )
+        );
+      }
+      const active = now < peerExpiry ? [...seeds, ...peers.values()] : seeds;
+      return active[mastodonRefreshSlot(now, active.length)]?.();
+    };
     const publisher = redis;
     const reportWarmupFailure = createDiscoveryWarmupFailureReporter(logger);
     const runWarmup = createDiscoveryWarmupRunner();
