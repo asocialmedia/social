@@ -783,12 +783,22 @@ test("a personalized head rotates recently served posts without dropping the fal
   expect(page.items.map((item) => item.id)).toEqual([second.id, first.id]);
 });
 
-test("graph neighbors admit gaming but reject avoided and unrelated posts", async () => {
-  const root = `animation${viewerId.replaceAll("-", "").slice(0, 8)}`;
+test("graph neighbors admit a learned topic but reject avoided and unrelated posts", async () => {
+  // Namespace both ends so previous runs cannot dilute the graph's specificity scores.
+  const suffix = viewerId.replaceAll("-", "").slice(0, 8);
+  const root = `subject${suffix}`;
+  const neighbor = `related${suffix}`;
+  const topics = [
+    root,
+    neighbor,
+    ...Array.from({ length: 5 }, (_, index) => `topic${index}${suffix}`),
+  ];
   await Promise.all(
-    Array.from({ length: 6 }, (_, index) =>
+    // Six neighbors span two pages. Give the tested one independent support
+    // so inclusion on the first page never depends on tie ordering.
+    Array.from({ length: 9 }, (_, index) =>
       recordSharedTopicRelations(
-        [root, "gaming", "vtuber", "animation", "manga", "fanart", "streaming"],
+        index < 6 ? topics : [root, neighbor],
         `fixture-${root}-${index}`
       )
     )
@@ -796,10 +806,10 @@ test("graph neighbors admit gaming but reject avoided and unrelated posts", asyn
   preferences.profiles = [{ id: "default", interests: [root], name: "Anime" }];
   preferences.avoidedTopics = ["cosplay"];
   await syncPreferences();
-  const game = post("game", "Gaming highlights from the tournament");
+  const game = post("game", `${neighbor} highlights from the tournament`);
   upstream.items = [
     game,
-    post("avoid", "Cosplay at the gaming convention"),
+    post("avoid", `Cosplay at the ${neighbor} convention`),
     post("random", "Cooking recipes for dinner"),
   ];
   const response = await GET(
