@@ -45,7 +45,14 @@ export function enforceDecoderLimits(
     return;
   }
   // Container timestamps can put a nominal 60 FPS stream slightly above its declared rate.
-  const frameRateTolerance = limits.maxFps * 0.001;
+  // Short clips can include one extra frame at the endpoint. Require
+  // corroboration from the nominal stream rate and keep the allowance bounded.
+  const nominal = video.nominalFps ?? 0;
+  const rounding =
+    nominal > 0 && nominal <= limits.maxFps && probe.durationSec > 0
+      ? Math.min(1 / probe.durationSec, limits.maxFps * 0.0015)
+      : 0;
+  const frameRateTolerance = Math.max(limits.maxFps * 0.001, rounding);
   if (video.fps > limits.maxFps + frameRateTolerance) {
     throw new ResourceLimitError(
       `fps ${video.fps} exceeds limit ${limits.maxFps}`
@@ -66,6 +73,7 @@ export interface ProbeResult {
     width: number;
     height: number;
     fps: number;
+    nominalFps?: number;
     frameRateMode: "CFR" | "VFR" | "unknown";
     bitrateKbps: number;
     pixelFormat: string;
@@ -242,6 +250,7 @@ export async function probeMedia(inputPath: string): Promise<ProbeResult> {
             colorTransfer: realVideo.color_transfer ?? undefined,
             fps,
             frameRateMode,
+            nominalFps: rFps,
             height: realVideo.height,
             pixelFormat: realVideo.pix_fmt ?? "unknown",
             rotation: Number.isFinite(rotationTag) ? rotationTag : 0,

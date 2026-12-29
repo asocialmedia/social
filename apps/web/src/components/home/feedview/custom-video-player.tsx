@@ -35,6 +35,11 @@ import {
   hlsPlaybackMode,
   watchProgressiveStall,
 } from "@/lib/media/hls-playback";
+import {
+  observeVideo,
+  provisionalMaster,
+  watchMasterRevision,
+} from "@/lib/media/video-observation";
 import { useVideoCaptionsStore } from "@/lib/stores/video-captions-store";
 import { useVideoMuteStore } from "@/lib/stores/video-mute-store";
 import { cn, isEditableTarget } from "@/lib/utils";
@@ -338,6 +343,8 @@ export const CustomVideoPlayer = ({
       return;
     }
     let cancelled = false;
+    const observation = observeVideo(video, "viewer");
+    let stopRevision: (() => void) | undefined;
     let hls: hlsJs.default | undefined;
     let stopWatching: (() => void) | undefined;
     const progressive = (position: number, play: boolean, fresh = false) => {
@@ -368,6 +375,7 @@ export const CustomVideoPlayer = ({
         Boolean(video.canPlayType("application/vnd.apple.mpegurl"))
       );
       const fallback = () => {
+        stopRevision?.();
         const resume = video.currentTime || position;
         const shouldPlay = !video.paused || (play && video.readyState === 0);
         hls?.destroy();
@@ -397,6 +405,8 @@ export const CustomVideoPlayer = ({
         capLevelToPlayerSize: true,
         enableWorker: true,
         startLevel: 0,
+        abrMaxWithRealBitrate: true,
+        abrBandWidthUpFactor: 0.6,
         startPosition: position,
       });
       hls.on(hlsJs.Events.ERROR, (_event, data) => {
@@ -404,7 +414,17 @@ export const CustomVideoPlayer = ({
           fallback();
         }
       });
-      hls.on(hlsJs.Events.MANIFEST_PARSED, () => {
+      hls.on(hlsJs.Events.FRAG_LOAD_EMERGENCY_ABORTED, observation.aborted);
+      hls.on(hlsJs.Events.MANIFEST_PARSED, (_event, data) => {
+        if (
+          data.sessionData?.[provisionalMaster] &&
+          url.startsWith("/api/media/")
+        ) {
+          stopRevision?.();
+          stopRevision = watchMasterRevision(video, url, () =>
+            hls?.loadSource(url)
+          );
+        }
         if (!cancelled && play) {
           void attemptPlay();
         }
@@ -431,6 +451,8 @@ export const CustomVideoPlayer = ({
       cancelled = true;
       controller.abort();
       stopWatching?.();
+      stopRevision?.();
+      observation.stop();
       hls?.destroy();
     };
   }, [hlsSrc, autoPlay, attemptPlay, src, mediaId]);

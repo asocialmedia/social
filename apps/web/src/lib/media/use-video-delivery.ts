@@ -1,8 +1,12 @@
 "use client";
-
 import { useEffect } from "react";
 import type { RefObject } from "react";
 
+import {
+  observeVideo,
+  provisionalMaster,
+  watchMasterRevision,
+} from "@/lib/media/video-observation";
 import { getMediaVariantUrl, getMediaVideoUrl } from "@/lib/utils/image-url";
 
 import { hlsPlaybackMode } from "./hls-playback";
@@ -52,6 +56,8 @@ export function useVideoDelivery(
       externalPlaylist ?? getMediaVariantUrl(mediaId ?? "", "hls/master.m3u8");
     let destroyed = false;
     let switched = false;
+    const observation = observeVideo(video, "inline");
+    let stopRevision: (() => void) | undefined;
     let hls: { destroy: () => void } | undefined;
     const shouldResume = () =>
       !destroyed && (playbackIntent ? playbackIntent.current : !video.paused);
@@ -60,6 +66,7 @@ export function useVideoDelivery(
         return;
       }
       switched = true;
+      stopRevision?.();
       const resume = shouldResume();
       hls?.destroy();
       hls = undefined;
@@ -124,9 +131,21 @@ export function useVideoDelivery(
             maxMaxBufferLength: 8,
             startFragPrefetch: true,
             startLevel: 0,
+            abrMaxWithRealBitrate: true,
+            abrBandWidthUpFactor: 0.6,
           });
           hls = instance;
-          instance.on(Hls.Events.MANIFEST_PARSED, () => {
+          instance.on(
+            Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED,
+            observation.aborted
+          );
+          instance.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+            if (localId && data?.sessionData?.[provisionalMaster]) {
+              stopRevision?.();
+              stopRevision = watchMasterRevision(video, playlist, () =>
+                instance.loadSource(playlist)
+              );
+            }
             if (shouldResume()) {
               void resumeVideo(video);
             }
@@ -152,6 +171,8 @@ export function useVideoDelivery(
     }
     return () => {
       destroyed = true;
+      stopRevision?.();
+      observation.stop();
       video.removeEventListener("error", recover, true);
       hls?.destroy();
       if (ownsSource && video.hasAttribute("src")) {

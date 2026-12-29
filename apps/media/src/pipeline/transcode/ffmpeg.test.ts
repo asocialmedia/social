@@ -144,6 +144,22 @@ describe("decoder resource limits", () => {
     }
   );
 
+  test("a short nominal 60 fps clip can include one extra endpoint frame", () => {
+    const video = { ...baseProbe.video, fps: 60.08, nominalFps: 60 };
+    expect(() =>
+      enforceDecoderLimits({ ...baseProbe, video, durationSec: 10 }, baseLimits)
+    ).not.toThrow();
+    expect(() =>
+      enforceDecoderLimits({ ...baseProbe, video, durationSec: 20 }, baseLimits)
+    ).toThrow(ResourceLimitError);
+    expect(() =>
+      enforceDecoderLimits(
+        { ...baseProbe, video: { ...video, nominalFps: 61 }, durationSec: 10 },
+        baseLimits
+      )
+    ).toThrow(ResourceLimitError);
+  });
+
   test.each([60.1, 61, 120])(
     "meaningfully excessive frame rate %s is still rejected",
     (fps) => {

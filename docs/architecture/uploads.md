@@ -15,6 +15,8 @@ Fleets and Gusts share the post attachment pipeline. The composer enforces the G
 
 After the poster, the worker publishes the lowest HLS rendition before the progressive MP4. A generation uses up to four concurrent object writes. Each master is written last, after its referenced playlists and segments. The first publication commits the master row and playback flag together. An upgrade keeps the existing ladder available until the replacement is complete. Failure cleanup checks the master reference for every child in that generation. Compare the first and final `media.hls.published` events by media ID, level count and elapsed milliseconds.
 
+The temporary master carries a processing marker. The Web player checks again on replay, up to six times. Playback samples report startup time, stalls, emergency fragment aborts and dropped frames to the authenticated same-origin playback endpoint. OpenObserve records these as `media.playback` without a media or viewer identifier in the sample.
+
 Web revalidates public master playlists on every reuse. The ETag covers the response after generation pinning, so adding renditions at the same key invalidates the previous master. Playlist requests return the complete rewritten document. Segments retain byte-range support.
 
 A stalled Web viewer asks the H.264 variant route for availability, using the same visibility and membership checks as playback. The response contains only two booleans and is never cached. On a new rendition the player resumes at its previous position. Probes stop on pause or recovery and are limited to nine per player. A fatal adaptive playback error falls back to H.264.
