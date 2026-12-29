@@ -1669,7 +1669,8 @@ const fullSubject =
 const legacySubject = fullSubject.replace("limit=40", "limit=20");
 
 test("only canonical public subject timelines on the approved seed have deeper pages", () => {
-  approvePublicSubjects(["anime", "art", "manga", "music"]);
+  const subjects = ["anime", "art", "manga", "music"];
+  approvePublicSubjects("mastodon.social", subjects, subjects);
   expect(publicReadTarget(fullSubject)?.href).toBe(fullSubject);
   for (const url of [
     fullSubject.replace("mastodon.social", "mastodon.online"),
@@ -1687,7 +1688,8 @@ test("only canonical public subject timelines on the approved seed have deeper p
 });
 
 test("new schedulers send legacy tag URLs and only upgraded readers expand the private hint", async () => {
-  approvePublicSubjects(["anime", "art", "manga", "music"]);
+  const subjects = ["anime", "art", "manga", "music"];
+  approvePublicSubjects("mastodon.social", subjects, subjects);
   const upstream: string[] = [];
   const worker = createReadWorkerApp({
     token,
@@ -1739,7 +1741,8 @@ test("new schedulers send legacy tag URLs and only upgraded readers expand the p
 });
 
 test("one timed-out scheduled subject leaves unrelated tags available but throttling pauses the whole seed", async () => {
-  approvePublicSubjects(["anime", "art", "manga", "music"]);
+  const subjects = ["anime", "art", "manga", "music"];
+  approvePublicSubjects("mastodon.social", subjects, subjects);
   const calls: string[] = [];
   const pool = createReadWorkerPool({
     nodes: [],
@@ -1765,4 +1768,18 @@ test("one timed-out scheduled subject leaves unrelated tags available but thrott
     (await pool.fetch(fullSubject.replace("anime", "music"), {})).status
   ).toBe(429);
   expect(calls).toHaveLength(3);
+});
+
+test("depth grants bind the topic to a specific seed and cannot expand peer reads", () => {
+  const name = crypto.randomUUID().replaceAll("-", "");
+  const page = fullSubject.replace("anime", name);
+  const second = page.replace("mastodon.social", "mastodon.online");
+  const peer = page.replace("mastodon.social", "external.example.org");
+  approvePublicSubjects("mastodon.online", [name], [name]);
+  approvePublicSubjects("external.example.org", [name], [name]);
+  expect(publicReadTarget(second)?.href).toBe(second);
+  expect(publicReadTarget(page)).toBeUndefined();
+  expect(publicReadTarget(peer)).toBeUndefined();
+  approvePublicSubjects("mastodon.online", [name]);
+  expect(publicReadTarget(second)).toBeUndefined();
 });

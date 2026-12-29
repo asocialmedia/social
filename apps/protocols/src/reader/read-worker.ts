@@ -14,7 +14,7 @@ import {
 } from "../runtime/observability";
 import type { ProtocolLogger } from "../runtime/observability";
 import {
-  approvePublicSubjects,
+  acceptDepthHint,
   mastodonSubjectPages,
   subjectDepthHeader,
 } from "./mastodon-subjects";
@@ -100,15 +100,8 @@ export function createReadWorkerApp(options: {
         requestId(request),
         options.logger,
         async () => {
-          if (
-            request.headers.get(subjectDepthHeader) === "40" &&
-            /^https:\/\/mastodon\.social\/api\/v1\/timelines\/tag\/[^/?]+\?local=true&limit=20$/u.test(
-              target.href
-            )
-          ) {
-            approvePublicSubjects([
-              decodeURIComponent(target.pathname.split("/").at(-1) ?? ""),
-            ]);
+          if (request.headers.get(subjectDepthHeader) === "40") {
+            acceptDepthHint(target);
           }
           const subject =
             request.headers.get(subjectDepthHeader) === "40"

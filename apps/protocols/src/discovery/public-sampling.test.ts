@@ -61,3 +61,18 @@ test("an origin retries unsupported local timelines and learns only from product
   expect(sampler.choose(plan, 2_000_000)).toEqual(plan.tags);
   expect(new OriginSampling().choose(plan, 180_000)).toEqual(plan.tags);
 });
+
+test("depth follows productive full pages per origin and expires back to public evidence", () => {
+  const sampler = new OriginSampling();
+  const term = crypto.randomUUID().replaceAll("-", "");
+  expect(sampler.deeperPage(term, false, 0)).toBe(false);
+  expect(sampler.deeperPage(term, true, 0)).toBe(true);
+  sampler.record(term, 3, 1, 20);
+  expect(sampler.deeperPage(term, false, 2)).toBe(true);
+  expect(new OriginSampling().deeperPage(term, false, 2)).toBe(false);
+  sampler.record(term, 3, 3, 4);
+  expect(sampler.deeperPage(term, true, 4)).toBe(false);
+  sampler.record(term, 0, 5, 40);
+  expect(sampler.deeperPage(term, true, 6)).toBe(false);
+  expect(sampler.deeperPage(term, true, 1_800_005)).toBe(true);
+});

@@ -155,7 +155,7 @@ export function mastodonOperation(
     value === "tag" &&
     query.has("only_media")
   ) {
-    if (!child || !scheduledSubject(child)) {
+    if (!child || !scheduledSubject(target.hostname, child)) {
       return;
     }
     candidate = { kind: "clips", tag: decodeURIComponent(child) };

@@ -2,7 +2,10 @@
 // Keep only decaying counts. Neither viewer requests nor post bodies enter this state.
 export class OriginSampling {
   private timelineRetryAt = 0;
-  private readonly results = new Map<string, { at: number; yield: number }>();
+  private readonly results = new Map<
+    string,
+    { at: number; yield: number; full: boolean }
+  >();
   canReadTimeline(now: number) {
     return now >= this.timelineRetryAt;
   }
@@ -11,12 +14,20 @@ export class OriginSampling {
       this.timelineRetryAt = now + 3_600_000;
     }
   }
-  record(term: string, authors: number, now: number) {
+  deeperPage(term: string, corroborated: boolean, now: number) {
+    const previous = this.results.get(term);
+    if (!previous || now - previous.at >= 1_800_000) {
+      return corroborated;
+    }
+    return previous.full;
+  }
+  record(term: string, authors: number, now: number, rows = 0) {
     const previous = this.results.get(term);
     const decay = previous ? Math.exp(-(now - previous.at) / 900_000) : 0;
     this.results.delete(term);
     this.results.set(term, {
       at: now,
+      full: rows >= 20 && authors > 0,
       yield: ((previous?.yield ?? 0) * decay) / 2 + Math.log1p(authors),
     });
     if (this.results.size > 256) {

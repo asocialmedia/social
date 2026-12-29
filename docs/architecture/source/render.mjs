@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Public topics and verified origins",
+        "Adaptive reads by topic and origin",
       ],
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],

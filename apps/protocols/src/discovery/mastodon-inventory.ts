@@ -125,6 +125,7 @@ export async function mastodonCandidates(
     verificationFailures: number;
     samplingFailures: number;
     samplingRequests: number;
+    deepTagRequests: number;
     sharedSubjects: number;
     sharedAuthors: number;
     sampledAuthors: number;
@@ -149,10 +150,14 @@ export async function mastodonCandidates(
   let backoff = 0;
   // A slow optional timeline must leave time for authoritative status checks.
   const sampling = AbortSignal.any([signal, AbortSignal.timeout(7000)]);
+  let deepTagRequests = 0;
   const read = async (operation: MastodonRead, deadline = signal) => {
     const url = mastodonUrl(instance, operation);
     const page =
       operation.kind === "tag" ? mastodonSubjectPages(new URL(url)) : undefined;
+    if (page) {
+      deepTagRequests += 1;
+    }
     const response = await request(page?.full ?? url, {
       headers: {
         accept: "application/json",
@@ -233,7 +238,20 @@ export async function mastodonCandidates(
   const selectedSubjects =
     plan?.sampler?.choose(rotation, started) ?? rotation.tags;
   const subjects = peer ? selectedSubjects.slice(0, 1) : selectedSubjects;
-  approvePublicSubjects(subjects);
+  const schedule = (names: string[]) => {
+    if (peer) {
+      return;
+    }
+    const deep = names.filter((name) =>
+      plan?.sampler?.deeperPage(
+        name.toLowerCase(),
+        focus.includes(name.toLowerCase()),
+        started
+      )
+    );
+    approvePublicSubjects(instance, names, deep);
+  };
+  schedule(subjects);
   let sampledMedia = false;
   const requested = new Set<string>();
   let directoryRead = false;
@@ -295,7 +313,7 @@ export async function mastodonCandidates(
         const selected = [
           ...new Set([...names.slice(offset), ...names.slice(0, offset)]),
         ].slice(0, 2);
-        approvePublicSubjects(selected);
+        schedule(selected);
         subjects.push(...selected);
       } else if (operation.kind === "trends" && operation.offset === 0) {
         accept(entry.rows);
@@ -353,7 +371,8 @@ export async function mastodonCandidates(
         plan?.sampler?.record(
           operation.tag.toLowerCase(),
           authors.size - before,
-          started
+          started,
+          rows.length
         );
       }
     }
@@ -521,6 +540,7 @@ export async function mastodonCandidates(
     verificationFailures,
     samplingFailures,
     samplingRequests: samples.length,
+    deepTagRequests,
     sharedSubjects: focus.length,
     sharedAuthors: selectedPosts.filter((post) =>
       post.tags?.some((name) => focus.includes(name.toLowerCase()))
