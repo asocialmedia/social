@@ -116,18 +116,54 @@ async function refresh(
   let status = 0;
   let stage = "request";
   try {
-    const response = await request(url, {
-      cache: "no-store",
-      redirect: "error",
-      headers: {
-        ...previous.headers,
-        Accept:
-          "application/rss+xml,application/atom+xml,application/xml,text/xml,*/*;q=0.1",
-        "User-Agent": "Asocialmedia/1.0 (+https://asocialmedia.cc)",
-      },
-      signal: AbortSignal.timeout(6500),
-    });
-    ({ status } = response);
+    const signal = AbortSignal.timeout(6500);
+    const fetchIssue = (address: string) =>
+      request(address, {
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          ...(address === url ? previous.headers : {}),
+          Accept:
+            "application/rss+xml,application/atom+xml,application/xml,text/xml,*/*;q=0.1",
+          "User-Agent": "Asocialmedia/1.0 (+https://asocialmedia.cc)",
+        },
+        signal,
+      });
+    let response = await fetchIssue(url);
+    let alternate = false;
+    const address = new URL(url);
+    if (
+      [502, 503, 504].includes(response.status) &&
+      !response.headers.has("retry-after") &&
+      address.searchParams.has("count")
+    ) {
+      // The same section can still serve its default issue when the larger
+      // requested page hits an upstream gateway limit.
+      await response.body?.cancel();
+      address.searchParams.delete("count");
+      alternate = true;
+      response = await fetchIssue(address.href);
+    }
+    const html = /^\s*(?:<!doctype html\b|<html\b)/iu;
+    const body = (result: Response) => {
+      ({ status } = result);
+      stage = result.ok ? "read" : "request";
+      return result.ok ? readXml(result) : "";
+    };
+    let xml = await body(response);
+    if (
+      !alternate &&
+      html.test(xml) &&
+      !response.headers.has("retry-after") &&
+      address.pathname.endsWith("/feed")
+    ) {
+      // Retry only the publisher's own directory form. Never follow an
+      // address embedded in an HTML response or accept it as feed content.
+      address.pathname += "/";
+      alternate = true;
+      response = await fetchIssue(address.href);
+      xml = await body(response);
+    }
     const checked = Date.now();
     const maxAge = Number(
       /(?:^|,)\s*max-age=(?<seconds>\d+)/i.exec(
@@ -163,9 +199,7 @@ async function refresh(
       await response.body?.cancel();
       throw new Error("Feed unavailable");
     }
-    stage = "read";
-    const xml = await readXml(response);
-    if (/^\s*(?:<!doctype html\b|<html\b)/iu.test(xml)) {
+    if (html.test(xml)) {
       stage = "html";
       throw new Error("Publisher returned an HTML page");
     }
@@ -177,11 +211,17 @@ async function refresh(
     const headers: Record<string, string> = {};
     const etag = response.headers.get("etag");
     const modified = response.headers.get("last-modified");
-    if (etag) {
+    if (etag && !alternate) {
       headers["If-None-Match"] = etag;
     }
-    if (modified) {
+    if (modified && !alternate) {
       headers["If-Modified-Since"] = modified;
+    }
+    if (alternate) {
+      getWebLogger()?.info(
+        { event: "world.publisher.recovered", source, count: stories.length },
+        "Recovered publisher edition"
+      );
     }
     // Keep earlier issues after they leave the publisher’s short RSS window.
     const older = previous.stories.filter(

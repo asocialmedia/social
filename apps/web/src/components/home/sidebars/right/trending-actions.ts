@@ -150,7 +150,9 @@ export async function fetchBlueskyTrendingTopics(
     }
     throw new Error("Bluesky trending is temporarily unavailable");
   }
-  pendingBlueskyTrending ??= refreshBlueskyTrending();
+  pendingBlueskyTrending ??= refreshBlueskyTrending(
+    Boolean(snapshot && !bypassCache)
+  );
   const read = pendingBlueskyTrending;
   if (snapshot && !bypassCache) {
     // oxlint-disable-next-line promise/prefer-await-to-then -- The refresh runs after the cached response can return.
@@ -179,17 +181,28 @@ async function settleBlueskyTrending(read: Promise<TrendingBlueskyTopic[]>) {
   }
 }
 
-async function refreshBlueskyTrending(): Promise<TrendingBlueskyTopic[]> {
+async function refreshBlueskyTrending(
+  background: boolean
+): Promise<TrendingBlueskyTopic[]> {
+  let status = 0;
+  const started = Date.now();
   try {
-    const signal = AbortSignal.timeout(1800);
-    const res = await fetch(
-      "https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics",
-      {
-        headers: { Accept: "application/json" },
-        signal,
-      }
-    );
-
+    // Only a stale-while-revalidate refresh can spend the longer budget.
+    const signal = AbortSignal.timeout(background ? 4000 : 1800);
+    const request = () =>
+      fetch(
+        "https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics",
+        { headers: { Accept: "application/json" }, signal }
+      );
+    let res = await request();
+    if (
+      [502, 503, 504].includes(res.status) &&
+      !res.headers.has("retry-after")
+    ) {
+      await res.body?.cancel();
+      res = await request();
+    }
+    ({ status } = res);
     if (!res.ok) {
       blueskyTrendingRetryAt =
         Date.now() + (retryAfterMs(res.headers.get("retry-after")) ?? 10_000);
@@ -253,6 +266,9 @@ async function refreshBlueskyTrending(): Promise<TrendingBlueskyTopic[]> {
       {
         dependency: "bluesky",
         operation: "trending.refresh",
+        status,
+        background,
+        durationMs: Date.now() - started,
         timeout: error instanceof Error && error.name === "TimeoutError",
       },
       "Bluesky trending refresh unavailable"
