@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 
 const dist = path.resolve(
   import.meta.dir,
-  "..",
+  "../../apps/web",
   process.env.ASM_NEXT_DIST_DIR ?? ".next"
 );
 const app = path.resolve(dist, "server/app");
