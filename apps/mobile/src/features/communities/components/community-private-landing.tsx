@@ -32,6 +32,7 @@ import {
 } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
+import { reportFeedScroll } from "@/features/feed/lib/header-visibility";
 import { formatNumber } from "@/lib/format/format-number";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
@@ -46,6 +47,7 @@ import type {
   CommunityPreview,
 } from "../lib/communities-api";
 import { resolveCommunityAccentColor } from "../lib/community-accents";
+import { COMMUNITY_HIDE_AFTER } from "../lib/community-header-identity";
 import { communityMediaUrl } from "../lib/community-page-cache";
 import {
   PRIVATE_LANDING_REFRESH_ERROR,
@@ -230,6 +232,13 @@ export function CommunityPrivateLanding({
 
   return (
     <ScrollView
+      onScroll={(event) =>
+        reportFeedScroll(
+          event.nativeEvent.contentOffset.y,
+          COMMUNITY_HIDE_AFTER
+        )
+      }
+      scrollEventThrottle={16}
       showsVerticalScrollIndicator={false}
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={{ paddingBottom: bottomPadding }}
@@ -295,7 +304,11 @@ export function CommunityPrivateLanding({
         <Text style={[styles.description, { color: text.muted }]}>
           {view.description}
         </Text>
-        {view.mode === "banned" ? null : (
+        {view.mode === "banned" ||
+        (view.mode === "request" &&
+          preview.permissions.inviteOnly &&
+          !preview.permissions.invited &&
+          isLoggedIn) ? null : (
           <View style={styles.actions}>
             {view.mode === "pending" ? (
               <View style={styles.pendingStack}>

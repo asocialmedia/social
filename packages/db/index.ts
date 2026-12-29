@@ -19,6 +19,7 @@ export * from "./src/communities/chat-inbox";
 export * from "./src/communities/constants";
 export * from "./src/communities/media";
 export * from "./src/communities/service";
+export * from "./src/communities/settings";
 export * from "./src/communities/slug";
 export {
   visibleAccount,

@@ -18,6 +18,7 @@ import type { FeedPost } from "./feed-types";
 export type MoreAction =
   | { type: "follow" }
   | { type: "delete" }
+  | { type: "controls" }
   | { type: "edit-tags" }
   | { type: "report" }
   | { type: "block" }
@@ -95,6 +96,7 @@ export function buildMoreEntries(options: {
   }
   if (isOwner) {
     entries.push(
+      { action: { type: "controls" }, label: "Edit post and replies" },
       { action: { type: "edit-tags" }, label: "Edit tags & mentions" },
       {
         action: { type: "delete" },

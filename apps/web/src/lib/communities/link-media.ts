@@ -1,9 +1,10 @@
 import {
-  and,
+  isCommunityModerator,
   communityProxyUrl,
   prisma,
   promoteCommunityDerivative,
-  purgeSupersededCommunityMedia,
+  scheduleMediaCleanup,
+  invalidateCommunityCreationAggregates,
 } from "@asm/db";
 import { createLogger } from "@asm/logger";
 
@@ -54,24 +55,11 @@ export async function linkCommunityMedia(
     return { error: "Community not found", status: 404 };
   }
 
-  const isOwner = community.ownerId === user.id;
-  if (!isOwner) {
-    const membership = await prisma.orm.public.CommunityMembers.select(
-      "role",
-      "status"
-    )
-      .where((member) =>
-        and(member.communityId.eq(community.id), member.userId.eq(user.id))
-      )
-      .first();
-    const canModerate =
-      membership?.status === "ACTIVE" && membership.role === "MODERATOR";
-    if (!canModerate) {
-      return {
-        error: "Only moderators can change community imagery",
-        status: 403,
-      };
-    }
+  if (!(await isCommunityModerator(community.id, user.id))) {
+    return {
+      error: "Only community staff can change community imagery",
+      status: 403,
+    };
   }
 
   const media = await prisma.orm.public.PostMedia.select(
@@ -118,7 +106,7 @@ export async function linkCommunityMedia(
   // race: derivatives may have committed before this link landed.
   if (previousMediaId && previousMediaId !== media.id) {
     try {
-      await purgeSupersededCommunityMedia(previousMediaId, community.id);
+      await scheduleMediaCleanup(previousMediaId);
     } catch (error) {
       logger.warn(
         { error: String(error), mediaId: previousMediaId },
@@ -135,9 +123,48 @@ export async function linkCommunityMedia(
     );
   }
 
+  await invalidateCommunityCreationAggregates();
   logger.info(
     { communityId: community.id, kind, mediaId: media.id, userId: user.id },
     "community media linked"
   );
   return { key: servingKey, url };
+}
+
+export async function removeCommunityMedia(
+  slug: string,
+  kind: CommunityMediaKind
+) {
+  const session = await getSessionFromApi();
+  const user = session?.user;
+  if (!user) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const community = await prisma.orm.public.Communities.select(
+    "id",
+    "avatarMediaId",
+    "bannerMediaId"
+  )
+    .where({ slug })
+    .first();
+  if (!community || !(await isCommunityModerator(community.id, user.id))) {
+    return Response.json(
+      { error: "Only community staff can change community imagery" },
+      { status: 403 }
+    );
+  }
+  const previous =
+    kind === "avatar" ? community.avatarMediaId : community.bannerMediaId;
+  await prisma.orm.public.Communities.where({ id: community.id }).updateFirst(
+    kind === "avatar"
+      ? { avatarKey: null, avatarMediaId: null, avatarUrl: null }
+      : { bannerKey: null, bannerMediaId: null, bannerUrl: null }
+  );
+  await invalidateCommunityCreationAggregates();
+  if (previous) {
+    await scheduleMediaCleanup(previous).catch((error) =>
+      logger.warn({ error: String(error) }, "Could not schedule image cleanup")
+    );
+  }
+  return Response.json({ removed: true });
 }

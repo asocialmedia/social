@@ -1,6 +1,7 @@
 "use client";
 
 import { MAX_COMMENT_CHARS, MAX_COMMENT_WORDS } from "@asm/auth/validation";
+import { replyRestriction } from "@asm/config/post-controls";
 import type { PostData, UserData } from "@asm/db";
 import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
@@ -187,6 +188,9 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
     startGif(gif);
   };
 
+  if (replyRestriction(post, user?.id)) {
+    return null;
+  }
   if (sender.pending) {
     return (
       <output className="bg-background text-muted-foreground fixed inset-x-0 bottom-0 z-40 p-3 text-center text-sm lg:hidden">

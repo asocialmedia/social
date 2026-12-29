@@ -1,0 +1,498 @@
+[
+  {
+    "id": "table.community_invitations",
+    "label": "Create table \"community_invitations\"",
+    "summary": "Creates table \"community_invitations\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "community_invitations"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"community_invitations\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"community_invitations\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"community_invitations\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"community_invitations\"",
+        "sql": "CREATE TABLE \"public\".\"community_invitations\" (\n  \"communityId\" text NOT NULL,\n  \"expiresAt\" timestamp(3) NOT NULL,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"communityId\", \"userId\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"community_invitations\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": ["\"public\".\"community_invitations\"", "r", "p"],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"community_invitations\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.communities.inviteOnly",
+    "label": "Add column \"inviteOnly\" to \"communities\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "inviteOnly",
+        "table": "communities"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"inviteOnly\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "communities", "inviteOnly"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"inviteOnly\" on \"communities\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"inviteOnly\"",
+        "sql": "ALTER TABLE \"public\".\"communities\" ADD COLUMN \"inviteOnly\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"inviteOnly\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "communities", "inviteOnly"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"inviteOnly\" on \"communities\""
+        }
+      },
+      {
+        "description": "verify column \"inviteOnly\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "communities", "inviteOnly", "boolean"]
+      },
+      {
+        "description": "verify column \"inviteOnly\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "communities", "inviteOnly", "NO"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.communities.rules",
+    "label": "Add column \"rules\" to \"communities\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "rules",
+        "table": "communities"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"rules\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "communities", "rules"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"rules\" on \"communities\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"rules\"",
+        "sql": "ALTER TABLE \"public\".\"communities\" ADD COLUMN \"rules\" text[]"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"rules\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "communities", "rules"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"rules\" on \"communities\""
+        }
+      },
+      {
+        "description": "verify column \"rules\" has type \"text[]\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "communities", "rules", "text[]"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.posts.editCount",
+    "label": "Add column \"editCount\" to \"posts\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "editCount",
+        "table": "posts"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"editCount\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "editCount"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"editCount\" on \"posts\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"editCount\"",
+        "sql": "ALTER TABLE \"public\".\"posts\" ADD COLUMN \"editCount\" int4 DEFAULT 0 NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"editCount\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "editCount"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"editCount\" on \"posts\""
+        }
+      },
+      {
+        "description": "verify column \"editCount\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "posts", "editCount", "integer"]
+      },
+      {
+        "description": "verify column \"editCount\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "posts", "editCount", "NO"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.posts.editedAt",
+    "label": "Add column \"editedAt\" to \"posts\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "editedAt",
+        "table": "posts"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"editedAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "editedAt"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"editedAt\" on \"posts\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"editedAt\"",
+        "sql": "ALTER TABLE \"public\".\"posts\" ADD COLUMN \"editedAt\" timestamp(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"editedAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "editedAt"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"editedAt\" on \"posts\""
+        }
+      },
+      {
+        "description": "verify column \"editedAt\" has type \"timestamp(3) without time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "posts",
+          "editedAt",
+          "timestamp(3) without time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.posts.replyPolicy",
+    "label": "Add column \"replyPolicy\" to \"posts\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "replyPolicy",
+        "table": "posts"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"replyPolicy\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "replyPolicy"],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"replyPolicy\" on \"posts\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"replyPolicy\"",
+        "sql": "ALTER TABLE \"public\".\"posts\" ADD COLUMN \"replyPolicy\" text DEFAULT 'everyone' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"replyPolicy\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "posts", "replyPolicy"],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"replyPolicy\" on \"posts\""
+        }
+      },
+      {
+        "description": "verify column \"replyPolicy\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": ["public", "posts", "replyPolicy", "text"]
+      },
+      {
+        "description": "verify column \"replyPolicy\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "posts", "replyPolicy", "NO"]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.communities.communities_rules_elem_not_null_98eb49f4",
+    "label": "Add check constraint \"communities_rules_elem_not_null_98eb49f4\" on \"communities\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "communities_rules_elem_not_null_98eb49f4",
+        "table": "communities"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"communities_rules_elem_not_null_98eb49f4\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "communities_rules_elem_not_null_98eb49f4",
+          "public",
+          "\"public\".\"communities\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"communities_rules_elem_not_null_98eb49f4\" on \"communities\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"communities_rules_elem_not_null_98eb49f4\"",
+        "sql": "ALTER TABLE \"public\".\"communities\" ADD CONSTRAINT \"communities_rules_elem_not_null_98eb49f4\" CHECK (array_position(\"rules\", NULL) IS NULL)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"communities_rules_elem_not_null_98eb49f4\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "communities_rules_elem_not_null_98eb49f4",
+          "public",
+          "\"public\".\"communities\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.community_invitations.community_invitations_userId_idx_a489d58a",
+    "label": "Create index \"community_invitations_userId_idx_a489d58a\" on \"community_invitations\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "community_invitations_userId_idx_a489d58a",
+        "table": "community_invitations"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"community_invitations_userId_idx_a489d58a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"community_invitations_userId_idx_a489d58a\""],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"community_invitations_userId_idx_a489d58a\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"community_invitations_userId_idx_a489d58a\"",
+        "sql": "CREATE INDEX \"community_invitations_userId_idx_a489d58a\" ON \"public\".\"community_invitations\" (\"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"community_invitations_userId_idx_a489d58a\" exists on \"community_invitations\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"community_invitations_userId_idx_a489d58a\"",
+          "i",
+          "I",
+          "\"public\".\"community_invitations\"",
+          "btree",
+          "[\"userId\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.community_invitations.community_invitations_userId_fkey",
+    "label": "Add foreign key \"community_invitations_userId_fkey\" on \"community_invitations\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "community_invitations_userId_fkey",
+        "table": "community_invitations"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"community_invitations_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "community_invitations_userId_fkey",
+          "public",
+          "\"public\".\"community_invitations\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"community_invitations_userId_fkey\" on \"community_invitations\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"community_invitations_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"community_invitations\"\nADD CONSTRAINT \"community_invitations_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"community_invitations_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "community_invitations_userId_fkey",
+          "public",
+          "\"public\".\"community_invitations\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"users\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.community_invitations.community_invitations_communityId_fkey",
+    "label": "Add foreign key \"community_invitations_communityId_fkey\" on \"community_invitations\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "community_invitations_communityId_fkey",
+        "table": "community_invitations"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"community_invitations_communityId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "community_invitations_communityId_fkey",
+          "public",
+          "\"public\".\"community_invitations\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"community_invitations_communityId_fkey\" on \"community_invitations\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"community_invitations_communityId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"community_invitations\"\nADD CONSTRAINT \"community_invitations_communityId_fkey\"\nFOREIGN KEY (\"communityId\")\nREFERENCES \"public\".\"communities\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"community_invitations_communityId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "community_invitations_communityId_fkey",
+          "public",
+          "\"public\".\"community_invitations\"",
+          "f",
+          "[\"communityId\"]",
+          "\"public\".\"communities\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  }
+]

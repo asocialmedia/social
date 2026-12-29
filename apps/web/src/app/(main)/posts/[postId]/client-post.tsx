@@ -4,7 +4,6 @@ import type { UserData } from "@asm/db";
 import { recordNativeCommunityPost } from "@asm/ui/lib/community-history";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,6 +13,7 @@ import { CommentsRealtimeProvider } from "@/components/comments/thread/comments-
 import PostCard from "@/components/home/feedview/post-card";
 import HomeFeed from "@/components/home/home-feed";
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
+import { HeaderBannerWash } from "@/components/layouts/header-banner-wash";
 import { PostAuthorFollow } from "@/components/posts/actions/post-author-follow";
 import PostAuthorSidebar from "@/components/posts/views/post-author-sidebar";
 import { useBlueskyProfile } from "@/components/protocols/use-bluesky-profile";
@@ -24,7 +24,6 @@ import { normalizePostData } from "@/lib/posts/post-normalize";
 import type { PresentedPost as PostData } from "@/lib/posts/presentation";
 import { blueskyProfilePath } from "@/lib/protocols/paths";
 import { profilePath } from "@/lib/users/profile-path";
-import { cn } from "@/lib/utils";
 import { getSecureImageUrl } from "@/lib/utils/image-url";
 import { withViewTransition } from "@/lib/view-transition";
 
@@ -78,49 +77,6 @@ function getHeaderTitles(
 
   const title = authorName ? `${authorName}'s Post` : "Post";
   return { subtitle, title };
-}
-
-export function HeaderBannerWash({
-  bannerUrl,
-  className,
-}: {
-  bannerUrl?: string | null;
-  className?: string;
-}) {
-  const [failed, setFailed] = useState(false);
-  if (!bannerUrl || failed) {
-    return null;
-  }
-  return (
-    <div
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute inset-0 overflow-hidden",
-        className
-      )}
-    >
-      <div className="absolute inset-0">
-        <Image
-          alt=""
-          className="scale-105 object-cover object-left-top blur-[2px]"
-          fill
-          onError={() => setFailed(true)}
-          sizes="(max-width: 768px) 100vw, 420px"
-          src={getSecureImageUrl(bannerUrl)}
-          unoptimized
-        />
-      </div>
-      {/* Right-to-left: panel surface on the right where the text sits, image
-          pinned to the top-left corner by the bottom-up wash. */}
-      <div className="absolute inset-0 bg-linear-to-l from-[hsl(var(--background-alt))] via-[hsl(var(--background-alt)/0.8)] to-transparent" />
-      {/* Bottom-up wash: stacking it over the right-to-left gradient
-          pins the visible image to the top-left corner alone. */}
-      <div className="absolute inset-0 bg-gradient-to-t from-[hsl(var(--background-alt))] via-[hsl(var(--background-alt)/0.55)] to-transparent" />
-      {/* A short fade at the very bottom so the band dissolves rather than
-          ending on the image's own crop line. */}
-      <div className="absolute inset-x-0 bottom-0 h-2 bg-gradient-to-b from-transparent to-[hsl(var(--background-alt))]" />
-    </div>
-  );
 }
 
 const ClientPost: React.FC<ClientPostProps> = ({

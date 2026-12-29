@@ -14,6 +14,7 @@ import {
   findReadableThreadAnchor,
   postsForReader,
 } from "@/lib/posts/reader-content-policy";
+import { withThreadReplyRestrictions } from "@/lib/posts/thread-reply-restrictions";
 
 // Responses are posts that reply to a post. Pagination walks the DIRECT
 // responses to the anchor (posts whose parent is the anchor and that are
@@ -105,7 +106,10 @@ export async function GET(
       .map(mapPostData);
     const response: ResponsesPage = {
       previousCursor: null,
-      responses: postsForReader(branch, await explicitContentEnabled(userId)),
+      responses: postsForReader(
+        await withThreadReplyRestrictions(branch, userId),
+        await explicitContentEnabled(userId)
+      ),
     };
     return Response.json(response);
   }
@@ -145,7 +149,7 @@ export async function GET(
   const response: ResponsesPage = {
     previousCursor: hasMore && lastTopLevel ? encodeCursor(lastTopLevel) : null,
     responses: postsForReader(
-      [...page, ...descendants],
+      await withThreadReplyRestrictions([...page, ...descendants], userId),
       await explicitContentEnabled(userId)
     ),
   };

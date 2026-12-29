@@ -24,6 +24,7 @@ const DIRECTION_LOCK = 10;
 export interface SwipeNavigationOptions {
   enableDesktop?: boolean;
   ignoreSelector?: string;
+  reservedRightEdge?: number;
 }
 
 export function useFeedSwipeNavigation(
@@ -152,6 +153,14 @@ export function useFeedSwipeNavigation(
         return;
       }
       const [touch] = event.touches;
+      if (
+        options?.reservedRightEdge &&
+        container.getBoundingClientRect().right - touch.clientX <=
+          options.reservedRightEdge
+      ) {
+        reset();
+        return;
+      }
       handleStart(touch.clientX, touch.clientY, touch.target);
     };
 
@@ -280,5 +289,6 @@ export function useFeedSwipeNavigation(
     onNavigate,
     options?.enableDesktop,
     options?.ignoreSelector,
+    options?.reservedRightEdge,
   ]);
 }

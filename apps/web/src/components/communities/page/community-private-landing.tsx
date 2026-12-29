@@ -72,13 +72,21 @@ export default function CommunityPrivateLanding({
   });
   const busy = updateRequest.isPending;
   const error = updateRequest.error?.message;
-  const requestLabel = busy ? "Sending…" : "Request to join";
+  const invited = preview?.permissions.invited;
+  const inviteOnly = preview?.permissions.inviteOnly;
+  const joinLabel = invited ? "Accept invitation" : "Request to join";
 
+  const requestLabel = busy ? "Sending…" : joinLabel;
   const { community } = initialPreview;
   const pending = preview?.membership?.status === "PENDING";
   const banned = preview?.permissions.banned;
   let accessDescription =
     "Join to read posts and take part in community chat. The owner or a moderator reviews each request.";
+  if (inviteOnly && !banned && !pending) {
+    accessDescription = invited
+      ? "You’ve been invited. Join to read posts and take part in chat."
+      : "This community is invite only. Ask a moderator to invite your account.";
+  }
   if (banned) {
     accessDescription = "You cannot request access to this community.";
   } else if (pending) {
@@ -87,8 +95,8 @@ export default function CommunityPrivateLanding({
   }
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col bg-[hsl(var(--background-alt))]">
-      <MobileTopBar />
       <CommunityPostsWorkspace
+        mobileTopBar={<MobileTopBar />}
         community={community}
         membership={preview?.membership ?? null}
         members={community.memberCount}
@@ -120,7 +128,7 @@ export default function CommunityPrivateLanding({
               >
                 {accessDescription}
               </p>
-              {user && !banned ? (
+              {user && !banned && (!inviteOnly || invited || pending) ? (
                 <div className="mt-5">
                   {pending ? (
                     <div className="space-y-3">

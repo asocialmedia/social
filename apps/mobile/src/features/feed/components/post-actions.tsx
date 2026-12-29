@@ -1,3 +1,4 @@
+import { replyRestriction } from "@asm/config/post-controls";
 import { useRouter } from "expo-router";
 // Post action bar pieces, ported from web's posts/actions cluster
 // (aura-vote-button, bookmark-button) plus the presentational buttons
@@ -541,6 +542,7 @@ export function RespondButton({
   const { user } = useSessionContext();
   const openComposer = useComposerStore((state) => state.open);
   const hasResponses = count > 0;
+  const restriction = post ? replyRestriction(post, user?.id) : null;
   return (
     <CountButton
       count={count}
@@ -551,12 +553,16 @@ export function RespondButton({
           strokeWidth={hasResponses ? 2.25 : 2}
         />
       }
-      label="Respond to this post"
+      label={restriction ?? "Respond to this post"}
       onPress={
         post
           ? () => {
               if (!user) {
                 router.push("/(auth)/login");
+                return;
+              }
+              if (restriction) {
+                toast({ description: restriction });
                 return;
               }
               openComposer("post", replyTargetFromPost(post));

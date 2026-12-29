@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { explicitContentEnabled } from "./explicit-content-enabled";
 import { commentsForReader, postsForReader } from "./reader-content-policy";
+import { withThreadReplyRestrictions } from "./thread-reply-restrictions";
 
 const contentSchema = z.looseObject({
   content: z.string().default(""),
@@ -10,6 +11,7 @@ const contentSchema = z.looseObject({
   explicitContent: z.boolean().optional(),
   id: z.string(),
   moderated: z.boolean().optional(),
+  rootPostId: z.string().nullish(),
   semanticTags: z.array(z.string()).nullable().optional(),
 });
 
@@ -74,10 +76,10 @@ export async function threadStreamContent(
   if (!parentPost.success) {
     return null;
   }
-  return (
-    postsForReader(
-      [{ ...parsed.data, parentPost: parentPost.data }],
-      includeExplicit
-    )[0] ?? null
+  const visible = postsForReader(
+    [{ ...parsed.data, parentPost: parentPost.data }],
+    includeExplicit
   );
+  const [response] = await withThreadReplyRestrictions(visible, viewerId);
+  return response ?? null;
 }

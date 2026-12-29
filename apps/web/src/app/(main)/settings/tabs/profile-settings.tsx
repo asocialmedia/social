@@ -38,10 +38,7 @@ import {
 } from "@/app/(main)/users/[username]/avatar-mutations";
 import { LoadingButton } from "@/components/auth/fields/loading-button";
 import { AnimatedWordCounter } from "@/components/misc/animated-word-counter";
-import {
-  AvatarInput,
-  BannerInput,
-} from "@/components/profile/profile-media-inputs";
+import { ProfileEditCard } from "@/components/settings/profile-edit-card";
 import SettingsFooterArt from "@/components/settings/settings-footer-art";
 import {
   ORANGE_GRADIENT_CLASS,
@@ -526,65 +523,49 @@ export default function ProfileSettings({
 
       <Form {...form}>
         <form className="space-y-6" onSubmit={form.handleSubmit(onSubmit)}>
-          {/* Profile hero: the header image spans the top, the avatar
-              overlaps its lower-left by half, and the display-name field
-              sits beside the avatar. */}
-          <SettingsCard
-            className="scroll-mt-24 overflow-hidden p-0 sm:p-0"
+          <ProfileEditCard
             id="settings-profile"
+            banner={{
+              canRemove: Boolean(bannerState.url || bannerState.key),
+              isRemoved: bannerRemoved,
+              isUploading: bannerMutation.isPending,
+              onBannerCropped: setCroppedBanner,
+              onGifSelected: setBannerGif,
+              onRemove: removeBanner,
+              progress: bannerProgress,
+              src: bannerSrc,
+              stage: bannerStage,
+              user,
+            }}
+            avatar={{
+              canDelete: Boolean(avatarState.url || avatarState.key),
+              isDeleted: avatarDeleted,
+              isUploading: avatarMutation.isPending,
+              onDelete: deleteAvatar,
+              onGifSelected: setGifToCenter,
+              onImageCropped: setCroppedAvatar,
+              progress: avatarProgress,
+              src: avatarSrc,
+              stage: avatarStage,
+              user,
+            }}
           >
-            <BannerInput
-              className="h-36 rounded-none border-0 sm:h-44"
-              canRemove={Boolean(bannerState.url || bannerState.key)}
-              isRemoved={bannerRemoved}
-              isUploading={bannerMutation.isPending}
-              onBannerCropped={setCroppedBanner}
-              onGifSelected={setBannerGif}
-              onRemove={removeBanner}
-              progress={bannerProgress}
-              src={bannerSrc}
-              stage={bannerStage}
-              user={user}
+            <FormField
+              control={form.control}
+              name="displayName"
+              render={DisplayNameFieldRenderer}
             />
-
-            <div className="flex items-start gap-4 px-4 pb-5 sm:px-6">
-              <div className="-mt-14 shrink-0 sm:-mt-18">
-                <AvatarInput
-                  className="size-28 ring-4 ring-[hsl(var(--background))] sm:size-36"
-                  canDelete={Boolean(avatarState.url || avatarState.key)}
-                  isDeleted={avatarDeleted}
-                  isUploading={avatarMutation.isPending}
-                  onDelete={deleteAvatar}
-                  onGifSelected={setGifToCenter}
-                  onImageCropped={setCroppedAvatar}
-                  progress={avatarProgress}
-                  shape="squircle"
-                  src={avatarSrc}
-                  stage={avatarStage}
-                  user={user}
-                  variant="bare"
-                />
-              </div>
-
-              <div className="min-w-0 flex-1 pt-2 sm:pt-3">
-                <FormField
-                  control={form.control}
-                  name="displayName"
-                  render={DisplayNameFieldRenderer}
-                />
-                <p className="text-muted-foreground mt-2 text-xs leading-snug">
-                  Want to edit your username?{" "}
-                  <button
-                    className="text-primary cursor-pointer font-medium hover:underline"
-                    onClick={() => onNavigateToAccount?.()}
-                    type="button"
-                  >
-                    Visit here
-                  </button>
-                </p>
-              </div>
-            </div>
-          </SettingsCard>
+            <p className="text-muted-foreground mt-2 text-xs leading-snug">
+              Want to edit your username?{" "}
+              <button
+                className="text-primary cursor-pointer font-medium hover:underline"
+                onClick={() => onNavigateToAccount?.()}
+                type="button"
+              >
+                Visit here
+              </button>
+            </p>
+          </ProfileEditCard>
 
           <SettingsCard>
             <div className="space-y-5">

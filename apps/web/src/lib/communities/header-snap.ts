@@ -7,22 +7,28 @@ export function attachCommunityHeaderSnap({
   interactionTarget,
   initialCompact = viewport.scrollTop > 2,
   onCompactChange,
+  onTopBarHiddenChange,
 }: {
   viewport: HeaderViewport;
   interactionTarget: EventTarget;
   initialCompact?: boolean;
   onCompactChange: (compact: boolean) => void;
+  onTopBarHiddenChange?: (hidden: boolean) => void;
 }) {
   let compact = initialCompact;
-  let touchY: number | null = null;
+  let touch: { x: number; y: number } | null = null;
+  let lastOffset = viewport.scrollTop;
   onCompactChange(compact);
   const change = (next: boolean) => {
     if (compact !== next) {
       compact = next;
       onCompactChange(next);
+      // Collapsing the banner adjusts scrollTop to preserve the visible post.
+      lastOffset = viewport.scrollTop;
     }
   };
   const intent = (down: boolean) => {
+    onTopBarHiddenChange?.(down);
     if (down) {
       change(true);
     } else if (viewport.scrollTop <= 1) {
@@ -42,21 +48,27 @@ export function attachCommunityHeaderSnap({
   const pointerDown = (event: Event) => {
     const pointer = event as PointerEvent;
     if (pointer.pointerType === "touch" || pointer.pointerType === "pen") {
-      touchY = pointer.clientY;
+      touch = { x: pointer.clientX, y: pointer.clientY };
     }
   };
   const pointerMove = (event: Event) => {
-    if (touchY === null) {
+    if (!touch) {
       return;
     }
-    const y = (event as PointerEvent).clientY;
-    if (Math.abs(y - touchY) >= 6) {
-      intent(y < touchY);
-      touchY = y;
+    const { clientX: x, clientY: y } = event as PointerEvent;
+    const dy = Math.abs(y - touch.y);
+    const dx = Math.abs(x - touch.x);
+    if (dx >= 6 && dx > dy) {
+      touch = null;
+      return;
+    }
+    if (dy >= 6) {
+      intent(y < touch.y);
+      touch = { x, y };
     }
   };
   const pointerUp = () => {
-    touchY = null;
+    touch = null;
   };
   const keyDown = (event: Event) => {
     const keyboard = event as KeyboardEvent;
@@ -77,7 +89,12 @@ export function attachCommunityHeaderSnap({
     }
   };
   const scroll = () => {
-    if (viewport.scrollTop > 2) {
+    const offset = viewport.scrollTop;
+    if (Math.abs(offset - lastOffset) >= 8 || (offset <= 0 && lastOffset > 0)) {
+      onTopBarHiddenChange?.(offset > lastOffset);
+      lastOffset = offset;
+    }
+    if (offset > 2) {
       change(true);
     }
   };

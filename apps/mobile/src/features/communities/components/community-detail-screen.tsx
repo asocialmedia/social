@@ -6,7 +6,7 @@ import {
 import type { CommunityPostFilters as PostFilters } from "@asm/db/communities";
 import { Image } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { PanelLeft } from "lucide-react-native";
+import { Settings, PanelLeft } from "lucide-react-native";
 import {
   useCallback,
   useDeferredValue,
@@ -37,7 +37,9 @@ import { scheduleOnRN } from "react-native-worklets";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
 import { metaChip } from "@/components/surface/recipes";
+import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
@@ -119,6 +121,7 @@ import {
 } from "./community-post-filters";
 import { CommunityPrivateLanding } from "./community-private-landing";
 import { CommunityRosterCard } from "./community-roster-card";
+import { CommunityRules, CommunitySettings } from "./community-settings";
 
 const COMMUNITY_VIEWABILITY = {
   itemVisiblePercentThreshold: 50,
@@ -134,10 +137,17 @@ export function CommunityDetailScreen() {
   const [dockHeight, setDockHeight] = useState(56);
   const params = useLocalSearchParams<{
     requests?: string | string[];
+    settings?: string | string[];
     slug?: string | string[];
   }>();
   const slug =
     (Array.isArray(params.slug) ? params.slug[0] : params.slug) ?? "";
+  const settingsOpen =
+    (Array.isArray(params.settings) ? params.settings[0] : params.settings) ===
+    "1";
+  function closeSettings() {
+    router.setParams({ settings: undefined });
+  }
   // The join-request notification and push link here with `?requests=1`.
   const requestsLink =
     (Array.isArray(params.requests) ? params.requests[0] : params.requests) ===
@@ -661,22 +671,28 @@ export function CommunityDetailScreen() {
   if (!detail && privatePreview?.scope === landingScope) {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-        <MobileHeader
-          hideOnScroll={false}
-          user={headerUser}
-          unreadCount={unreadNotifications}
-        />
-        <CommunityPrivateLanding
-          key={landingScope}
-          bottomPadding={bottomDockPadding({
-            bottomInset: insets.bottom,
-            dockHeight,
-          })}
-          initialPreview={privatePreview.preview}
-          isLoggedIn={Boolean(user)}
-          onAccessGranted={handleRetry}
-          onRequireLogin={handleRequireLogin}
-        />
+        <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
+        <Animated.View
+          style={[
+            styles.listWrap,
+            {
+              marginBottom: -HEADER_BAR_HEIGHT,
+              transform: [{ translateY: followUp }],
+            },
+          ]}
+        >
+          <CommunityPrivateLanding
+            key={landingScope}
+            bottomPadding={bottomDockPadding({
+              bottomInset: insets.bottom,
+              dockHeight,
+            })}
+            initialPreview={privatePreview.preview}
+            isLoggedIn={Boolean(user)}
+            onAccessGranted={handleRetry}
+            onRequireLogin={handleRequireLogin}
+          />
+        </Animated.View>
         <MobileBottomNav onHeightChange={setDockHeight} />
       </View>
     );
@@ -694,9 +710,13 @@ export function CommunityDetailScreen() {
     );
   }
   const { community } = detail;
+  const staff =
+    membership.membership?.status === "ACTIVE" &&
+    (membership.membership.role === "OWNER" ||
+      membership.membership.role === "MODERATOR");
   const chip = metaChip(isDark);
   const banner = communityMediaUrl(community.bannerUrl, apiBase);
-  return (
+  const page = (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
       <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
       <GestureDetector gesture={pull.gesture}>
@@ -739,6 +759,15 @@ export function CommunityDetailScreen() {
                   handle={`a/${community.slug}`}
                   actions={
                     <>
+                      {staff && (
+                        <IconButton3D
+                          accessibilityLabel="Community settings"
+                          icon={Settings}
+                          size={36}
+                          iconSize={18}
+                          onPress={() => router.setParams({ settings: "1" })}
+                        />
+                      )}
                       {canReviewCommunityRequests(
                         community.type,
                         membership.membership
@@ -810,7 +839,7 @@ export function CommunityDetailScreen() {
                           { color: theme.inputText },
                         ]}
                       >
-                        Private
+                        {community.inviteOnly ? "Invite only" : "Private"}
                       </Text>
                     </Reanimated.View>
                   ) : null}
@@ -950,44 +979,80 @@ export function CommunityDetailScreen() {
           onLeave={() => router.back()}
         />
       ) : null}
-      {navigationOpen && detail ? (
-        <CommunityNavigationDrawer
-          key={`${user?.id ?? "guest"}:${slug}`}
-          about={
-            community.type === "PRIVATE" ? undefined : (
-              <CommunityAboutCard detail={detail} />
-            )
-          }
-          people={
-            community.type === "PRIVATE" &&
-            membership.membership?.status !== "ACTIVE" ? undefined : (
-              <CommunityRosterCard
-                key={String(membership.canModerate)}
-                onProfile={(username) => {
-                  setNavigationOpen(false);
-                  router.push({
-                    pathname: "/users/[username]",
-                    params: { username },
-                  });
-                }}
-                canModerate={membership.canModerate}
-                viewerId={user?.id}
-                slug={slug}
-              />
-            )
-          }
-          avatarUrl={detail.community.avatarUrl}
-          sort={sort}
-          onSort={setSort}
-          active="posts"
-          accentColor={detail.community.accentColor}
-          communityName={detail.community.name}
-          onClose={() => setNavigationOpen(false)}
-          slug={slug}
-          viewerId={user?.id}
-        />
-      ) : null}
+      {staff &&
+        user &&
+        settingsOpen &&
+        (!community.mature || matureAccepted) && (
+          <MotionModal
+            visible
+            animationType="slide"
+            onRequestClose={closeSettings}
+          >
+            <CommunitySettings
+              community={community}
+              viewerId={user.id}
+              owner={membership.membership?.role === "OWNER"}
+              close={closeSettings}
+              refresh={handleRetry}
+              onProfile={(username) => {
+                closeSettings();
+                router.push({
+                  pathname: "/users/[username]",
+                  params: { username },
+                });
+              }}
+            />
+          </MotionModal>
+        )}
     </View>
+  );
+  const sidebar = detail ? (
+    <CommunityNavigationDrawer
+      key={`${user?.id ?? "guest"}:${slug}`}
+      about={
+        <View style={{ gap: 12 }}>
+          <CommunityAboutCard detail={detail} />
+          <CommunityRules rules={community.rules} />
+        </View>
+      }
+      people={
+        community.type === "PRIVATE" &&
+        membership.membership?.status !== "ACTIVE" ? undefined : (
+          <CommunityRosterCard
+            key={String(membership.canModerate)}
+            onProfile={(username) => {
+              setNavigationOpen(false);
+              router.push({
+                pathname: "/users/[username]",
+                params: { username },
+              });
+            }}
+            canModerate={membership.canModerate}
+            viewerId={user?.id}
+            slug={slug}
+          />
+        )
+      }
+      avatarUrl={detail.community.avatarUrl}
+      sort={sort}
+      onSort={setSort}
+      active="posts"
+      accentColor={detail.community.accentColor}
+      communityName={detail.community.name}
+      onClose={() => setNavigationOpen(false)}
+      slug={slug}
+      viewerId={user?.id}
+    />
+  ) : null;
+  return (
+    <SidebarReveal
+      side="left"
+      open={navigationOpen && Boolean(detail)}
+      onOpenChange={setNavigationOpen}
+      sidebar={sidebar}
+    >
+      {page}
+    </SidebarReveal>
   );
 }
 const styles = StyleSheet.create({
@@ -1012,7 +1077,7 @@ const styles = StyleSheet.create({
   },
   // Web's `chip-3d px-1.5 text-[10px]`.
   privateChip: {
-    borderRadius: 6,
+    borderRadius: 99,
     borderWidth: 1,
     paddingHorizontal: 6,
     paddingVertical: 1,

@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 
+import { SidebarHorizontalScroll } from "@/components/surface/sidebar-reveal";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { useAppTheme } from "@/theme";
 
@@ -33,21 +34,23 @@ export function CommunityRail<T extends { id: string }>({
         <RailIcon kind={icon} />
         <Text style={[styles.title, { color: theme.inputText }]}>{title}</Text>
       </View>
-      <FlatList
-        contentContainerStyle={styles.track}
-        horizontal
-        data={communities}
-        keyExtractor={(item) => item.id}
-        initialNumToRender={2}
-        windowSize={3}
-        maxToRenderPerBatch={2}
-        decelerationRate="fast"
-        snapToInterval={cardWidth + 16}
-        snapToAlignment="start"
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-        renderItem={({ item }) => renderCard(item, cardWidth)}
-      />
+      <SidebarHorizontalScroll>
+        <FlatList
+          contentContainerStyle={styles.track}
+          horizontal
+          data={communities}
+          keyExtractor={(item) => item.id}
+          initialNumToRender={2}
+          windowSize={3}
+          maxToRenderPerBatch={2}
+          decelerationRate="fast"
+          snapToInterval={cardWidth + 16}
+          snapToAlignment="start"
+          showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+          renderItem={({ item }) => renderCard(item, cardWidth)}
+        />
+      </SidebarHorizontalScroll>
     </View>
   );
 }

@@ -2,7 +2,6 @@ import {
   promotionPolicy,
   and,
   getPostDataQuery,
-  hydrateViewCounts,
   mapPostData,
   prisma,
   readNetworkPreferences,
@@ -12,6 +11,7 @@ import { isFeedPromotion } from "@asm/protocols/discovery";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { networkPostAllowed } from "@/lib/posts/network-content-policy";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 
 export async function GET(request: Request) {
   const session = await getSessionFromApi();
@@ -58,7 +58,7 @@ export async function GET(request: Request) {
   // would skip a post on every page.
   const nextCursor =
     posts.length > pageSize ? (posts[pageSize - 1]?.id ?? null) : null;
-  const hydrated = await hydrateViewCounts(posts.slice(0, pageSize));
+  const hydrated = await hydrateViewerPosts(posts.slice(0, pageSize), userId);
   const policy = await promotionPolicy(hydrated, userId);
   const data: PostsPage = {
     nextCursor,

@@ -1,3 +1,4 @@
+import { replyRestriction } from "@asm/config/post-controls";
 import { activeNetworkInterests } from "@asm/protocols/discovery";
 import { followingGustAvatars } from "@asm/ui/lib/gust-header";
 // The Gusts reel: a 1:1 native port of web's /gusts page (client-gusts.tsx)
@@ -1064,6 +1065,7 @@ export function GustsScreen() {
         </Animated.View>
       )}
       <GustEddiesSheet
+        restriction={eddiesPost ? replyRestriction(eddiesPost, viewerId) : null}
         external={eddiesPost?.external ?? null}
         previewProgress={eddiePreviewProgress}
         viewportHeight={pageHeight}

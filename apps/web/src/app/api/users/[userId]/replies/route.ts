@@ -2,7 +2,6 @@ import {
   getCommentDataQuery,
   fromPrismaDateTime,
   getPostDataQuery,
-  hydrateViewCounts,
   mapCommentData,
   mapPostData,
   prisma,
@@ -14,6 +13,7 @@ import {
   commentsForReader,
   postsForReader,
 } from "@/lib/posts/reader-content-policy";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 import type { Media } from "@/lib/types";
 
 export type UserReplyData = ReturnType<typeof mapCommentData> & {
@@ -86,8 +86,9 @@ export async function GET(
       },
     ];
   });
-  const hydratedPosts = await hydrateViewCounts(
-    replies.map((reply) => reply.post)
+  const hydratedPosts = await hydrateViewerPosts(
+    replies.map((reply) => reply.post),
+    user.id
   );
 
   const allowExplicit = await explicitContentEnabled(user.id);

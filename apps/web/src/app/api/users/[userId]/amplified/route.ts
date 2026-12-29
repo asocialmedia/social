@@ -2,7 +2,6 @@ import {
   and,
   communityVisibilityWhere,
   getPostDataQuery,
-  hydrateViewCounts,
   mapPostData,
   fromPrismaDateTime,
   prisma,
@@ -12,6 +11,7 @@ import type { PostsPage } from "@asm/db";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import { postsForReader } from "@/lib/posts/reader-content-policy";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 
 export async function GET(
   req: Request,
@@ -76,7 +76,7 @@ export async function GET(
     .map((vote) => postById.get(vote.postId))
     .filter((post) => post !== undefined);
 
-  const withViewCounts = await hydrateViewCounts(orderedPosts);
+  const withViewCounts = await hydrateViewerPosts(orderedPosts, user.id);
   const hydrated = withViewCounts.map((post) => ({
     ...post,
     amplifiedAt: fromPrismaDateTime(

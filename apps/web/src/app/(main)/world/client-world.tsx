@@ -1,5 +1,6 @@
 "use client";
 
+import { SIDEBAR_SWIPE_EDGE } from "@asm/ui/lib/sidebar-swipe";
 import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
 import {
   categoryOfOutlet,
@@ -9,9 +10,22 @@ import {
 } from "@asm/ui/lib/world-stories";
 import type { WorldCategory } from "@asm/ui/lib/world-stories";
 import { Separator } from "@asm/ui/shadui/separator";
+import {
+  Sheet,
+  SheetTrigger,
+  SheetClose,
+  SheetTitle,
+} from "@asm/ui/shadui/sheet";
 import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { LayoutGrid, Search } from "lucide-react";
+import {
+  LayoutGrid,
+  Search,
+  X,
+  PanelRight,
+  Settings2,
+  ChevronDown,
+} from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useCallback, useEffect, useRef, useState } from "react";
 
@@ -20,6 +34,9 @@ import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trig
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
+import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
+import SidebarRevealContent from "@/components/layouts/navigation/sidebar-reveal-content";
+import { CollapsibleTopBar } from "@/components/layouts/shell/collapsible-top-bar";
 import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton";
 import PostHistoryCard from "@/components/posts/views/post-history-card";
 import { useWorldBookmarkKeys } from "@/components/world/bookmarks";
@@ -38,7 +55,10 @@ import {
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { useHnBookmarkStates } from "@/hooks/posts/use-hn-bookmark-states";
+import { useHideOnScroll } from "@/hooks/use-hide-on-scroll";
 import { useIsHydrated } from "@/hooks/use-is-hydrated";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { useSidebarSwipe } from "@/hooks/use-sidebar-swipe";
 import type { WorldSort } from "@/lib/world/filters";
 import { outlets, sources } from "@/lib/world/stories";
 import type { Outlet, WorldStory } from "@/lib/world/stories";
@@ -144,6 +164,18 @@ export default function ClientWorld() {
     activeCategory === "All" ? [] : outletsInCategory(activeCategory);
   const scroll = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
+  const hideHeader = useHideOnScroll(scroll);
+  const wide = useMediaQuery("(min-width: 80rem)");
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [tuning, setTuning] = useState(false);
+  const handleSidebarChange = useCallback((open: boolean) => {
+    setSidebarOpen(open);
+    if (open) {
+      setTuning(false);
+    }
+  }, []);
+  useSidebarSwipe(wide ? null : host, "right", handleSidebarChange);
 
   function togglePin(outlet: Outlet) {
     const pinned = prefs.pinned.includes(outlet)
@@ -224,7 +256,8 @@ export default function ClientWorld() {
         }
       },
       [activeCategory, selectCategory]
-    )
+    ),
+    { reservedRightEdge: SIDEBAR_SWIPE_EDGE }
   );
   useEffect(() => {
     scroll.current?.scrollTo({ top: 0 });
@@ -267,6 +300,7 @@ export default function ClientWorld() {
       setSearch("");
       setCategory(categoryOfOutlet(outlet));
       select(outlet);
+      setSidebarOpen(false);
       setMobileSearch(false);
     },
     [select]
@@ -280,9 +314,57 @@ export default function ClientWorld() {
     },
     [selectCategory]
   );
-  return (
+  const sortMenu = (
+    <WorldSortMenu
+      inline={!wide}
+      muted={prefs.muted}
+      onResetAll={() => writeOutletPrefs({ muted: [], pinned: [] })}
+      onSort={(next) => {
+        scroll.current?.scrollTo({ top: 0 });
+        setSort(next);
+      }}
+      onToggleMute={toggleMute}
+      onTogglePin={togglePin}
+      pinned={prefs.pinned}
+      sort={sort}
+    />
+  );
+  const sidebarCards = (
     <>
-      <div className="border-border/60 mx-auto flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x lg:max-w-5xl">
+      {feed.data ? (
+        <WorldSidebar
+          updated={feed.dataUpdatedAt}
+          selected={selected}
+          showAllSources={selected === "all" && activeCategory === "All"}
+          stories={visible}
+          overview={first?.overview}
+          opens={first?.opens ?? {}}
+          onOpen={openStory}
+          onSelectSource={handleSelectSourceFromSearch}
+        />
+      ) : (
+        !feed.isError && (
+          <WorldSidebarSkeleton
+            showAllSources={selected === "all" && activeCategory === "All"}
+          />
+        )
+      )}
+      {user && <PostHistoryCard />}
+    </>
+  );
+  return (
+    <div
+      data-sidebar-reveal=""
+      ref={setHost}
+      className="bg-background relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden xl:contents"
+    >
+      <div
+        data-sidebar-page=""
+        className="border-border/60 mx-auto flex min-h-0 min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x xl:max-w-5xl"
+      >
+        <CollapsibleTopBar hidden={hideHeader}>
+          <MobileTopBar />
+        </CollapsibleTopBar>
         <Tabs
           className="flex min-h-0 flex-1 flex-col"
           onValueChange={selectCategory}
@@ -291,6 +373,7 @@ export default function ClientWorld() {
           <div className="border-border/60 flex min-w-0 shrink-0 items-center border-b">
             <div
               ref={strip}
+              data-sidebar-scroll-x=""
               className="hide-native-scrollbar min-w-0 flex-1 overflow-x-auto"
             >
               <TabsList
@@ -315,7 +398,7 @@ export default function ClientWorld() {
               type="button"
               aria-label="Toggle World search"
               aria-expanded={mobileSearch || Boolean(query)}
-              className="grid size-11 shrink-0 place-items-center xl:hidden"
+              className="icon-btn-3d mx-2 grid size-9 shrink-0 place-items-center xl:hidden"
               onClick={() => {
                 if (mobileSearch || query) {
                   changeSearch("");
@@ -325,23 +408,73 @@ export default function ClientWorld() {
                 }
               }}
             >
-              <Search className="size-4" />
+              {mobileSearch || query ? (
+                <X className="size-4" />
+              ) : (
+                <Search className="size-4" />
+              )}
             </button>
-            <WorldSortMenu
-              muted={prefs.muted}
-              onResetAll={() => writeOutletPrefs({ muted: [], pinned: [] })}
-              onSort={(next) => {
-                scroll.current?.scrollTo({ top: 0 });
-                setSort(next);
-              }}
-              onToggleMute={toggleMute}
-              onTogglePin={togglePin}
-              pinned={prefs.pinned}
-              sort={sort}
-            />
+            {wide ? (
+              sortMenu
+            ) : (
+              <Sheet open={sidebarOpen} onOpenChange={handleSidebarChange}>
+                <SheetTrigger asChild>
+                  <button
+                    aria-label="World sidebar"
+                    type="button"
+                    className="icon-btn-3d mr-3 grid size-9 shrink-0 place-items-center xl:hidden"
+                  >
+                    <PanelRight className="size-4" />
+                  </button>
+                </SheetTrigger>
+                <SidebarRevealContent
+                  side="right"
+                  host={host}
+                  aria-describedby={undefined}
+                >
+                  <SheetTitle className="sr-only">World sidebar</SheetTitle>
+                  <div className="flex shrink-0 items-center gap-2 p-3">
+                    <button
+                      type="button"
+                      className="btn-3d-gray flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl! px-3 text-sm font-semibold"
+                      aria-expanded={tuning}
+                      onClick={() => setTuning((value) => !value)}
+                    >
+                      <Settings2 className="size-4 shrink-0" />
+                      <span>Feed tuning</span>
+                      <span className="text-muted-foreground ml-auto truncate text-xs">
+                        {sort}
+                      </span>
+                      <ChevronDown
+                        className={
+                          tuning
+                            ? "size-4 shrink-0 rotate-180"
+                            : "size-4 shrink-0"
+                        }
+                      />
+                    </button>
+                    <SheetClose
+                      aria-label="Close sidebar"
+                      className="icon-btn-3d grid size-10 shrink-0 place-items-center"
+                    >
+                      <X className="size-4" />
+                    </SheetClose>
+                  </div>
+                  <div
+                    key={tuning ? "settings" : "overview"}
+                    className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+1rem)] [&>*]:shrink-0"
+                  >
+                    {tuning ? sortMenu : sidebarCards}
+                  </div>
+                </SidebarRevealContent>
+              </Sheet>
+            )}
           </div>
           {categoryOutlets.length > 0 ? (
-            <div className="border-border/60 hide-native-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-3 py-2">
+            <div
+              data-sidebar-scroll-x=""
+              className="border-border/60 hide-native-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-3 py-2"
+            >
               <button
                 aria-pressed={selected === "all"}
                 className={
@@ -473,43 +606,27 @@ export default function ClientWorld() {
             <FeedScrollbar containerRef={scroll} />
           </div>
         </Tabs>
+        <MobileBottomNav hidden={hideHeader} />
       </div>
-      <aside className="border-border/60 hidden h-screen w-72 shrink-0 flex-col border-l xl:flex">
-        <div className="relative z-40 shrink-0 p-3 pb-0">
-          <WorldSearch
-            isSearching={isSearching}
-            onOpenStory={openStory}
-            onSearch={changeSearch}
-            onSelectCategory={handleSelectCategoryFromSearch}
-            onSelectSource={handleSelectSourceFromSearch}
-            onSubmitSearch={submitSearch}
-            query={query}
-            stories={visible}
-          />
-        </div>
-        <div className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 pt-4">
-          {feed.data ? (
-            <WorldSidebar
-              updated={feed.dataUpdatedAt}
-              selected={selected}
-              showAllSources={selected === "all" && activeCategory === "All"}
-              stories={visible}
-              overview={first?.overview}
-              opens={first?.opens ?? {}}
-              onOpen={openStory}
+      {wide ? (
+        <aside className="border-border/60 hidden h-screen w-72 shrink-0 flex-col border-l xl:flex">
+          <div className="relative z-40 shrink-0 p-3 pb-0">
+            <WorldSearch
+              isSearching={isSearching}
+              onOpenStory={openStory}
+              onSearch={changeSearch}
+              onSelectCategory={handleSelectCategoryFromSearch}
               onSelectSource={handleSelectSourceFromSearch}
+              onSubmitSearch={submitSearch}
+              query={query}
+              stories={visible}
             />
-          ) : (
-            !feed.isError && (
-              <WorldSidebarSkeleton
-                showAllSources={selected === "all" && activeCategory === "All"}
-              />
-            )
-          )}
-          {user && <PostHistoryCard mediaQuery="(min-width: 80rem)" />}
-        </div>
-      </aside>
-      <MobileBottomNav />
-    </>
+          </div>
+          <div className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 pt-4">
+            {sidebarCards}
+          </div>
+        </aside>
+      ) : null}
+    </div>
   );
 }

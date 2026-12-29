@@ -37,8 +37,8 @@ import { useAppTheme } from "@/theme";
 
 import { isBioWithinWordLimit } from "../lib/bio-editor";
 import { SectionAnchor } from "../lib/settings-scroll";
+import { ProfileEditCard } from "./profile-edit-card";
 import { SettingsFooterArt } from "./settings-footer-art";
-import { SettingsBannerInput, SettingsAvatarInput } from "./settings-media";
 import { SettingsCardSkeleton } from "./settings-skeleton";
 import { SocialBrandIcon } from "./settings-social-icons";
 import {
@@ -441,51 +441,37 @@ export function ProfileTab({
       {profile && (
         <>
           <SectionAnchor id="settings-profile" tab="profile">
-            <SettingsCard padded={false} style={styles.heroCard}>
-              <SettingsBannerInput
-                canRemove={Boolean(bannerUrl)}
-                onChanged={setBannerUrl}
-                src={bannerUrl}
+            <ProfileEditCard
+              avatarUrl={avatarUrl}
+              bannerUrl={bannerUrl}
+              onBanner={setBannerUrl}
+              onAvatar={(nextAvatarUrl) => {
+                setAvatarUrl(nextAvatarUrl);
+                if (profile) {
+                  const key = popupProfileKey(getApiBaseUrl(), profile.id);
+                  const cached = popupCache.getStaleProfile(key);
+                  if (cached) {
+                    popupCache.setProfile(key, {
+                      ...cached,
+                      avatarUrl: nextAvatarUrl,
+                    });
+                  }
+                }
+              }}
+            >
+              <SettingsInput
+                label="Display name"
+                onChangeText={(value) => setField("displayName", value)}
+                placeholder="Your display name"
+                value={draft.displayName}
               />
-              <View style={styles.heroRow}>
-                <View style={styles.avatarSlot}>
-                  <SettingsAvatarInput
-                    canDelete={Boolean(avatarUrl)}
-                    onChanged={(nextAvatarUrl) => {
-                      setAvatarUrl(nextAvatarUrl);
-                      if (profile) {
-                        const key = popupProfileKey(
-                          getApiBaseUrl(),
-                          profile.id
-                        );
-                        const cached = popupCache.getStaleProfile(key);
-                        if (cached) {
-                          popupCache.setProfile(key, {
-                            ...cached,
-                            avatarUrl: nextAvatarUrl,
-                          });
-                        }
-                      }
-                    }}
-                    src={avatarUrl}
-                  />
-                </View>
-                <View style={styles.heroName}>
-                  <SettingsInput
-                    label="Display name"
-                    onChangeText={(value) => setField("displayName", value)}
-                    placeholder="Your display name"
-                    value={draft.displayName}
-                  />
-                  <Text style={[styles.heroHint, { color: theme.dividerText }]}>
-                    Want to edit your username?{" "}
-                    <Text onPress={onNavigateToAccount} style={styles.heroLink}>
-                      Visit here
-                    </Text>
-                  </Text>
-                </View>
-              </View>
-            </SettingsCard>
+              <Text style={[styles.heroHint, { color: theme.dividerText }]}>
+                Want to edit your username?{" "}
+                <Text onPress={onNavigateToAccount} style={styles.heroLink}>
+                  Visit here
+                </Text>
+              </Text>
+            </ProfileEditCard>
           </SectionAnchor>
 
           <View
@@ -552,7 +538,6 @@ export function ProfileTab({
 }
 
 const styles = StyleSheet.create({
-  avatarSlot: { marginTop: -56 },
   bioBlock: { gap: 6 },
   content: { flexGrow: 1, gap: 18, padding: 16, paddingBottom: 0 },
   counterRow: { alignItems: "flex-end" },
@@ -562,7 +547,6 @@ const styles = StyleSheet.create({
   customUrls: { gap: 8 },
   customUrlsHint: { fontFamily: "SofiaProReg", fontSize: 12 },
   customUrlsTitle: { fontFamily: "SofiaProMed", fontSize: 14 },
-  heroCard: { overflow: "hidden" },
   heroHint: {
     fontFamily: "SofiaProReg",
     fontSize: 12,
@@ -570,13 +554,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   heroLink: { color: "#ff9500", fontFamily: "SofiaProMed" },
-  heroName: { flex: 1, minWidth: 0, paddingTop: 8 },
-  heroRow: {
-    flexDirection: "row",
-    gap: 16,
-    paddingBottom: 20,
-    paddingHorizontal: 16,
-  },
   legalLink: { paddingVertical: 6 },
   legalTitle: { fontFamily: "SofiaProBold", fontSize: 16 },
   note: { fontFamily: "SofiaProReg", fontSize: 14 },

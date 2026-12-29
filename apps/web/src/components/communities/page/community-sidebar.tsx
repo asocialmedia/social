@@ -8,6 +8,7 @@ import type { CommunityRoleValue } from "@/lib/communities/client";
 
 import CommunityAboutCard from "./community-about-card";
 import { CommunityPeople } from "./community-people";
+import { CommunityRules } from "./community-rules";
 
 // The community page's right rail. Same column metrics and surface language as
 // the home rail, so the two read as one system: search, then the cards that
@@ -39,14 +40,12 @@ export default function CommunitySidebar({
       </div>
 
       <div className="hide-native-scrollbar flex flex-1 flex-col gap-4 overflow-y-auto">
-        {community.type === "PRIVATE" ? null : (
-          <CommunityAboutCard community={community} stats={stats} />
-        )}
+        <CommunityAboutCard community={community} stats={stats} />
 
+        <CommunityRules rules={community.rules} />
         <CommunityPeople
           canModerate={canModerate}
           communityId={community.id}
-          communityType={community.type}
           slug={community.slug}
         />
 

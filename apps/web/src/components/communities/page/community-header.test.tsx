@@ -66,6 +66,7 @@ test("keeps the community header visible to guests and shows membership controls
       />
     );
     expect(owner).toContain("Owner");
+    expect(owner).toContain("/a/table/settings");
     expect(owner).toContain("Create post");
     expect(owner).toContain("Community notifications");
     expect(owner).not.toContain(">Join</button>");
@@ -81,6 +82,7 @@ test("keeps the community header visible to guests and shows membership controls
     expect(activeMember).toContain(">Join</button>");
     expect(activeMember).toContain("Create post");
     expect(activeMember).toContain("Report community");
+    expect(activeMember).not.toContain("/a/table/settings");
     expect(activeMember).toContain("Community notifications");
   } finally {
     user = null;

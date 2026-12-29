@@ -1,3 +1,4 @@
+import { replyRestriction } from "@asm/config/post-controls";
 import { mediaReshareLabel } from "@asm/media";
 import { useRecyclingState } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
@@ -576,6 +577,7 @@ export const PostCard = memo(
                     </Text>
                     <Text style={[styles.date, { color: theme.dividerText }]}>
                       {cachedFormatRelativeDate(post.createdAt)}
+                      {post.editedAt ? " · Edited" : ""}
                     </Text>
                   </View>
                   {/* Web's header buttons carry -my-1 so the text row sets the row
@@ -826,6 +828,7 @@ export const PostCard = memo(
         {showComments
           ? (world?.discussion ?? (
               <PostComments
+                restriction={replyRestriction(post, viewerId)}
                 postId={post.id}
                 tight={hasThreadChild}
                 viewerId={viewerId}

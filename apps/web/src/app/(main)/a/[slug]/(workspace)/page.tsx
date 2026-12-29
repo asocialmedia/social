@@ -1,8 +1,5 @@
-import { getCommunityBySlug } from "@asm/db";
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata } from "next";
-import { cacheLife } from "next/cache";
-import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
@@ -17,20 +14,11 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
-// Metadata never varies by viewer; the public community select is enough.
-async function getMetadataCommunity(slug: string) {
-  "use cache";
-  cacheLife("hours");
-  return await getCommunityBySlug(slug);
-}
-
 export async function generateMetadata(props: PageProps): Promise<Metadata> {
+  // Reuse the current request's access check so a change to private takes effect immediately.
+  await connection();
   const { slug } = await props.params;
-  const community = await getMetadataCommunity(slug);
-
-  if (!community) {
-    notFound();
-  }
+  const { community } = await getCommunityWorkspaceAccess(slug);
 
   // A PRIVATE community's name, description and avatar are members-only, but
   // metadata is shared by every viewer and crawler. Emit nothing identifying

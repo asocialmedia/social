@@ -32,6 +32,21 @@ function renderList(props: {
       },
     },
   });
+  if (props.activeConversationId) {
+    queryClient.setQueryData(["message-conversations", undefined], {
+      items: ["ada", "leo"].map((id) => ({
+        conversation: {
+          id,
+          members: [
+            { user: { id, username: id, displayName: id }, userId: id },
+          ],
+          type: "DM",
+        },
+        lastMessage: null,
+        unreadCount: 0,
+      })),
+    });
+  }
   if (props.listError) {
     queryClient
       .getQueryCache()
@@ -75,6 +90,18 @@ function renderList(props: {
 }
 
 describe("ConversationList collapsible sidebar", () => {
+  test("the list and rail mark only the current conversation", () => {
+    for (const isCollapsed of [true, false]) {
+      const html = renderList({
+        activeConversationId: "ada",
+        isCollapsed,
+        layout: isCollapsed ? "rail" : "full",
+      });
+      expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+      expect(html).toMatch(/<button[^>]*aria-current="page"[^>]*pill-3d-hover/);
+      expect(html).toContain("leo");
+    }
+  });
   test("shows one illustrated error instead of a false empty conversation list", () => {
     const html = renderList({ layout: "full", listError: true });
     expect(html.match(/role="alert"/g)).toHaveLength(1);

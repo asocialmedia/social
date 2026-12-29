@@ -443,3 +443,15 @@ function walkForStale(
     }
   }
 }
+
+export function applyPostChanges(
+  client: QueryClient,
+  id: string,
+  changes: Record<string, unknown>
+) {
+  updateCacheByPredicate(
+    client,
+    (row) => row.id === id && typeof row.content === "string",
+    (row) => ({ ...row, ...changes })
+  );
+}

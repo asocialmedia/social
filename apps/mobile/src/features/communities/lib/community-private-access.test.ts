@@ -237,3 +237,25 @@ describe("previewPollInterval", () => {
     expect(previewPollInterval(null)).toBeNull();
   });
 });
+
+test("invite-only previews distinguish pending invitations from ordinary join requests", () => {
+  const preview = parseCommunityPreview({
+    ...payload,
+    permissions: {
+      ...payload.permissions,
+      canRequest: false,
+      inviteOnly: true,
+      invited: true,
+    },
+  });
+  expect(preview?.permissions.invited).toBe(true);
+  expect(
+    privateLandingView({ busy: false, isLoggedIn: true, preview }).requestLabel
+  ).toBe("Accept invitation");
+  const uninvited = previewWith({});
+  uninvited.permissions.inviteOnly = true;
+  expect(
+    privateLandingView({ busy: false, isLoggedIn: true, preview: uninvited })
+      .description
+  ).toContain("Ask a moderator");
+});

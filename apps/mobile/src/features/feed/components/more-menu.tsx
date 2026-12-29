@@ -95,6 +95,7 @@ export const ACTION_ICONS: Record<
   ComponentType<{ color?: string; size?: number }>
 > = {
   delete: Trash2,
+  controls: Pencil,
   "edit-tags": Pencil,
   follow: UserPlus,
   report: Flag,

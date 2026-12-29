@@ -26,6 +26,10 @@ import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import {
+  SidebarHorizontalScroll,
+  SidebarReveal,
+} from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
@@ -84,7 +88,7 @@ import { useLemmy } from "../state/use-lemmy";
 import { CommunityCard } from "./community-card";
 import { CommunityCreateDialog } from "./community-create-dialog";
 import { CommunityCreationGate } from "./community-creation-gate";
-import { CommunityDirectoryStats } from "./community-directory-stats";
+import { useCommunityDirectoryStats } from "./community-directory-stats";
 import { CommunityRail } from "./community-rail";
 import { CommunitySourceMenu } from "./community-source";
 import { LemmyCommunityCard } from "./lemmy-community-card";
@@ -350,61 +354,63 @@ export function CommunitiesScreen() {
         },
       ]}
     >
-      <ScrollView
-        contentContainerStyle={styles.categoryRow}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-      >
-        {COMMUNITY_DISCOVERY_CATEGORIES.map((item) => {
-          const active = item.key === category;
-          const remoteCount = federated
-            ? filterLemmyDirectory(federated.communities, item.key, "").length
-            : undefined;
-          const count = showNative
-            ? (counts[item.key] ?? 0) + (remoteCount ?? 0)
-            : remoteCount;
-          return (
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              key={item.key}
-              onPress={() => setCategory(item.key)}
-              style={[
-                styles.category,
-                styles.categoryInactive,
-                active && {
-                  backgroundColor: "#f973261a",
-                  borderColor: "#f9732640",
-                  boxShadow: isDark
-                    ? NAV_ACTIVE_SHADOWS_DARK
-                    : NAV_ACTIVE_SHADOWS,
-                },
-              ]}
-            >
-              <Text
+      <SidebarHorizontalScroll>
+        <ScrollView
+          contentContainerStyle={styles.categoryRow}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+        >
+          {COMMUNITY_DISCOVERY_CATEGORIES.map((item) => {
+            const active = item.key === category;
+            const remoteCount = federated
+              ? filterLemmyDirectory(federated.communities, item.key, "").length
+              : undefined;
+            const count = showNative
+              ? (counts[item.key] ?? 0) + (remoteCount ?? 0)
+              : remoteCount;
+            return (
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                key={item.key}
+                onPress={() => setCategory(item.key)}
                 style={[
-                  styles.categoryText,
-                  { color: active ? "#f97316" : theme.dividerText },
-                ]}
-              >
-                {item.label}
-              </Text>
-              <Text
-                style={[
-                  styles.categoryCount,
-                  {
-                    color: active ? "#f97316" : theme.dividerText,
-                    opacity: 0.7,
+                  styles.category,
+                  styles.categoryInactive,
+                  active && {
+                    backgroundColor: "#f973261a",
+                    borderColor: "#f9732640",
+                    boxShadow: isDark
+                      ? NAV_ACTIVE_SHADOWS_DARK
+                      : NAV_ACTIVE_SHADOWS,
                   },
                 ]}
               >
-                {count === undefined ? "—" : number(count)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+                <Text
+                  style={[
+                    styles.categoryText,
+                    { color: active ? "#f97316" : theme.dividerText },
+                  ]}
+                >
+                  {item.label}
+                </Text>
+                <Text
+                  style={[
+                    styles.categoryCount,
+                    {
+                      color: active ? "#f97316" : theme.dividerText,
+                      opacity: 0.7,
+                    },
+                  ]}
+                >
+                  {count === undefined ? "—" : number(count)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </SidebarHorizontalScroll>
     </View>
   );
 
@@ -434,6 +440,14 @@ export function CommunitiesScreen() {
     );
   }
 
+  const stats = useCommunityDirectoryStats({
+    viewer: viewerId,
+    scope: directory.scope,
+    directory: showLemmy ? (federated?.communities ?? []) : [],
+    showNative,
+    sidebar: showNative ? page?.sidebar : undefined,
+    onCategory: setCategory,
+  });
   const hero = (
     <View
       style={[styles.heroContent, wide && styles.wideHero]}
@@ -509,14 +523,7 @@ export function CommunitiesScreen() {
             </Pressable>
           ))}
         <CommunitySourceMenu source={source} onChange={setSource} />
-        <CommunityDirectoryStats
-          viewer={viewerId}
-          scope={directory.scope}
-          directory={showLemmy ? (federated?.communities ?? []) : []}
-          showNative={showNative}
-          sidebar={showNative ? page?.sidebar : undefined}
-          onCategory={setCategory}
-        />
+        {stats.button}
       </View>
     </View>
   );
@@ -688,7 +695,7 @@ export function CommunitiesScreen() {
     );
   };
 
-  return (
+  const directoryPage = (
     <View style={[styles.root, { backgroundColor: theme.backgroundAlt }]}>
       <MobileHeader
         user={user ? { ...user, username: user.username ?? user.name } : null}
@@ -840,6 +847,17 @@ export function CommunitiesScreen() {
         </DialogPanel>
       ) : null}
     </View>
+  );
+  return (
+    <SidebarReveal
+      side="right"
+      open={stats.open}
+      enabled={stats.available}
+      onOpenChange={stats.handleOpenChange}
+      sidebar={stats.sidebar}
+    >
+      {directoryPage}
+    </SidebarReveal>
   );
 }
 

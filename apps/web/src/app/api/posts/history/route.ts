@@ -5,7 +5,6 @@ import {
   filterExternalMediaSafety,
   fromPrismaDateTime,
   getPostDataQuery,
-  hydrateViewCounts,
   mapPostData,
   prisma,
   redis,
@@ -22,6 +21,7 @@ import { getSessionFromApi } from "@/lib/auth/session";
 import { networkPostAllowed } from "@/lib/posts/network-content-policy";
 import { externalPostView } from "@/lib/posts/presentation";
 import type { PresentedPost } from "@/lib/posts/presentation";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 import { readBlueskyPosts } from "@/lib/protocols/service";
 
 interface ParsedVisit {
@@ -305,8 +305,9 @@ export async function GET() {
     });
   }
 
-  const hydrated = await hydrateViewCounts(
-    orderedPosts.filter((post) => networkPostAllowed(post, preferences))
+  const hydrated = await hydrateViewerPosts(
+    orderedPosts.filter((post) => networkPostAllowed(post, preferences)),
+    userId
   );
 
   return Response.json({ posts: hydrated });

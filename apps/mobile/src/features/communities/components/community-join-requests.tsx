@@ -1,13 +1,15 @@
+import { Image } from "expo-image";
 // Native port of web CommunityJoinRequests
 // (components/communities/page/community-join-requests.tsx): a "Join requests"
 // pill with the pending count, opening a dialog where staff accept or decline
 // each request. The list refreshes every 30 seconds while the dialog is open,
 // and a `?requests=1` link opens it straight away, like web's openOnLink.
 import { useRouter } from "expo-router";
-import { Users } from "lucide-react-native";
+import { UserRoundCheck, Users } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 
+import emptyQueue from "@/assets/images/notfound.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
@@ -176,11 +178,16 @@ export function CommunityJoinRequests({
         }}
         style={({ pressed }) => [
           styles.trigger,
-          pressed && { backgroundColor: chip.background },
+          {
+            backgroundColor: chip.background,
+            borderColor: chip.border,
+            boxShadow: chip.shadows,
+            opacity: pressed ? 0.75 : 1,
+          },
         ]}
       >
         <Users color={theme.inputText} size={16} />
-        <Text style={[styles.triggerText, { color: theme.inputText }]}>
+        <Text style={[styles.triggerText, { color: theme.dividerText }]}>
           Join requests
         </Text>
         {total ? (
@@ -203,9 +210,19 @@ export function CommunityJoinRequests({
       {open ? (
         <DialogPanel
           busy={deciding}
-          description={`Review who can access a/${slug}. Accepted members can read posts and join community chat.`}
+          description={`a/${slug}`}
+          leading={
+            <Gradient3D
+              colors={ORANGE_GRADIENT}
+              radius={12}
+              shadows={ORANGE_BUTTON_SHADOWS}
+              style={{ width: 40, height: 40 }}
+            >
+              <UserRoundCheck color="#ffffff" size={20} />
+            </Gradient3D>
+          }
           onClose={() => setOpen(false)}
-          title={`Join requests${total === undefined ? "" : ` (${total})`}`}
+          title={total ? `Join requests · ${total}` : "Join requests"}
         >
           {state === "loading" && !pages.length ? (
             <Text style={[styles.note, { color: theme.inputText }]}>
@@ -230,11 +247,35 @@ export function CommunityJoinRequests({
               </Pressable>
             </View>
           ) : null}
-          {total === 0 ? (
-            <Text style={[styles.note, { color: theme.dividerText }]}>
-              You're all caught up. No pending requests.
-            </Text>
-          ) : null}
+          {total === 0 && state !== "error" && (
+            <View
+              accessibilityLiveRegion="polite"
+              style={{ alignItems: "center", paddingVertical: 24, gap: 6 }}
+            >
+              <Image
+                source={emptyQueue}
+                contentFit="contain"
+                style={{ width: 120, height: 100, marginBottom: 6 }}
+              />
+              <Text
+                style={{
+                  color: theme.inputText,
+                  fontFamily: "SofiaProBold",
+                  fontSize: 16,
+                }}
+              >
+                No pending requests
+              </Text>
+              <Text
+                style={[
+                  styles.body,
+                  { color: theme.dividerText, textAlign: "center" },
+                ]}
+              >
+                New requests to join will appear here.
+              </Text>
+            </View>
+          )}
           {requests.map((request, index) =>
             request.user ? (
               <View
@@ -297,7 +338,7 @@ export function CommunityJoinRequests({
                   >
                     <Gradient3D
                       colors={ORANGE_GRADIENT}
-                      radius={12}
+                      radius={22}
                       shadows={ORANGE_BUTTON_SHADOWS}
                       style={styles.accept}
                     >
@@ -310,7 +351,17 @@ export function CommunityJoinRequests({
                     onPress={() => {
                       void decide(request.id, "decline");
                     }}
-                    style={[styles.ghost, deciding && styles.disabled]}
+                    style={[
+                      styles.ghost,
+                      {
+                        borderRadius: 22,
+                        borderWidth: 1,
+                        backgroundColor: chip.background,
+                        borderColor: chip.border,
+                        boxShadow: chip.shadows,
+                      },
+                      deciding && styles.disabled,
+                    ]}
                   >
                     <Text
                       style={[styles.ghostText, { color: theme.inputText }]}
@@ -397,11 +448,12 @@ const styles = StyleSheet.create({
   },
   trigger: {
     alignItems: "center",
-    borderRadius: 12,
+    borderWidth: 1,
+    borderRadius: 22,
     flexDirection: "row",
     gap: 8,
     minHeight: 44,
     paddingHorizontal: 12,
   },
-  triggerText: { fontFamily: "SofiaProMed", fontSize: 13 },
+  triggerText: { fontFamily: "SofiaProMed", fontSize: 12 },
 });

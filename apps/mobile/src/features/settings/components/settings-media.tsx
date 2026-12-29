@@ -48,7 +48,8 @@ function pipelineStageLabel(
 
 function useMediaUpload(
   kind: ProfileImageKind,
-  onUploaded: (url: string | null) => void
+  onUploaded: (url: string | null) => void,
+  communitySlug?: string
 ) {
   const { runWithInstallToken } = useInstall();
   const { crop, cropper } = useProfileMediaCropper();
@@ -75,7 +76,8 @@ function useMediaUpload(
           }
         },
       },
-      runWithInstallToken
+      runWithInstallToken,
+      communitySlug
     );
     setBusy(false);
     setProgress(0);
@@ -106,7 +108,11 @@ function useMediaUpload(
       return;
     }
     setBusy(true);
-    const result = await deleteProfileMedia(kind, runWithInstallToken);
+    const result = await deleteProfileMedia(
+      kind,
+      runWithInstallToken,
+      communitySlug
+    );
     setBusy(false);
     if (result.kind === "cancelled") {
       return;
@@ -137,17 +143,20 @@ export function SettingsBannerInput({
   canRemove,
   height = 144,
   onChanged,
+  communitySlug,
   src,
 }: {
   canRemove: boolean;
   height?: number;
+  communitySlug?: string;
   onChanged: (url: string | null) => void;
   src: string | null;
 }) {
   const { theme } = useAppTheme();
   const { busy, cropper, progress, remove, stage, upload } = useMediaUpload(
     "banner",
-    onChanged
+    onChanged,
+    communitySlug
   );
   const resolved = resolveProfileImageUrl(src, getApiBaseUrl());
 
@@ -201,7 +210,8 @@ export function SettingsBannerInput({
               {pipelineStageLabel(stage, progress, "banner")}
             </Text>
           </View>
-        ) : (
+        ) : null}
+        {!busy && resolved ? (
           <View
             style={[
               StyleSheet.absoluteFill,
@@ -211,7 +221,7 @@ export function SettingsBannerInput({
           >
             <Pencil color="#ffffff" fill="#ffffff" size={24} />
           </View>
-        )}
+        ) : null}
       </Pressable>
       {canRemove ? (
         <View style={styles.trashOverlay}>
@@ -235,10 +245,12 @@ export function SettingsBannerInput({
 export function SettingsAvatarInput({
   canDelete,
   onChanged,
+  communitySlug,
   size = 112,
   src,
 }: {
   canDelete: boolean;
+  communitySlug?: string;
   onChanged: (url: string | null) => void;
   size?: number;
   src: string | null;
@@ -246,7 +258,8 @@ export function SettingsAvatarInput({
   const { theme } = useAppTheme();
   const { busy, cropper, progress, remove, stage, upload } = useMediaUpload(
     "avatar",
-    onChanged
+    onChanged,
+    communitySlug
   );
   const resolved = resolveProfileImageUrl(src, getApiBaseUrl());
   const radius = Math.round(size * 0.3);

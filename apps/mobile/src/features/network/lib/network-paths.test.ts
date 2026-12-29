@@ -113,6 +113,16 @@ test("short profile URLs open the native profile", () => {
   );
   expect(nativeNetworkPath("asocialmedia://camera")).toBe("/camera");
 });
+test("community settings links open the native staff dialog", () => {
+  expect(nativeNetworkPath("https://asocialmedia.cc/a/code/settings")).toBe(
+    "/a/code?settings=1"
+  );
+  expect(nativeNetworkPath("/a/code/settings/?requests=1")).toBe(
+    "/a/code?settings=1"
+  );
+  expect(nativeNetworkPath("/a/code/settings/extra")).toBeNull();
+});
+
 test("community chat links open the chat, not the notifications list", () => {
   expect(nativeNetworkPath("https://asocialmedia.cc/a/code/chat")).toBe(
     "/a/code/chat"

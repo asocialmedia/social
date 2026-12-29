@@ -11,3 +11,4 @@
 export * from "./constants";
 export * from "./feed-filters";
 export * from "./slug";
+export * from "./settings-options";

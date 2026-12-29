@@ -156,7 +156,7 @@ export function MessageSearchResults({
                       "flex min-h-[68px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left",
                       index === activeIndex
                         ? "bg-[hsl(var(--primary))]/10"
-                        : "hover:bg-muted/60"
+                        : "pill-3d-hover"
                     )}
                     onClick={() => onJump(messageId)}
                     ref={index === activeIndex ? activeRowRef : undefined}
@@ -230,7 +230,7 @@ function SearchResultRow({
       aria-current={active ? "true" : undefined}
       className={cn(
         "flex min-h-[68px] w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors",
-        active ? "bg-[hsl(var(--primary))]/10" : "hover:bg-muted/60"
+        active ? "bg-[hsl(var(--primary))]/10" : "pill-3d-hover"
       )}
       onClick={onSelect}
       ref={ref}

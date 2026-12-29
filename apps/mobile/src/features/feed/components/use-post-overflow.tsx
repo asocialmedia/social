@@ -20,6 +20,7 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { buildMoreEntries } from "../components/more-menu";
 import type { MoreAction, MoreMenuEntry } from "../components/more-menu";
 import {
+  PostControlsDialog,
   DeletePostDialog,
   EditPostTagsDialog,
   PostModerationDialog,
@@ -30,10 +31,7 @@ export interface PostOverflowHandlers {
   // Fired after a delete succeeds, so the surface can drop the row.
   onDeleted: (postId: string) => void;
   // Fired after a moderation save, so the surface can patch the post.
-  onModerated: (
-    postId: string,
-    next: { explicitContent: boolean; moderated: boolean }
-  ) => void;
+  onModerated: (postId: string, next: Partial<FeedPost>) => void;
   // Fired after tags are saved.
   onTagsSaved: (postId: string, tags: string[]) => void;
   onHide: (post: FeedPost) => void;
@@ -82,6 +80,7 @@ export function usePostOverflow(handlers: PostOverflowHandlers): {
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FeedPost | null>(null);
   const [moderateTarget, setModerateTarget] = useState<FeedPost | null>(null);
+  const [controls, setControls] = useState<FeedPost | null>(null);
   const [tagsTarget, setTagsTarget] = useState<FeedPost | null>(null);
 
   const entriesFor = useCallback(
@@ -138,6 +137,10 @@ export function usePostOverflow(handlers: PostOverflowHandlers): {
         handlers.onToggleCaptions?.(post);
         return;
       }
+      if (action.type === "controls") {
+        setControls(post);
+        return;
+      }
       if (action.type === "delete") {
         setDeleteTarget(post);
         return;
@@ -176,6 +179,13 @@ export function usePostOverflow(handlers: PostOverflowHandlers): {
 
   const dialogs = (
     <>
+      {controls && (
+        <PostControlsDialog
+          post={controls}
+          onClose={() => setControls(null)}
+          onSaved={(patch) => handlers.onModerated(controls.id, patch)}
+        />
+      )}
       {safety ? (
         <SafetyDialog
           block={safety.action === "block"}

@@ -55,6 +55,7 @@ import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { premiumInput } from "@/components/surface/recipes";
+import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
@@ -242,6 +243,7 @@ const CommunityChatComposer = memo(
   ({
     accent,
     channelName,
+    thread,
     inputRef,
     onClearReply,
     onSubmit,
@@ -254,6 +256,7 @@ const CommunityChatComposer = memo(
   }: {
     accent: string;
     channelName: string;
+    thread: boolean;
     inputRef: RefObject<TextInputInstance | null>;
     onClearReply: () => void;
     onSubmit: (content: string) => void;
@@ -362,7 +365,7 @@ const CommunityChatComposer = memo(
           multiline
           onChangeText={setContent}
           onSubmitEditing={() => onSubmit(trimmed)}
-          placeholder={`Message ${channelName}`}
+          placeholder={thread ? "Reply to thread…" : `Message ${channelName}`}
           placeholderTextColor={theme.dividerText}
           returnKeyType="send"
           style={[styles.composerInput, { color: theme.inputText }]}
@@ -992,6 +995,7 @@ function CommunityChatTimelineScreen() {
       options,
       roomId,
       roomReady,
+      setChannelsOpen,
       slug,
     ])
   );
@@ -1503,7 +1507,7 @@ function CommunityChatTimelineScreen() {
     : null;
   const inputStyle = premiumInput(isDark, false);
 
-  return (
+  const page = (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={0}
@@ -1733,6 +1737,7 @@ function CommunityChatTimelineScreen() {
                 <CommunityChatComposer
                   accent={communityAccent}
                   channelName={channelName}
+                  thread={Boolean(threadId)}
                   inputRef={composerRef}
                   onClearReply={handleClearReply}
                   key={roomId}
@@ -2229,44 +2234,54 @@ function CommunityChatTimelineScreen() {
           }}
         />
       ) : null}
-      {channelsOpen ? (
-        <CommunityNavigationDrawer
-          about={
-            detail && detail.community.type !== "PRIVATE" ? (
-              <CommunityAboutCard detail={detail} />
-            ) : undefined
-          }
-          people={
-            rosterAccess?.visible ? (
-              <CommunityRosterCard
-                key={JSON.stringify([slug, user?.id, rosterAccess.canModerate])}
-                canModerate={rosterAccess.canModerate}
-                slug={slug}
-                viewerId={user?.id}
-                onProfile={(username) => {
-                  setChannelsOpen(false);
-                  router.push({
-                    pathname: "/users/[username]",
-                    params: { username },
-                  });
-                }}
-              />
-            ) : undefined
-          }
-          avatarUrl={detail?.community.avatarUrl ?? null}
-          active="chat"
-          accentColor={detail?.community.accentColor ?? null}
-          channelId={channelId}
-          channels={channels}
-          communityName={detail?.community.name ?? "Community"}
-          onClose={() => setChannelsOpen(false)}
-          slug={slug}
-          threadId={threadId}
-          threads={threads}
-          viewerId={user?.id}
-        />
-      ) : null}
     </KeyboardAvoidingView>
+  );
+  const sidebar = (
+    <CommunityNavigationDrawer
+      about={
+        detail && detail.community.type !== "PRIVATE" ? (
+          <CommunityAboutCard detail={detail} />
+        ) : undefined
+      }
+      people={
+        rosterAccess?.visible ? (
+          <CommunityRosterCard
+            key={JSON.stringify([slug, user?.id, rosterAccess.canModerate])}
+            canModerate={rosterAccess.canModerate}
+            slug={slug}
+            viewerId={user?.id}
+            onProfile={(username) => {
+              setChannelsOpen(false);
+              router.push({
+                pathname: "/users/[username]",
+                params: { username },
+              });
+            }}
+          />
+        ) : undefined
+      }
+      avatarUrl={detail?.community.avatarUrl ?? null}
+      active="chat"
+      accentColor={detail?.community.accentColor ?? null}
+      channelId={channelId}
+      channels={channels}
+      communityName={detail?.community.name ?? "Community"}
+      onClose={() => setChannelsOpen(false)}
+      slug={slug}
+      threadId={threadId}
+      threads={threads}
+      viewerId={user?.id}
+    />
+  );
+  return (
+    <SidebarReveal
+      side="left"
+      open={channelsOpen}
+      onOpenChange={setChannelsOpen}
+      sidebar={sidebar}
+    >
+      {page}
+    </SidebarReveal>
   );
 }
 

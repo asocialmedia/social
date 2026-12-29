@@ -1,5 +1,6 @@
 "use client";
 
+import { replyRestriction } from "@asm/config/post-controls";
 import type { PostData } from "@asm/db";
 import { Skeleton } from "@asm/ui/shadui/skeleton";
 import { MessageSquare, SendHorizonal } from "lucide-react";
@@ -44,6 +45,14 @@ export const FloatingEddieBar: React.FC<FloatingEddieBarProps> = ({
     [canSubmit, mutation, post, input, user]
   );
 
+  const restriction = replyRestriction(post, user?.id);
+  if (restriction) {
+    return (
+      <span className="rounded-full bg-black/45 p-3 text-sm text-white">
+        {restriction}
+      </span>
+    );
+  }
   if (!user) {
     return (
       <Link

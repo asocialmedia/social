@@ -13,7 +13,7 @@ mock.module("./community-about-card", () => ({
   default: () => <section>Community about</section>,
 }));
 mock.module("./community-people", () => ({
-  CommunityPeople: () => <section>People and join requests</section>,
+  CommunityPeople: () => <section>People</section>,
 }));
 mock.module("./community-top-members", () => ({
   CommunityTopMembers: () => null,
@@ -33,6 +33,7 @@ function sidebar(type: CommunityData["type"]) {
     mature: false,
     name: "Community",
     ownerId: "owner",
+    rules: ["Stay on topic"],
     slug: "community",
     topics: [],
     type,
@@ -47,10 +48,14 @@ function sidebar(type: CommunityData["type"]) {
   );
 }
 
-test("private posts omit the about card while retaining people and request management", () => {
+test("members see the private community introduction above rules and people", () => {
   const markup = sidebar("PRIVATE");
-  expect(markup).not.toContain("Community about");
-  expect(markup).toContain("People and join requests");
+  expect(markup).toContain("Community about");
+  expect(markup).toContain("Stay on topic");
+  expect(markup.indexOf("Community about")).toBeLessThan(
+    markup.indexOf("Stay on topic")
+  );
+  expect(markup).toContain("People");
 });
 
 for (const type of ["PUBLIC", "RESTRICTED"] as const) {
@@ -58,3 +63,16 @@ for (const type of ["PUBLIC", "RESTRICTED"] as const) {
     expect(sidebar(type)).toContain("Community about");
   });
 }
+
+test("the compact feed offers a rules button only when the community has rules", async () => {
+  const { CommunityRulesDrawer } = await import("./community-rules");
+  expect(
+    renderToStaticMarkup(<CommunityRulesDrawer slug="private" rules={[]} />)
+  ).toBe("");
+  const html = renderToStaticMarkup(
+    <CommunityRulesDrawer slug="private" rules={["Stay on topic"]} />
+  );
+  expect(html).toContain('aria-label="Community rules"');
+  expect(html).toContain('aria-haspopup="dialog"');
+  expect(html).not.toContain("<details");
+});

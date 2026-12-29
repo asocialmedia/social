@@ -14,8 +14,10 @@ import {
 } from "@asm/ui/shadui/select";
 import { Switch } from "@asm/ui/shadui/switch";
 import { Textarea } from "@asm/ui/shadui/textarea";
-import { Archive, Minus, Plus } from "lucide-react";
+import { Archive, Minus, Plus, Megaphone, LockKeyhole } from "lucide-react";
 import { useState } from "react";
+
+import { RowIcon } from "@/components/messages/details-surface";
 
 function slowModeLabel(seconds: number) {
   if (seconds === 0) {
@@ -189,15 +191,16 @@ export default function CommunityChannelSettings({
           Posting permissions
         </h3>
         <label
-          className="flex cursor-pointer items-center justify-between gap-3 p-3"
+          className="flex cursor-pointer items-center gap-3 px-2.5 py-2"
           htmlFor={`${room.id}-announcement`}
         >
-          <span>
+          <RowIcon icon={<Megaphone className="size-4" />} />
+          <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium">
               Announcement channel
             </span>
             <span className="text-muted-foreground text-xs">
-              Only owners and moderators can post.
+              Only staff can post.
             </span>
           </span>
           <Switch
@@ -207,13 +210,14 @@ export default function CommunityChannelSettings({
           />
         </label>
         <label
-          className="flex cursor-pointer items-center justify-between gap-3 p-3"
+          className="flex cursor-pointer items-center gap-3 px-2.5 py-2"
           htmlFor={`${room.id}-locked`}
         >
-          <span>
+          <RowIcon icon={<LockKeyhole className="size-4" />} />
+          <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium">Lock channel</span>
             <span className="text-muted-foreground text-xs">
-              Keep history available and pause new messages.
+              Pause new messages.
             </span>
           </span>
           <Switch
@@ -230,6 +234,7 @@ export default function CommunityChannelSettings({
       ) : null}
       <div className="grid">
         <Button
+          className="h-10 text-sm!"
           disabled={saving || !name.trim()}
           type="submit"
           variant="premium"
@@ -239,7 +244,7 @@ export default function CommunityChannelSettings({
       </div>
       <div className="surface-3d rounded-2xl! p-3">
         <Button
-          className="min-h-11 w-full gap-2 rounded-xl! text-sm"
+          className="min-h-11 w-full gap-2 rounded-xl! text-sm!"
           aria-describedby={`${room.id}-archive-hint`}
           disabled={!canArchive || saving}
           onClick={async () => {

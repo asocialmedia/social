@@ -178,6 +178,7 @@ function EddieImage({
 }
 
 export interface RowHandlers {
+  restricted?: boolean;
   allowLocalReply?: boolean;
   onVoteConfirmed?: (commentId: string, vote: VoteInfo) => void;
   onDelete: (commentId: string) => void;
@@ -429,7 +430,8 @@ export function EddieRow({
             viewerId={viewerId ?? null}
           />
 
-          {isExternal && !handlers.allowLocalReply ? null : (
+          {handlers.restricted ||
+          (isExternal && !handlers.allowLocalReply) ? null : (
             <Pressable
               accessibilityLabel="Reply to eddie"
               accessibilityRole="button"
@@ -475,6 +477,7 @@ function EddieSkeleton() {
 }
 
 export interface EddieThreadProps {
+  restriction?: string | null;
   // Fires once the deep-scroll target's offset inside this thread is known.
   onCommentOffset?: (commentId: string, yInThread: number) => void;
   postId: string;
@@ -494,13 +497,14 @@ export interface EddieThreadProps {
 export function EddieThread(props: EddieThreadProps) {
   return (
     <EddieThreadContent
-      key={JSON.stringify([props.postId, props.viewerId])}
+      key={JSON.stringify([props.postId, props.viewerId, props.restriction])}
       {...props}
     />
   );
 }
 
 function EddieThreadContent({
+  restriction,
   onCommentOffset,
   postId,
   scrollToCommentId = null,
@@ -734,6 +738,7 @@ function EddieThreadContent({
   }, [comments, onCommentOffset, rowsVersion, scrollToCommentId, status]);
 
   const handlers: RowHandlers = {
+    restricted: Boolean(restriction),
     onDelete: (commentId) => setDeleteTarget(commentId),
     onLayoutRow: reportRowOffset,
     onMore: (commentId, anchor) => setMenu({ anchor, commentId }),
@@ -844,7 +849,14 @@ function EddieThreadContent({
         isReels && styles.sectionReels,
       ]}
     >
-      {isPage ? null : <EddieComposer postId={postId} reels={isReels} />}
+      {restriction ? (
+        <Text style={{ color: theme.dividerText, paddingVertical: 10 }}>
+          {restriction}
+        </Text>
+      ) : null}
+      {!restriction && !isPage && (
+        <EddieComposer postId={postId} reels={isReels} />
+      )}
       {pending.map(([scope, draft]) => (
         <View key={scope} style={styles.attachment}>
           <Text

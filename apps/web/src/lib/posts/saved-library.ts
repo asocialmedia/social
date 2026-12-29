@@ -7,7 +7,6 @@ import {
   refreshExternalPost,
   fromPrismaDateTime,
   getPostDataQuery,
-  hydrateViewCounts,
   mapPostData,
   prisma,
   readNetworkPreferences,
@@ -29,6 +28,7 @@ import { networkPostAllowed } from "@/lib/posts/network-content-policy";
 import { externalPostView } from "@/lib/posts/presentation";
 import type { PresentedPost } from "@/lib/posts/presentation";
 import { postsForReader } from "@/lib/posts/reader-content-policy";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 import { consumeProtocolBudget } from "@/lib/protocols/budget";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import { readBlueskyPosts } from "@/lib/protocols/service";
@@ -178,7 +178,7 @@ export async function savedLibrary(
           )
           .all()
       : [];
-  const posts = await hydrateViewCounts(postRows.map(mapPostData));
+  const posts = await hydrateViewerPosts(postRows.map(mapPostData), user.id);
 
   const postById = new Map(posts.map((post) => [post.id, post]));
 

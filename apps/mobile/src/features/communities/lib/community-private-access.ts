@@ -51,6 +51,12 @@ export function privateLandingView({
   let requestLabel = isLoggedIn
     ? "Request to join"
     : "Sign in to request access";
+  if (preview?.permissions.inviteOnly && mode === "request") {
+    description = preview.permissions.invited
+      ? "You’ve been invited. Join to read posts and take part in chat."
+      : "This community is invite only. Ask a moderator to invite your account.";
+    requestLabel = isLoggedIn ? "Accept invitation" : "Sign in";
+  }
   if (busy) {
     requestLabel = "Sending…";
   }

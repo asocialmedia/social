@@ -27,7 +27,7 @@ function withAlpha(hex: string, alpha: number): string {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
-function HeaderBannerWash({ bannerUrl }: { bannerUrl: string }) {
+export function HeaderBannerWash({ bannerUrl }: { bannerUrl: string }) {
   const { theme } = useAppTheme();
   const [failed, setFailed] = useState(false);
   if (failed) {

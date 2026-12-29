@@ -25,6 +25,7 @@ let dom: Window;
 let root: Root | undefined;
 let client: QueryClient;
 const fetchOriginal = globalThis.fetch;
+let empty = false;
 let pending = true;
 let failDecision = false;
 const decisions: string[] = [];
@@ -64,6 +65,7 @@ afterEach(async () => {
   client?.clear();
   dom.document.body.innerHTML = "";
   globalThis.fetch = fetchOriginal;
+  empty = false;
   pending = true;
   failDecision = false;
   decisions.length = 0;
@@ -121,6 +123,9 @@ async function render(content: React.ReactNode) {
       }
       if (path.endsWith("/request-one")) {
         return Response.json({ canDecide: true, pending });
+      }
+      if (empty) {
+        return Response.json({ nextCursor: null, requests: [], total: 0 });
       }
       const more = path.includes("cursor=");
       const requestId = more ? "request-two" : "request-one";
@@ -203,7 +208,8 @@ test("notification deep link opens an accessible staff dialog and loads the next
   const dialog = dom.document.querySelector('[role="dialog"]');
   expect(Boolean(dialog)).toBe(true);
   expect(dialog?.textContent).toContain("First applicant");
-  expect(dialog?.textContent).toContain("Join requests (2)");
+  expect(dialog?.textContent).toContain("a/private");
+  expect(dialog?.querySelector("h2 span")?.textContent).toBe("2");
   await act(() => button("Load more requests").click());
   await settle();
   expect(dialog?.textContent).toContain("Second applicant");
@@ -213,4 +219,16 @@ test("notification deep link opens an accessible staff dialog and loads the next
       (element) => element.textContent?.trim() === "Accept"
     )
   ).toHaveLength(2);
+});
+
+test("an empty queue shows the community and a single empty state without decision controls", async () => {
+  empty = true;
+  const { default: CommunityJoinRequests } =
+    await import("./community-join-requests");
+  await render(<CommunityJoinRequests slug="private" />);
+  const dialog = dom.document.querySelector('[role="dialog"]');
+  expect(dialog?.querySelector("h2")?.textContent).toBe("Join requests");
+  expect(dialog?.textContent).toContain("a/private");
+  expect(dialog?.textContent).toContain("No pending requests");
+  expect(dialog?.textContent).not.toContain("Accept");
 });

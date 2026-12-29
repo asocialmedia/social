@@ -41,11 +41,15 @@ test("the sidebar search opens the same main results dialog and closes its host 
   dom.document.body.append(element);
   const root = createRoot(element);
   const onAfterSearch = mock(() => {});
-  await act(() => root.render(<SearchField onAfterSearch={onAfterSearch} />));
+  await act(() =>
+    root.render(
+      <SearchField placeholder="Search" onAfterSearch={onAfterSearch} />
+    )
+  );
   const trigger = element.querySelector<HTMLButtonElement>(
     'button[aria-label="Search on asocialmedia"]'
   );
-  expect(trigger).not.toBeNull();
+  expect(trigger?.textContent).toBe("Search");
   await act(() => trigger?.click());
   expect(openSpotlight).toHaveBeenCalledTimes(1);
   expect(onAfterSearch).toHaveBeenCalledTimes(1);

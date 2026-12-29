@@ -20,7 +20,6 @@ import {
   UserRound,
   Volume2,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import type React from "react";
 import {
@@ -90,7 +89,6 @@ import type {
 } from "@/lib/messages/types";
 import { profilePath } from "@/lib/users/profile-path";
 import { cn, formatRelativeDate } from "@/lib/utils";
-import { getSecureImageUrl } from "@/lib/utils/image-url";
 
 import { ChatLifecycleTools } from "./chat-lifecycle-tools";
 import type { SharedContentMessage } from "./conversation-shared-content";
@@ -99,6 +97,7 @@ import { ConversationSharedMediaTab } from "./conversation-shared-media-tab";
 import { ConversationSharedPostsTab } from "./conversation-shared-posts-tab";
 import { DenAvatarCollage } from "./den-avatar-collage";
 import { DenAboutCard, DenPanel } from "./den-panel";
+import { DetailsBanner, RowIcon } from "./details-surface";
 import type { ConversationMediaItem } from "./message-conversation-media";
 import { useOpenConversationMedia } from "./message-media-viewer-context";
 import { useSharedRefsReader } from "./use-shared-refs-reader";
@@ -1002,7 +1001,6 @@ function DetailsHeader({
 }) {
   // A banner URL can 404 or be a revoked key, and an empty rectangle is worse than
   // the fallback. Same reasoning as the profile page, which tracks this too.
-  const [bannerFailed, setBannerFailed] = useState(false);
 
   // One markup, two elements. Both render an `h2` with the same classes, so the
   // heading looks and reads identically either way; only Radix's registration
@@ -1052,54 +1050,6 @@ function DetailsHeader({
     </>
   );
 
-  // The DM header uses the peer's banner, falling back to their avatar when none
-  // is set. Dens use their warm room color field behind the member collage.
-  const headerBannerUrl = peer?.bannerUrl ?? null;
-  const fallbackAvatarUrl = peer?.avatarUrl ?? null;
-
-  let banner: React.ReactNode;
-  if (den) {
-    banner = (
-      <div className="absolute inset-0 bg-linear-to-br from-[#ff9500] via-[#e65500] to-[#8b2f00] opacity-80" />
-    );
-  } else if (headerBannerUrl && !bannerFailed) {
-    banner = (
-      <Image
-        alt=""
-        className="object-cover"
-        fill
-        onError={() => setBannerFailed(true)}
-        sizes="(max-width: 1024px) 100vw, 320px"
-        src={getSecureImageUrl(headerBannerUrl)}
-        unoptimized
-      />
-    );
-  } else if (fallbackAvatarUrl) {
-    // Their own avatar, blurred past recognition into an ambient color field.
-    // A light blur keeps the mascot readable and renders it twice, misaligned --
-    // once sharp in the frame and once sliced across the banner -- which is the
-    // "cutting" this header had before. The scale pushes the blur's softened
-    // edges out of the crop so no light band survives at the banner's edge.
-    banner = (
-      <Image
-        alt=""
-        className="object-cover"
-        fill
-        sizes="(max-width: 1024px) 100vw, 320px"
-        src={getSecureImageUrl(fallbackAvatarUrl)}
-        style={{
-          filter: "blur(28px) brightness(0.6) saturate(1.15)",
-          transform: "scale(1.75)",
-        }}
-        unoptimized
-      />
-    );
-  } else {
-    banner = (
-      <div className="absolute inset-0 bg-linear-to-br from-[#ff9500] via-[#e65500] to-[#8b2f00] opacity-80" />
-    );
-  }
-
   return (
     // `pointer-events-none` because this block has no controls of its own and, in
     // the sheet, it is painted over the primitive's close button, which sits in
@@ -1110,20 +1060,11 @@ function DetailsHeader({
     // follows, and a hairline on top of an image reads as a seam rather than as an
     // edge.
     <div className="pointer-events-none relative shrink-0 overflow-hidden">
-      {/* `overflow-hidden` is load-bearing, not tidiness. The banner image is `fill`
-          and scaled up so its blur has no visible edge, which means it is TALLER
-          than this box (168px against 96px). Without clipping it bleeds out of the
-          bottom, past the fade that is supposed to dissolve it, and reappears
-          un-faded behind the avatar -- the same mascot rendered twice, once faded
-          above and once raw below, with a hard line where the fade stops. */}
-      <div className="bg-muted/20 relative h-24 overflow-hidden">
-        {banner}
-        {/* Fades the banner into the pane's own background, so the crop has no hard
-            bottom edge. Full-strength at the very bottom, where there is no banner
-            left to show. */}
-        <div className="absolute inset-0 bg-linear-to-t from-[hsl(var(--background))] to-transparent" />
-      </div>
-
+      <DetailsBanner
+        group={Boolean(den)}
+        bannerUrl={peer?.bannerUrl}
+        avatarUrl={peer?.avatarUrl}
+      />
       <div className="relative -mt-12 px-2.5 pb-3">
         <div className="flex min-w-0 items-center gap-3">
           {den ? (
@@ -1638,25 +1579,6 @@ function ActionRow({
         </span>
       </span>
     </button>
-  );
-}
-
-function RowIcon({
-  icon,
-  tone,
-}: {
-  icon: React.ReactNode;
-  tone?: "destructive";
-}) {
-  return (
-    <span
-      className={cn(
-        "chip-3d flex size-8 shrink-0 items-center justify-center rounded-lg",
-        tone === "destructive" && "text-destructive"
-      )}
-    >
-      {icon}
-    </span>
   );
 }
 

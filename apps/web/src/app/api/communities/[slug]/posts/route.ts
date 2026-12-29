@@ -3,7 +3,6 @@ import {
   canViewCommunity,
   getCommunityBySlug,
   getCommunityFeedPage,
-  hydrateViewCounts,
 } from "@asm/db";
 import type { PostsPage } from "@asm/db";
 import { readCommunityFeedSelection } from "@asm/db/communities";
@@ -13,6 +12,7 @@ import { isFeedPromotion } from "@asm/protocols/discovery";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import { postsForReader } from "@/lib/posts/reader-content-policy";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 
 const logger = createLogger({ serviceName: "community-feed-api" });
 
@@ -52,10 +52,11 @@ export async function GET(
     const policy = await promotionPolicy(page.posts, userId);
     const data: PostsPage = {
       nextCursor: page.nextCursor,
-      posts: await hydrateViewCounts(
+      posts: await hydrateViewerPosts(
         postsForReader(page.posts, await explicitContentEnabled(userId)).filter(
           (post) => !policy.suppressed.has(post.id) && !isFeedPromotion(post)
-        )
+        ),
+        userId
       ),
     };
 

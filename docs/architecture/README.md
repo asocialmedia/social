@@ -23,6 +23,10 @@ The [private delivery guide](private-delivery.md) explains which history remains
 
 ## Feed delivery and freshness
 
+After a text edit commits, Web queues post analysis with the edit count in the job ID. This lets the media worker refresh semantic tags, explicit text checks and embeddings even when an older revision is still running. Changing only the reply policy skips analysis.
+
+For responses, Web checks each thread root once per page and returns the viewer’s reply restriction without exposing the root’s content. Web and mobile combine this with the response author’s policy. Writes recheck both policies under lock. Changing community visibility immediately expires cached post, media and video previews.
+
 The [Mastodon sampler](mastodon.md) keeps two reads in flight per origin and verifies the resulting authors in batches. Compare sampling requests, authors, clips and carried candidates with checked rows in `discovery.mastodon.stages`.
 
 The shared web and mobile reader asks for direct matches first, then related subjects. Only unfocused profiles can broaden to the public feed. An eligible head can display while other sources load. The first video page can be prefetched into a scoped, single-use 30-second cache. Prefetch does not record a served impression. The stream coordinator samples short clips before a video watch arrives. Guest and cold Gusts can admit a reviewed Mastodon clip from the last week with a like or repost. The [Mastodon guide](mastodon.md) details the local endorsement, recency and focused profile rules. Ranked discovery discounts long hashtag lists with little original commentary. Changing profile, policy or source separates that state. A web preference save with no avoided topics can use the cached scope while enrichment runs after the response.
@@ -89,3 +93,9 @@ The in-memory native visit trail holds up to twelve post IDs and visit times per
 Every active account can own its first community without Aura or standing. Communities two through ten require 4,000, 8,000, 12,000, 16,000, 20,000, 24,000, 28,000, 32,000 and 40,000 standing. The [quota and creation transaction](../../packages/db/src/communities/service.ts) use the same ownership tiers. Web and mobile display the server decision. The write checks ownership again under the account lock.
 
 [Standing](../../packages/db/src/aura/standing.ts) uses the same rules for a single account and a batch. It counts positive contributions and up to 1,000 points from reach milestones. Community joining and founding bonuses raise Aura without funding additional slots. Founding does not spend Aura.
+
+## Community access and post controls
+
+Web and native use the same [settings API](../../apps/web/src/app/api/communities/%5Bslug%5D/settings/route.ts). Active community staff can change the profile, rules and invitations. Only owners change access and mature content settings. Public communities admit members immediately. Restricted communities keep posts public and review requests. Private communities gate reads on membership. Invite-only communities are private and consume a named, unexpired invitation when the account joins. Invitations expire after seven days. Staff share the community address with the recipient.
+
+Native posts carry the edit time, revision count and reply policy through feed and detail reads. The [author endpoint](../../apps/web/src/app/api/posts/%5BpostId%5D/controls/route.ts) checks ownership and the revision before changing text. Authors can edit five times in the first 24 hours and change reply permissions independently. New Eddies and response posts [check the target and thread root](../../apps/web/src/lib/moderation/post-enforcement.ts) against current moderation, reply and follow state. Closing replies preserves existing discussions.

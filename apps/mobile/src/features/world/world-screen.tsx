@@ -1,11 +1,10 @@
+import { SIDEBAR_SWIPE_EDGE } from "@asm/ui/lib/sidebar-swipe";
 import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
-import { worldSorts } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
 import {
   categoryOfOutlet,
   outlets,
   outletsInCategory,
-  outletThemes,
   sources,
   worldCategories,
 } from "@asm/ui/lib/world-stories";
@@ -15,25 +14,26 @@ import type {
   Outlet,
   WorldStory,
 } from "@asm/ui/lib/world-stories";
-import { Image } from "expo-image";
-import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import {
-  ChartNoAxesColumn,
-  Check,
-  EyeOff,
-  LayoutGrid,
-  Pin,
-  Settings2,
-  History,
-} from "lucide-react-native";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
+import { LayoutGrid, PanelRight, Search, X } from "lucide-react-native";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
+import {
+  Animated,
+  FlatList,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { toast } from "@/components/feedback/toast";
-import { DialogPanel } from "@/components/surface/dialog-panel";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import {
+  SidebarReveal,
+  SidebarHorizontalScroll,
+} from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
@@ -41,24 +41,33 @@ import {
   onBookmarkChange,
 } from "@/features/bookmarks/lib/bookmark-changes";
 import { FeedTabs } from "@/features/feed/components/feed-tabs";
-import { resetHeaderScroll } from "@/features/feed/lib/header-visibility";
+import {
+  HEADER_BAR_HEIGHT,
+  reportFeedScroll,
+  resetHeaderScroll,
+} from "@/features/feed/lib/header-visibility";
 import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
 import { HnSearchBar } from "@/features/hackernews/components/hn-search-bar";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
+import {
+  headerSlide,
+  MobileHeader,
+} from "@/features/home/components/mobile-header";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
+import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
 import { ResourceCache } from "@/lib/cache/resource-cache";
 import { useCachedResource } from "@/lib/cache/use-cached-resource";
-import { openExternalUrl } from "@/lib/interaction/open-url";
 import { swipeTab } from "@/lib/interaction/tab-swipe";
 import { useTabSwipe } from "@/lib/interaction/use-tab-swipe";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { registerViewerCache } from "@/lib/offline/logout";
 import { useAppTheme } from "@/theme";
 
-import { useOutletPrefs, persistPrefs } from "./outlet-prefs";
+import { useOutletPrefs } from "./outlet-prefs";
 import { feedCache, useWorldPages } from "./use-world-pages";
 import { fetchSavedKeys, savedKey, setWorldBookmark } from "./world-api";
-import { WorldCard, logoFiles } from "./world-card";
+import { WorldCard } from "./world-card";
+import { WorldOutletMark, WorldSidebar } from "./world-sidebar";
 
 const savedCache = new ResourceCache<Set<string>>({
   maxEntries: 3,
@@ -105,9 +114,16 @@ export function WorldScreen() {
   });
   const { pinned, muted, ready } = useOutletPrefs();
   const [sort, setSort] = useState<WorldSort>("Mixed");
-  const router = useRouter();
-  const [statsOpen, setStatsOpen] = useState(false);
-  const [tuning, setTuning] = useState(false);
+  const unreadNotifications = useUnreadNotificationCount(
+    user?.id ?? null,
+    Boolean(user)
+  );
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const followUp = headerSlide.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -HEADER_BAR_HEIGHT],
+  });
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [height, setHeight] = useState(56);
@@ -119,28 +135,6 @@ export function WorldScreen() {
     selected === "all" ? category : categoryOfOutlet(selected);
   const categoryOutlets =
     activeCategory === "All" ? [] : outletsInCategory(activeCategory);
-
-  const togglePin = useCallback(
-    (outlet: Outlet) => {
-      const nextPinned = pinned.includes(outlet)
-        ? pinned.filter((item) => item !== outlet)
-        : [...pinned, outlet];
-      const nextMuted = muted.filter((item) => item !== outlet);
-      persistPrefs(nextPinned, nextMuted);
-    },
-    [muted, pinned]
-  );
-
-  const toggleMute = useCallback(
-    (outlet: Outlet) => {
-      const nextMuted = muted.includes(outlet)
-        ? muted.filter((item) => item !== outlet)
-        : [...muted, outlet];
-      const nextPinned = pinned.filter((item) => item !== outlet);
-      persistPrefs(nextPinned, nextMuted);
-    },
-    [muted, pinned]
-  );
 
   const queryParams = worldBrowseParams(
     { pinned, muted },
@@ -184,7 +178,6 @@ export function WorldScreen() {
     return () => clearTimeout(timer);
   }, [search]);
   const items = stories ?? [];
-  const overview = statsOpen ? feed.data?.overview : null;
   useEffect(() => {
     if (savedId && stories?.some((item) => item.hnId)) {
       void savedCache.load(savedId, loadKeys, true);
@@ -194,7 +187,8 @@ export function WorldScreen() {
     useCallback((direction: -1 | 1) => {
       setSelected("all");
       setCategory((current) => swipeTab(worldCategories, current, direction));
-    }, [])
+    }, []),
+    SIDEBAR_SWIPE_EDGE
   );
   const toggle = useCallback(
     async (story: WorldStory) => {
@@ -256,498 +250,273 @@ export function WorldScreen() {
     },
     [apiBase, cacheKey]
   );
-  return (
-    <View
-      style={{
-        flex: 1,
-        paddingTop: insets.top,
-        backgroundColor: theme.containerBg,
+  const handleToggleSearch = () => {
+    if (searchOpen) {
+      setSearch("");
+      setQuery("");
+    }
+    setSearchOpen((value) => !value);
+  };
+  const sidebar = (
+    <WorldSidebar
+      page={feed.data}
+      updated={feed.fetchedAt}
+      selected={selected}
+      sort={sort}
+      onSort={setSort}
+      showAllSources={selected === "all" && activeCategory === "All"}
+      onVisit={visit}
+      onClose={() => setSidebarOpen(false)}
+      onSelectSource={(outlet) => {
+        setSearch("");
+        setQuery("");
+        setSearchOpen(false);
+        setCategory(categoryOfOutlet(outlet));
+        setSelected(outlet);
+        setSidebarOpen(false);
       }}
+    />
+  );
+  return (
+    <SidebarReveal
+      side="right"
+      open={sidebarOpen}
+      onOpenChange={setSidebarOpen}
+      sidebar={sidebar}
     >
-      <View className="flex-row items-center gap-2 pr-3">
-        <View style={{ flex: 1 }}>
-          <FeedTabs
-            active={activeCategory}
-            tabs={categoryDefinitions}
-            onChange={(next) => {
-              setCategory(next);
-              setSelected("all");
-            }}
-            scrollable
-            alignment="start"
-            bordered={false}
-          />
-        </View>
-        <IconButton3D
-          size={36}
-          icon={Settings2}
-          accessibilityLabel={`Sort World by ${sort}`}
-          onPress={() => setTuning(true)}
+      <View style={{ flex: 1, backgroundColor: theme.containerBg }}>
+        <MobileHeader
+          user={user ? { ...user, username: user.username ?? user.name } : null}
+          unreadCount={unreadNotifications}
         />
-      </View>
-      {categoryOutlets.length > 0 ? (
-        <ScrollView
-          contentContainerStyle={{
-            gap: 6,
-            paddingHorizontal: 12,
-            paddingVertical: 6,
+        <Animated.View
+          style={{
+            flex: 1,
+            marginBottom: -HEADER_BAR_HEIGHT,
+            transform: [{ translateY: followUp }],
           }}
-          horizontal
-          showsHorizontalScrollIndicator={false}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: selected === "all" }}
-            onPress={() => {
-              setCategory(activeCategory);
-              setSelected("all");
-            }}
-            style={{
-              alignItems: "center",
-              backgroundColor:
-                selected === "all" ? "#ed7312" : theme.containerBg,
-              borderColor: selected === "all" ? "#ed7312" : theme.cardBorder,
-              borderCurve: "continuous",
-              borderRadius: 10,
-              borderWidth: 1,
-              flexDirection: "row",
-              gap: 6,
-              paddingHorizontal: 10,
-              paddingVertical: 6,
-            }}
-          >
-            <LayoutGrid
-              color={selected === "all" ? "white" : theme.dividerText}
-              size={14}
-            />
-            <Text
-              style={{
-                color: selected === "all" ? "white" : theme.dividerText,
-                fontFamily: "SofiaProMed",
-                fontSize: 12,
-              }}
-            >
-              All in {activeCategory}
-            </Text>
-          </Pressable>
-          {categoryOutlets.map((outlet) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: selected === outlet }}
-              key={outlet}
-              onPress={() => {
-                setCategory(categoryOfOutlet(outlet));
-                setSelected(outlet);
-              }}
-              style={{
-                alignItems: "center",
-                backgroundColor:
-                  selected === outlet ? "#ed7312" : theme.containerBg,
-                borderColor: selected === outlet ? "#ed7312" : theme.cardBorder,
-                borderCurve: "continuous",
-                borderRadius: 10,
-                borderWidth: 1,
-                flexDirection: "row",
-                gap: 6,
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-              }}
-            >
-              <View
-                style={{
-                  alignItems: "center",
-                  backgroundColor: "rgba(255,255,255,0.95)",
-                  borderRadius: 4,
-                  height: 16,
-                  justifyContent: "center",
-                  overflow: "hidden",
-                  padding: 1,
-                  width: 16,
+          <View className="flex-row items-center gap-2 pr-3">
+            <View style={{ flex: 1 }}>
+              <FeedTabs
+                active={activeCategory}
+                tabs={categoryDefinitions}
+                onChange={(next) => {
+                  setCategory(next);
+                  setSelected("all");
                 }}
+                scrollable
+                alignment="start"
+                bordered={false}
+              />
+            </View>
+            <IconButton3D
+              size={36}
+              icon={searchOpen ? X : Search}
+              accessibilityLabel={
+                searchOpen ? "Close World search" : "Search World"
+              }
+              onPress={handleToggleSearch}
+            />
+            <IconButton3D
+              size={36}
+              icon={PanelRight}
+              accessibilityLabel="World sidebar"
+              onPress={() => setSidebarOpen(true)}
+            />
+          </View>
+          {categoryOutlets.length > 0 ? (
+            <SidebarHorizontalScroll>
+              <ScrollView
+                style={{ flexGrow: 0, flexShrink: 0 }}
+                contentContainerStyle={{
+                  gap: 6,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                }}
+                horizontal
+                showsHorizontalScrollIndicator={false}
               >
-                {outlet === "toi" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selected === "all" }}
+                  onPress={() => {
+                    setCategory(activeCategory);
+                    setSelected("all");
+                  }}
+                  style={{
+                    alignItems: "center",
+                    backgroundColor:
+                      selected === "all" ? "#ed7312" : theme.containerBg,
+                    borderColor:
+                      selected === "all" ? "#ed7312" : theme.cardBorder,
+                    borderCurve: "continuous",
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    flexDirection: "row",
+                    gap: 6,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                  }}
+                >
+                  <LayoutGrid
+                    color={selected === "all" ? "white" : theme.dividerText}
+                    size={14}
+                  />
                   <Text
                     style={{
-                      color: "#dc2626",
-                      fontFamily: "SofiaProBold",
-                      fontSize: 6.5,
+                      color: selected === "all" ? "white" : theme.dividerText,
+                      fontFamily: "SofiaProMed",
+                      fontSize: 12,
                     }}
                   >
-                    TOI
-                  </Text>
-                ) : (
-                  <Image
-                    contentFit="contain"
-                    source={{
-                      uri: `${apiBase}/world/${logoFiles[outlet] ?? `${outlet}.png`}`,
-                    }}
-                    style={{ borderRadius: 2, height: "100%", width: "100%" }}
-                  />
-                )}
-              </View>
-              <Text
-                style={{
-                  color: selected === outlet ? "white" : theme.dividerText,
-                  fontFamily: "SofiaProMed",
-                  fontSize: 12,
-                }}
-              >
-                {outlets[outlet]}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      ) : null}
-      <View className="flex-row items-center gap-2 px-3 py-2">
-        <View style={{ flex: 1 }}>
-          <HnSearchBar
-            label="Search World"
-            search={search}
-            onSearchChange={(value) => {
-              if (!search.trim() && value.trim()) {
-                setSelected("all");
-              }
-              setSearch(value);
-            }}
-          />
-        </View>
-        <IconButton3D
-          icon={ChartNoAxesColumn}
-          accessibilityLabel="World stats and popular stories"
-          size={36}
-          onPress={() => setStatsOpen(true)}
-        />
-      </View>
-      {overview && (
-        <DialogPanel
-          title={`${selected === "all" ? "World" : outlets[selected]} Stats`}
-          description={
-            overview.ranked
-              ? "Popular stories"
-              : "Showing feed order until activity arrives."
-          }
-          onClose={() => setStatsOpen(false)}
-        >
-          <View className="mb-3 flex-row gap-2">
-            {Object.entries(overview.stats).map(([label, value]) => (
-              <View
-                key={label}
-                className="flex-1 items-center rounded-xl py-2"
-                style={{ backgroundColor: theme.containerBg }}
-              >
-                <Text
-                  style={{
-                    color: "#ef801b",
-                    fontFamily: "SofiaProBold",
-                    fontSize: 19,
-                  }}
-                >
-                  {value}
-                </Text>
-                <Text style={{ color: theme.dividerText, fontSize: 12 }}>
-                  {label}
-                </Text>
-              </View>
-            ))}
-          </View>
-          {overview.popular.slice(0, 5).map((story) => (
-            <Pressable
-              key={story.key}
-              accessibilityRole="link"
-              className="gap-1 py-2"
-              onPress={() => {
-                void visit(story);
-                void openExternalUrl(story.url);
-              }}
-            >
-              <Text
-                numberOfLines={2}
-                style={{ color: theme.inputText, fontFamily: "SofiaProMed" }}
-              >
-                {story.title}
-              </Text>
-              <Text style={{ color: theme.dividerText, fontSize: 12 }}>
-                {outlets[story.source]}
-                {overview.ranked &&
-                  ` · ${selected === "hackernews" ? story.points : (feed.data?.opens[story.key] ?? 0)} ${selected === "hackernews" ? "points" : "opens"}`}
-              </Text>
-            </Pressable>
-          ))}
-          {user && (
-            <Pressable
-              className="mt-2 flex-row items-center gap-2 py-2"
-              onPress={() => {
-                setStatsOpen(false);
-                router.push("/history");
-              }}
-            >
-              <History color={theme.dividerText} size={16} />
-              <Text
-                style={{ color: theme.inputText, fontFamily: "SofiaProMed" }}
-              >
-                Recently visited posts
-              </Text>
-            </Pressable>
-          )}
-        </DialogPanel>
-      )}
-      {tuning && (
-        <DialogPanel
-          title="Feed tuning"
-          description="Sort stories and pin or mute outlets"
-          onClose={() => setTuning(false)}
-        >
-          {worldSorts.map((option) => (
-            <Pressable
-              key={option}
-              accessibilityRole="button"
-              accessibilityState={{ selected: option === sort }}
-              className="flex-row items-center justify-between rounded-xl px-3 py-3"
-              style={{
-                backgroundColor: option === sort ? "#ed7312" : "transparent",
-              }}
-              onPress={() => {
-                setSort(option);
-                setTuning(false);
-              }}
-            >
-              <Text
-                style={{
-                  fontFamily: "SofiaProMed",
-                  color: option === sort ? "white" : theme.inputText,
-                }}
-              >
-                {option}
-              </Text>
-              {option === sort && <Check size={16} color="white" />}
-            </Pressable>
-          ))}
-          <Text
-            style={{
-              color: theme.dividerText,
-              fontFamily: "SofiaProBold",
-              fontSize: 12,
-              marginBottom: 6,
-              marginTop: 12,
-            }}
-          >
-            Outlets ({pinned.length} pinned · {muted.length} muted)
-          </Text>
-          <ScrollView style={{ maxHeight: 240 }}>
-            {sources
-              .toSorted(
-                (a, b) =>
-                  Number(muted.includes(a)) -
-                  Number(pinned.includes(a)) -
-                  (Number(muted.includes(b)) - Number(pinned.includes(b)))
-              )
-              .map((outlet) => {
-                const isPinned = pinned.includes(outlet);
-                const isMuted = muted.includes(outlet);
-                return (
-                  <View
-                    className="flex-row items-center gap-2.5 rounded-xl px-2 py-2"
-                    key={outlet}
-                    style={{
-                      backgroundColor: isPinned
-                        ? "rgba(249,115,22,0.1)"
-                        : "transparent",
-                      opacity: isMuted ? 0.6 : 1,
-                    }}
-                  >
-                    <View
-                      style={{
-                        alignItems: "center",
-                        backgroundColor: "rgba(255,255,255,0.95)",
-                        borderRadius: 6,
-                        height: 24,
-                        justifyContent: "center",
-                        overflow: "hidden",
-                        padding: 2,
-                        width: 24,
-                      }}
-                    >
-                      {outlet === "toi" ? (
-                        <Text
-                          style={{
-                            color: "#dc2626",
-                            fontFamily: "SofiaProBold",
-                            fontSize: 8,
-                          }}
-                        >
-                          TOI
-                        </Text>
-                      ) : (
-                        <Image
-                          contentFit="contain"
-                          source={{
-                            uri: `${apiBase}/world/${logoFiles[outlet] ?? `${outlet}.png`}`,
-                          }}
-                          style={{
-                            borderRadius: 3,
-                            height: "100%",
-                            width: "100%",
-                          }}
-                        />
-                      )}
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          color: isMuted ? theme.dividerText : theme.inputText,
-                          fontFamily: "SofiaProMed",
-                          fontSize: 13,
-                          textDecorationLine: isMuted ? "line-through" : "none",
-                        }}
-                      >
-                        {outlets[outlet]}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          color: theme.dividerText,
-                          fontFamily: "SofiaProReg",
-                          fontSize: 11,
-                        }}
-                      >
-                        {outletThemes[outlet].category}
-                      </Text>
-                    </View>
-                    <View className="flex-row items-center gap-1.5">
-                      <Pressable
-                        accessibilityLabel={
-                          isPinned
-                            ? `Unpin ${outlets[outlet]}`
-                            : `Pin ${outlets[outlet]}`
-                        }
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: isPinned }}
-                        onPress={() => togglePin(outlet)}
-                        style={{
-                          backgroundColor: isPinned
-                            ? "#ed7312"
-                            : theme.containerBg,
-                          borderColor: isPinned ? "#ed7312" : theme.cardBorder,
-                          borderCurve: "continuous",
-                          borderRadius: 8,
-                          borderWidth: 1,
-                          padding: 7,
-                        }}
-                      >
-                        <Pin
-                          color={isPinned ? "white" : theme.dividerText}
-                          size={14}
-                        />
-                      </Pressable>
-                      <Pressable
-                        accessibilityLabel={
-                          isMuted
-                            ? `Unmute ${outlets[outlet]}`
-                            : `Mute ${outlets[outlet]}`
-                        }
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: isMuted }}
-                        onPress={() => toggleMute(outlet)}
-                        style={{
-                          backgroundColor: isMuted
-                            ? "rgba(239,68,68,0.16)"
-                            : theme.containerBg,
-                          borderColor: isMuted ? "#ef4444" : theme.cardBorder,
-                          borderCurve: "continuous",
-                          borderRadius: 8,
-                          borderWidth: 1,
-                          padding: 7,
-                        }}
-                      >
-                        <EyeOff
-                          color={isMuted ? "#ef4444" : theme.dividerText}
-                          size={14}
-                        />
-                      </Pressable>
-                    </View>
-                  </View>
-                );
-              })}
-          </ScrollView>
-        </DialogPanel>
-      )}
-      <GestureDetector gesture={swipe}>
-        <View style={{ flex: 1 }} collapsable={false}>
-          {feed.fresh.length > 0 && (
-            <Pressable
-              className="absolute top-2 z-20 self-center rounded-full px-4 py-2"
-              style={{
-                backgroundColor: theme.containerBg,
-                borderWidth: 1,
-                borderColor: theme.cardBorder,
-              }}
-              onPress={() => {
-                feed.accept();
-                list.current?.scrollToOffset({ offset: 0, animated: false });
-              }}
-            >
-              <Text
-                style={{ fontFamily: "SofiaProMed", color: theme.inputText }}
-              >
-                ↑ Show new stories
-              </Text>
-            </Pressable>
-          )}
-          <FlatList
-            ref={list}
-            data={items}
-            onEndReached={feed.failed ? undefined : feed.more}
-            onEndReachedThreshold={1.8}
-            ListFooterComponent={
-              feed.failed ? (
-                <Pressable onPress={refresh}>
-                  <Text className="text-primary p-4 text-center">
-                    Refresh stories
+                    All in {activeCategory}
                   </Text>
                 </Pressable>
-              ) : undefined
-            }
-            keyExtractor={(story) => story.key}
-            initialNumToRender={4}
-            maxToRenderPerBatch={4}
-            windowSize={5}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            refreshing={refreshing}
-            onRefresh={refresh}
-            contentContainerStyle={{
-              paddingBottom: height + insets.bottom + 24,
-            }}
-            ListEmptyComponent={
-              !feed.data && !feed.error ? (
-                <HnFeedSkeleton />
-              ) : (
-                <Text
+                {categoryOutlets.map((outlet) => (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: selected === outlet }}
+                    key={outlet}
+                    onPress={() => {
+                      setCategory(categoryOfOutlet(outlet));
+                      setSelected(outlet);
+                    }}
+                    style={{
+                      alignItems: "center",
+                      backgroundColor:
+                        selected === outlet ? "#ed7312" : theme.containerBg,
+                      borderColor:
+                        selected === outlet ? "#ed7312" : theme.cardBorder,
+                      borderCurve: "continuous",
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      flexDirection: "row",
+                      gap: 6,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                    }}
+                  >
+                    <WorldOutletMark outlet={outlet} size={16} />
+                    <Text
+                      style={{
+                        color:
+                          selected === outlet ? "white" : theme.dividerText,
+                        fontFamily: "SofiaProMed",
+                        fontSize: 12,
+                      }}
+                    >
+                      {outlets[outlet]}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </SidebarHorizontalScroll>
+          ) : null}
+          {searchOpen && (
+            <View className="px-3 py-2">
+              <HnSearchBar
+                label="Search World"
+                search={search}
+                onSearchChange={(value) => {
+                  if (!search.trim() && value.trim()) {
+                    setSelected("all");
+                  }
+                  setSearch(value);
+                }}
+              />
+            </View>
+          )}
+          <GestureDetector gesture={swipe}>
+            <View style={{ flex: 1 }} collapsable={false}>
+              {feed.fresh.length > 0 && (
+                <Pressable
+                  className="absolute top-2 z-20 self-center rounded-full px-4 py-2"
                   style={{
-                    color: theme.dividerText,
-                    textAlign: "center",
-                    padding: 24,
+                    backgroundColor: theme.containerBg,
+                    borderWidth: 1,
+                    borderColor: theme.cardBorder,
+                  }}
+                  onPress={() => {
+                    feed.accept();
+                    list.current?.scrollToOffset({
+                      offset: 0,
+                      animated: false,
+                    });
                   }}
                 >
-                  {feed.error ?? "No matching stories."}
-                </Text>
-              )
-            }
-            renderItem={({ item, index }) => (
-              <StoryCard
-                story={item}
-                priority={index < 2}
-                now={feed.fetchedAt}
-                saved={saved.data?.has(savedKey(item))}
-                onSave={toggle}
-                onVisit={visit}
+                  <Text
+                    style={{
+                      fontFamily: "SofiaProMed",
+                      color: theme.inputText,
+                    }}
+                  >
+                    ↑ Show new stories
+                  </Text>
+                </Pressable>
+              )}
+              <FlatList
+                ref={list}
+                scrollEventThrottle={16}
+                onScroll={(event) => {
+                  if (focused) {
+                    reportFeedScroll(event.nativeEvent.contentOffset.y, 20);
+                  }
+                }}
+                data={items}
+                onEndReached={feed.failed ? undefined : feed.more}
+                onEndReachedThreshold={1.8}
+                ListFooterComponent={
+                  feed.failed ? (
+                    <Pressable onPress={refresh}>
+                      <Text className="text-primary p-4 text-center">
+                        Refresh stories
+                      </Text>
+                    </Pressable>
+                  ) : undefined
+                }
+                keyExtractor={(story) => story.key}
+                initialNumToRender={4}
+                maxToRenderPerBatch={4}
+                windowSize={5}
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                refreshing={refreshing}
+                onRefresh={refresh}
+                contentContainerStyle={{
+                  paddingBottom: height + insets.bottom + 24,
+                }}
+                ListEmptyComponent={
+                  !feed.data && !feed.error ? (
+                    <HnFeedSkeleton />
+                  ) : (
+                    <Text
+                      style={{
+                        color: theme.dividerText,
+                        textAlign: "center",
+                        padding: 24,
+                      }}
+                    >
+                      {feed.error ?? "No matching stories."}
+                    </Text>
+                  )
+                }
+                renderItem={({ item, index }) => (
+                  <StoryCard
+                    story={item}
+                    priority={index < 2}
+                    now={feed.fetchedAt}
+                    saved={saved.data?.has(savedKey(item))}
+                    onSave={toggle}
+                    onVisit={visit}
+                  />
+                )}
               />
-            )}
-          />
-        </View>
-      </GestureDetector>
-      <MobileBottomNav onHeightChange={setHeight} />
-    </View>
+            </View>
+          </GestureDetector>
+        </Animated.View>
+        <MobileBottomNav onHeightChange={setHeight} />
+      </View>
+    </SidebarReveal>
   );
 }

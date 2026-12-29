@@ -3,7 +3,6 @@ import {
   communityVisibilityWhere,
   getClientIpFromRequest,
   getPostDataQuery,
-  hydrateViewCounts,
   mapPostData,
   prisma,
   searchSuggestionsCache,
@@ -14,6 +13,7 @@ import type { NextRequest } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 
 export async function GET(request: Request) {
   const session = await getSessionFromApi();
@@ -83,7 +83,10 @@ export async function GET(request: Request) {
   // would skip a post on every page.
   const nextCursor =
     posts.length > pageSize ? (posts[pageSize - 1]?.id ?? null) : null;
-  const hydrated = await hydrateViewCounts(posts.slice(0, pageSize));
+  const hydrated = await hydrateViewerPosts(
+    posts.slice(0, pageSize),
+    user?.id ?? ""
+  );
   const data: PostsPage = {
     nextCursor,
     posts: hydrated,

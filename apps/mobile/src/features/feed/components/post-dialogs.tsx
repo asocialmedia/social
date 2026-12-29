@@ -1,13 +1,21 @@
-import { ShieldCheck, Trash2 } from "lucide-react-native";
+import {
+  editUnavailable,
+  MAX_POST_EDITS,
+  POST_TEXT_LIMIT,
+  REPLY_OPTIONS,
+} from "@asm/config/post-controls";
+import { Pencil, ShieldCheck, Trash2 } from "lucide-react-native";
 import type * as React from "react";
 import { useState } from "react";
 import {
   ActivityIndicator,
+  ScrollView,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { z } from "zod";
 
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
@@ -22,12 +30,18 @@ import { MotionModal } from "@/components/surface/motion-modal";
 import { APPLE_PANEL_TOKENS, themeText } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
-import { SettingsSwitch } from "@/features/settings/components/settings-ui";
+import {
+  SettingsInput,
+  SettingsButton,
+  SettingsSwitch,
+} from "@/features/settings/components/settings-ui";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useSettingsRequest } from "@/lib/network/use-settings-request";
 import { useAppTheme } from "@/theme";
 
 import type { ApiCallOptions } from "../lib/feed-api";
+import type { FeedPost } from "../lib/feed-types";
 import { deletePost, updatePostModeration } from "../lib/post-mutations";
 
 async function options(): Promise<ApiCallOptions> {
@@ -453,6 +467,114 @@ export function PostModerationDialog({
 }
 export { EditPostTagsDialog } from "./post-meta-editor-dialog";
 
+export function PostControlsDialog({
+  post,
+  onClose,
+  onSaved,
+}: {
+  post: FeedPost;
+  onClose: () => void;
+  onSaved: (patch: Partial<FeedPost>) => void;
+}) {
+  const request = useSettingsRequest();
+  const { theme } = useAppTheme();
+  const [busy, setBusy] = useState(false);
+  const [text, setText] = useState(post.content ?? "");
+  const [policy, setPolicy] = useState(post.replyPolicy ?? "everyone");
+  const [error, setError] = useState("");
+  const reason = editUnavailable(post);
+  const edited = !reason && text.trim() !== (post.content ?? "").trim();
+  const changed = policy !== (post.replyPolicy ?? "everyone");
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await request(`/api/posts/${post.id}/controls`, "PATCH", {
+        ...(changed ? { replyPolicy: policy } : {}),
+        ...(edited ? { content: text, editCount: post.editCount ?? 0 } : {}),
+      });
+      const { post: patch } = z
+        .object({
+          post: z.object({
+            content: z.string(),
+            editCount: z.number(),
+            editedAt: z.string().nullable(),
+            replyPolicy: z.string(),
+            embeds: z.unknown(),
+          }),
+        })
+        .parse(data);
+      onSaved({
+        ...patch,
+        embeds: patch.embeds ? JSON.stringify(patch.embeds) : null,
+      });
+      onClose();
+    } catch (error_) {
+      setError(
+        error_ instanceof Error ? error_.message : "Couldn’t save changes."
+      );
+      setBusy(false);
+    }
+  }
+  return (
+    <PostDialogShell
+      title="Edit post and replies"
+      onClose={onClose}
+      busy={busy}
+      description={
+        reason ??
+        `You have ${MAX_POST_EDITS - (post.editCount ?? 0)} edits left in the first 24 hours. Changes show an Edited label.`
+      }
+      icon={<Pencil color="white" size={14} />}
+      tile={{ colors: TILE_GRADIENT, shadows: TILE_SHADOWS }}
+    >
+      <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.body, { gap: 12 }]}
+      >
+        {!reason && (
+          <SettingsInput
+            label="Post text"
+            multiline
+            value={text}
+            maxLength={post.isGust ? 900 : POST_TEXT_LIMIT}
+            onChangeText={setText}
+          />
+        )}
+        <Text style={[styles.bodyText, { color: theme.inputText }]}>
+          Who can reply or leave an Eddie?
+        </Text>
+        {REPLY_OPTIONS.map((option) => (
+          <SettingsButton
+            selected={policy === option.value}
+            disabled={busy}
+            label={option.label}
+            key={option.value}
+            tone={policy === option.value ? "primary" : "gray"}
+            onPress={() => setPolicy(option.value)}
+          />
+        ))}
+        <Text style={[styles.bodyText, { color: theme.dividerText }]}>
+          {error ||
+            "Existing replies stay visible. You can change this anytime."}
+        </Text>
+        <View style={styles.footer}>
+          <GhostButton label="Cancel" disabled={busy} onPress={onClose} />
+          <GradientButton
+            busy={busy}
+            colors={APPLY_GRADIENT}
+            disabled={(!edited && !changed) || (edited && !text.trim())}
+            label="Save changes"
+            onPress={save}
+            shadows={APPLY_SHADOWS}
+          />
+        </View>
+      </ScrollView>
+    </PostDialogShell>
+  );
+}
+
 const styles = StyleSheet.create({
   body: { paddingBottom: 16, paddingHorizontal: 16 },
   bodyText: { fontFamily: "SofiaProReg", fontSize: 14, lineHeight: 20 },
@@ -467,6 +589,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: 16,
     maxWidth: 420,
+    maxHeight: "90%",
     overflow: "hidden",
     width: "92%",
   },

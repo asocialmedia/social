@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -22,6 +22,7 @@ interface PageProps {
 async function getPublicVideo(postId: string, mediaId: string) {
   "use cache";
   cacheLife({ expire: 300, revalidate: 60, stale: 60 });
+  cacheTag("og-post-card");
   const post = await getPost(postId, "", { mediaId });
   const media = post.attachments.find(
     (attachment) => attachment.id === mediaId && attachment.type === "VIDEO"

@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@asm/ui/shadui/dropdown-menu";
 import {
+  Pencil,
   Ban,
   Flag,
   UserRoundX,
@@ -52,6 +53,7 @@ import { useComposerStore } from "@/store/composer-store";
 
 import DeletePostDialog from "./delete-post-dialog";
 import { PostAuthorFollow } from "./post-author-follow";
+import { PostControlsDialog } from "./post-controls-dialog";
 import PostModerationDialog from "./post-moderation-dialog";
 
 const mediaButtonClass =
@@ -131,6 +133,7 @@ function NativePostMoreButton({
   // The in-flight durable hide per post, so Undo can wait for it before
   // un-hiding (see handleNotInterested).
   const [safety, setSafety] = useState<string | null>(null);
+  const [controls, setControls] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showModerationDialog, setShowModerationDialog] = useState(false);
@@ -330,6 +333,19 @@ function NativePostMoreButton({
             </span>
           </DropdownMenuItem>
         ) : null}
+        {isOwner && (
+          <DropdownMenuItem
+            className={postMenuItemClass}
+            onClick={(event) => {
+              event.stopPropagation();
+              setControls(true);
+              setPopupOpen(true);
+            }}
+          >
+            <Pencil className="size-4" />
+            Edit post and replies
+          </DropdownMenuItem>
+        )}
         {isOwner ? (
           <DropdownMenuItem
             className="pill-3d-hover rounded-lg px-2 py-2"
@@ -407,6 +423,15 @@ function NativePostMoreButton({
           }
         />
       ) : null}
+      {controls && (
+        <PostControlsDialog
+          post={post}
+          close={() => {
+            setControls(false);
+            setPopupOpen(false);
+          }}
+        />
+      )}
       <DeletePostDialog
         onClose={handleCloseDeleteDialog}
         open={showDeleteDialog}

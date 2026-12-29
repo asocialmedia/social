@@ -37,20 +37,24 @@ function rejectionMessage(rejectedReason: string | null | undefined): string {
     : "That file was rejected";
 }
 
-function linkPath(kind: ProfileImageKind): string {
+function linkPath(kind: ProfileImageKind, communitySlug?: string): string {
+  if (communitySlug !== undefined) {
+    return `/api/communities/${encodeURIComponent(communitySlug)}/${kind}`;
+  }
   return kind === "avatar" ? "/api/users/avatar" : "/api/users/banner";
 }
 
 async function linkMedia(
   kind: ProfileImageKind,
   mediaId: string,
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  communitySlug?: string
 ): Promise<
   | { ok: true; url: string | null }
   | { ok: false; message: string; retryable: boolean }
 > {
   const response = await (options.baseFetch ?? fetch)(
-    `${options.apiBase}${linkPath(kind)}`,
+    `${options.apiBase}${linkPath(kind, communitySlug)}`,
     {
       body: JSON.stringify({ mediaId }),
       headers: withAuthHeaders(
@@ -70,6 +74,12 @@ async function linkMedia(
     }
   }
   if (response.ok) {
+    if (communitySlug !== undefined) {
+      const image = (body as Record<string, { url?: string }> | null)?.[kind];
+      return image?.url
+        ? { ok: true, url: image.url }
+        : { ok: false, message: "No image URL returned", retryable: false };
+    }
     const url =
       typeof body === "object" && body !== null
         ? (body as { avatarUrl?: unknown; bannerUrl?: unknown })
@@ -116,7 +126,8 @@ export async function updateProfileMedia(
   runWithInstallToken: <T>(
     action: () => Promise<T>,
     isTokenRejected: (result: T) => boolean
-  ) => Promise<T | null>
+  ) => Promise<T | null>,
+  communitySlug?: string
 ): Promise<ProfileMediaResult> {
   let picked: Awaited<ReturnType<typeof pickProfileImage>>;
   try {
@@ -156,7 +167,12 @@ export async function updateProfileMedia(
       if (outcome.kind === "failed") {
         return { kind: "error", message: outcome.message };
       }
-      const linked = await linkMedia(kind, outcome.mediaId, options);
+      const linked = await linkMedia(
+        kind,
+        outcome.mediaId,
+        options,
+        communitySlug
+      );
       if (!linked.ok) {
         if (linked.retryable) {
           return { kind: "install-token-required" };
@@ -215,14 +231,18 @@ export async function deleteProfileMedia(
   runWithInstallToken: <T>(
     action: () => Promise<T>,
     isTokenRejected: (result: T) => boolean
-  ) => Promise<T | null>
+  ) => Promise<T | null>,
+  communitySlug?: string
 ): Promise<ProfileMediaResult> {
   const result = await runWithInstallToken(
     async (): Promise<ProfileMediaResult> => {
-      const response = await fetch(`${getApiBaseUrl()}${linkPath(kind)}`, {
-        headers: { cookie: await authClient.getCookie() },
-        method: "DELETE",
-      });
+      const response = await fetch(
+        `${getApiBaseUrl()}${linkPath(kind, communitySlug)}`,
+        {
+          headers: { cookie: await authClient.getCookie() },
+          method: "DELETE",
+        }
+      );
       if (response.ok) {
         return { kind: "success", url: null };
       }

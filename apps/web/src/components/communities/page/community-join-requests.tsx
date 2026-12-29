@@ -8,19 +8,23 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@asm/ui/shadui/dialog";
+import emptyQueue from "@assets/general/notfound.png";
 import {
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Users } from "lucide-react";
+import { Users, UserRoundCheck, LoaderCircle, Check, X } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import type { ReactElement } from "react";
 import { useId, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import UserAvatar from "@/components/layouts/user/user-avatar";
+import { ORANGE_GRADIENT_CLASS } from "@/components/settings/settings-section-card";
 import { useToast } from "@/lib/gooey-toast";
 
 type RequestDecision = "approve" | "decline";
@@ -186,9 +190,11 @@ export function CommunityRequestNotificationActions({
 export default function CommunityJoinRequests({
   slug,
   openOnLink = true,
+  trigger,
 }: {
   slug: string;
   openOnLink?: boolean;
+  trigger?: ReactElement;
 }) {
   const { user } = useSession();
   const descriptionId = useId();
@@ -236,38 +242,66 @@ export default function CommunityJoinRequests({
       }}
     >
       <DialogTrigger asChild>
-        <Button className="min-h-11 gap-2" variant="ghost" size="sm">
-          <Users className="size-4" />
-          Join requests
-          {total ? (
-            <span className="chip-3d min-w-5 px-1.5 text-xs tabular-nums">
-              {total}
-            </span>
-          ) : null}
-        </Button>
+        {trigger ?? (
+          <Button
+            className="text-muted-foreground! hover:text-foreground! h-9 gap-1.5 rounded-full! px-3! py-0! text-xs! leading-4! font-medium!"
+            variant="premium-neutral"
+            size="sm"
+          >
+            <Users aria-hidden className="size-3.5!" />
+            Join requests
+            {total ? (
+              <span className="chip-3d-raised min-w-5 rounded-full px-1.5 text-xs tabular-nums">
+                {total}
+              </span>
+            ) : null}
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent
-        className="flex max-h-[85dvh] flex-col sm:max-w-xl"
+        className="flex max-h-[85dvh] max-w-md flex-col gap-0 overflow-hidden rounded-3xl! p-0"
         aria-describedby={descriptionId}
       >
-        <DialogHeader>
-          <DialogTitle>
-            Join requests{total === undefined ? "" : ` (${total})`}
-          </DialogTitle>
+        <DialogHeader className="border-border/60 flex-row items-center gap-3 border-b py-4 pr-16 pl-5">
+          <span
+            aria-hidden
+            className={`${ORANGE_GRADIENT_CLASS} grid size-10 shrink-0 place-items-center rounded-xl`}
+          >
+            <UserRoundCheck className="size-5" />
+          </span>
+          <div className="min-w-0">
+            <DialogTitle className="flex items-center gap-2 text-base leading-5 sm:text-lg">
+              Join requests
+              {total ? (
+                <span className="chip-3d-raised inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-medium tabular-nums">
+                  {total}
+                </span>
+              ) : null}
+            </DialogTitle>
+            <p
+              id={descriptionId}
+              className="text-muted-foreground mt-0.5 truncate text-sm"
+            >
+              a/{slug}
+            </p>
+          </div>
         </DialogHeader>
-        <p id={descriptionId} className="text-muted-foreground text-sm">
-          Review who can access a/{slug}. Accepted members can read posts and
-          join community chat.
-        </p>
-        <div className="min-h-0 overflow-y-auto">
-          {query.isLoading ? (
-            <output className="py-6 text-sm">Loading requests…</output>
-          ) : null}
-          {query.isError ? (
-            <div role="alert" className="py-4 text-sm">
-              Couldn't load requests.{" "}
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4">
+          {query.isLoading && (
+            <output className="text-muted-foreground flex min-h-48 items-center justify-center gap-2 text-sm">
+              <LoaderCircle aria-hidden className="size-4 animate-spin" />
+              Loading requests…
+            </output>
+          )}
+          {query.isError && (
+            <div
+              role="alert"
+              className="flex flex-col items-center gap-3 py-8 text-sm"
+            >
+              Couldn't load requests.
               <Button
-                variant="ghost"
+                variant="premium-neutral"
+                className="h-9 text-sm!"
                 onClick={() => {
                   void query.refetch();
                 }}
@@ -275,12 +309,25 @@ export default function CommunityJoinRequests({
                 Retry
               </Button>
             </div>
-          ) : null}
-          {total === 0 ? (
-            <p className="text-muted-foreground py-6 text-sm">
-              You're all caught up. No pending requests.
-            </p>
-          ) : null}
+          )}
+          {total === 0 && !query.isError && (
+            <output className="flex flex-col items-center px-3 pt-6 pb-8 text-center">
+              <Image
+                alt=""
+                src={emptyQueue}
+                width={120}
+                height={100}
+                className="mb-3 h-24 w-auto object-contain"
+                draggable={false}
+              />
+              <span className="text-base font-semibold">
+                No pending requests
+              </span>
+              <span className="text-muted-foreground mt-1 max-w-64 text-sm leading-5">
+                New requests to join will appear here.
+              </span>
+            </output>
+          )}
           <ul className="divide-border/60 divide-y">
             {query.data?.pages
               .flatMap((page) => page.requests)
@@ -288,11 +335,11 @@ export default function CommunityJoinRequests({
                 request.user ? (
                   <li
                     key={request.id}
-                    className="flex flex-wrap items-center gap-3 py-3"
+                    className="flex flex-wrap items-center gap-3 py-4"
                   >
                     <Link
                       href={`/users/${request.user.username}`}
-                      className="flex min-w-0 flex-1 items-center gap-3"
+                      className="flex min-w-32 flex-1 items-center gap-3"
                     >
                       <UserAvatar
                         avatarUrl={request.user.avatarUrl}
@@ -308,9 +355,9 @@ export default function CommunityJoinRequests({
                         </span>
                       </span>
                     </Link>
-                    <div className="flex gap-2">
+                    <div className="flex w-full gap-2 min-[480px]:w-auto">
                       <Button
-                        className="min-h-11"
+                        className="h-10 flex-1 gap-1.5 rounded-full! px-3! text-xs! min-[480px]:h-9"
                         variant="premium"
                         size="sm"
                         disabled={decision.isPending}
@@ -321,11 +368,12 @@ export default function CommunityJoinRequests({
                           })
                         }
                       >
+                        <Check aria-hidden className="size-3.5!" />
                         Accept
                       </Button>
                       <Button
-                        className="min-h-11"
-                        variant="ghost"
+                        className="h-10 flex-1 gap-1.5 rounded-full! px-3! text-xs! min-[480px]:h-9"
+                        variant="premium-neutral"
                         size="sm"
                         disabled={decision.isPending}
                         onClick={() =>
@@ -335,6 +383,7 @@ export default function CommunityJoinRequests({
                           })
                         }
                       >
+                        <X aria-hidden className="size-3.5!" />
                         Decline
                       </Button>
                     </div>
@@ -344,8 +393,8 @@ export default function CommunityJoinRequests({
           </ul>
           {query.hasNextPage ? (
             <Button
-              className="my-3 min-h-11 w-full"
-              variant="ghost"
+              className="my-3 min-h-11 w-full text-sm!"
+              variant="premium-neutral"
               disabled={query.isFetchingNextPage}
               onClick={() => {
                 void query.fetchNextPage();

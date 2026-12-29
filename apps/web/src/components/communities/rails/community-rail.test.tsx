@@ -46,6 +46,7 @@ test("Lemmy rails use federated cards in the order of their own upstream metric"
   );
   for (const html of [popularRail, activeRail]) {
     expect(html).toContain("snap-x");
+    expect(html).toContain("data-sidebar-scroll-x");
     expect(html).toContain('href="/communities/lemmy?community=games"');
     expect(html).toContain('href="/communities/lemmy?community=art"');
     expect(html).toContain("subscribers");

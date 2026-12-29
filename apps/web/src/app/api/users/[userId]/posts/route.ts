@@ -2,7 +2,6 @@ import {
   and,
   communityVisibilityWhere,
   getPostDataQuery,
-  hydrateViewCounts,
   mapPostData,
   prisma,
 } from "@asm/db";
@@ -11,6 +10,7 @@ import type { PostsPage } from "@asm/db";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import { postsForReader } from "@/lib/posts/reader-content-policy";
+import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
 
 export async function GET(
   req: Request,
@@ -79,7 +79,7 @@ export async function GET(
   // would skip a post on every page.
   const nextCursor =
     posts.length > pageSize ? (posts[pageSize - 1]?.id ?? null) : null;
-  const hydrated = await hydrateViewCounts(posts.slice(0, pageSize));
+  const hydrated = await hydrateViewerPosts(posts.slice(0, pageSize), viewerId);
   const data: PostsPage = {
     nextCursor,
     posts: postsForReader(hydrated, showExplicitContent, {

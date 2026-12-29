@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
+import { Tabs } from "@asm/ui/shadui/tabs";
 import { Window } from "happy-dom";
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 
 import { MessageComposerInput } from "./message-composer-input";
+import { MessageGifTab } from "./message-gif-tab";
 
 let dom: Window;
 let root: Root;
@@ -17,6 +19,9 @@ beforeEach(() => {
     HTMLElement: dom.HTMLElement,
     IS_REACT_ACT_ENVIRONMENT: true,
     ResizeObserver: dom.ResizeObserver,
+    cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
+    getComputedStyle: dom.getComputedStyle.bind(dom),
+    requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
     document: dom.document,
     window: dom,
   })) {
@@ -100,4 +105,40 @@ test("long drafts scroll at the height limit and shrink when cleared", async () 
   await show();
   expect(textarea.style.height).toBe("40px");
   expect(textarea.style.overflowY).toBe("hidden");
+});
+
+test("emoji columns follow the available width and preserve a usable cell on narrow layouts", async () => {
+  const { emojiColumnCount } = await import("./message-reaction-picker");
+  expect(emojiColumnCount(0)).toBe(1);
+  expect(emojiColumnCount(320)).toBe(6);
+  expect(emojiColumnCount(920)).toBe(20);
+});
+
+async function selectTool(value: string) {
+  await act(() => {
+    root.render(
+      <Tabs value={value}>
+        <MessageGifTab active={value === "gifs"}>
+          <input aria-label="Search GIFs" />
+        </MessageGifTab>
+      </Tabs>
+    );
+  });
+}
+
+test("composer GIF search mounts on demand and survives switching tools", async () => {
+  await selectTool("attach");
+  expect(dom.document.querySelector("input")).toBeNull();
+  await selectTool("gifs");
+  const search = dom.document.querySelector("input");
+  if (!search) {
+    throw new Error("Missing GIF search");
+  }
+  search.value = "waving cat";
+  await selectTool("emoji");
+  expect(search.isConnected).toBe(true);
+  expect(search.parentElement?.hidden).toBe(true);
+  await selectTool("gifs");
+  expect(search.parentElement?.hidden).toBe(false);
+  expect(dom.document.querySelector("input")?.value).toBe("waving cat");
 });
