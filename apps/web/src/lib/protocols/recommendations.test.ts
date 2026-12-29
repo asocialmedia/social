@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 
 import type { UserProfile } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { discoveryTopicsSchema } from "@asm/protocols/discovery";
+import {
+  defaultNetworkPreferences,
+  discoveryTopicsSchema,
+} from "@asm/protocols/discovery";
 
 import {
   initialDiscoveryPosition,
@@ -11,6 +14,9 @@ import {
 import {
   boundDiscoveryPage,
   relativeMomentum,
+  localDiscoveryTopics,
+  relatedFeedTopics,
+  replaceAssociations,
   explorationBudget,
   discoveryTopics,
   diversifyDiscoverySources,
@@ -1046,4 +1052,36 @@ test("a low-context reply gets less credit than an original with the same engage
   expect(rankExternalForViewer([reply, original], profile)[0]?.id).toBe(
     original.id
   );
+});
+
+test("public neighbors stay inventory-only and profile controls respect avoidances", () => {
+  const root = crypto.randomUUID();
+  const candidate = crypto.randomUUID();
+  const preferences = defaultNetworkPreferences();
+  const context = {
+    preferences,
+    profile,
+    selected: { id: "default", name: "Sample", interests: [root] },
+    revision: 1,
+    topicScope: undefined,
+  };
+  replaceAssociations("fixture", [
+    { term: root, related: [candidate, "politics"] },
+  ]);
+  try {
+    expect(relatedFeedTopics(context)).toEqual([]);
+    expect(localDiscoveryTopics(context, [])).toEqual([candidate]);
+    const focused = {
+      ...context,
+      selected: { ...context.selected, exploration: "focused" as const },
+    };
+    expect(localDiscoveryTopics(focused, [candidate])).toEqual([]);
+    expect(relatedFeedTopics(focused)).toEqual([]);
+    expect(explorationBudget(profile, [candidate], "focused")).toBe(0);
+    expect(explorationBudget(profile, [candidate], "broad")).toBeGreaterThan(
+      explorationBudget(profile, [candidate])
+    );
+  } finally {
+    replaceAssociations("fixture", []);
+  }
 });

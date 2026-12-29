@@ -181,3 +181,28 @@ test("chart strengths stay in topic order and only compare displayed topics", ()
   );
   expect(topicStrengths([])).toEqual([]);
 });
+
+test("exploration belongs to a profile and older settings stay adaptive without a rewrite", () => {
+  const preferences = defaultNetworkPreferences();
+  const saved = {
+    ...preferences,
+    profiles: [
+      ...preferences.profiles,
+      {
+        id: crypto.randomUUID(),
+        name: "Extra",
+        interests: [],
+        exploration: "focused",
+      },
+    ],
+  };
+  const result = networkPreferencesSchema.parse(saved);
+  expect(result.profiles[0]?.exploration).toBeUndefined();
+  expect(result.profiles[1]?.exploration).toBe("focused");
+  expect(
+    networkPreferencesSchema.safeParse({
+      ...saved,
+      profiles: [{ ...preferences.profiles[0], exploration: "unlimited" }],
+    }).success
+  ).toBe(false);
+});

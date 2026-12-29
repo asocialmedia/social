@@ -86,3 +86,65 @@ export function semanticMatches(
   }
   return result;
 }
+
+// Restrict expansion to current, independently supported public labels.
+// A generic hub cannot recommend all the labels that happen to be near it.
+const neighborhoods = new WeakMap<Segment, Map<string, string[]>>();
+function closestLabels(segment: Segment, root: string): string[] {
+  const vector = segment.anchors.get(root);
+  if (!vector || segment.anchors.size < 32) {
+    return [];
+  }
+  const saved = neighborhoods.get(segment) ?? new Map<string, string[]>();
+  neighborhoods.set(segment, saved);
+  const cached = saved.get(root);
+  if (cached) {
+    return cached;
+  }
+  let sum = 0;
+  let squares = 0;
+  const scores: { term: string; score: number }[] = [];
+  for (const [term, candidate] of segment.anchors) {
+    if (term === root) {
+      continue;
+    }
+    let score = 0;
+    for (let i = 0; i < vector.length; i += 1) {
+      score += vector[i] * candidate[i];
+    }
+    scores.push({ term, score });
+    sum += score;
+    squares += score * score;
+  }
+  const mean = sum / scores.length;
+  const sigma = Math.sqrt(Math.max(0, squares / scores.length - mean ** 2));
+  const cutoff = Math.max(0.5, mean + 2.5 * sigma);
+  const matches = scores
+    .filter((row) => row.score > cutoff)
+    .toSorted((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((row) => row.term);
+  saved.set(root, matches);
+  return matches;
+}
+
+export function semanticNeighbors(
+  interests: readonly string[],
+  now = Date.now()
+) {
+  const roots = new Set(interests.slice(0, 8).map(canonical));
+  const matches = new Set<string>();
+  for (const segment of segments.values()) {
+    if (segment.until <= now) {
+      continue;
+    }
+    for (const root of roots) {
+      for (const term of closestLabels(segment, root)) {
+        if (!roots.has(term) && closestLabels(segment, term).includes(root)) {
+          matches.add(term);
+        }
+      }
+    }
+  }
+  return [...matches];
+}

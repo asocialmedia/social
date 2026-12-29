@@ -34,9 +34,11 @@ import { z } from "zod";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
+import { explorationMode } from "./exploration";
 import {
   discoveryTopics,
   isRelatedFeedPost,
+  localDiscoveryTopics,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "./recommendations";
@@ -118,6 +120,7 @@ export function discoveryActivity(
           context.preferences.language,
           context.preferences.avoidedTopics,
           context.selected.interests,
+          explorationMode(context.selected),
           context.preferences.showExplicitContent,
           focusedDiscoveryTopics(context).toSorted(),
           relatedFeedTopics(context).slice(0, 15).toSorted(),
@@ -286,7 +289,10 @@ export async function prepareDiscovery(options: RefreshOptions) {
   }
   const at = Date.now();
   const topics = focusedDiscoveryTopics(context);
-  const neighbors = relatedFeedTopics(context).slice(0, 15);
+  const neighbors = localDiscoveryTopics(
+    context,
+    relatedFeedTopics(context)
+  ).slice(0, 15);
   const signal = AbortSignal.timeout(3000);
   const read = (terms: string[]) =>
     blueskySource.discover(

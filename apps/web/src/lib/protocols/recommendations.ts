@@ -22,6 +22,9 @@ import {
 } from "@/lib/posts/unique-feed-content";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
+import { explorationMode } from "./exploration";
+import { semanticNeighbors } from "./semantic-retrieval";
+
 export function normalizeDiscoveryTopics(topics: readonly string[]): string[] {
   return [
     ...new Set(
@@ -72,6 +75,9 @@ export function relatedDiscoveryTopics(
 }
 
 export function relatedFeedTopics(context: NetworkFeedContext) {
+  if (explorationMode(context.selected) === "focused") {
+    return [];
+  }
   const direct =
     "directNeighbors" in context ? context.directNeighbors : undefined;
   const persona = "persona" in context ? context.persona : undefined;
@@ -137,19 +143,32 @@ export function localDiscoveryTopics(
   learned: readonly string[],
   interests: readonly string[] = context.selected.interests
 ) {
+  if (explorationMode(context.selected) === "focused") {
+    return [];
+  }
   const excluded = [
-    ...context.preferences.avoidedTopics,
+    ...context.preferences.avoidedTopics.flatMap((term) => [
+      term,
+      ...(context.topicScope?.avoided[term] ?? []),
+    ]),
     ...("persona" in context ? context.persona.avoidedTopics : []),
     ...Object.keys(context.profile.negativeTagWeights ?? {}).filter(
       (key) => (context.profile.negativeTagWeights?.[key] ?? 0) > 0
     ),
   ];
-  const neighbors = publicNeighbors(normalizeDiscoveryTopics(interests));
+  const roots = normalizeDiscoveryTopics(interests);
+  const neighbors = normalizeDiscoveryTopics([
+    ...semanticNeighbors(roots),
+    ...publicNeighbors(roots),
+  ]).filter((topic) => !roots.includes(topic) && isRetrievalTopic(topic));
   return [
     ...new Set(
-      [...learned.slice(0, 15), ...neighbors].filter(
-        (topic) => !matchesAvoidedTopic(topic, [topic], excluded)
-      )
+      [
+        ...learned.slice(0, 2),
+        ...neighbors.slice(0, 3),
+        ...learned.slice(2, 15),
+        ...neighbors.slice(3),
+      ].filter((topic) => !matchesAvoidedTopic(topic, [topic], excluded))
     ),
   ].slice(0, 40);
 }
@@ -707,10 +726,15 @@ export function diversifyDiscoverySources(
 // evidence for nearby subjects. Never reserve space when the pool is empty.
 export function explorationBudget(
   profile: UserProfile,
-  terms: readonly string[]
+  terms: readonly string[],
+  mode: ReturnType<typeof explorationMode> = "adaptive"
 ) {
+  if (mode === "focused") {
+    return 0;
+  }
+  const ceiling = mode === "broad" ? 9 : 6;
   if (!terms.length) {
-    return 4;
+    return Math.round((ceiling * 2) / 3);
   }
   const positive = mergeTopicWeights(
     profile.tagWeights,
@@ -725,7 +749,7 @@ export function explorationBudget(
     );
   const likes = total(positive);
   const skips = total(negative);
-  return Math.round((6 * (2 + likes)) / (3 + likes + skips));
+  return Math.round((ceiling * (2 + likes)) / (3 + likes + skips));
 }
 
 // Ranked feeds consume the primary cursor immediately. Latest can resume both sources.

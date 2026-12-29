@@ -48,6 +48,7 @@ import {
   discoveryCacheKey,
   saveDiscoveryHead,
 } from "@/lib/protocols/discovery-cache";
+import { explorationMode } from "@/lib/protocols/exploration";
 import { readExternalFeedback } from "@/lib/protocols/feedback";
 import { followedExternalRecommendations } from "@/lib/protocols/follow-recommendations";
 import {
@@ -453,7 +454,10 @@ export function GET(request: Request) {
     const servedSurface =
       mode.data === "trending" ? `${historySurface}:trending` : historySurface;
     const adjacentMode = mode.data === "trending" ? "trending" : "personalized";
-    const adjacentTopics = neighbors.slice(0, 5);
+    // Only inventory reads may expand using aggregated public evidence.
+    const breadth = explorationMode(network.selected);
+    const localTopics = localDiscoveryTopics(network, neighbors);
+    const adjacentTopics = localTopics.slice(0, 5);
     const readAdjacent = async () => {
       if (
         !rankedViewer ||
@@ -505,7 +509,7 @@ export function GET(request: Request) {
         });
       }
       const terms = prepared?.related.length
-        ? neighbors.slice(0, 15)
+        ? localTopics.slice(0, 15)
         : adjacentTopics;
       return adjacent.items
         .filter((post) => isRelatedFeedPost(post, network, terms))
@@ -609,9 +613,9 @@ export function GET(request: Request) {
     let semanticCandidates = 0;
     // Public inventory has no viewer terms. Apply the same learned topic gate locally.
     if (rankedViewer && !exploring && mastodon.length) {
-      const terms = localDiscoveryTopics(network, neighbors);
+      const terms = localTopics;
       const semantic =
-        mode.data === "personalized"
+        mode.data === "personalized" && breadth !== "focused"
           ? semanticMatches("mastodon", network.selected.interests)
           : new Set<string>();
       semanticCandidates = semantic.size;
@@ -809,14 +813,18 @@ export function GET(request: Request) {
       items = diversifyDiscoverySources(items, policy.demoted);
     }
     const exploration = relatedIds.size
-      ? explorationBudget(profile, [
-          ...new Set([
-            ...neighbors,
-            ...items
-              .filter((post) => relatedIds.has(post.id))
-              .flatMap(externalPostTopics),
-          ]),
-        ])
+      ? explorationBudget(
+          profile,
+          [
+            ...new Set([
+              ...localTopics,
+              ...items
+                .filter((post) => relatedIds.has(post.id))
+                .flatMap(externalPostTopics),
+            ]),
+          ],
+          breadth
+        )
       : 0;
     if (mastodonOnly && relatedIds.size) {
       const neighborsOnPage = new Set(

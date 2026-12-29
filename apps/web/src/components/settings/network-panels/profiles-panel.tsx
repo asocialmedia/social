@@ -57,6 +57,51 @@ export default function ProfilesPanel({
           </Button>
         ))}
       </div>
+      <fieldset className="min-w-0 space-y-2">
+        <legend className="text-sm font-semibold wrap-anywhere">
+          Related topics for {profile.name}
+        </legend>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["focused", "Focused"],
+              ["adaptive", "Adaptive"],
+              ["broad", "Broader"],
+            ] as const
+          ).map(([value, label]) => {
+            const selected = (profile.exploration ?? "adaptive") === value;
+            const choose = () => {
+              if (!selected && !isSaving) {
+                void save({
+                  ...preferences,
+                  profiles: preferences.profiles.map((entry) =>
+                    entry.id === profile.id
+                      ? { ...entry, exploration: value }
+                      : entry
+                  ),
+                });
+              }
+            };
+            return (
+              <Button
+                type="button"
+                key={value}
+                aria-pressed={selected}
+                disabled={isSaving}
+                variant={selected ? "premium" : "surface"}
+                size="sm"
+                onClick={choose}
+              >
+                {label}
+              </Button>
+            );
+          })}
+        </div>
+        <p className="text-muted-foreground text-xs">
+          Focused skips related suggestions. Adaptive learns from your activity.
+          Broader makes more room for related posts.
+        </p>
+      </fieldset>
       <form
         className="flex gap-2"
         onSubmit={(event) => {

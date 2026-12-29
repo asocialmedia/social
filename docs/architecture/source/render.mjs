@@ -490,7 +490,7 @@ flow(
       [
         "ASM Web",
         "Web prepares candidates",
-        "Public vectors and safety checks",
+        "Profile controls and public vectors",
       ],
       ["Worker link server", "Permanent ranking link", "Private tunnel to Web"],
       [
@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Growth and audience size inform trends. Public topic links and vectors expand discovery. Latest keeps time order.",
+      "Growth informs trends. Profile settings govern exploration. Mixed news balances publishers and age. Latest keeps time order.",
     ],
     [
       "purple",
@@ -572,7 +572,7 @@ flow(
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Local timelines and topic yield",
+        "Timelines and topic yield",
       ],
       ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],

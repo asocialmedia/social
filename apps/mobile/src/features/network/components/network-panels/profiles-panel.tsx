@@ -74,6 +74,47 @@ export function ProfilesPanel({
             );
           })}
         </View>
+        <Text style={[styles.note, { color: text.muted }]}>
+          Related topics for {profile.name}
+        </Text>
+        <View accessibilityLabel="Related topics" style={styles.wrap}>
+          {(
+            [
+              ["focused", "Focused"],
+              ["adaptive", "Adaptive"],
+              ["broad", "Broader"],
+            ] as const
+          ).map(([value, label]) => {
+            const selected = (profile.exploration ?? "adaptive") === value;
+            const choose = () => {
+              if (!selected && !isSaving) {
+                void save({
+                  ...preferences,
+                  profiles: preferences.profiles.map((entry) =>
+                    entry.id === profile.id
+                      ? { ...entry, exploration: value }
+                      : entry
+                  ),
+                });
+              }
+            };
+            return (
+              <SettingsButton
+                key={value}
+                disabled={isSaving}
+                selected={selected}
+                tone={selected ? "primary" : "gray"}
+                size="sm"
+                label={label}
+                onPress={choose}
+              />
+            );
+          })}
+        </View>
+        <Text style={[styles.note, { color: text.muted }]}>
+          Focused skips related suggestions. Adaptive learns from your activity.
+          Broader makes more room for related posts.
+        </Text>
         <View style={styles.createRow}>
           <View style={styles.createInput}>
             <SettingsInput
