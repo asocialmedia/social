@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Check graph scope, visibility and RSS"],
+      ["feed", "Page assembly", "Check scope, visibility and RSS age"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],

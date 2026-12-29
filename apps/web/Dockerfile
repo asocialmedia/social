@@ -56,6 +56,8 @@ RUN --mount=type=secret,id=next_server_actions_key,required=true \
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$(cat /run/secrets/next_server_actions_key)" \
     node "$(node -p 'require.resolve("next/dist/bin/next")')" build
 
+RUN bun --no-env-file scripts/cache-publisher-issues.ts
+
 FROM docker.io/library/node:26.15.0-trixie-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openssl \

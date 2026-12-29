@@ -97,7 +97,7 @@ Before choosing a ranked page, Protocols discounts dense hashtag lists and gives
 
 World tracks the active outlet, category, topic and media windows with counters indexed by validated group IDs. A selected headline updates the expiry of similar candidates once. Only nonempty headline hashes advance that window. The scorer keeps the same penalties and tie order.
 
-Publisher refreshes keep the last valid issue. A failed expanded section can retry its default size, and an HTML response on a feed path can retry the same publisher's directory form. Both share the original deadline and respect publisher retry instructions. Alternate responses never supply validators for the primary URL.
+Publisher refreshes keep the last valid issue. A failed expanded section can retry its default size, and an HTML response on a feed path can retry the same publisher's directory form. Both share the original deadline and respect publisher retry instructions. Alternate responses never supply validators for the primary URL. A release may carry public RSS or Atom issues fetched from the configured publishers. Web reparses an issue only when the live edition is missing or expired. Its original 24-hour expiry applies, and it never updates shared validators or delays live retries.
 
 World edition 2 adds Anime Corner and Anime Trending. Web and mobile send the edition with browse, Home, live and bookmark requests. Older clients receive the original publisher set. Cursors are scoped to the edition. The two new publishers use the same promotion and content checks as existing publishers.
 

@@ -166,7 +166,8 @@ return 1`,
     return unavailable("classification_pending");
   }
   if (verdict !== "safe") {
-    return unavailable(verdict === "explicit" ? "explicit" : "withheld");
+    const known = ["explicit", "uncertain", "safe-promotion", "unavailable"];
+    return unavailable(known.includes(verdict) ? verdict : "withheld");
   }
   return { bytes: cachedBytes, reason: "served" };
 }
