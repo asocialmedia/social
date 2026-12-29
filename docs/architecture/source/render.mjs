@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Searches and streams wake readers. Tabs recover missed updates. Gusts plays the centered clip.",
+      "Tabs recover missed updates. Gusts rechecks the centered clip when scroll events stall.",
     ],
     [
       "orange",

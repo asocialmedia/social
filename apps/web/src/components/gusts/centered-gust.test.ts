@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { centeredGust } from "./centered-gust";
+import { centeredGust, gustPositionReader } from "./centered-gust";
 
 function stream(top: number, size: number, height = 760.46875) {
   return Array.from({ length: size }, (_, index) => ({
@@ -43,4 +43,30 @@ test("a deep swipe needs logarithmic layout reads", () => {
   }));
   expect(centeredGust({ top: 0, bottom: 800 }, slots)).toBe(832);
   expect(reads).toBeLessThanOrEqual(11);
+});
+
+test("playback recovers without scroll events or frames and skips unchanged geometry", () => {
+  let layouts = 0;
+  const container = {
+    scrollTop: 0,
+    clientHeight: 776,
+    get children() {
+      return stream(12 - this.scrollTop, 12);
+    },
+    getBoundingClientRect() {
+      layouts += 1;
+      return { top: 12, bottom: 788 };
+    },
+  };
+  const playing: number[] = [];
+  const check = gustPositionReader(container, (index) => playing.push(index));
+  check();
+  container.scrollTop = 2281;
+  check();
+  check();
+  check();
+  container.scrollTop = 760;
+  check();
+  expect(playing).toEqual([0, 3, 1]);
+  expect(layouts).toBe(3);
 });

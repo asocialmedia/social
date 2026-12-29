@@ -101,7 +101,7 @@ The author cannot increment their own count. A signed-in reader can add one view
 
 ## Media while scrolling
 
-On Web, Gusts plays the clip under the scroll container’s midpoint. Each scroll or resize schedules one measurement per frame. A loading slot pauses the previous clip and keeps its position when the next page arrives. Neighboring clips can preload without taking playback away from the visible one.
+On Web, Gusts plays the clip under the scroll container’s midpoint. Each scroll or resize schedules one measurement per frame. While visible, the reel also checks for a changed scroll offset every quarter second in case browser callbacks stall. A loading slot pauses the previous clip and keeps its position when the next page arrives. Neighboring clips can preload without taking playback away from the visible one.
 
 Web primes images, posters, avatars and the video player module up to 2,400 pixels ahead when the connection permits. Mobile keeps a bounded queue after the visible rows, with four concurrent requests and at most sixteen targets. Both paths use the same assets and eligibility checks as visible cards. Neither requires a lower resolution rendition. Mastodon routes expose server timing and the `asm.feed.stage.duration` histogram for image and attachment reads.
 

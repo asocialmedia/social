@@ -36,7 +36,7 @@ import { AuthPromptCard } from "@/components/auth/shell/auth-prompt-card";
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import { NewContentPill } from "@/components/feeds/new-content-pill";
 import type { NewContentAuthor } from "@/components/feeds/new-content-pill";
-import { centeredGust } from "@/components/gusts/centered-gust";
+import { gustPositionReader } from "@/components/gusts/centered-gust";
 import { GustCard } from "@/components/gusts/gust-card";
 import { GustCardSkeleton } from "@/components/gusts/gust-card-skeleton";
 import { GustFeedControls } from "@/components/gusts/gust-feed-controls";
@@ -977,17 +977,17 @@ const GustStream = ({
     if (!container || !streamSlots.length) {
       return;
     }
+    const checkPosition = gustPositionReader(container, setActiveIndex);
     let frame: number | undefined;
     const measure = () => {
       frame = undefined;
-      const index = centeredGust(
-        container.getBoundingClientRect(),
-        container.children
-      );
-      if (index !== undefined) {
-        setActiveIndex(index);
-      }
+      checkPosition(true);
     };
+    const recovery = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        checkPosition();
+      }
+    }, 250);
     const schedule = () => {
       frame ??= requestAnimationFrame(measure);
     };
@@ -997,6 +997,7 @@ const GustStream = ({
     schedule();
     return () => {
       observer.disconnect();
+      window.clearInterval(recovery);
       container.removeEventListener("scroll", schedule);
       if (frame !== undefined) {
         cancelAnimationFrame(frame);
