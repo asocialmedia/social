@@ -1,3 +1,5 @@
+import type Hls from "hls.js";
+
 // Prefer MSE playback when available: some browsers advertise native HLS without reliable stream support.
 export function hlsPlaybackMode(
   hlsJsSupported: boolean,
@@ -238,4 +240,68 @@ export function retryAdaptiveSegment(
   } catch {
     return false;
   }
+}
+
+// A single high rendition can exhaust the whole buffer while the loader waits
+// for the origin. Give the smaller segment time to arrive before playback stops.
+export function segmentBudgetMs(duration: number, bufferSeconds: number) {
+  return (
+    1000 * Math.max(duration * 1.25, Math.min(duration * 3, bufferSeconds / 2))
+  );
+}
+
+export function protectAdaptiveDownloads(
+  player: Hls,
+  events: typeof Hls.Events,
+  video: HTMLVideoElement,
+  onAbort: () => void
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let current: object | undefined;
+  const clear = () => {
+    clearTimeout(timer);
+    current = undefined;
+  };
+  player.on(events.DESTROYING, clear);
+  player.on(events.MANIFEST_LOADING, clear);
+  player.on(events.FRAG_LOAD_EMERGENCY_ABORTED, clear);
+  player.on(events.FRAG_LOADED, (_event, { frag }) => {
+    if (current === frag) {
+      clear();
+    }
+  });
+  player.on(events.FRAG_LOADING, (_event, { frag }) => {
+    if (frag.type !== "main") {
+      return;
+    }
+    clear();
+    if (frag.level <= 0 || frag.sn === "initSegment" || !(frag.duration > 0)) {
+      return;
+    }
+    current = frag;
+    const budget = segmentBudgetMs(
+      frag.duration,
+      frag.start - video.currentTime
+    );
+    timer = setTimeout(() => {
+      if (
+        current !== frag ||
+        video.paused ||
+        video.ended ||
+        video.seeking ||
+        !frag.loader ||
+        frag.stats.aborted
+      ) {
+        return;
+      }
+      clear();
+      if (retryAdaptiveSegment(player, video.currentTime)) {
+        const baseline = player.levels[0]?.bitrate;
+        if (baseline > 0) {
+          player.bandwidthEstimate = baseline;
+        }
+        onAbort();
+      }
+    }, budget);
+  });
 }

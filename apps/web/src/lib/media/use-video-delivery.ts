@@ -11,6 +11,7 @@ import { getMediaVariantUrl, getMediaVideoUrl } from "@/lib/utils/image-url";
 
 import {
   guardAdaptiveRamp,
+  protectAdaptiveDownloads,
   retryAdaptiveSegment,
   hlsPlaybackMode,
   watchAdaptiveStall,
@@ -150,6 +151,12 @@ export function useVideoDelivery(
           });
           hls = instance;
           if (compatible) {
+            protectAdaptiveDownloads(
+              instance,
+              Hls.Events,
+              video,
+              observation.aborted
+            );
             stopAdaptive = watchAdaptiveStall(
               video,
               switchToCompatible,

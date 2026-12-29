@@ -2,6 +2,7 @@ import { expect, mock, spyOn, test } from "bun:test";
 
 import {
   guardAdaptiveRamp,
+  segmentBudgetMs,
   retryAdaptiveSegment,
   watchAdaptiveStall,
   watchProgressiveStall,
@@ -172,4 +173,10 @@ test("advancing frames protect a frozen clock and recovery is per stall", async 
   } finally {
     stop();
   }
+});
+
+test("a slow upgrade leaves time to fetch a smaller segment", () => {
+  expect(segmentBudgetMs(2, 14)).toBe(6000);
+  expect(segmentBudgetMs(2, 8)).toBe(4000);
+  expect(segmentBudgetMs(2, 0)).toBe(2500);
 });

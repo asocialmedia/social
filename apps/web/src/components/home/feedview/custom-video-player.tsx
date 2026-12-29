@@ -33,6 +33,7 @@ import {
 import type { TranscriptCue } from "@/components/media/video-transcript-drawer";
 import {
   guardAdaptiveRamp,
+  protectAdaptiveDownloads,
   retryAdaptiveSegment,
   hlsPlaybackMode,
   watchAdaptiveStall,
@@ -424,6 +425,9 @@ export const CustomVideoPlayer = ({
         abrBandWidthUpFactor: 0.6,
         startPosition: position,
       });
+      if (url.startsWith("/api/media/")) {
+        protectAdaptiveDownloads(hls, hlsJs.Events, video, observation.aborted);
+      }
       hls.on(hlsJs.Events.ERROR, (_event, data) => {
         if (!cancelled && data.fatal && hls) {
           fallback();
