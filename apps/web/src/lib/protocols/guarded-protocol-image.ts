@@ -16,22 +16,26 @@ import { getWebLogger } from "@/lib/otel";
 type ImageSource = "lemmy" | "mastodon";
 const digest = (data: string | Uint8Array) =>
   createHash("sha256").update(data).digest("hex");
+type Thumbnail =
+  | { bytes: Buffer; reason: "served" }
+  | { bytes: null; reason: string };
 const queues = {
-  lemmy: new Map<string, Promise<Buffer | null>>(),
-  mastodon: new Map<string, Promise<Buffer | null>>(),
+  lemmy: new Map<string, Promise<Thumbnail>>(),
+  mastodon: new Map<string, Promise<Thumbnail>>(),
 };
 async function load(
   source: ImageSource,
   url: string,
   banner: boolean,
-  text: string | undefined
-) {
+  text: string | undefined,
+  waitForWriter = true
+): Promise<Thumbnail> {
   const unavailable = (reason: string) => {
     getWebLogger()?.debug(
       { event: "protocols.thumbnail", source, reason },
       "Guarded thumbnail unavailable"
     );
-    return null;
+    return { bytes: null, reason };
   };
   const inputKey =
     source === "lemmy"
@@ -57,18 +61,29 @@ async function load(
     cachedBytes.length > 196_608 ||
     digest(cachedBytes) !== reference.slice(source.length + 1)
   ) {
-    if (
-      source === "lemmy" &&
-      (await consumeSourceBudget(
-        redis,
-        `ratelimit:lemmy:image:${digest(new URL(url).hostname)}`,
-        { limit: 60, burst: 24 }
-      ))
-    ) {
-      return unavailable("origin_budget");
+    if (!waitForWriter) {
+      return unavailable("writer_pending");
+    }
+    if (source === "lemmy") {
+      const reserve = () =>
+        consumeSourceBudget(
+          redis,
+          `ratelimit:lemmy:image:${digest(new URL(url).hostname)}`,
+          { limit: 60, burst: 24 }
+        );
+      const retry = await reserve();
+      if (retry === 1) {
+        // A scrolling burst can exhaust the current second. Recheck the
+        // shared allowance once instead of treating a short wait as a 404.
+        await delay(1000);
+      }
+      if (retry && (retry !== 1 || (await reserve()))) {
+        return unavailable("origin_budget");
+      }
     }
     const allowed = await redis.eval(
       `
+if redis.call('EXISTS',KEYS[2])==1 then return -1 end
 if tonumber(redis.call('GET',KEYS[1]) or '0')>=tonumber(ARGV[1]) then return 0 end
 if not redis.call('SET',KEYS[2],'1','EX',10,'NX') then return 0 end
 if redis.call('INCR',KEYS[1])==1 then redis.call('EXPIRE',KEYS[1],60) end
@@ -78,8 +93,22 @@ return 1`,
       `${pointer}:lock`,
       source === "lemmy" ? 120 : 36
     );
+    if (allowed === -1) {
+      // A concurrent download can have a different text context. Share
+      // only the normalized bytes and check this caller's own verdict.
+      for (const ms of [80, 200, 450, 800]) {
+        // oxlint-disable-next-line no-await-in-loop -- Stop as soon as the other publisher finishes.
+        await delay(ms);
+        // oxlint-disable-next-line no-await-in-loop -- The pointer is the publication marker.
+        const published = await cacheRedis.get(pointer);
+        if (published && published !== reference) {
+          return load(source, url, banner, text, false);
+        }
+      }
+      return load(source, url, banner, text, false);
+    }
     if (allowed !== 1) {
-      return unavailable("download_budget_or_lock");
+      return unavailable("download_budget");
     }
     const image = await fetchEmbedImage(url, 0);
     if (!image || image.body.length > 2 * 1024 * 1024) {
@@ -133,17 +162,20 @@ return 1`,
     // oxlint-disable-next-line no-await-in-loop -- Stop after the first decision.
     verdict = await cacheRedis.get(input.key);
   }
-  if (verdict !== "safe") {
-    return unavailable(verdict ? "withheld" : "classification_pending");
+  if (!verdict) {
+    return unavailable("classification_pending");
   }
-  return cachedBytes;
+  if (verdict !== "safe") {
+    return unavailable(verdict === "explicit" ? "explicit" : "withheld");
+  }
+  return { bytes: cachedBytes, reason: "served" };
 }
-export async function guardedProtocolImage(
+export async function protocolThumbnail(
   source: ImageSource,
   url: string,
   banner: boolean,
   context?: string
-) {
+): Promise<Thumbnail> {
   const pending = queues[source];
   const key = digest(JSON.stringify([source, url, banner, context]));
   const inflight = pending.get(key);
@@ -151,13 +183,41 @@ export async function guardedProtocolImage(
     return inflight;
   }
   if (pending.size >= (source === "lemmy" ? 12 : 8)) {
-    return null;
+    return { bytes: null, reason: "capacity" };
   }
-  const work = load(source, url, banner, context).catch(() => null);
+  async function processThumbnail(): Promise<Thumbnail> {
+    try {
+      return await load(source, url, banner, context);
+    } catch (error) {
+      const timeout =
+        error instanceof Error && error.message.startsWith("timeout:");
+      return {
+        bytes: null,
+        reason: timeout ? "decode_timeout" : "processing_error",
+      };
+    }
+  }
+  const work = processThumbnail();
   pending.set(key, work);
   try {
     return await work;
   } finally {
     pending.delete(key);
   }
+}
+
+export async function guardedProtocolImage(
+  source: ImageSource,
+  url: string,
+  banner: boolean,
+  context?: string
+) {
+  const result = await protocolThumbnail(source, url, banner, context);
+  if (!result.bytes) {
+    getWebLogger()?.warn(
+      { event: "protocols.thumbnail", source, reason: result.reason },
+      "Protocol thumbnail unavailable"
+    );
+  }
+  return result.bytes;
 }
