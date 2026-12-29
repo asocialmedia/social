@@ -22,6 +22,8 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
+import { SwipeContext } from "@/components/surface/horizontal-scroll";
+
 import {
   clampIndex,
   handoffIndex,
@@ -229,34 +231,37 @@ export function FeedPager({
       }}
       style={styles.viewport}
     >
-      <GestureDetector gesture={gesture}>
-        <View collapsable={false} style={styles.viewport}>
-          <Animated.View
-            collapsable={false}
-            style={[
-              styles.track,
-              { width: pageWidth * pageCount },
-              animatedStyle,
-            ]}
-          >
-            {children.map((child, index) => {
-              const mounted = index >= retained.first && index <= retained.last;
-              return (
-                <View
-                  key={index}
-                  collapsable={false}
-                  renderToHardwareTextureAndroid={rasterizePages}
-                  shouldRasterizeIOS={rasterizePages}
-                  style={[styles.page, { width: pageWidth }]}
-                >
-                  {mounted ? child : null}
-                </View>
-              );
-            })}
-          </Animated.View>
-          {overlay}
-        </View>
-      </GestureDetector>
+      <SwipeContext.Provider value={gesture}>
+        <GestureDetector gesture={gesture}>
+          <View collapsable={false} style={styles.viewport}>
+            <Animated.View
+              collapsable={false}
+              style={[
+                styles.track,
+                { width: pageWidth * pageCount },
+                animatedStyle,
+              ]}
+            >
+              {children.map((child, index) => {
+                const mounted =
+                  index >= retained.first && index <= retained.last;
+                return (
+                  <View
+                    key={index}
+                    collapsable={false}
+                    renderToHardwareTextureAndroid={rasterizePages}
+                    shouldRasterizeIOS={rasterizePages}
+                    style={[styles.page, { width: pageWidth }]}
+                  >
+                    {mounted ? child : null}
+                  </View>
+                );
+              })}
+            </Animated.View>
+            {overlay}
+          </View>
+        </GestureDetector>
+      </SwipeContext.Provider>
     </View>
   );
 }
