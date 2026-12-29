@@ -6,6 +6,7 @@ import {
   prisma,
 } from "@asm/db";
 
+import { readViewer } from "@/lib/auth/read-viewer";
 import { getSessionFromApi } from "@/lib/auth/session";
 import {
   DEN_PRESENCE_RATE_LIMIT,
@@ -42,10 +43,9 @@ export async function POST() {
 }
 
 export async function GET() {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   // Resolve the online list first so it can be shared with the idle lookup -

@@ -1,14 +1,14 @@
 import type { BookmarkCountInfo } from "@asm/db";
 import { prisma } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 
 export async function GET() {
-  const session = await getSessionFromApi();
-  if (!session?.user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
-  const userId = session.user.id;
+  const userId = user.id;
 
   const [userBookmarks, worldCount, hnBookmarks, externalBookmarks] =
     await Promise.all([

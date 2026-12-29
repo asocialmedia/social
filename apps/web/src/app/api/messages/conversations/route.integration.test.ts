@@ -47,6 +47,9 @@ const createBudget = (id: string) => {
 };
 
 mock.module("@/lib/auth/session", () => ({
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
   getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
 }));
 const { GET, POST } = await import("./route");

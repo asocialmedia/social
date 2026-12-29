@@ -13,6 +13,7 @@ import {
 } from "@asm/db";
 import { shareScore } from "@asm/messages";
 
+import { readViewer } from "@/lib/auth/read-viewer";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { dmPeerId, isHiddenByBlock } from "@/lib/messages/blocks";
 import { supportsChatLifecycle } from "@/lib/messages/chat-capability";
@@ -308,10 +309,9 @@ function toListItem(
 }
 
 export async function GET(request: Request) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const url = new URL(request.url);
