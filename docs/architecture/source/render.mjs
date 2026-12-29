@@ -581,7 +581,7 @@ flow(
       [
         "Worker gateway",
         "ASM Media + gateway",
-        "Check media, posts and text edits",
+        "Check origin, media and text edits",
       ],
       [
         "Worker link server",

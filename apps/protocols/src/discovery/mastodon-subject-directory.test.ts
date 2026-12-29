@@ -4,7 +4,10 @@ import {
   readMastodonSubjectPeers,
   mastodonSubjectLimit,
 } from "@asm/protocols/contracts";
-import { mastodonDiscoveryInstances } from "@asm/protocols/discovery";
+import {
+  mastodonAttachmentAllowed,
+  mastodonDiscoveryInstances,
+} from "@asm/protocols/discovery";
 
 import {
   fetchFederatedSubject,
@@ -12,6 +15,7 @@ import {
 } from "../reader/mastodon-read";
 import { mastodonFixture } from "./mastodon-fixture";
 import { mastodonCandidates } from "./mastodon-inventory";
+import { normalizeMastodonStatus } from "./mastodon-status";
 import {
   federatedPlan,
   subjectDirectory,
@@ -175,4 +179,55 @@ test("exact hosts receive only a single batch and can supply only the latest ver
     // oxlint-disable-next-line no-await-in-loop -- each case asserts its own fixed request budget
     expect(await read(values)).toEqual([]);
   }
+});
+
+test("peer media requires origin control, a canonical ID and matching preview while keeping existing pins", () => {
+  const host = `bucket-${crypto.randomUUID()}.${origin}`;
+  const path = `https://${host}/media_attachments/files/111/222/333`;
+  const image = {
+    id: "111222333",
+    type: "image",
+    url: `${path}/original/sample.jpg`,
+    preview_url: `${path}/small/preview.jpg`,
+    meta: { original: { width: 800, height: 600 } },
+    description: "Illustration",
+  };
+  const read = (change: Partial<typeof image>) =>
+    normalizeMastodonStatus(
+      { ...local, media_attachments: [{ ...image, ...change }] },
+      now,
+      origin
+    );
+  const post = read({});
+  expect(post?.media[0]?.url).toStartWith(
+    "/api/protocols/mastodon/attachment?"
+  );
+  expect(JSON.stringify(post)).not.toContain(host);
+  for (const invalid of [
+    `${host}.elsewhere.net`,
+    `other.${host}`,
+    `fake${origin}`,
+    "localhost",
+    "127.0.0.1",
+    `${host}:443`,
+    `a@${host}`,
+  ]) {
+    const url = image.url.replace(host, invalid);
+    expect(mastodonAttachmentAllowed(origin, url)).toBe(false);
+    expect(
+      read({ url, preview_url: image.preview_url.replace(host, invalid) })
+    ).toBeNull();
+  }
+  expect(
+    mastodonAttachmentAllowed(first, image.url.replace(origin, first))
+  ).toBe(false);
+  for (const preview_url of [
+    "",
+    image.preview_url.replace("333", "334"),
+    image.preview_url.replace(host, origin),
+    `${image.preview_url}?x`,
+  ]) {
+    expect(read({ preview_url })).toBeNull();
+  }
+  expect(read({ id: "111222334" })).toBeNull();
 });

@@ -219,6 +219,27 @@ export const mastodonAttachmentSource = z
     /^https:\/\/[a-z0-9.-]+\/media_attachments\/files\/(?:\d{3}\/){3,8}original\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|mp4)$/u
   )
   .refine((value) => mastodonInstance.safeParse(value.split("/")[2]).success);
+// The origin must own the media name. Existing pins take precedence.
+// The coordinator also binds newly observed hosts to the preview and ID.
+export function mastodonAttachmentAllowed(origin: string, source: string) {
+  if (
+    !mastodonInstance.safeParse(origin).success ||
+    !mastodonAttachmentSource.safeParse(source).success
+  ) {
+    return false;
+  }
+  const pinned = mastodonMediaHost(origin);
+  const host = new URL(source).hostname;
+  if (host === pinned) {
+    return true;
+  }
+  return (
+    pinned === origin &&
+    host.endsWith(`.${origin}`) &&
+    host.split(".").length === origin.split(".").length + 1
+  );
+}
+
 export function mastodonAttachmentPath(
   uri: string,
   revision: string,

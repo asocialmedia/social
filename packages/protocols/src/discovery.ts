@@ -29,6 +29,7 @@ export {
   mastodonInventoryKey,
   mastodonLink,
   mastodonAttachmentSource,
+  mastodonAttachmentAllowed,
   mastodonAttachmentPath,
   mastodonImageSource,
   mastodonMediaHost,

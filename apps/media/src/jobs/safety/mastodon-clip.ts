@@ -11,7 +11,7 @@ import {
   mastodonAttachmentSource,
   mastodonInventoryFor,
   mastodonPostId,
-  mastodonMediaHost,
+  mastodonAttachmentAllowed,
   mastodonInstance,
   mastodonAttachmentPath,
 } from "@asm/protocols/discovery";
@@ -187,8 +187,7 @@ async function preparePhotos(
   if (
     sources.some(
       (source) =>
-        !source.startsWith(`https://${mastodonMediaHost(origin)}/`) ||
-        source.endsWith(".mp4")
+        !mastodonAttachmentAllowed(origin, source) || source.endsWith(".mp4")
     )
   ) {
     throw new Error("Unverified photo origin");
@@ -347,10 +346,7 @@ return redis.call('HMGET',key,unpack(ARGV,2))`,
   if (!source.endsWith(".mp4")) {
     return preparePhotos(input, directory, origin, sources, current);
   }
-  if (
-    !source.startsWith(`https://${mastodonMediaHost(origin)}/`) ||
-    input.images.length !== 1
-  ) {
+  if (!mastodonAttachmentAllowed(origin, source) || input.images.length !== 1) {
     throw new Error("Unverified video origin");
   }
   const admitted = await redis.eval(

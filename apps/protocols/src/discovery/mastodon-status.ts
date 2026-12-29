@@ -7,6 +7,7 @@ import {
   mastodonImageSource,
   mastodonImagePath,
   mastodonAttachmentSource,
+  mastodonAttachmentAllowed,
   mastodonAttachmentPath,
   mastodonPostId,
   mastodonInstance,
@@ -46,6 +47,7 @@ const attachment = z.object({
     .transform((type) => (type === "gifv" ? "video" : type)),
   id: mastodonLocalId,
   url: mastodonAttachmentSource,
+  preview_url: z.string().max(512).nullish(),
   description: z.string().max(2000).nullable(),
   remote_url: z.null().optional(),
   meta: z.object({
@@ -305,6 +307,32 @@ export function normalizeMastodonAccount(
     : null;
 }
 
+function confirmedAttachment(
+  instance: MastodonInstance,
+  image: z.infer<typeof attachment>
+) {
+  if (!mastodonAttachmentAllowed(instance, image.url)) {
+    return false;
+  }
+  const url = new URL(image.url);
+  const path = url.pathname.split("/").slice(3, -2);
+  if (path.join("") !== image.id) {
+    return false;
+  }
+  if (url.hostname === mastodonMediaHost(instance)) {
+    return true;
+  }
+  // A newly observed subdomain needs a second matching path in the
+  // authoritative response. No preview is fetched or sent to the client.
+  const prefix = `${url.origin}/media_attachments/files/${path.join("/")}/small/`;
+  return Boolean(
+    image.preview_url?.startsWith(prefix) &&
+    /^[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/u.test(
+      image.preview_url.slice(prefix.length)
+    )
+  );
+}
+
 // Discovery accepts originals only. Account images always use the guarded proxy.
 export function normalizeMastodonStatus(
   input: unknown,
@@ -389,9 +417,7 @@ export function normalizeMastodonStatus(
     row.media_attachments.some(
       (image) =>
         (image.type === "video") !== image.url.endsWith(".mp4") ||
-        !image.url.startsWith(`https://${mastodonMediaHost(instance)}/`) ||
-        new URL(image.url).pathname.split("/").slice(3, -2).join("") !==
-          image.id
+        !confirmedAttachment(instance, image)
     )
   ) {
     return null;
