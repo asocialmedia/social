@@ -47,6 +47,7 @@ interface CommunitiesRightRailProps {
   viewer?: string;
   host?: HTMLDivElement | null;
   compact?: boolean;
+  header?: React.ReactNode;
 }
 
 // Module-scope fallback so the default prop keeps a stable identity.
@@ -185,6 +186,7 @@ export default function CommunitiesRightRail({
   scope,
   host = null,
   compact = false,
+  header,
 }: CommunitiesRightRailProps) {
   const [open, setOpen] = useState(false);
   const history = useCommunityHistory(viewer);
@@ -369,6 +371,7 @@ export default function CommunitiesRightRail({
     return (
       <RightSidebarDrawer
         host={host}
+        header={header}
         title="Community stats and history"
         open={open && !wide}
         setOpen={setOpen}

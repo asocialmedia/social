@@ -32,13 +32,13 @@ export default function CommunityConversationHeader({
 }: Props) {
   return (
     <header
-      className="bg-background border-border/60 flex h-16 shrink-0 items-center gap-1 border-b px-2 sm:gap-2 sm:px-4"
+      className="bg-background border-border/60 flex min-h-16 shrink-0 items-center gap-2 border-b px-3 py-2 sm:px-4"
       data-community-chat-header
     >
       {props.thread ? (
         <Button
           asChild
-          className="size-11 shrink-0 rounded-full"
+          className="icon-btn-3d size-11 shrink-0 rounded-full max-xl:size-9"
           size="icon"
           variant="ghost"
         >
@@ -63,7 +63,7 @@ export default function CommunityConversationHeader({
         aria-expanded={props.channelsOpen}
         aria-controls={COMMUNITY_NAVIGATION_ID}
         aria-label="Toggle community sidebar"
-        className="size-11 shrink-0 rounded-full xl:hidden"
+        className="icon-btn-3d size-9 shrink-0 rounded-full xl:hidden"
         size="icon"
         variant="ghost"
         onClick={props.onBrowse}
@@ -72,11 +72,15 @@ export default function CommunityConversationHeader({
       >
         <PanelLeft />
       </Button>
-      <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 px-1.5">
+      <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 px-1">
         <CommunityAvatar
           accentColor={props.accentColor}
           avatarUrl={props.avatarUrl}
-          className="hidden size-7 shrink-0 lg:block xl:hidden"
+          className={
+            props.thread
+              ? "size-8 shrink-0 max-[360px]:hidden xl:hidden"
+              : "size-8 shrink-0 xl:hidden"
+          }
           name={props.communityName}
           slug={props.slug}
         />
@@ -92,7 +96,13 @@ export default function CommunityConversationHeader({
             className="text-muted-foreground xl:text-foreground flex items-center gap-1 text-xs xl:text-base xl:font-semibold"
             title={props.channelName}
           >
-            <span className="truncate">
+            <span
+              className={
+                props.thread
+                  ? "line-clamp-2 break-words xl:line-clamp-1"
+                  : "truncate"
+              }
+            >
               {props.reconnecting ? "Reconnecting…" : props.channelName}
             </span>
           </span>
@@ -104,7 +114,7 @@ export default function CommunityConversationHeader({
         aria-expanded={props.toolsOpen}
         aria-controls="community-chat-details"
         onClick={props.onTools}
-        className="size-11 shrink-0 rounded-full"
+        className="icon-btn-3d size-11 shrink-0 rounded-full max-xl:size-9"
         size="icon"
         type="button"
         variant="ghost"

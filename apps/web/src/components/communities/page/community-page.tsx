@@ -34,7 +34,7 @@ import {
 import CommunityChannelShortcuts from "./community-channel-shortcuts";
 import CommunityMatureGate from "./community-mature-gate";
 import CommunityPrivateLanding from "./community-private-landing";
-import CommunitySidebar from "./community-sidebar";
+import CommunitySidebar, { CommunitySidebarCards } from "./community-sidebar";
 import {
   CommunityWorkspacePortalContext,
   CommunityWorkspaceViewContext,
@@ -325,6 +325,19 @@ export default function ClientCommunity({
             communityName={community.name}
             desktop={navigation.desktop}
             globalChatHref={globalChatHref}
+            cards={
+              view === "posts" &&
+              !navigation.desktop &&
+              navigation.open &&
+              !isBlocked &&
+              !lostPrivateAccess ? (
+                <CommunitySidebarCards
+                  community={community}
+                  membership={membership}
+                  stats={stats}
+                />
+              ) : null
+            }
             postsSearchParams={searchParams.toString()}
             navigation={
               communityChatUiEnabled && navigation.open && !isBlocked ? (
@@ -365,7 +378,7 @@ export default function ClientCommunity({
             </CommunityWorkspaceViewContext.Provider>
           </div>
 
-          {view === "posts" ? (
+          {view === "posts" && navigation.desktop ? (
             <CommunitySidebar
               community={community}
               membership={membership}

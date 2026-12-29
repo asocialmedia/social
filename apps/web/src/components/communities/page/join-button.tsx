@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@asm/ui/shadui/button";
+import { Check } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
@@ -13,6 +14,7 @@ import type { CommunityRoleValue } from "@/lib/communities/client";
 import { cn } from "@/lib/utils";
 
 interface JoinButtonProps {
+  showCheck?: boolean;
   className?: string;
   communityId: string;
   initialMembership: {
@@ -34,6 +36,7 @@ const BUTTON_METRICS = "h-9 rounded-full px-3.5! py-0! text-xs!";
 // reads honestly. Owners never see this control (the header omits it, since
 // they cannot leave their own community); the server enforces the same rule.
 export default function JoinButton({
+  showCheck = false,
   className,
   communityId,
   initialMembership,
@@ -112,6 +115,9 @@ export default function JoinButton({
       size="sm"
       variant={variant}
     >
+      {isActive && showCheck ? (
+        <Check className="size-4 xl:hidden" aria-hidden />
+      ) : null}
       {label}
     </Button>
   );

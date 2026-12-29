@@ -96,6 +96,8 @@ test("chat header keeps thread back navigation, the sidebar toggle and the detai
     />
   );
   expect(html).toContain('aria-label="Back to channel"');
+  expect(html).toContain("line-clamp-2");
+  expect(html.match(/icon-btn-3d/g)).toHaveLength(3);
   expect(html).toContain('href="/a/table/chat/general"');
   expect(html).toContain('aria-label="Toggle community sidebar"');
   expect(html).toContain('aria-controls="community-workspace-navigation"');

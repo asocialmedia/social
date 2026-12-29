@@ -11,6 +11,7 @@ import { Button } from "@asm/ui/shadui/button";
 import { Tabs, TabsContent, TabsList } from "@asm/ui/shadui/tabs";
 import errorImage from "@assets/general/error.png";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { Clock, TrendingUp } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -33,18 +34,15 @@ import CommunityPostFilters, {
   formatCombinedSearch,
   parseCombinedSearch,
 } from "./community-post-filters";
-import { CommunityRulesDrawer } from "./community-rules";
 
 // The community's own feed. Native posts only, sorted by new or top. Reuses
 // the global FeedView so the card, media, voting and comments behave exactly
 // as they do everywhere else.
 export default function CommunityFeed({
   slug,
-  rules,
   scrollRef,
 }: {
   slug: string;
-  rules?: readonly string[] | null;
   scrollRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const scrollHidden = useHideOnScroll(scrollRef, 2);
@@ -243,24 +241,40 @@ export default function CommunityFeed({
             }
           }}
         >
-          <div className="border-border/60 flex items-center justify-between gap-3 border-b pr-3">
-            <TabsList className="flex h-full shrink-0 items-center gap-0 bg-transparent p-0">
+          <div className="border-border/60 flex items-center justify-between gap-3 border-b xl:pr-3">
+            <TabsList className="flex h-full shrink-0 items-center gap-0 bg-transparent p-0 max-xl:flex-1">
               <AnimatedTabTrigger
                 active={sort === "new"}
+                className="max-xl:flex-1 max-xl:data-[state=active]:px-3"
                 layoutId={`community-tab-${slug}`}
                 value="new"
               >
+                <Clock
+                  className={cn(
+                    "size-4 xl:hidden",
+                    sort === "new" && "text-primary"
+                  )}
+                  aria-hidden
+                />{" "}
                 New
               </AnimatedTabTrigger>
               <AnimatedTabTrigger
                 active={sort === "top"}
+                className="max-xl:flex-1 max-xl:data-[state=active]:px-3"
                 layoutId={`community-tab-${slug}`}
                 value="top"
               >
+                <TrendingUp
+                  className={cn(
+                    "size-4 xl:hidden",
+                    sort === "top" && "text-primary"
+                  )}
+                  aria-hidden
+                />{" "}
                 Top
               </AnimatedTabTrigger>
             </TabsList>
-            <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+            <div className="hidden min-w-0 flex-1 items-center justify-end gap-2 xl:flex">
               <form
                 className="hidden min-w-0 flex-1 justify-end md:flex"
                 onSubmit={(event) => {
@@ -276,7 +290,6 @@ export default function CommunityFeed({
                   onClear={handleSearchClear}
                 />
               </form>
-              <CommunityRulesDrawer slug={slug} rules={rules} />
               <CommunityPostFilters
                 onOpenChange={setFiltersOpen}
                 onSearchTextChange={setSearchText}

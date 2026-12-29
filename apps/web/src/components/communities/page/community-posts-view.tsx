@@ -28,11 +28,7 @@ export function CommunityPostsView() {
       navigationTriggerRef={navigationTriggerRef}
     >
       {(scrollRef) => (
-        <CommunityFeed
-          rules={community.rules}
-          slug={community.slug}
-          scrollRef={scrollRef}
-        />
+        <CommunityFeed slug={community.slug} scrollRef={scrollRef} />
       )}
     </CommunityPostsWorkspace>
   );

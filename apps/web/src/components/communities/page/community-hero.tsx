@@ -59,6 +59,7 @@ export function CommunityHero({
       <div
         className={cn(
           "relative overflow-hidden",
+          !bannerUrl && "max-sm:h-[104px]",
           fullHeight ? "h-36 sm:h-48" : "h-24 sm:h-32"
         )}
       >
@@ -91,19 +92,19 @@ export function CommunityHero({
         />
       </div>
 
-      <div className="px-4 pb-4">
+      <div className="px-4 pb-4 max-xl:grid max-xl:grid-cols-[auto_minmax(0,1fr)] max-xl:items-end max-xl:gap-x-3 max-xl:gap-y-4">
         {/* Identity elements stay above the navigation background during their
             transform, without a stacking context on the containing row. */}
-        <div className="relative -mt-8 flex items-end justify-between gap-3 sm:-mt-10">
+        <div className="relative -mt-6 flex items-end justify-between gap-3 xl:-mt-10">
           <motion.div
-            className="relative z-30 size-16 shrink-0 origin-top-left sm:size-20"
+            className="relative z-30 size-[76px] shrink-0 origin-top-left rounded-2xl max-xl:ring-[3px] max-xl:ring-[hsl(var(--background-alt))] xl:size-20"
             ref={avatarRef}
             style={avatarStyle}
           >
             <CommunityAvatar
               accentColor={accentColor}
               avatarUrl={avatarUrl}
-              className="size-16 sm:size-20"
+              className="size-[76px] rounded-2xl! xl:size-20"
               name={name}
               priority
               slug={avatarSeed}
@@ -111,16 +112,16 @@ export function CommunityHero({
           </motion.div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 max-xl:contents">
           <div className="min-w-0">
             <motion.div
-              className="relative z-30 origin-top-left text-xl font-bold sm:text-2xl"
+              className="relative z-30 origin-top-left text-[22px] leading-6 font-bold xl:text-2xl xl:leading-normal"
               ref={nameRef}
               style={nameStyle}
             >
               <h1 className="text-foreground truncate">{name}</h1>
             </motion.div>
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+            <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-sm max-xl:mt-1 max-xl:text-[13px]">
               <motion.div
                 className="relative z-30 min-w-0 origin-top-left truncate"
                 ref={slugRef}

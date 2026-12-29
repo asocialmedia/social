@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode, RefObject } from "react";
-import { useContext } from "react";
+import { useContext, useState } from "react";
 
 import SidebarRevealContent from "@/components/layouts/navigation/sidebar-reveal-content";
 import { useCommunitySectionLinks } from "@/hooks/use-community-section-links";
@@ -34,6 +34,9 @@ import { navigateCommunityChat } from "@/lib/communities/chat-navigation";
 import { cn } from "@/lib/utils";
 
 import CommunityAvatar from "../card/community-avatar";
+import CommunityPostFilters, {
+  formatCombinedSearch,
+} from "./community-post-filters";
 import CommunitySectionLinkContent from "./community-section-link-content";
 import CommunitySidebarSectionHeading from "./community-sidebar-section-heading";
 import { CommunityWorkspacePortalContext } from "./community-workspace-context";
@@ -76,6 +79,7 @@ export default function CommunityWorkspaceNavigation({
   navigation,
   onOpenChange,
   open,
+  cards,
   postsSearchParams = "",
   slug,
   triggerRef,
@@ -90,11 +94,13 @@ export default function CommunityWorkspaceNavigation({
   navigation: ReactNode;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  cards?: ReactNode;
   postsSearchParams?: string;
   slug: string;
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
   const workspaceElement = useContext(CommunityWorkspacePortalContext);
+  const [filterSearch, setFilterSearch] = useState("");
   const expanded = desktop && open;
   const { postsHref, chatHref } = useCommunitySectionLinks(slug, channelId);
   const links = [
@@ -203,6 +209,14 @@ export default function CommunityWorkspaceNavigation({
     { icon: Video, label: "Videos", type: "videos" },
     { icon: Link2, label: "Links", type: "links" },
   ] as const;
+  function showPosts(href: string) {
+    if (`${window.location.pathname}${window.location.search}` !== href) {
+      window.history.pushState(null, "", href);
+    }
+    if (!desktop) {
+      onOpenChange(false);
+    }
+  }
   const navigationContent = (
     <>
       <nav aria-label={`${communityName} feed views`} className="shrink-0">
@@ -224,14 +238,8 @@ export default function CommunityWorkspaceNavigation({
                 onNavigate={(event) => {
                   if (active === "posts") {
                     event.preventDefault();
-                    if (
-                      `${window.location.pathname}${window.location.search}` !==
-                      href
-                    ) {
-                      window.history.pushState(null, "", href);
-                    }
-                  }
-                  if (!desktop) {
+                    showPosts(href);
+                  } else if (!desktop) {
                     onOpenChange(false);
                   }
                 }}
@@ -251,6 +259,28 @@ export default function CommunityWorkspaceNavigation({
               </Link>
             );
           })}
+          {!desktop && active === "posts" ? (
+            <CommunityPostFilters
+              sidebar
+              selection={selection}
+              searchText={filterSearch}
+              onOpenChange={(next) => {
+                if (next) {
+                  setFilterSearch(
+                    formatCombinedSearch(selection.query, selection.author)
+                  );
+                }
+              }}
+              onSearchTextChange={setFilterSearch}
+              onChange={(next) => {
+                const params = communityFeedSearchParams(
+                  next,
+                  postsSearchParams
+                );
+                showPosts(`/a/${slug}${params.size ? `?${params}` : ""}`);
+              }}
+            />
+          ) : null}
         </div>
       </nav>
       {navigation ? (
@@ -260,6 +290,9 @@ export default function CommunityWorkspaceNavigation({
         />
       ) : null}
       {navigation}
+      {!desktop && cards ? (
+        <div className="mt-4 flex flex-col gap-4 px-3 pb-3">{cards}</div>
+      ) : null}
     </>
   );
   const identity = (
