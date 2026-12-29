@@ -6,6 +6,7 @@ import {
   abortable,
   blueskyMediaIsExplicit,
   hasRestrictedDiscoveryLabels,
+  discoveryContextGap,
   isAuthenticationNotice,
   isFeedPromotion,
   isExternalTrendingPost,
@@ -83,9 +84,6 @@ export function matchesInventoryWatch(
   ) {
     return false;
   }
-  if (!matchesDiscoveryLanguage(post, locale)) {
-    return false;
-  }
   if (topics.length) {
     const match = createExternalTopicMatcher({
       ...post,
@@ -95,7 +93,12 @@ export function matchesInventoryWatch(
       return false;
     }
   }
-  return !isAuthenticationNotice(post.text) && !isFeedPromotion(post);
+  return (
+    !discoveryContextGap(post) &&
+    matchesDiscoveryLanguage(post, locale) &&
+    !isAuthenticationNotice(post.text) &&
+    !isFeedPromotion(post)
+  );
 }
 
 export class DiscoveryInventory {

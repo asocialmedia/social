@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 
 import { normalizePost } from "./bluesky/normalize";
 import { postViewSchema } from "./bluesky/schemas";
-import { externalPostSchema } from "./discovery";
+import {
+  discoveryContextGap,
+  externalNetworkInterestScore,
+  externalPostSchema,
+} from "./discovery";
 import {
   externalAiDeclaration,
   externalPostTopics,
@@ -374,4 +378,58 @@ test("generation indicators come from the post itself and match complete hashtag
   expect(externalAiDeclaration(externalPostSchema.parse(normalized))).toBe(
     true
   );
+});
+
+test("reaction cards do not supply a discovery interest while genuine headlines and authored captions do", () => {
+  const topic = crypto.randomUUID().replaceAll("-", "");
+  const title = `${topic} live coverage`;
+  const externalLink = {
+    title,
+    url: "https://assets.example.net/source",
+    description: "",
+  };
+  const news = { ...post(), text: "Breaking news", externalLink };
+  expect(externalTopicMatch(news, topic)).toBeGreaterThan(0);
+  expect(externalNetworkInterestScore(news, [topic])).toBeGreaterThan(0);
+  for (const signal of [
+    { description: `ALT: ${topic}` },
+    { url: "https://unrelated.example.net/illustration.gif?size=large" },
+  ]) {
+    const reaction = { ...news, externalLink: { ...externalLink, ...signal } };
+    expect(externalTopicMatch(reaction, topic)).toBe(0);
+    expect(externalNetworkInterestScore(reaction, [topic])).toBe(0);
+    const authored = { ...reaction, text: `My thoughts on ${topic}` };
+    expect(externalTopicMatch(authored, topic)).toBeGreaterThan(0);
+    expect(externalNetworkInterestScore(authored, [topic])).toBeGreaterThan(0);
+  }
+});
+
+test("a long tag list alone or an isolated response is insufficient but a caption and original media are retained", () => {
+  const tags = "#spring #sun #clouds #waves #coast #landscape";
+  const root = {
+    ...post(),
+    media: [],
+    quote: undefined,
+    externalLink: undefined,
+    text: tags,
+  };
+  expect(discoveryContextGap(root)).toBe("tag_list");
+  expect(
+    discoveryContextGap({ ...root, text: `海の写真 ${tags}` })
+  ).toBeUndefined();
+  const reply = { ...root, replyTo: post().id, text: "Nice!" };
+  expect(discoveryContextGap(reply)).toBe("short_reply");
+  expect(
+    discoveryContextGap({
+      ...reply,
+      media: [
+        {
+          type: "image",
+          url: "https://cdn.example.net/pic.jpg",
+          alt: "The finished print",
+        },
+      ],
+    })
+  ).toBeUndefined();
+  expect(discoveryContextGap({ ...root, text: "#春 #空" })).toBeUndefined();
 });

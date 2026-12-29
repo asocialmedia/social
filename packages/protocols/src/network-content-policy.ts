@@ -13,7 +13,7 @@ import type {
 } from "./network-preferences";
 import { scopedNetworkPreferences } from "./network-topics";
 import type { NetworkTopicScope } from "./network-topics";
-import { externalPostTopics } from "./post-metadata";
+import { discoveryLinkText, externalPostTopics } from "./post-metadata";
 
 export interface NetworkPolicyPost {
   content?: string | null;
@@ -89,7 +89,7 @@ export function externalNetworkInterestScore(
     score = Math.max(
       score,
       networkInterestScore(
-        `${current.text} ${current.externalLink?.title ?? ""} ${current.externalLink?.description ?? ""}`,
+        `${current.text} ${discoveryLinkText(current)}`,
         externalPostTopics(current),
         interests,
         scope

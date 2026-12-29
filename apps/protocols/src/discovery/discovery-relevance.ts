@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   createExternalTopicMatcher,
   externalPostTopics,
@@ -5,62 +7,28 @@ import {
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   isFreshDiscoveryTimestamp,
+  cacheCaptionRanks,
+  matchesCaptionLanguage,
   externalTopicMatch,
   externalTrendingMomentum,
 } from "@asm/protocols/discovery";
 import { francAll } from "franc-min";
 
-const languageCodes: Record<string, string> = {
-  ar: "arb",
-  bn: "ben",
-  de: "deu",
-  el: "ell",
-  en: "eng",
-  es: "spa",
-  fr: "fra",
-  hi: "hin",
-  id: "ind",
-  it: "ita",
-  ja: "jpn",
-  ko: "kor",
-  mr: "mar",
-  nl: "nld",
-  pl: "pol",
-  pt: "por",
-  ru: "rus",
-  sv: "swe",
-  ta: "tam",
-  te: "tel",
-  tr: "tur",
-  uk: "ukr",
-  ur: "urd",
-  vi: "vie",
-  zh: "cmn",
-};
+const rankCaption = cacheCaptionRanks(francAll, (body) =>
+  createHash("sha256").update(body).digest("base64url")
+);
 
 export function isFreshDiscoveryPost(post: ExternalPost, now = Date.now()) {
   return isFreshDiscoveryTimestamp(post.createdAt, now);
 }
 
 export function matchesDiscoveryLanguage(post: ExternalPost, locale: string) {
-  if (!locale || locale === "all") {
-    return true;
-  }
-  const language = locale.split("-")[0]?.toLowerCase() ?? "en";
-  if (post.languages.length) {
-    return post.languages.some(
-      (tag) => tag.toLowerCase().split("-")[0] === language
-    );
-  }
-  const text = post.text.replaceAll(/https?:\/\/\S+|@[\w.-]+/g, " ").trim();
-  if (text.replaceAll(/[^\p{L}]/gu, "").length < 35) {
-    return true;
-  }
-  const [first, second] = francAll(text, { minLength: 35 });
-  if (!first || first[0] === "und" || (second && first[1] - second[1] < 0.1)) {
-    return true;
-  }
-  return !languageCodes[language] || first[0] === languageCodes[language];
+  return matchesCaptionLanguage(
+    post.text,
+    post.languages,
+    [locale],
+    rankCaption
+  );
 }
 
 const regionTerms: Record<string, RegExp> = {

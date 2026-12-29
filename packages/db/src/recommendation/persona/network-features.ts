@@ -1,4 +1,10 @@
-import { normalizeInterest } from "@asm/protocols/discovery";
+import { createHash } from "node:crypto";
+
+import {
+  cacheCaptionRanks,
+  matchesCaptionLanguage,
+  normalizeInterest,
+} from "@asm/protocols/discovery";
 import { francAll } from "franc-min";
 import model from "wink-eng-lite-web-model";
 import winkNLP from "wink-nlp";
@@ -6,6 +12,10 @@ import winkNLP from "wink-nlp";
 const nlp = winkNLP(model, ["sbd", "pos"]);
 // wink-nlp's declarations misdescribe the internal addon argument; preserve the helper's identity for its runtime dispatcher.
 const lemma = nlp.its.lemma as unknown as typeof nlp.its.normal;
+
+const rankCaption = cacheCaptionRanks(francAll, (body) =>
+  createHash("sha256").update(body).digest("base64url")
+);
 
 // Receipts require two Unicode code points. A single supplementary character
 // already occupies two UTF-16 units. Keep the existing storage ceiling.
@@ -44,58 +54,13 @@ export function networkContentTopics(
     .slice(0, 20);
 }
 
-const iso3: Record<string, string> = {
-  ar: "arb",
-  bn: "ben",
-  de: "deu",
-  el: "ell",
-  en: "eng",
-  es: "spa",
-  fr: "fra",
-  hi: "hin",
-  id: "ind",
-  it: "ita",
-  ja: "jpn",
-  ko: "kor",
-  mr: "mar",
-  nl: "nld",
-  pt: "por",
-  ru: "rus",
-  sv: "swe",
-  ta: "tam",
-  te: "tel",
-  tr: "tur",
-  uk: "ukr",
-  ur: "urd",
-  vi: "vie",
-  zh: "cmn",
-};
-
 export function networkLanguageMatches(
   text: string,
   languages: readonly string[],
   preference: string | readonly string[]
 ): boolean {
   const prefs = typeof preference === "string" ? [preference] : preference;
-  if (!prefs.length || prefs.includes("all") || prefs.includes("auto")) {
-    return true;
-  }
-  const cleanPref = prefs.map((p) => p.toLowerCase().split("-")[0]);
-  if (languages.length) {
-    return languages.some((language) =>
-      cleanPref.includes(language.toLowerCase().split("-")[0])
-    );
-  }
-  if (text.replaceAll(/[^\p{L}]/gu, "").length < 60) {
-    return true;
-  }
-  const [first, second] = francAll(text.slice(0, 3000), { minLength: 60 });
-  return (
-    !first ||
-    first[0] === "und" ||
-    Boolean(second && first[1] - second[1] < 0.15) ||
-    cleanPref.some((p) => first[0] === iso3[p])
-  );
+  return matchesCaptionLanguage(text, languages, prefs, rankCaption);
 }
 
 export function networkRegionalAffinity(

@@ -490,7 +490,7 @@ flow(
       [
         "ASM Web",
         "Web prepares candidates",
-        "Profile controls and public vectors",
+        "Caption context and profile controls",
       ],
       ["Worker link server", "Permanent ranking link", "Private tunnel to Web"],
       [
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Check visibility and mix related RSS"],
+      ["feed", "Page assembly", "Check context, visibility and RSS"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],

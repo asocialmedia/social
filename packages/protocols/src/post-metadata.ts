@@ -48,6 +48,20 @@ function topicPattern(topic: string): RegExp {
   return pattern;
 }
 
+// A reaction asset can describe an animation unrelated to the caption.
+// Recognize attachment metadata by its structure independently of the host.
+export function discoveryLinkText(post: ExternalPost) {
+  const link = post.externalLink;
+  if (
+    !link ||
+    /^\s*alt\s*:/iu.test(link.description ?? "") ||
+    /\.(?:gifv?|webp|mp4)(?:$|[?#])/iu.test(link.url)
+  ) {
+    return "";
+  }
+  return [link.title, link.description].filter(Boolean).join(" ");
+}
+
 function linkDomains(post: ExternalPost): string[] {
   return [
     ...(post.facets?.links ?? []),
@@ -76,10 +90,7 @@ export function createExternalTopicMatcher(
 ): (topic: string) => number {
   const tags = new Set(externalPostTopics(post));
   const text = post.text.normalize("NFKC").toLowerCase();
-  const linkText =
-    `${post.externalLink?.title ?? ""} ${post.externalLink?.description ?? ""}`
-      .normalize("NFKC")
-      .toLowerCase();
+  const linkText = discoveryLinkText(post).normalize("NFKC").toLowerCase();
   const altTexts = post.media.map((media) =>
     media.alt.normalize("NFKC").toLowerCase()
   );

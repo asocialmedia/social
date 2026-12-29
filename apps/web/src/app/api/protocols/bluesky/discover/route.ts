@@ -26,6 +26,7 @@ import {
   filterExternalRecommendations,
   DISCOVERY_WATCH_CHANNEL,
   isDiscoveryColdStart,
+  discoveryContextGap,
   isExternalTrendingPost,
   isFreshDiscoveryTimestamp,
   feedHistoryStart,
@@ -736,7 +737,8 @@ export function GET(request: Request) {
     );
     // Recheck after merging every source, including already prepared pages.
     // A late decision must not reserve a slot or influence feature extraction.
-    const ordinary = matching.filter((post) => !isFeedPromotion(post));
+    const contextual = matching.filter((post) => !discoveryContextGap(post));
+    const ordinary = contextual.filter((post) => !isFeedPromotion(post));
     const policy = await promotionPolicy(ordinary, viewer);
     const eligibleCandidates = ordinary.filter(
       (post) => !policy.suppressed.has(post.id)
@@ -1030,7 +1032,8 @@ export function GET(request: Request) {
       visible: candidates.filter(
         (post) => !hidden.has(post.id) && !hidden.has(post.author.id)
       ).length,
-      promotion_rules: matching.length - ordinary.length,
+      context_excluded: matching.length - contextual.length,
+      promotion_rules: contextual.length - ordinary.length,
       promotion_policy: ordinary.length - eligibleCandidates.length,
       eligible: eligibleCandidates.length,
       safe: filtered.length,
