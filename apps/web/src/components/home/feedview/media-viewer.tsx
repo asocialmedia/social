@@ -21,6 +21,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -28,10 +29,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 
 import { useSession } from "@/app/(main)/session-provider";
-import Comments from "@/components/comments/thread/comments";
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
-import { GustsCommentsDrawer } from "@/components/gusts/gusts-comments-drawer";
 import Spinner3D from "@/components/layouts/feedback/spinner-3d";
+import CommentsSkeleton from "@/components/layouts/skeletons/comments-skeleton";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import { AiGeneratedBadge } from "@/components/media/ai-generated-badge";
@@ -48,7 +48,6 @@ import PostMoreButton from "@/components/posts/actions/post-more-button";
 import ExplicitContentGate from "@/components/posts/content/explicit-content-gate";
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
-import { ExternalDiscussion } from "@/components/protocols/external-discussion";
 import {
   ExternalBookmarkButton,
   ExternalShareButton,
@@ -56,6 +55,7 @@ import {
 } from "@/components/protocols/external-post-controls";
 import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { PostMeta } from "@/components/tags/post-meta";
+import { useMediaQuery as useViewport } from "@/hooks/use-media-query";
 import { formatFileName } from "@/lib/format-file-name";
 import { useToast } from "@/lib/gooey-toast";
 import {
@@ -78,17 +78,40 @@ import {
 } from "@/lib/utils/image-url";
 
 import { AudioPreview } from "./audio-preview";
-import {
-  CustomVideoPlayer,
-  isClickInVideoContent,
-} from "./custom-video-player";
 import type { VideoPlaybackState } from "./custom-video-player";
 import { MediaSidebarFooter } from "./media-sidebar-footer";
-// eslint-disable-next-line import/no-cycle -- media-previews renders this viewer's dialog galleries, and the sidebar reuses its video preview; both are used at render time only
-// eslint-disable-next-line import/no-cycle -- related posts reuse post-card which renders media-previews, which opens this viewer
-import RelatedPosts from "./related-posts";
 import ShareButton from "./share-button";
-import { SVGViewer } from "./svg-viewer";
+import { isClickInVideoContent } from "./video-content";
+
+// The player and decoder travel together, only for video. Keep server rendering
+// so Next can preload them with the initial clip on a direct visit.
+const CustomVideoPlayer = dynamic(() =>
+  import("./custom-video-player").then((module) => module.CustomVideoPlayer)
+);
+const SVGViewer = dynamic(() =>
+  import("./svg-viewer").then((module) => module.SVGViewer)
+);
+const RelatedPosts = dynamic(() => import("./related-posts"));
+const Comments = dynamic(
+  () => import("@/components/comments/thread/comments"),
+  {
+    loading: () => <CommentsSkeleton />,
+  }
+);
+const ExternalDiscussion = dynamic(
+  () =>
+    import("@/components/protocols/external-discussion").then(
+      (module) => module.ExternalDiscussion
+    ),
+  { loading: () => <CommentsSkeleton showComposer={false} /> }
+);
+const GustsCommentsDrawer = dynamic(
+  () =>
+    import("@/components/gusts/gusts-comments-drawer").then(
+      (module) => module.GustsCommentsDrawer
+    ),
+  { loading: () => <CommentsSkeleton /> }
+);
 
 const getMediaUrl = (mediaId: string, download = false) =>
   mediaId.startsWith("https://") ||
@@ -215,6 +238,7 @@ const MediaViewer = ({
     defaultValue: false,
     initializeWithValue: false,
   });
+  const desktopSidebar = useViewport("(min-width: 64rem)");
   const [showMobileEddies, setShowMobileEddies] = useState(false);
   const [uiVisible, setUiVisible] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
@@ -1398,7 +1422,7 @@ const MediaViewer = ({
         </Drawer>
       ) : null}
 
-      {post ? (
+      {post && desktopSidebar ? (
         <aside className="hidden h-full w-[420px] flex-col border-l border-white/10 bg-[hsl(var(--background))] lg:flex">
           <div className="hide-native-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
             <section className="sidebar-subcard rounded-2xl p-3">
