@@ -6,7 +6,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@asm/ui/shadui/tooltip";
-import type Hls from "hls.js";
+import * as hlsJs from "hls.js";
 import {
   FastForward,
   Maximize,
@@ -31,10 +31,14 @@ import {
   VideoTranscriptDrawer,
 } from "@/components/media/video-transcript-drawer";
 import type { TranscriptCue } from "@/components/media/video-transcript-drawer";
-import { hlsPlaybackMode } from "@/lib/media/hls-playback";
+import {
+  hlsPlaybackMode,
+  watchProgressiveStall,
+} from "@/lib/media/hls-playback";
 import { useVideoCaptionsStore } from "@/lib/stores/video-captions-store";
 import { useVideoMuteStore } from "@/lib/stores/video-mute-store";
 import { cn, isEditableTarget } from "@/lib/utils";
+import { getMediaVariantUrl } from "@/lib/utils/image-url";
 
 interface CustomVideoPlayerProps {
   autoPlay?: boolean;
@@ -82,15 +86,6 @@ type KeyboardControls = Record<string, () => void>;
 const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 const EMPTY_CAPTIONS: { src: string; label: string; srclang: string }[] = [];
-
-async function getHlsConstructor(): Promise<typeof Hls | null> {
-  try {
-    const mod = await import("hls.js");
-    return mod.default;
-  } catch {
-    return null;
-  }
-}
 
 function formatTime(time: number) {
   const minutes = Math.floor(time / 60);
@@ -274,10 +269,6 @@ export const CustomVideoPlayer = ({
     }
   }, [mediaId]);
 
-  const hlsInstanceRef = useRef<InstanceType<typeof Hls> | null>(null);
-  const [hlsReady, setHlsReady] = useState(false);
-  const hlsPendingRef = useRef(false);
-
   useEffect(() => {
     const handleStopPlayback = () => {
       const video = activeVideoRef.current || videoRef.current;
@@ -296,8 +287,6 @@ export const CustomVideoPlayer = ({
     return () => {
       window.removeEventListener("pagehide", handleStopPlayback);
       window.removeEventListener("popstate", handleStopPlayback);
-      hlsInstanceRef.current?.destroy();
-      hlsInstanceRef.current = null;
       const video = activeVideoRef.current || videoRef.current;
       if (video) {
         try {
@@ -343,121 +332,108 @@ export const CustomVideoPlayer = ({
     }
   }, []);
 
-  // Prefer an adaptive HLS stream when the pipeline generated one.
-  // Safari plays HLS natively; everywhere else a 40 kB hls.js bundle
-  // covers it without touching the progressive MP4 fallback.
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !hlsSrc) {
+    if (!video) {
       return;
     }
     let cancelled = false;
-    hlsPendingRef.current = true;
-    void (async () => {
-      const HlsCtor = await getHlsConstructor();
-      if (cancelled) {
+    let hls: hlsJs.default | undefined;
+    let stopWatching: (() => void) | undefined;
+    const progressive = (position: number, play: boolean, fresh = false) => {
+      if (fresh && src.startsWith("/api/media/")) {
+        const url = new URL(src, window.location.origin);
+        url.searchParams.set("ready", "1");
+        video.src = url.href;
+      } else {
+        video.src = src;
+      }
+      if (position > 0) {
+        video.currentTime = position;
+      }
+      if (play) {
+        void attemptPlay();
+      }
+    };
+    // The viewer itself is lazy on feed pages. Bundle the decoder with it so
+    // opening a clip cannot queue a second script behind background requests.
+    const adaptive = (url: string, initial: boolean) => {
+      if (cancelled || (!initial && (video.paused || video.readyState >= 3))) {
         return;
       }
+      const position = video.currentTime;
+      const play = initial ? autoPlay : !video.paused;
       const mode = hlsPlaybackMode(
-        HlsCtor?.isSupported() ?? false,
+        hlsJs.default.isSupported(),
         Boolean(video.canPlayType("application/vnd.apple.mpegurl"))
       );
+      const fallback = () => {
+        const resume = video.currentTime || position;
+        const shouldPlay = !video.paused || (play && video.readyState === 0);
+        hls?.destroy();
+        hls = undefined;
+        progressive(resume, shouldPlay, true);
+      };
       if (mode === "native") {
-        video.src = hlsSrc;
-        hlsPendingRef.current = false;
-        setHlsReady(true);
-        if (autoPlay) {
+        video.addEventListener("error", fallback, {
+          once: true,
+          signal: controller.signal,
+        });
+        video.src = url;
+        if (position > 0) {
+          video.currentTime = position;
+        }
+        if (play) {
           void attemptPlay();
         }
         return;
       }
-      if (!HlsCtor || mode === "unsupported") {
-        hlsPendingRef.current = false;
-        if (video.src !== src) {
-          video.src = src;
-        }
+      if (mode === "unsupported") {
+        progressive(position, play, true);
         return;
       }
-      hlsInstanceRef.current?.destroy();
-      // Gust tiles are ~320px; cap initial level by player size and by
-      // effective connection so a 4G phone on a 320 tile doesn't start at
-      // 1080p before throughput samples arrive.
-      const { connection } = navigator as unknown as {
-        connection?: { effectiveType?: string };
-      };
-      const effectiveType = connection?.effectiveType;
-      const connectionCap: Record<string, number> = {
-        "2g": 0,
-        "3g": 1,
-        "4g": 3,
-        "slow-2g": 0,
-      };
-      const maxAutoLevel =
-        effectiveType !== undefined && effectiveType in connectionCap
-          ? connectionCap[effectiveType]
-          : undefined;
-      const hls = new HlsCtor({
+      // Start at the lowest rendition and let measured throughput drive ABR.
+      hls = new hlsJs.default({
         capLevelToPlayerSize: true,
         enableWorker: true,
-        ...(maxAutoLevel === undefined
-          ? {}
-          : { capLevelToPlayerSize: true, startLevel: maxAutoLevel }),
-      } as unknown as ConstructorParameters<typeof HlsCtor>[0]);
-      // capLevelToPlayerSize already keeps 320px tiles off 1080p; startLevel
-      // gives slow connections a head start at 360/480p so first frame arrives
-      // even before AbrController measures throughput.
-      void maxAutoLevel;
-      // HLS failed → fall back to progressive MP4 so the video still plays
-      // on thin network or transient segment error, instead of stuck spinner.
-      hls.on(HlsCtor.Events.ERROR, (_event, data) => {
-        if (data.fatal) {
-          const fallback = video.dataset.fallbackSrc;
-          if (fallback && fallback !== hlsSrc) {
-            hls.destroy();
-            hlsInstanceRef.current = null;
-            video.src = fallback;
-            void attemptPlay();
-          }
+        startLevel: 0,
+        startPosition: position,
+      });
+      hls.on(hlsJs.Events.ERROR, (_event, data) => {
+        if (!cancelled && data.fatal && hls) {
+          fallback();
         }
       });
-      hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
-        hlsPendingRef.current = false;
-        setHlsReady(true);
-        if (autoPlay) {
+      hls.on(hlsJs.Events.MANIFEST_PARSED, () => {
+        if (!cancelled && play) {
           void attemptPlay();
         }
       });
-      hlsInstanceRef.current = hls;
-      hls.loadSource(hlsSrc);
+      hls.loadSource(url);
       hls.attachMedia(video);
-    })();
-
+    };
+    const controller = new AbortController();
+    if (hlsSrc) {
+      adaptive(hlsSrc, true);
+    } else {
+      progressive(0, autoPlay);
+      if (mediaId && src.startsWith("/api/media/")) {
+        stopWatching = watchProgressiveStall(video, src, (kind) => {
+          if (kind === "hls") {
+            adaptive(getMediaVariantUrl(mediaId, "hls/master.m3u8"), false);
+          } else {
+            progressive(video.currentTime, true, true);
+          }
+        });
+      }
+    }
     return () => {
       cancelled = true;
-      hlsInstanceRef.current?.destroy();
-      hlsInstanceRef.current = null;
+      controller.abort();
+      stopWatching?.();
+      hls?.destroy();
     };
-  }, [hlsSrc, autoPlay, attemptPlay, src]);
-
-  // Autoplay when the viewer opens (e.g. from the post detail page). Browsers
-  // block unmuted autoplay until the user interacts, so start muted (unless
-  // the session preference unmuted it) and mirror that in the UI. Only report
-  // playing once play() actually resolves so the play/pause state stays in
-  // sync with the real playback.
-  useEffect(() => {
-    if (!autoPlay) {
-      return;
-    }
-    // If HLS is configured and still pending, defer autoplay until MANIFEST_PARSED
-    if (
-      hlsSrc &&
-      (hlsPendingRef.current || !hlsReady) &&
-      !hlsInstanceRef.current
-    ) {
-      return;
-    }
-    void attemptPlay();
-  }, [autoPlay, hlsSrc, hlsReady, attemptPlay]);
+  }, [hlsSrc, autoPlay, attemptPlay, src, mediaId]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -832,7 +808,6 @@ export const CustomVideoPlayer = ({
       {/* eslint-disable-next-line jsx-a11y/media-has-caption -- captions are optional and passed via the captions prop when available */}
       <video
         className="h-full w-full object-contain outline-hidden select-none focus:outline-hidden focus-visible:outline-none"
-        data-fallback-src={src}
         loop
         muted={isMuted}
         onCanPlay={onLoadedData}
@@ -859,7 +834,6 @@ export const CustomVideoPlayer = ({
             externalVideoRef.current = element;
           }
         }}
-        src={src}
       >
         {captions.map((caption) => (
           <track

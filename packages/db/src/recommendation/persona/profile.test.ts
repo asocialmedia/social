@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { buildUserProfile } from "./profile";
+import { buildUserProfile, mergeIncidentalSkips } from "./profile";
 import type { ProfileSignal } from "./profile";
 
 test("taste vectors exclude unknown embeddings and isolate the dominant model", () => {
@@ -316,4 +316,39 @@ test("repeating the same topic in one day does not manufacture a persistent sear
       { now }
     ).tagWeights.f1
   ).toBe(buildUserProfile([query], { now }).tagWeights.f1);
+});
+
+test("weak skips keep a penalty without blocking local discovery", () => {
+  const skip: ProfileSignal = {
+    authorId: "a",
+    kind: "skip",
+    tags: ["fixture"],
+  };
+  const weak = buildUserProfile([skip]);
+  expect(weak.incidentalSkips).toEqual(["fixture"]);
+  expect(weak.negativeTagWeights?.fixture).toBeGreaterThan(0);
+  const repeated = buildUserProfile(Array.from({ length: 8 }, () => skip));
+  expect(repeated.incidentalSkips).toEqual([]);
+  for (const kind of ["downvote", "hide", "notInterested"] as const) {
+    expect(buildUserProfile([skip, { ...skip, kind }]).incidentalSkips).toEqual(
+      []
+    );
+  }
+});
+
+test("weak skips survive either input but never override a deliberate rejection", () => {
+  const base = {
+    incidentalSkips: ["a", "b", "c"],
+    negativeTagWeights: { a: 1, b: 1, c: 1, d: 2 },
+  };
+  const profile = {
+    incidentalSkips: ["a", "d", "e"],
+    negativeTagWeights: { a: 1, c: 2, d: 1, e: 1 },
+  };
+  expect(mergeIncidentalSkips(base, profile)).toEqual(["a", "b", "e"]);
+  expect(mergeIncidentalSkips(profile, base).toSorted()).toEqual([
+    "a",
+    "b",
+    "e",
+  ]);
 });

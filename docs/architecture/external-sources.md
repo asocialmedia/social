@@ -2,6 +2,14 @@
 
 Web authenticates the viewer, checks visibility, and owns linked-account operations. The Protocols coordinator and its existing workers handle public Bluesky and Mastodon reads. The coordinator also handles [public Lemmy community reads](lemmy.md) directly. Hacker News runs through the existing aggregator. The Rust ranking workers still receive numeric inputs. They do not need account credentials or new endpoints.
 
+Web keeps a short-lived Redis index of strong public caption matches. An index entry can nominate a post for ranked discovery. Only a current source revision that passes the ordinary moderation and viewer checks can be displayed. [Feed delivery and freshness](README.md#public-retrieval-and-feed-updates) covers publication, expiry and fallback.
+
+## Coordinator handoff
+
+Keep one steady coordinator and allow room for one temporary replica. Set the coordinator's Swarm update order to `start-first` with parallelism one, rollback on failure and a 45-second monitor. A replacement can serve public inventory once storage is ready, even while the previous replica holds the ingestion lease. The draining replica stops accepting work and releases ownership. Shared Redis cursors and leases let a new leader resume ingestion.
+
+Check storage readiness, lease ownership and successful nonempty reads during the handoff. An empty response can still carry HTTP 200. A single-instance stop-first update leaves Web without its coordinator until the replacement passes health checks. These settings apply only to Protocols.
+
 ## Where each action goes
 
 | Action | Destination and visibility |

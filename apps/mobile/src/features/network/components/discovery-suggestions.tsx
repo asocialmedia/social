@@ -1,6 +1,7 @@
 import type { RecommendedAccount } from "@asm/protocols/discovery";
 import { useRouter } from "expo-router";
 import type { Href } from "expo-router";
+import { RefreshCw, UserRound, X } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -9,6 +10,7 @@ import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { mutateExploreFollow } from "@/features/explore/lib/explore-api";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { useExternalFollow } from "@/features/feed/state/use-external-follow";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -23,7 +25,9 @@ function SuggestedAccount({
   account,
   onOpen,
   onDismiss,
+  sidebar,
 }: {
+  sidebar: boolean;
   account: RecommendedAccount;
   onOpen: () => void;
   onDismiss: () => void;
@@ -64,6 +68,67 @@ function SuggestedAccount({
     setPending(false);
   };
   const selected = account.source === "asm" ? following : external.following;
+  if (sidebar) {
+    return (
+      <View className="gap-1.5 px-1 py-2">
+        <View className="flex-row items-center gap-1.5">
+          <Pressable
+            accessibilityRole="link"
+            onPress={onOpen}
+            className="flex-1 flex-row items-center gap-2"
+          >
+            <UserAvatar size={36} url={account.avatarUrl} seed={account.id} />
+            <View className="flex-1">
+              <View className="flex-row items-center gap-1">
+                <Text
+                  className="font-sofiaProSoftMed shrink text-sm"
+                  numberOfLines={1}
+                  style={{ color: theme.inputText }}
+                >
+                  {account.displayName}
+                </Text>
+                {account.source === "asm" ? null : (
+                  <ExternalSourceIcon source={account.source} size={12} />
+                )}
+              </View>
+              <Text
+                numberOfLines={1}
+                className="font-sofiaProSoft text-xs"
+                style={{ color: theme.dividerText }}
+              >
+                @{account.handle}
+              </Text>
+            </View>
+          </Pressable>
+          <SettingsButton
+            size="sm"
+            label={selected ? "Following" : "Follow"}
+            tone={selected ? "gray" : "primary"}
+            disabled={pending || external.pending}
+            onPress={() => {
+              void toggle();
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Dismiss ${account.displayName}`}
+            hitSlop={5}
+            onPress={onDismiss}
+            className="size-5 items-center justify-center"
+          >
+            <X color={theme.dividerText} size={14} />
+          </Pressable>
+        </View>
+        <Text
+          className="font-sofiaProSoft text-xs"
+          style={{ color: theme.dividerText }}
+          numberOfLines={2}
+        >
+          {errorMessage || account.reason}
+        </Text>
+      </View>
+    );
+  }
   return (
     <View className="gap-2 py-3">
       <Pressable
@@ -115,11 +180,13 @@ export function DiscoverySuggestions({
   onClose,
   enabled = true,
   showInterests = false,
+  sidebar = false,
 }: {
   onQuery?: (query: string) => void;
   onClose?: () => void;
   enabled?: boolean;
   showInterests?: boolean;
+  sidebar?: boolean;
 }) {
   const query = useDiscoverySuggestions(enabled);
   const router = useRouter();
@@ -144,7 +211,15 @@ export function DiscoverySuggestions({
   const dismiss = async (account: RecommendedAccount) => {
     const key = `${account.source}:${account.id}`;
     try {
-      if (query.network.viewer !== "guest" && account.source === "asm") {
+      if (sidebar) {
+        await networkRequest("/api/recommendations/suggestions", {
+          method: "POST",
+          body: JSON.stringify({ id: account.id, source: account.source }),
+        });
+        invalidateProtocolResources(
+          `discovery-suggestions:${query.network.viewer}:`
+        );
+      } else if (query.network.viewer !== "guest" && account.source === "asm") {
         await networkRequest("/api/users/suggested/dismiss", {
           body: JSON.stringify({
             profileId:
@@ -164,8 +239,13 @@ export function DiscoverySuggestions({
       // Keep the suggestion visible if a durable dismissal could not be saved.
     }
   };
+  const visible = (query.data?.accounts ?? []).filter(
+    (account) =>
+      hidden.scope !== scope ||
+      !hidden.ids.includes(`${account.source}:${account.id}`)
+  );
   return (
-    <View className="gap-3 p-4">
+    <View className={sidebar ? "gap-1" : "gap-3 p-4"}>
       {showInterests ? (
         <>
           <Text style={{ color: theme.inputText }}>Your interests</Text>
@@ -210,32 +290,51 @@ export function DiscoverySuggestions({
           ) : null}
         </>
       ) : null}
-      <Text className="font-semibold" style={{ color: theme.inputText }}>
-        Who to follow
-      </Text>
+      {sidebar ? (
+        <View className="flex-row items-center gap-2 px-2">
+          <UserRound size={16} color={theme.dividerText} />
+          <Text
+            className="font-sofiaProSoftBold flex-1 text-sm"
+            style={{ color: theme.inputText }}
+          >
+            Who to follow
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Refresh suggestions"
+            disabled={query.loading}
+            onPress={() => {
+              setHidden({ ids: [], scope });
+              void query.refetch();
+            }}
+            className="size-7 items-center justify-center"
+          >
+            <RefreshCw size={14} color={theme.dividerText} />
+          </Pressable>
+        </View>
+      ) : (
+        <Text className="font-semibold" style={{ color: theme.inputText }}>
+          Who to follow
+        </Text>
+      )}
       {query.loading && !query.data ? <Spinner3D size={24} /> : null}
       {query.error ? (
         <Text selectable style={{ color: theme.dividerText }}>
           {query.error}
         </Text>
       ) : null}
-      {query.data?.accounts
-        .filter(
-          (account) =>
-            hidden.scope !== scope ||
-            !hidden.ids.includes(`${account.source}:${account.id}`)
-        )
-        .map((account) => (
-          <SuggestedAccount
-            key={`${query.network.scope}:${account.source}:${account.id}`}
-            account={account}
-            onOpen={() => open(account.href)}
-            onDismiss={() => {
-              void dismiss(account);
-            }}
-          />
-        ))}
-      {query.data?.accounts.length === 0 ? (
+      {(sidebar ? visible.slice(0, 4) : visible).map((account) => (
+        <SuggestedAccount
+          sidebar={sidebar}
+          key={`${query.network.scope}:${account.source}:${account.id}`}
+          account={account}
+          onOpen={() => open(account.href)}
+          onDismiss={() => {
+            void dismiss(account);
+          }}
+        />
+      ))}
+      {query.data && !visible.length ? (
         <Text style={{ color: theme.dividerText }}>
           No account suggestions for this profile yet.
         </Text>
@@ -255,15 +354,17 @@ export function DiscoverySuggestions({
           Some networks are unavailable. Available suggestions are shown.
         </Text>
       ) : null}
-      <SettingsButton
-        tone="gray"
-        label="Refresh suggestions"
-        disabled={query.loading}
-        onPress={() => {
-          setHidden({ ids: [], scope });
-          void query.refetch();
-        }}
-      />
+      {sidebar ? null : (
+        <SettingsButton
+          tone="gray"
+          label="Refresh suggestions"
+          disabled={query.loading}
+          onPress={() => {
+            setHidden({ ids: [], scope });
+            void query.refetch();
+          }}
+        />
+      )}
     </View>
   );
 }

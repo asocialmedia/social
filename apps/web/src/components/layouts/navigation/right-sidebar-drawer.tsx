@@ -14,12 +14,14 @@ import SidebarRevealContent from "./sidebar-reveal-content";
 export function RightSidebarDrawer({
   host,
   title,
+  header,
   children,
   open,
   setOpen,
 }: {
   host: HTMLDivElement | null;
   title: string;
+  header?: ReactNode;
   children: ReactNode;
   open: boolean;
   setOpen: (open: boolean) => void;
@@ -42,10 +44,12 @@ export function RightSidebarDrawer({
       >
         <SheetTitle className="sr-only">{title}</SheetTitle>
         <div className="flex shrink-0 items-center gap-2 px-3 py-3">
-          <SearchField
-            placeholder="Search"
-            onAfterSearch={() => setOpen(false)}
-          />
+          {header ?? (
+            <SearchField
+              placeholder="Search"
+              onAfterSearch={() => setOpen(false)}
+            />
+          )}
           <SheetClose
             aria-label="Close"
             className="icon-btn-3d flex size-10 shrink-0 items-center justify-center"

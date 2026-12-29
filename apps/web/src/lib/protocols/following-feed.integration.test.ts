@@ -1,7 +1,13 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 
-import { closePrisma, prisma, redis, setExternalFollow } from "@asm/db";
+import {
+  cacheRedis,
+  closePrisma,
+  prisma,
+  redis,
+  setExternalFollow,
+} from "@asm/db";
 
 import { post } from "./following-feed-fixtures";
 import { followingStore } from "./following-store";
@@ -76,6 +82,12 @@ mock.module("./service", () => ({
         });
   },
 }));
+const background: (() => Promise<void>)[] = [];
+mock.module("next/server", () => ({
+  after: (work: () => Promise<void>) => background.push(work),
+}));
+const { followedExternalRecommendations, sampledFollows } =
+  await import("./follow-recommendations");
 const { readFollowingFeed } = await import("./following-feed");
 
 async function createViewer(follows = authors) {
@@ -112,6 +124,7 @@ afterAll(async () => {
   await prisma.orm.public.ExternalAuthors.where((row) =>
     row.did.in([...authors, mastodonActor])
   ).deleteAndCount();
+  cacheRedis.disconnect();
   redis.disconnect();
   await closePrisma();
 });
@@ -247,4 +260,47 @@ test("Following reads opted-in Mastodon authors beyond trends and rechecks the u
   await expect(
     read(viewer, { federated: true, cursor: first.cursor })
   ).rejects.toThrow("expired_cursor");
+});
+
+test("Home refreshes followed posts off the read path and an unfollow invalidates the window", async () => {
+  const viewer = await createViewer();
+  const home = () =>
+    followedExternalRecommendations(
+      viewer,
+      true,
+      AbortSignal.timeout(1000),
+      "fixture",
+      { revision: "1", includeExplicit: false }
+    );
+  const cold = await home();
+  expect(cold.items).toEqual([]);
+  expect(cold.partial).toBe(true);
+  expect(requested).toHaveLength(0);
+  await background.shift()?.();
+  const warm = await home();
+  expect(warm.items.map((entry) => entry.author.id).toSorted()).toEqual(
+    authors
+  );
+  expect(requested).toHaveLength(2);
+  await setExternalFollow(viewer, authors[0], false);
+  const changed = await home();
+  expect(changed.followed.has(authors[0])).toBe(false);
+  expect(changed.items).toHaveLength(0);
+  await background.shift()?.();
+  const refreshed = await home();
+  expect(refreshed.items.map((entry) => entry.author.id)).toEqual([authors[1]]);
+});
+
+test("social refresh covers long follow lists without deep reads", () => {
+  const dids = Array.from({ length: 37 }, (_, i) => String(i));
+  const selected = new Set<string>();
+  for (let minute = 0; minute < 8; minute += 1) {
+    const sample = sampledFollows(dids, minute * 60_000);
+    expect(sample).toHaveLength(5);
+    for (const did of sample) {
+      selected.add(did);
+    }
+  }
+  expect(selected).toEqual(new Set(dids));
+  expect(sampledFollows([], 0)).toEqual([]);
 });

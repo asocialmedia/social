@@ -27,13 +27,14 @@ import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trig
 import FollowingFeed from "@/components/home/feedview/following";
 import HomeFeed from "@/components/home/home-feed";
 import { HomeFeedControls } from "@/components/home/home-feed-controls";
-import RightSideBar from "@/components/home/sidebars/right-side-bar";
+import RightSideBar, {
+  HomeSidebarControl,
+} from "@/components/home/sidebars/right-side-bar";
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
 import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
 import SearchField from "@/components/layouts/navigation/search-field";
 import { CollapsibleTopBar } from "@/components/layouts/shell/collapsible-top-bar";
-import { FeedSourceMenu } from "@/components/protocols/feed-source-menu";
 import { useDiscoveryLocale } from "@/hooks/feed/use-discovery-locale";
 import { useFeedScrollMemory } from "@/hooks/feed/use-feed-scroll-memory";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
@@ -183,7 +184,7 @@ const ClientHome: React.FC<ClientHomeProps> = ({
           onValueChange={handleTabChange}
           value={tab}
         >
-          <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]/90 backdrop-blur-md">
+          <div className="z-20 shrink-0 bg-[hsl(var(--background-alt))]">
             <CollapsibleTopBar hidden={hideTopBar}>
               <MobileTopBar />
             </CollapsibleTopBar>
@@ -236,7 +237,7 @@ const ClientHome: React.FC<ClientHomeProps> = ({
                 </AnimatedTabTrigger>
               </TabsList>
               <div className="flex items-center justify-center">
-                <FeedSourceMenu following={tab === "following"} />
+                <HomeSidebarControl following={tab === "following"} />
               </div>
               {/* Gutter between the settings button and the column edge. It lives
                   here rather than on the button because `ml-auto` on the search

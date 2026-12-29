@@ -42,6 +42,8 @@ import articleStateSql from "./article-state.sql" with { type: "text" };
 import { eligibleWorldStories } from "./eligibility";
 import { readOpens } from "./opens";
 import {
+  freshPublisherOrder,
+  balancePublishers,
   articleWindow,
   editionTrends,
   homeCandidates,
@@ -540,9 +542,13 @@ export async function worldPage(
   }
   const checked = new Set(eligible.map((story) => story.key));
   // Loopback RSS measurements favor local ranking below 512 candidates.
-  const pool = candidates
+  const checkedPool = candidates
     .slice(0, head ? scanned : 0)
     .filter((row) => checked.has(row.post.id));
+  const pool =
+    home && sort === "Mixed" && !previous
+      ? balancePublishers(checkedPool)
+      : checkedPool;
   const diversity = articleDiversity(home);
   const useWorldMixer = canMix && pool.length > 0;
   let clusters = new Map<string, string[]>(
@@ -582,6 +588,9 @@ export async function worldPage(
       pool.length < 512
         ? rankSnapshot(pool, diversity)
         : await scheduleRanking(pool, diversity);
+  }
+  if (home && sort === "Mixed" && !previous) {
+    orderedHead = freshPublisherOrder(orderedHead, now);
   }
   const ordered = [
     ...(head ? orderedHead.map((row) => row.item) : eligible),

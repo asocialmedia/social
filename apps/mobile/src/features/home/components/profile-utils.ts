@@ -84,7 +84,7 @@ interface SocialSource {
   twitterUsername?: string | null;
 }
 
-// Same rows and order as web's getSocialLinks in user-profile-popover.tsx.
+// Same rows and order as web's getSocialLinks in profile-summary.tsx.
 export function getSocialLinks(user: SocialSource): SocialLink[] {
   const links: SocialLink[] = [];
   if (user.customDomain) {
@@ -961,4 +961,24 @@ export function profilePopupLayout(width: number, fontScale: number) {
     columns = 2;
   }
   return { cardWidth, columns };
+}
+
+export function usesProfileSidebar(width: number) {
+  return width < 768;
+}
+
+export function profileSidebarColumns(
+  availableWidth: number,
+  fontScale: number
+) {
+  // Keep the three metrics on one line or switch all three to label/value rows.
+  return availableWidth >= 3 * 66 * fontScale ? 3 : 1;
+}
+
+export function shouldPinProfileAccount(
+  availableHeight: number,
+  fontScale: number
+) {
+  // Match the web drawer's 36rem breakpoint and keep navigation usable with larger text.
+  return availableHeight >= 576 * Math.max(1, fontScale);
 }

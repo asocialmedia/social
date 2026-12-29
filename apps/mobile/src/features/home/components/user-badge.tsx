@@ -214,6 +214,7 @@ interface UserBadgeProps {
   badge?: string | null;
   badges?: (string | null)[] | null;
   communityRoles?: readonly CommunityRoleLike[] | null;
+  compact?: boolean;
   // Renders the rail at the profile header's larger size instead of the
   // in-feed default. See BADGE_RAIL_SIZE_LARGE.
   large?: boolean;
@@ -232,6 +233,7 @@ export function UserBadge({
   badge,
   badges,
   communityRoles,
+  compact = false,
   large = false,
   onToggle,
   open = false,
@@ -249,7 +251,8 @@ export function UserBadge({
     primary.kind === "platform"
       ? PLATFORM_BADGE_ART[primary.type]
       : ROLE_BADGE_ART[primary.type];
-  const railSize = large ? BADGE_RAIL_SIZE_LARGE : BADGE_RAIL_SIZE;
+  const normalSize = compact ? { height: 16, width: 48 } : BADGE_RAIL_SIZE;
+  const railSize = large ? BADGE_RAIL_SIZE_LARGE : normalSize;
   const rail = (
     <View style={styles.rail}>
       <Image

@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 
 import type { UserProfile } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
-import { discoveryTopicsSchema } from "@asm/protocols/discovery";
+import {
+  defaultNetworkPreferences,
+  discoveryTopicsSchema,
+} from "@asm/protocols/discovery";
 
 import {
   initialDiscoveryPosition,
@@ -10,9 +13,15 @@ import {
 } from "./progressive-discovery";
 import {
   boundDiscoveryPage,
+  relativeMomentum,
+  localDiscoveryTopics,
+  relatedFeedTopics,
+  replaceAssociations,
+  explorationBudget,
   discoveryTopics,
   diversifyDiscoverySources,
   isRetrievalTopic,
+  isRelatedFeedPost,
   rankExternalForViewer,
   scheduleExternalForViewer,
   relatedDiscoveryTopics,
@@ -69,6 +78,25 @@ const post = (id: string, text: string): ExternalPost => ({
   text,
   upstreamCounts: { likes: 0, quotes: 0, replies: 0, reposts: 0 },
   url: "https://bsky.app/profile/did:plc:fixture/post/example",
+});
+
+test("a verified caption boosts otherwise equal originals and invalid measurements stay neutral", () => {
+  const recent = new Date(Date.now() - 60_000).toISOString();
+  const first = {
+    ...post("first", "Software help and tips"),
+    createdAt: recent,
+  };
+  const second = {
+    ...post("second", "Software debugging and releases"),
+    createdAt: recent,
+  };
+  const rank = (value: number) =>
+    rankExternalForViewer([first, second], profile, {
+      interests: ["software"],
+      captionConfidence: (entry) => (entry.id === second.id ? value : 0),
+    }).map(({ id }) => id);
+  expect(rank(0)).toEqual(rank(Number.NaN));
+  expect(rank(0.8)[0]).toBe(second.id);
 });
 
 test("For You prefers an engaged technical post over a quiet keyword match inside the same interest gate", () => {
@@ -564,6 +592,39 @@ test("personalized discovery rotates comparable posts and keeps a sparse pool av
   expect(rankExternalForViewer([seen], profile, options)).toEqual([seen]);
 });
 
+test.each(["personalized", "trending"] as const)(
+  "recent delivery on another tab breaks ties without excluding a sparse %s candidate",
+  (mode) => {
+    const other = post("other", "Field notes on coastal birds");
+    const original = post("original", "Field notes on mountain trails");
+    other.upstreamCounts.likes = 20;
+    original.upstreamCounts.likes = 20;
+    const options = {
+      mode,
+      now: Date.parse(original.createdAt),
+      peerServed: new Set([other.id]),
+    };
+    expect(rankExternalForViewer([other, original], profile, options)).toEqual([
+      original,
+      other,
+    ]);
+    expect(rankExternalForViewer([other], profile, options)).toEqual([other]);
+  }
+);
+
+test("several offer prices reduce rank while price discussions and lone amounts remain eligible", () => {
+  const listing = post("listing", "Custom art packages from €10, €20 and €45");
+  const discussion = post(
+    "discussion",
+    "Would you pay €10, €20 or €45 for a painting?"
+  );
+  const single = post("single", "I bought a paint set for €10 at a market.");
+  const options = { now: Date.parse(listing.createdAt) };
+  expect(
+    rankExternalForViewer([listing, discussion, single], profile, options)
+  ).toEqual([discussion, single, listing]);
+});
+
 test("a common parent topic still leaves room for a new subtopic", () => {
   const posts = [
     post("a", "A new telescope"),
@@ -677,12 +738,41 @@ test("a niche topic can expand from direct graph neighbors without a taxonomy", 
 const makePosts = (group: string, size: number) =>
   Array.from({ length: size }, (_, i) => post(group + i, group + i));
 
+test("a ranked shortlist preserves both its winners and the unserved remainder", () => {
+  const primary = makePosts("primary", 40);
+  const social = makePosts("social", 32);
+  const order = [...primary].toReversed();
+  const page = boundDiscoveryPage(
+    [...social, ...order],
+    primary,
+    new Set(),
+    false,
+    4,
+    20
+  );
+  expect(page.items).toEqual([...social.slice(0, 30), ...order.slice(0, 20)]);
+  expect(page.deferred).toEqual(order.slice(20));
+  const filtered = boundDiscoveryPage(
+    order.slice(0, 24),
+    primary,
+    new Set(),
+    false,
+    4,
+    20
+  );
+  expect(filtered.items).toHaveLength(24);
+  expect(filtered.deferred).toEqual([]);
+});
+
 test.each([26, 28, 30, 50])(
   "preserves the entire consumed page alongside %i social posts",
   (count) => {
     const primary = makePosts("primary", 20);
     const social = makePosts("social", count);
-    const related = makePosts("related", 4);
+    const related = makePosts("related", 4).map((item) => ({
+      ...item,
+      author: { ...item.author, id: item.id },
+    }));
     const ids = new Set(related.map((item) => item.id));
     const { items: result } = boundDiscoveryPage(
       [...related, ...social, ...primary],
@@ -1010,4 +1100,202 @@ test("an engaged word salad cannot crowd out a specific post in ranked feeds", (
     });
     expect(ranked.map((item) => item.id)).toEqual(["original", "unfocused"]);
   }
+});
+
+test("unfamiliar subjects adapt to feedback and small communities can outperform the audience baseline", () => {
+  const term = crypto.randomUUID();
+  expect(explorationBudget(profile, [term])).toBe(4);
+  expect(
+    explorationBudget({ ...profile, negativeTagWeights: { [term]: 100 } }, [
+      term,
+    ])
+  ).toBeLessThan(4);
+  expect(
+    explorationBudget({ ...profile, tagWeights: { [term]: 100 } }, [term])
+  ).toBeGreaterThan(4);
+  const rows = [100, 10_000, 100_000, 0].map((followers, i) => {
+    const item = post(String(i), "topic");
+    item.author.upstreamCounts.followers = followers;
+    item.upstreamCounts.likes = 20;
+    return item;
+  });
+  const scores = relativeMomentum(rows, Date.parse(rows[0].createdAt));
+  expect(scores.get("0")).toBeGreaterThan(0);
+  expect(scores.has("3")).toBe(false);
+  expect(scores.has("2")).toBe(false);
+});
+
+test("a low-context reply gets less credit than an original with the same engagement", () => {
+  const reply = { ...post("reply", "what is this?"), replyTo: "thread" };
+  const original = post(
+    "original",
+    "A closer look at the implementation, and a complete explanation of the underlying design and tests"
+  );
+  expect(rankExternalForViewer([reply, original], profile)[0]?.id).toBe(
+    original.id
+  );
+});
+
+test("public neighbors stay inventory-only and profile controls respect avoidances", () => {
+  const root = crypto.randomUUID();
+  const candidate = crypto.randomUUID();
+  const preferences = defaultNetworkPreferences();
+  const context = {
+    preferences,
+    profile,
+    selected: { id: "default", name: "Sample", interests: [root] },
+    revision: 1,
+    topicScope: undefined,
+  };
+  replaceAssociations("fixture", [
+    { term: root, related: [candidate, "politics"] },
+  ]);
+  try {
+    expect(relatedFeedTopics(context)).toEqual([]);
+    expect(localDiscoveryTopics(context, [])).toEqual([candidate]);
+    const focused = {
+      ...context,
+      selected: { ...context.selected, exploration: "focused" as const },
+    };
+    expect(localDiscoveryTopics(focused, [candidate])).toEqual([]);
+    expect(relatedFeedTopics(focused)).toEqual([]);
+    expect(explorationBudget(profile, [candidate], "focused")).toBe(0);
+    expect(explorationBudget(profile, [candidate], "broad")).toBeGreaterThan(
+      explorationBudget(profile, [candidate])
+    );
+  } finally {
+    replaceAssociations("fixture", []);
+  }
+});
+
+test("a passive skip cannot erase a public neighbor or authorize a remote search", () => {
+  const root = "publicroot";
+  const candidate = "fixtureterm";
+  const preferences = defaultNetworkPreferences();
+  const viewer = {
+    ...profile,
+    negativeTagWeights: { [candidate]: 0.02, blocked: 0.01 },
+    incidentalSkips: [candidate],
+  };
+  const context = {
+    preferences,
+    profile: viewer,
+    selected: { id: "default", name: "Sample", interests: [root] },
+    revision: 1,
+    topicScope: undefined,
+  };
+  expect(
+    viewerDiscoveryTopics([root], undefined, viewer, [], [candidate])
+  ).toEqual([]);
+  expect(
+    localDiscoveryTopics(context, [], [root], [candidate, "blocked"])
+  ).toEqual([candidate]);
+  expect(
+    localDiscoveryTopics(
+      {
+        ...context,
+        preferences: { ...preferences, avoidedTopics: [candidate] },
+      },
+      [],
+      [root],
+      [candidate]
+    )
+  ).toEqual([]);
+  expect(
+    localDiscoveryTopics(
+      {
+        ...context,
+        profile: { ...viewer, incidentalSkips: [] },
+      },
+      [],
+      [root],
+      [candidate]
+    )
+  ).toEqual([]);
+});
+
+test("a public subject needs an authored label while a learned subject can use prose", () => {
+  const context = {
+    preferences: defaultNetworkPreferences(),
+    profile,
+    selected: { id: "default", name: "Sample", interests: ["drawing"] },
+    revision: 1,
+    topicScope: undefined,
+  };
+  const credit = post(
+    "credit",
+    "Scholarship exchange. Illustration by the research group."
+  );
+  const topic = ["illustration"];
+  expect(isRelatedFeedPost(credit, context, topic)).toBe(false);
+  expect(isRelatedFeedPost({ ...credit, tags: topic }, context, topic)).toBe(
+    true
+  );
+  expect(
+    isRelatedFeedPost(post("art", "My new #Illustration"), context, topic)
+  ).toBe(true);
+  expect(
+    isRelatedFeedPost(
+      post("related", "Illustration workshop"),
+      context,
+      topic,
+      topic
+    )
+  ).toBe(true);
+  expect(
+    isRelatedFeedPost(
+      post("direct", "Drawing and #illustration"),
+      context,
+      topic,
+      topic
+    )
+  ).toBe(false);
+});
+
+const work = (id: string, author: string) => {
+  const original = post(id, id);
+  return { ...original, author: { ...original.author, id: author } };
+};
+test("related slots bring new creators even for a serial release", () => {
+  const root = work("direct", "one");
+  const others = [
+    work("episode1", "two"),
+    work("episode2", "two"),
+    work("duplicate", "one"),
+    work("new", "three"),
+  ];
+  const ranked = boundDiscoveryPage(
+    [root, ...others],
+    [root],
+    new Set(others.map((row) => row.id))
+  );
+  expect(ranked.items.map((row) => row.id)).toEqual([
+    "direct",
+    "episode1",
+    "new",
+  ]);
+});
+
+test("caption evidence outranks an incidental tag on a competing work", () => {
+  const target = "sketching";
+  const tags = [target, "cycling", "fitness"];
+  const weak = {
+    ...post("weak", "Morning bike ride #sketching #cycling #fitness"),
+    tags,
+  };
+  const strong = {
+    ...post("strong", "Sketching a bicycle in motion #cycling #fitness"),
+    tags,
+  };
+  const viewer = { tagWeights: {}, authorWeights: {} };
+  const options = { interests: [target], now: Date.parse(strong.createdAt) };
+  expect(rankExternalForViewer([weak, strong], viewer, options)[0]?.id).toBe(
+    "strong"
+  );
+  expect(
+    rankExternalForViewer([weak, strong], viewer, {
+      ...options,
+      captionConfidence: (p) => (p.id === weak.id ? 0.8 : 0),
+    })[0]?.id
+  ).toBe("weak");
 });

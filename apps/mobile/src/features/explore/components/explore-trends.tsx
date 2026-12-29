@@ -26,7 +26,7 @@ import {
   trendsSchema,
 } from "../lib/trends";
 
-function useTrends(part: "asm" | "bluesky", scope: string) {
+export function useTrends(part: "asm" | "bluesky", scope: string) {
   return useProtocolResource<Trends>(
     `trends:${scope}:${part}`,
     async (signal, force, previous) => {

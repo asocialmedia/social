@@ -1,8 +1,9 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { defaultNetworkPreferences } from "@asm/protocols/discovery";
 
+import { replaceAssociations } from "@/lib/protocols/recommendations";
 import { interestTrendingTopics } from "@/lib/recommendations/interest-trending";
 import {
   mastodonTopics,
@@ -278,12 +279,23 @@ test("network topics interleave distinct evidence without giving a repeated auth
   expect(mixed.at(-1)?.topic).toBe("Film");
 });
 
+const associationSource = "mastodon-trending-test";
+function seedMangaNeighbor() {
+  replaceAssociations(associationSource, [
+    { term: "anime", related: ["manga"] },
+  ]);
+}
+
+afterEach(() => replaceAssociations(associationSource, []));
+
 test("local topic companions need real support, cannot leak unrelated co-tags or override avoidance", () => {
   const rows = ["one", "two"].map((id) => ({
     ...post(id, "Manga reviews", ["manga", "unrelated"]),
     source: "mastodon" as const,
     upstreamCounts: { likes: 1, quotes: 0, replies: 0, reposts: 0 },
   }));
+  expect(mastodonTopics(rows, context(), ["anime"])).toEqual([]);
+  seedMangaNeighbor();
   expect(
     mastodonTopics(rows, context(), ["anime"]).map((item) => item.topic)
   ).toEqual(["manga"]);
@@ -317,6 +329,7 @@ test("strong root evidence cannot promote unrelated Mastodon tags on weaker post
 });
 
 test("Mastodon tag evidence can come from allowed neighbors and profile aliases", () => {
+  seedMangaNeighbor();
   const scope = {
     ...context(),
     topicScope: {

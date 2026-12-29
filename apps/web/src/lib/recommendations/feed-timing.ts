@@ -9,6 +9,7 @@ export type FeedStage =
   | "cache"
   | "retrieval"
   | "graph"
+  | "following"
   | "filtering"
   | "safety"
   | "ranking"

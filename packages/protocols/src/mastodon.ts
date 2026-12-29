@@ -219,6 +219,27 @@ export const mastodonAttachmentSource = z
     /^https:\/\/[a-z0-9.-]+\/media_attachments\/files\/(?:\d{3}\/){3,8}original\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|mp4)$/u
   )
   .refine((value) => mastodonInstance.safeParse(value.split("/")[2]).success);
+// The origin must own the media name. Existing pins take precedence.
+// The coordinator also binds newly observed hosts to the preview and ID.
+export function mastodonAttachmentAllowed(origin: string, source: string) {
+  if (
+    !mastodonInstance.safeParse(origin).success ||
+    !mastodonAttachmentSource.safeParse(source).success
+  ) {
+    return false;
+  }
+  const pinned = mastodonMediaHost(origin);
+  const host = new URL(source).hostname;
+  if (host === pinned) {
+    return true;
+  }
+  return (
+    pinned === origin &&
+    host.endsWith(`.${origin}`) &&
+    host.split(".").length === origin.split(".").length + 1
+  );
+}
+
 export function mastodonAttachmentPath(
   uri: string,
   revision: string,
@@ -490,4 +511,29 @@ export function mastodonActionOptions(
       input: { action: "follow", actor, active: !state.following },
     },
   ] satisfies { label: string; input: MastodonWrite }[];
+}
+
+// The directory can fill spare inventory space without enlarging cursor snapshots.
+export const mastodonPeerKey = "asm:protocols:{mastodon:v1}:discovery-peers";
+export const mastodonPeerLimit = 3;
+export const mastodonSubjectKey = `${mastodonPeerKey}:subjects`;
+export const mastodonSubjectLimit = 8;
+export function readMastodonPeers(raw: string | null): string[] {
+  return readPeerList(raw, mastodonPeerLimit);
+}
+export function readMastodonSubjectPeers(raw: string | null): string[] {
+  return readPeerList(raw, mastodonSubjectLimit);
+}
+function readPeerList(raw: string | null, limit: number): string[] {
+  if (!raw || raw.length > Math.max(1024, limit * 260)) {
+    return [];
+  }
+  try {
+    const peers = z.array(mastodonInstance).max(limit).parse(JSON.parse(raw));
+    return [...new Set(peers)].filter(
+      (host) => !mastodonDiscoveryInstances.some((seed) => seed === host)
+    );
+  } catch {
+    return [];
+  }
 }

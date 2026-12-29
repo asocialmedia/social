@@ -30,21 +30,6 @@ import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
-// 1:1 native port of web UserProfilePopover in compact mode
-// (components/home/sidebars/left/user-profile-popover.tsx), which is what the
-// web mobile top bar renders. Same sections in the same order: banner,
-// avatar + joined date, name + badge + handle, bio, socials, the 4-stat
-// panel, the actions row, and the bookmarks row.
-//
-// Presentation is the one deliberate difference: the web anchors a popover
-// under the avatar; on native the card floats top-left under the header
-// inside a transparent modal (outside taps and Android back dismiss it).
-//
-// Profile and bookmark totals load when the popup opens, through the API base
-// (getApiBaseUrl: dev server in dev, prod in release) with the stored session
-// cookie (authClient.getCookie), mirroring web's /api/users/[id] query.
-// Responses ride the popup cache (profile-cache.ts, web's 5-minute
-// staleTime), so reopening is instant and background refreshes keep it fresh.
 import { MotionModal } from "@/components/surface/motion-modal";
 import {
   ORANGE_GRADIENT,
@@ -73,6 +58,7 @@ import {
 import { BioContent } from "./bio-content";
 import { LogoutDialog } from "./logout-dialog";
 import { popupCache } from "./profile-cache";
+import { ProfileDrawer } from "./profile-drawer";
 import type { SocialLinkKind } from "./profile-utils";
 import {
   formatJoinedDate,
@@ -167,22 +153,29 @@ function PopupStat({ columns, icon, label, value }: PopupStatProps) {
       style={[styles.stat, { flexBasis: statWidths[columns] }]}
     >
       {icon}
-      <Text style={[styles.statValue, { color: theme.inputText }]}>
-        {value}
-      </Text>
-      <Text style={[styles.statLabel, { color: theme.dividerText }]}>
-        {label}
-      </Text>
+      <View style={styles.centerLabel}>
+        <Text style={[styles.statValue, { color: theme.inputText }]}>
+          {value}
+        </Text>
+        <Text style={[styles.statLabel, { color: theme.dividerText }]}>
+          {label}
+        </Text>
+      </View>
     </View>
   );
 }
 
 interface UserProfilePopupProps {
+  drawer?: boolean;
   onClose: () => void;
   userId: string | null;
 }
 
-export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
+export function UserProfilePopup({
+  drawer = false,
+  onClose,
+  userId,
+}: UserProfilePopupProps) {
   const { isDark, theme } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -209,13 +202,6 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
     setAvatarFailed(false);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- userId is the reset trigger by design; reading it is unnecessary
   }, [userId]);
-  // The popover is a floating surface on web (`.apple-panel`), so the card
-  // takes that recipe rather than the flatter in-page `.surface-3d`, which is
-  // missing the panel's wider outer drop.
-  // The two orange pills are web's `.btn-3d` resting and `:active`. These ride
-  // a Gradient3D, not a View wrapping a LinearGradient: React Native paints
-  // inset shadows on the view's own background, so a gradient child covers the
-  // inner lip and the dual border collapses to a single ring.
   const panelShadows = isDark ? APPLE_PANEL_SHADOWS_DARK : APPLE_PANEL_SHADOWS;
   const primaryShadows = isDark
     ? LOGIN_BUTTON_SHADOWS
@@ -251,6 +237,27 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
   };
   const bookmarkTotal = state.status === "ready" ? state.bookmarkTotal : null;
   const socialLinks = profile ? getSocialLinks(profile) : [];
+  const logoutDialog = (
+    <LogoutDialog
+      onClose={closeLogout}
+      onLogout={confirmLogout}
+      open={logoutOpen}
+    />
+  );
+
+  if (drawer) {
+    return (
+      <>
+        <ProfileDrawer
+          state={state}
+          onClose={onClose}
+          onLogout={openLogoutDialog}
+          onRetry={reload}
+        />
+        {logoutDialog}
+      </>
+    );
+  }
   const flame = getAuraFlameStyle(profile?.aura ?? 0);
   const apiBase = getApiBaseUrl();
   const bannerUri = profile
@@ -260,6 +267,243 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
     ? resolveProfileImageUrl(profile.avatarUrl, apiBase)
     : null;
   const joined = profile ? formatJoinedDate(profile.createdAt) : "";
+
+  const summary = (
+    <>
+      {state.status === "loading" ? (
+        <View style={styles.center}>
+          <Spinner3D size={44} />
+        </View>
+      ) : null}
+      {state.status === "error" ? (
+        <View style={styles.center}>
+          <View
+            style={[
+              styles.errorBox,
+              {
+                backgroundColor: theme.errorBannerBg,
+                boxShadow: ERROR_SHADOWS,
+              },
+            ]}
+          >
+            <Text style={[styles.errorText, { color: theme.errorBannerText }]}>
+              {state.message}
+            </Text>
+          </View>
+          <Pressable
+            hitSlop={6}
+            onPress={() => reload()}
+            style={styles.retryRow}
+          >
+            <Text style={[styles.retryText, { color: theme.auxLink }]}>
+              Try again
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {profile ? (
+        <>
+          <View style={styles.banner}>
+            <BannerContent avatarUri={avatarUri} bannerUri={bannerUri} />
+            <LinearGradient
+              colors={["rgba(255, 149, 0, 0.45)", "transparent"]}
+              end={{ x: 0.5, y: 1 }}
+              start={{ x: 0.5, y: 0 }}
+              style={styles.bannerScrim}
+            />
+            <LinearGradient
+              colors={["transparent", theme.cardBg]}
+              end={{ x: 0.5, y: 1 }}
+              start={{ x: 0.5, y: 0 }}
+              style={styles.bannerScrim}
+            />
+            <View
+              style={[styles.bannerRule, { backgroundColor: theme.cardBorder }]}
+            />
+          </View>
+          <View style={styles.identity}>
+            <View style={styles.avatarRow}>
+              <Pressable
+                accessibilityLabel={`Open @${profile.username}'s profile`}
+                accessibilityRole="link"
+                onPress={openProfile}
+                style={styles.avatarLink}
+              >
+                <View style={styles.avatarFrame}>
+                  <Image
+                    cachePolicy={imageCachePolicy(avatarUri)}
+                    contentFit="cover"
+                    onError={() => {
+                      logWarn("profile.popup_avatar_failed", {});
+                      setAvatarFailed(true);
+                    }}
+                    source={
+                      avatarUri && !avatarFailed
+                        ? { uri: avatarUri }
+                        : avatarPlaceholder
+                    }
+                    style={[styles.avatar, { backgroundColor: theme.cardBg }]}
+                  />
+                  {/* 4px card ring (web ring-4) plus the avatar-ring bevel:
+                          boxShadow is not part of expo-image's ImageStyle. */}
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.avatarRing,
+                      {
+                        borderColor: theme.cardBg,
+                        boxShadow: isDark
+                          ? AVATAR_RING_SHADOWS_DARK
+                          : AVATAR_RING_SHADOWS,
+                      },
+                    ]}
+                  />
+                </View>
+              </Pressable>
+              {joined ? (
+                <View style={styles.joined}>
+                  <CalendarDays color={theme.dividerText} size={14} />
+                  <Text
+                    style={[styles.joinedText, { color: theme.dividerText }]}
+                  >
+                    Joined {joined}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            <View style={styles.nameBlock}>
+              <View style={styles.nameRow}>
+                <Pressable
+                  accessibilityLabel={`Open @${profile.username}'s profile`}
+                  accessibilityRole="link"
+                  onPress={openProfile}
+                  style={styles.identityLink}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.name, { color: theme.inputText }]}
+                  >
+                    {profile.displayName || profile.username}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.handle, { color: theme.dividerText }]}
+                  >
+                    @{profile.username}
+                  </Text>
+                </Pressable>
+                <UserBadge
+                  badge={profile.badge}
+                  badges={profile.badges}
+                  communityRoles={profile.communityMemberships}
+                  onToggle={() => setBadgesOpen((open) => !open)}
+                  open={badgesOpen}
+                />
+              </View>
+              {badgesOpen ? (
+                <View style={styles.badgePanel}>
+                  <BadgePanel
+                    apiBase={apiBase}
+                    badge={profile.badge}
+                    badges={profile.badges}
+                    communityRoles={profile.communityMemberships}
+                    onCommunityPress={(slug) => {
+                      onClose();
+                      router.push({
+                        params: { slug },
+                        pathname: "/a/[slug]",
+                      });
+                    }}
+                  />
+                </View>
+              ) : null}
+            </View>
+
+            {profile.bio ? (
+              <View style={styles.bioWrap}>
+                <BioContent apiBase={apiBase} bio={profile.bio} />
+              </View>
+            ) : null}
+
+            {socialLinks.length > 0 ? (
+              <View style={styles.socials}>
+                {socialLinks.map((link) => (
+                  <Pressable
+                    accessibilityLabel={link.label}
+                    accessibilityRole="link"
+                    hitSlop={4}
+                    key={link.label}
+                    onPress={() => {
+                      const url = safeSocialUrl(link);
+                      if (url) {
+                        void openExternalUrl(url);
+                      }
+                    }}
+                    style={styles.socialBtn}
+                  >
+                    <SocialIcon color={theme.dividerText} kind={link.kind} />
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
+
+          <View
+            style={[
+              styles.stats,
+              {
+                backgroundColor: theme.containerBg,
+                borderColor: theme.cardBorder,
+                boxShadow: isDark
+                  ? PROFILE_STATS_SHADOWS_DARK
+                  : PROFILE_STATS_SHADOWS,
+              },
+            ]}
+          >
+            <PopupStat
+              columns={columns}
+              icon={<FileText color={theme.dividerText} size={16} />}
+              label="Posts"
+              value={formatNumber(profile._count.posts)}
+            />
+            <PopupStat
+              columns={columns}
+              icon={<Users color={theme.dividerText} size={16} />}
+              label="Followers"
+              value={formatNumber(profile._count.followers)}
+            />
+            <PopupStat
+              columns={columns}
+              icon={<UserPlus color={theme.dividerText} size={16} />}
+              label="Following"
+              value={formatNumber(profile._count.following)}
+            />
+            <PopupStat
+              columns={columns}
+              icon={
+                <Flame
+                  color={flame.color}
+                  fill={flame.filled ? flame.color : "none"}
+                  size={16}
+                />
+              }
+              label="Aura"
+              value={formatNumber(profile.aura)}
+            />
+          </View>
+        </>
+      ) : null}
+    </>
+  );
+  const openSettings = () => {
+    onClose();
+    router.push("/settings");
+  };
+  const openBookmarks = () => {
+    onClose();
+    router.push("/bookmarks");
+  };
 
   return (
     <MotionModal
@@ -297,246 +541,9 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
             },
           ]}
         >
-          {state.status === "loading" ? (
-            <View style={styles.center}>
-              <Spinner3D size={44} />
-            </View>
-          ) : null}
-          {state.status === "error" ? (
-            <View style={styles.center}>
-              <View
-                style={[
-                  styles.errorBox,
-                  {
-                    backgroundColor: theme.errorBannerBg,
-                    boxShadow: ERROR_SHADOWS,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.errorText, { color: theme.errorBannerText }]}
-                >
-                  {state.message}
-                </Text>
-              </View>
-              <Pressable
-                hitSlop={6}
-                onPress={() => reload()}
-                style={styles.retryRow}
-              >
-                <Text style={[styles.retryText, { color: theme.auxLink }]}>
-                  Try again
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
+          {summary}
           {profile ? (
             <>
-              <View style={styles.banner}>
-                <BannerContent avatarUri={avatarUri} bannerUri={bannerUri} />
-                <LinearGradient
-                  colors={["rgba(255, 149, 0, 0.45)", "transparent"]}
-                  end={{ x: 0.5, y: 1 }}
-                  start={{ x: 0.5, y: 0 }}
-                  style={styles.bannerScrim}
-                />
-                <LinearGradient
-                  colors={["transparent", theme.cardBg]}
-                  end={{ x: 0.5, y: 1 }}
-                  start={{ x: 0.5, y: 0 }}
-                  style={styles.bannerScrim}
-                />
-                <View
-                  style={[
-                    styles.bannerRule,
-                    { backgroundColor: theme.cardBorder },
-                  ]}
-                />
-              </View>
-
-              <View style={styles.identity}>
-                <View style={styles.avatarRow}>
-                  <Pressable
-                    accessibilityLabel={`Open @${profile.username}'s profile`}
-                    accessibilityRole="link"
-                    onPress={openProfile}
-                    style={styles.avatarLink}
-                  >
-                    <View style={styles.avatarFrame}>
-                      <Image
-                        cachePolicy={imageCachePolicy(avatarUri)}
-                        contentFit="cover"
-                        onError={() => {
-                          logWarn("profile.popup_avatar_failed", {});
-                          setAvatarFailed(true);
-                        }}
-                        source={
-                          avatarUri && !avatarFailed
-                            ? { uri: avatarUri }
-                            : avatarPlaceholder
-                        }
-                        style={[
-                          styles.avatar,
-                          { backgroundColor: theme.cardBg },
-                        ]}
-                      />
-                      {/* 4px card ring (web ring-4) plus the avatar-ring bevel:
-                          boxShadow is not part of expo-image's ImageStyle. */}
-                      <View
-                        pointerEvents="none"
-                        style={[
-                          styles.avatarRing,
-                          {
-                            borderColor: theme.cardBg,
-                            boxShadow: isDark
-                              ? AVATAR_RING_SHADOWS_DARK
-                              : AVATAR_RING_SHADOWS,
-                          },
-                        ]}
-                      />
-                    </View>
-                  </Pressable>
-                  {joined ? (
-                    <View style={styles.joined}>
-                      <CalendarDays color={theme.dividerText} size={14} />
-                      <Text
-                        style={[
-                          styles.joinedText,
-                          { color: theme.dividerText },
-                        ]}
-                      >
-                        Joined {joined}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                <View style={styles.nameBlock}>
-                  <View style={styles.nameRow}>
-                    <Pressable
-                      accessibilityLabel={`Open @${profile.username}'s profile`}
-                      accessibilityRole="link"
-                      onPress={openProfile}
-                      style={styles.identityLink}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.name, { color: theme.inputText }]}
-                      >
-                        {profile.displayName || profile.username}
-                      </Text>
-                      <Text
-                        style={[styles.handle, { color: theme.dividerText }]}
-                      >
-                        @{profile.username}
-                      </Text>
-                    </Pressable>
-                    <UserBadge
-                      badge={profile.badge}
-                      badges={profile.badges}
-                      communityRoles={profile.communityMemberships}
-                      onToggle={() => setBadgesOpen((open) => !open)}
-                      open={badgesOpen}
-                    />
-                  </View>
-                  {/* Floating panel like web's hover card: absolutely
-                      positioned over the content below, so the card must not
-                      clip (overflow visible; only the banner clips itself). */}
-                  {badgesOpen ? (
-                    <View style={styles.badgePanel}>
-                      <BadgePanel
-                        apiBase={apiBase}
-                        badge={profile.badge}
-                        badges={profile.badges}
-                        communityRoles={profile.communityMemberships}
-                        onCommunityPress={(slug) => {
-                          onClose();
-                          router.push({
-                            params: { slug },
-                            pathname: "/a/[slug]",
-                          });
-                        }}
-                      />
-                    </View>
-                  ) : null}
-                </View>
-
-                {profile.bio ? (
-                  <View style={styles.bioWrap}>
-                    <BioContent apiBase={apiBase} bio={profile.bio} />
-                  </View>
-                ) : null}
-
-                {socialLinks.length > 0 ? (
-                  <View style={styles.socials}>
-                    {socialLinks.map((link) => (
-                      <Pressable
-                        accessibilityLabel={link.label}
-                        accessibilityRole="link"
-                        hitSlop={4}
-                        key={link.label}
-                        onPress={() => {
-                          const url = safeSocialUrl(link);
-                          if (url) {
-                            void openExternalUrl(url);
-                          }
-                        }}
-                        style={styles.socialBtn}
-                      >
-                        <SocialIcon
-                          color={theme.dividerText}
-                          kind={link.kind}
-                        />
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
-              </View>
-
-              <View
-                style={[
-                  styles.stats,
-                  {
-                    backgroundColor: theme.containerBg,
-                    borderColor: theme.cardBorder,
-                    boxShadow: isDark
-                      ? PROFILE_STATS_SHADOWS_DARK
-                      : PROFILE_STATS_SHADOWS,
-                  },
-                ]}
-              >
-                <PopupStat
-                  columns={columns}
-                  icon={<FileText color={theme.dividerText} size={16} />}
-                  label="Posts"
-                  value={formatNumber(profile._count.posts)}
-                />
-                <PopupStat
-                  columns={columns}
-                  icon={<Users color={theme.dividerText} size={16} />}
-                  label="Followers"
-                  value={formatNumber(profile._count.followers)}
-                />
-                <PopupStat
-                  columns={columns}
-                  icon={<UserPlus color={theme.dividerText} size={16} />}
-                  label="Following"
-                  value={formatNumber(profile._count.following)}
-                />
-                <PopupStat
-                  columns={columns}
-                  icon={
-                    <Flame
-                      color={flame.color}
-                      fill={flame.filled ? flame.color : "none"}
-                      size={16}
-                    />
-                  }
-                  label="Aura"
-                  value={formatNumber(profile.aura)}
-                />
-              </View>
-
               <View style={styles.actions}>
                 {/* h-9 premium pill, same construction as the bookmarks row
                     below: the shared AuthPrimaryButton is h-11 and would sit
@@ -569,10 +576,7 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
                 <IconButton3D
                   accessibilityLabel="Open settings"
                   icon={Settings2}
-                  onPress={() => {
-                    onClose();
-                    router.push("/settings");
-                  }}
+                  onPress={openSettings}
                   size={36}
                 />
                 <IconButton3D
@@ -588,10 +592,7 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
                 <Pressable
                   accessibilityLabel="Open bookmarks"
                   accessibilityRole="button"
-                  onPress={() => {
-                    onClose();
-                    router.push("/bookmarks");
-                  }}
+                  onPress={openBookmarks}
                   style={styles.bookmarksBtn}
                 >
                   {({ pressed }) => (
@@ -624,11 +625,7 @@ export function UserProfilePopup({ onClose, userId }: UserProfilePopupProps) {
         </View>
       </ScrollView>
 
-      <LogoutDialog
-        onClose={closeLogout}
-        onLogout={confirmLogout}
-        open={logoutOpen}
-      />
+      {logoutDialog}
     </MotionModal>
   );
 }
@@ -817,12 +814,15 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   joined: {
+    flexShrink: 1,
+    marginLeft: 6,
     alignItems: "center",
     flexDirection: "row",
     gap: 6,
     paddingBottom: 4,
   },
   joinedText: {
+    flexShrink: 1,
     fontFamily: "SofiaProReg",
     fontSize: 12,
     fontWeight: "normal",
@@ -899,7 +899,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 10,
   },
-  stub: {
-    opacity: 0.45,
-  },
+  centerLabel: { alignItems: "center", gap: 2 },
 });

@@ -58,6 +58,9 @@ export async function registerNodeInstrumentation() {
   if (process.env.ASM_FEED_REFRESH === "1") {
     const { startWorldRefresh } = await import("./src/lib/world/live");
     startWorldRefresh();
+    const { startCaptionRefresh } =
+      await import("./src/lib/protocols/caption-worker");
+    startCaptionRefresh();
     if (process.env.ASM_MASTODON_READS !== "0") {
       const { startMastodonReview } =
         await import("./src/lib/protocols/mastodon-review");

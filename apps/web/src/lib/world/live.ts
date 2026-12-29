@@ -1,9 +1,20 @@
 import { createHash } from "node:crypto";
 
 import { redis } from "@asm/db";
+import {
+  editionSignalsKey,
+  editionSignals,
+  measureTopicSupply,
+} from "@asm/protocols/contracts";
 import { abortable, FEED_EVENTS_CHANNEL } from "@asm/protocols/discovery";
 
 import { getWebLogger } from "@/lib/otel";
+import {
+  publicAnchors,
+  replaceAssociations,
+} from "@/lib/protocols/recommendations";
+import { prioritizeEditionNeighbors } from "@/lib/protocols/semantic-retrieval";
+import { updateSemanticIndex } from "@/lib/protocols/semantic-worker";
 
 import { worldFeed } from "./feed";
 
@@ -69,6 +80,35 @@ export function createWorldWatcher(run: () => Promise<unknown>) {
 export const watchWorld = createWorldWatcher(async () => {
   const started = Date.now();
   const feed = await worldFeed(undefined, true);
+  const supply = measureTopicSupply(
+    feed.stories.map((story) => ({
+      author: story.source,
+      topics: story.tags,
+      at: story.published,
+      ready: true,
+    })),
+    Date.now()
+  );
+  const links = supply.index.links();
+  const subjects = editionSignals(feed.stories, Date.now());
+  replaceAssociations("world", links);
+  replaceAssociations(
+    "editorial",
+    subjects.map((term) => ({ term, related: [] }))
+  );
+  void updateSemanticIndex(
+    "world",
+    feed.stories
+      .toSorted((a, b) => b.published - a.published)
+      .slice(0, 3072)
+      .map((row) => ({
+        key: JSON.stringify([row.key, row.title]),
+        text: row.title,
+        author: row.source,
+        tags: row.tags,
+      })),
+    publicAnchors()
+  );
   const acquired = await abortable(
     redis.set("asm:world:watch:v1", "1", "EX", 60, "NX"),
     AbortSignal.timeout(750)
@@ -76,10 +116,22 @@ export const watchWorld = createWorldWatcher(async () => {
   if (!acquired) {
     return;
   }
+  const schedule = prioritizeEditionNeighbors(subjects);
+  const depth = Math.ceil(Math.sqrt(subjects.length));
+  await redis
+    .set(editionSignalsKey, JSON.stringify(schedule), "EX", 180)
+    .catch(() => null);
   const changed = await announceInventory(feed.stories.map((item) => item.key));
   getWebLogger()?.info(
     {
       event: "world.inventory",
+      subjects: subjects.length,
+      promoted_neighbors: schedule
+        .slice(0, depth)
+        .filter((term) => subjects.indexOf(term) >= depth).length,
+      topics: supply.topics,
+      links: links.length,
+      samples: JSON.stringify(supply.samples),
       publishers: new Set(feed.stories.map((story) => story.source)).size,
       stories: feed.stories.length,
       delayed: feed.delayed,

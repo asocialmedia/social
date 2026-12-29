@@ -48,6 +48,22 @@ function topicPattern(topic: string): RegExp {
   return pattern;
 }
 
+// A reaction asset can describe an animation unrelated to the caption.
+// Recognize attachment metadata by its structure independently of the host.
+export function discoveryLinkText(post: ExternalPost) {
+  const link = post.externalLink;
+  if (
+    !link ||
+    /^\s*alt\s*:/iu.test(link.description ?? "") ||
+    /\.(?:gifv?|webp|mp4)(?:$|[?#])/iu.test(link.url)
+  ) {
+    return "";
+  }
+  // Preview descriptions often advertise unrelated site-wide content.
+  // They still participate in moderation, but titles carry discovery evidence.
+  return link.title ?? "";
+}
+
 function linkDomains(post: ExternalPost): string[] {
   return [
     ...(post.facets?.links ?? []),
@@ -76,10 +92,7 @@ export function createExternalTopicMatcher(
 ): (topic: string) => number {
   const tags = new Set(externalPostTopics(post));
   const text = post.text.normalize("NFKC").toLowerCase();
-  const linkText =
-    `${post.externalLink?.title ?? ""} ${post.externalLink?.description ?? ""}`
-      .normalize("NFKC")
-      .toLowerCase();
+  const linkText = discoveryLinkText(post).normalize("NFKC").toLowerCase();
   const altTexts = post.media.map((media) =>
     media.alt.normalize("NFKC").toLowerCase()
   );
@@ -113,69 +126,74 @@ export function createExternalTopicMatcher(
   };
 }
 
-const regionTerms: Record<string, string[]> = {
-  AU: ["australian", "sydney", "melbourne", "brisbane"],
-  CA: ["canadian", "toronto", "vancouver", "montreal"],
-  GB: ["britain", "british", "london", "scotland", "wales", "nhs"],
-  IN: [
-    "indian",
-    "delhi",
-    "mumbai",
-    "bengaluru",
-    "bangalore",
-    "chennai",
-    "hyderabad",
-    "kolkata",
-    "pune",
-    "kerala",
-    "tamil nadu",
-    "ipl",
-    "bcci",
-  ],
-};
+interface RegionalContext {
+  language: string;
+  region?: string;
+  names: string[];
+}
+const regions = new Map<string, RegionalContext | null>();
 
-function parsedLocale(value: string): Intl.Locale | undefined {
-  try {
-    return new Intl.Locale(value);
-  } catch {
-    return undefined;
+function regionContext(locale: string) {
+  const cached = regions.get(locale);
+  if (cached !== undefined) {
+    return cached;
   }
+  let result: RegionalContext | null = null;
+  try {
+    const { language, region } = new Intl.Locale(locale);
+    const names = new Set<string>();
+    if (region) {
+      for (const lang of new Set([language, "en"])) {
+        const label = new Intl.DisplayNames([lang], {
+          type: "region",
+          fallback: "none",
+        }).of(region);
+        if (label && label !== region) {
+          names.add(canonicalTopic(label));
+        }
+      }
+    }
+    result = { language, region, names: [...names] };
+  } catch {
+    // Undeclared or malformed locales provide no regional evidence.
+  }
+  if (regions.size >= 128) {
+    regions.clear();
+  }
+  regions.set(locale, result);
+  return result;
 }
 
-// These are weak content-affinity signals, never an author's country or physical location.
+// Use localized region names and declared regional languages consistently
+// across retrieval and ranking. An author's profile never supplies location.
 export function externalRegionalRelevance(
   post: ExternalPost,
   locale: string
 ): number {
-  const preference = parsedLocale(locale);
-  const region = preference?.region;
-  if (!region) {
+  const preference = regionContext(locale);
+  if (!preference?.region) {
     return 0;
   }
-  const names = new Intl.DisplayNames([preference.language, "en"], {
-    type: "region",
-  });
-  const englishNames = new Intl.DisplayNames(["en"], { type: "region" });
-  const topics = [
-    ...(regionTerms[region] ?? []),
-    names.of(region),
-    englishNames.of(region),
-  ].filter((term): term is string => Boolean(term && term !== region));
   const content = [
     post.text,
     ...externalPostTopics(post),
-    post.externalLink?.title ?? "",
+    discoveryLinkText(post),
   ]
     .join(" ")
     .normalize("NFKC")
     .toLowerCase();
-  if (topics.some((term) => topicPattern(canonicalTopic(term)).test(content))) {
+  if (
+    preference.names.some(
+      (term) => content.includes(term) && topicPattern(term).test(content)
+    )
+  ) {
     return 2;
   }
   return post.languages.some((language) => {
-    const declared = parsedLocale(language);
+    const declared = regionContext(language);
     return (
-      declared?.region === region && declared.language === preference.language
+      declared?.region === preference.region &&
+      declared?.language === preference.language
     );
   })
     ? 1

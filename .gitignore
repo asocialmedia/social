@@ -70,3 +70,4 @@ ref/
 /target/
 /native-bins/
 .env.development.local.*.tmp
+/launch-studio/

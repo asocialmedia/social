@@ -1,3 +1,4 @@
+export * from "./semantic-index";
 export {
   blueskyThread,
   blueskyThreadSummary,
@@ -12,11 +13,20 @@ export {
   hackerNewsCard,
 } from "./source-adapter";
 export type { SourceAdapter, SourceReadContext } from "./source-adapter";
-export { externalObjectIdentity } from "./mastodon";
+export {
+  externalObjectIdentity,
+  mastodonPeerKey,
+  mastodonPeerLimit,
+  mastodonSubjectKey,
+  mastodonSubjectLimit,
+  readMastodonPeers,
+  readMastodonSubjectPeers,
+} from "./mastodon";
 export { mastodonMark, mastodonWhiteMark } from "./mastodon-mark";
 export { isPrivateOrReservedHost } from "./public-host";
 export {
   createExternalTopicMatcher,
+  discoveryLinkText,
   externalPostTopics,
   externalTopicMatch,
   externalRegionalRelevance,

@@ -5,7 +5,7 @@ import {
   abortable,
   blueskyMediaIsExplicit,
   hasRestrictedDiscoveryLabels,
-  isExternalTrendingPost,
+  hasEstablishedEngagement,
   isFreshDiscoveryTimestamp,
   feedHistoryStart,
 } from "@asm/protocols/discovery";
@@ -24,7 +24,7 @@ function isPublicPost(post: ExternalPost, now: number) {
       now,
       feedHistoryStart("latest", now)
     ) ||
-    !isExternalTrendingPost(post) ||
+    !hasEstablishedEngagement(post) ||
     blueskyMediaIsExplicit(post)
   ) {
     return false;

@@ -1,10 +1,42 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 
 import type { ExternalPost } from "@asm/protocols/contracts";
 
 import { inventoryPost } from "./discovery-fixtures";
 import { DiscoveryInventory } from "./discovery-inventory";
 import { MemoryDiscoveryStore } from "./discovery-store";
+
+test("a session ends before an oversized union can evict and replay the first page", async () => {
+  const posts = Array.from({ length: 45 }, (_, i) => inventoryPost(i));
+  const cursors = new MemoryDiscoveryStore();
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve(posts),
+      put: () => Promise.resolve(),
+      invalidate: () => Promise.resolve(),
+    },
+    cursors
+  );
+  const read = (cursor?: string) =>
+    inventory.read("latest", cursor, "en", ["typescript"], "all", false);
+  const first = await read();
+  const saved = await cursors.get(`inventory:${first?.cursor}`);
+  if (!saved || !first?.cursor) {
+    throw new Error("Missing cursor state");
+  }
+  const checkpoint = JSON.parse(saved);
+  checkpoint.seen.push(
+    ...Array.from({ length: 1960 }, (_, index) => `seen-${index}`)
+  );
+  await cursors.set(
+    `inventory:${first.cursor}`,
+    JSON.stringify(checkpoint),
+    60_000
+  );
+  const last = await read(first.cursor);
+  expect(last?.items).toHaveLength(20);
+  expect(last?.cursor).toBeNull();
+});
 
 test("a delayed reader reconciles progress after acquiring ownership instead of replaying a completed chain", async () => {
   const posts = Array.from({ length: 20 }, (_, index) => inventoryPost(index));
@@ -614,10 +646,14 @@ test("Trending fills with qualified engagement while Latest keeps quiet recent p
 
 test("unscoped discovery preserves the public engagement floor in all modes", async () => {
   const quiet = inventoryPost(1, "news", 0);
+  const early = {
+    ...inventoryPost(3, "news", 4),
+    countersObservedAt: Date.now(),
+  };
   const popular = inventoryPost(2, "news", 100);
   const inventory = new DiscoveryInventory(
     {
-      read: () => Promise.resolve([popular, quiet]),
+      read: () => Promise.resolve([popular, early, quiet]),
       put: async () => {},
       invalidate: async () => {},
     },
@@ -633,6 +669,14 @@ test("unscoped discovery preserves the public engagement floor in all modes", as
   expect(latest?.items).toEqual([popular]);
   expect(trending?.items).toEqual([popular]);
   expect(personalized?.items).toEqual([popular]);
+  const scoped = await inventory.read(
+    "trending",
+    undefined,
+    "en",
+    ["news"],
+    "all"
+  );
+  expect(scoped?.items).toContainEqual(early);
 });
 
 test("a full source page duplicating local Trending inventory does not stop replenishment", async () => {
@@ -1012,4 +1056,66 @@ test("a saturated Trending head lets competitive new authors through without los
   expect(new Set([...(head?.items ?? []), ...(tail?.items ?? [])])).toEqual(
     new Set([...established, ...rising])
   );
+});
+
+test.each(["personalized", "trending", "latest"] as const)(
+  "expanded %s heads reserve a local window once and never replay it",
+  async (mode) => {
+    const posts = Array.from({ length: 70 }, (_, i) => inventoryPost(i));
+    const inventory = new DiscoveryInventory(
+      {
+        put: () => Promise.resolve(),
+        invalidate: () => Promise.resolve(),
+        read: () => Promise.resolve(posts),
+      },
+      new MemoryDiscoveryStore()
+    );
+    const read = (cursor?: string, expanded = true) =>
+      inventory.read(
+        mode,
+        cursor,
+        "en",
+        ["typescript"],
+        "all",
+        false,
+        expanded
+      );
+    const head = await read();
+    const regular = await read(undefined, false);
+    const size = mode === "latest" ? 20 : 40;
+    expect(head?.items).toHaveLength(size);
+    expect(regular?.items).toHaveLength(20);
+    expect(head?.items.slice(0, 20)).toEqual(regular?.items);
+    expect(head?.cursor).toBeTruthy();
+    const next = await read(head?.cursor ?? undefined);
+    expect(next?.items).toHaveLength(20);
+    const ids = [...(head?.items ?? []), ...(next?.items ?? [])].map(
+      (item) => item.id
+    );
+    expect(new Set(ids).size).toBe(size + 20);
+  }
+);
+
+test("a cached candidate loses rising eligibility when its counters expire", async () => {
+  const now = Date.now();
+  const post = { ...inventoryPost(1, "news", 3), countersObservedAt: now };
+  const inventory = new DiscoveryInventory(
+    {
+      read: () => Promise.resolve([post]),
+      put: async () => {},
+      invalidate: async () => {},
+    },
+    new MemoryDiscoveryStore()
+  );
+  const read = () =>
+    inventory.read("trending", undefined, "en", ["news"], "all", false);
+  try {
+    const first = await read();
+    expect(first?.items).toEqual([post]);
+    setSystemTime(now + 16 * 60_000);
+    const stale = await read();
+    expect(stale?.items ?? []).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
 });

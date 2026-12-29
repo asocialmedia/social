@@ -18,6 +18,7 @@ import {
   saveNetworkPreferences,
 } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
+import { mastodonPeerKey, mastodonSubjectKey } from "@asm/protocols/contracts";
 import {
   defaultNetworkPreferences,
   DISCOVERY_WATCH_CHANNEL,
@@ -262,14 +263,15 @@ afterEach(async () => {
   }
   subscriber.disconnect();
   for (const args of read.mock.calls) {
+    const key = discoveryCacheKey(
+      args[0],
+      args[4] ?? "en",
+      args[5] ?? [],
+      args[6],
+      args[7]
+    );
     keys.add(
-      discoveryCacheKey(
-        args[0],
-        args[4] ?? "en",
-        args[5] ?? [],
-        args[6],
-        args[7]
-      )
+      key + (args[9] ? ":advisory" : "") + (args[10] ? ":expanded" : "")
     );
   }
   if (keys.size) {
@@ -358,6 +360,75 @@ test("a throttled mixed refresh reuses matching cached candidates and reads safe
   expect(head.items.map((item: ExternalPost) => item.id)).not.toContain(
     pending.id
   );
+});
+
+test("a public caption candidate is local, revision fenced and subject to the viewer's content rules", async () => {
+  const { captionKey } = await import("@/lib/protocols/caption-catalog");
+  const prefix = "asm:protocols:{inventory:v2}";
+  const entry = post("unusual", "Inside the new optimizing compiler");
+  const updated = post("updated", "How I profiled the renderer");
+  const suppressed = post("sponsored", "Shop now for a new computer");
+  const rows = [entry, updated, suppressed];
+  const at = Date.now();
+  try {
+    await Promise.all(
+      rows.map(async (row) => {
+        await redis.zadd(`${prefix}:time`, at, row.id);
+        await redis.hset(`${prefix}:posts`, row.id, JSON.stringify(row));
+      })
+    );
+    await redis.set(
+      captionKey,
+      JSON.stringify({
+        at,
+        edges: [],
+        rows: rows.map((row) => ({
+          id: row.id,
+          revision: row.id === updated.id ? "old" : row.revision,
+          video: false,
+          labels: [["software", 0.87]],
+        })),
+      }),
+      "EX",
+      60
+    );
+    const url =
+      "http://localhost/api/protocols/bluesky/discover?mode=personalized";
+    const response = await GET(new Request(url));
+    const page: DiscoveryPage = await response.json();
+    expect(
+      page.items.find((row) => row.id === entry.id)?.discoveryContext?.level
+    ).toBe(1);
+    expect(
+      page.items.some((row) => [updated.id, suppressed.id].includes(row.id))
+    ).toBe(false);
+    const chronological = await GET(
+      new Request(url.replace("personalized", "latest"))
+    );
+    const latest: DiscoveryPage = await chronological.json();
+    expect(latest.items.some((row) => row.id === entry.id)).toBe(false);
+    preferences.profiles = preferences.profiles.map((option) =>
+      option.id === "default" ? { ...option, exploration: "focused" } : option
+    );
+    await syncPreferences();
+    const strict = await GET(new Request(url));
+    const direct: DiscoveryPage = await strict.json();
+    expect(direct.items.some((row) => row.id === entry.id)).toBe(false);
+    preferences.profiles = preferences.profiles.map((option) => ({
+      ...option,
+      exploration: "adaptive",
+    }));
+    await syncPreferences();
+    await redis.hset(`${prefix}:invalidated`, entry.author.id, Date.now());
+    const revalidated = await GET(new Request(url));
+    const next: DiscoveryPage = await revalidated.json();
+    expect(next.items.some((row) => row.id === entry.id)).toBe(false);
+  } finally {
+    await redis.del(captionKey);
+    await redis.hdel(`${prefix}:invalidated`, entry.author.id);
+    await redis.zrem(`${prefix}:time`, ...rows.map((row) => row.id));
+    await redis.hdel(`${prefix}:posts`, ...rows.map((row) => row.id));
+  }
 });
 
 test("mixed reads surface a fresh rate limit with its Retry-After before shared health catches up", async () => {
@@ -536,6 +607,34 @@ test("quiet external posts cannot qualify for trending discovery", async () => {
   );
   const page: DiscoveryPage = await response.json();
   expect(page.items.map((entry) => entry.id)).toEqual([upstream.items[1]?.id]);
+});
+
+test("Trending includes recently verified rising posts only for signed-in readers", async () => {
+  const now = Date.now();
+  const early = {
+    ...post("early", "Software release timeline and notes"),
+    countersObservedAt: now,
+    upstreamCounts: { likes: 3, replies: 0, quotes: 0, reposts: 1 },
+  };
+  upstream.items = [
+    early,
+    {
+      ...post("stalled", "Software conference"),
+      createdAt: new Date(now - 4 * 3_600_000).toISOString(),
+      upstreamCounts: early.upstreamCounts,
+      countersObservedAt: now,
+    },
+  ];
+  const endpoint =
+    "http://localhost/api/protocols/bluesky/discover?mode=trending";
+  const trendIds = async () => {
+    const response = await GET(new Request(endpoint));
+    const page: DiscoveryPage = await response.json();
+    return page.items.map((item) => item.id);
+  };
+  expect(await trendIds()).toEqual([early.id]);
+  session = null;
+  expect(await trendIds()).toEqual([]);
 });
 
 test("Trending can prioritize observed growth over a larger lifetime total on a cached page", async () => {
@@ -782,12 +881,54 @@ test("a personalized head rotates recently served posts without dropping the fal
   expect(page.items.map((item) => item.id)).toEqual([second.id, first.id]);
 });
 
-test("graph neighbors admit gaming but reject avoided and unrelated posts", async () => {
-  const root = `animation${viewerId.replaceAll("-", "").slice(0, 8)}`;
+test.each(["personalized", "trending"] as const)(
+  "a %s head rotates ties from the other tab and signs the correct delivery surface",
+  async (mode) => {
+    const base = "bluesky:home:all:default";
+    const trending = `${base}:trending`;
+    const peer = mode === "personalized" ? trending : base;
+    const own = mode === "personalized" ? base : trending;
+    const first = post("shared", "Software engineering with a compiler");
+    const second = post("unseen", "Software engineering with a debugger");
+    second.createdAt = first.createdAt;
+    upstream.items = [first, second];
+    keys.add(servedSetKey(viewerId, peer));
+    keys.add(servedSetKey(viewerId, own));
+    await recordServedIds(viewerId, peer, [first.id]);
+    const response = await GET(
+      new Request(
+        `http://localhost/api/protocols/bluesky/discover?mode=${mode}&mixed=1&federated=1&refresh=1`
+      )
+    );
+    expect(response.status).toBe(200);
+    const page: DiscoveryPage = await response.json();
+    expect(page.items.map((row) => row.id)).toEqual([second.id, first.id]);
+    const proof = await verifyNetworkObservation(
+      viewerId,
+      page.items[0]?.networkRecommendationToken ?? "",
+      "delivery"
+    );
+    expect(proof.historySurface).toBe(own);
+    expect(await redis.zcard(servedSetKey(viewerId, own))).toBe(0);
+  }
+);
+
+test("graph neighbors admit a learned topic but reject avoided and unrelated posts", async () => {
+  // Namespace both ends so previous runs cannot dilute the graph's specificity scores.
+  const suffix = viewerId.replaceAll("-", "").slice(0, 8);
+  const root = `subject${suffix}`;
+  const neighbor = `related${suffix}`;
+  const topics = [
+    root,
+    neighbor,
+    ...Array.from({ length: 5 }, (_, index) => `topic${index}${suffix}`),
+  ];
   await Promise.all(
-    Array.from({ length: 6 }, (_, index) =>
+    // Six neighbors span two pages. Give the tested one independent support
+    // so inclusion on the first page never depends on tie ordering.
+    Array.from({ length: 9 }, (_, index) =>
       recordSharedTopicRelations(
-        [root, "gaming", "vtuber", "animation", "manga", "fanart", "streaming"],
+        index < 6 ? topics : [root, neighbor],
         `fixture-${root}-${index}`
       )
     )
@@ -795,10 +936,10 @@ test("graph neighbors admit gaming but reject avoided and unrelated posts", asyn
   preferences.profiles = [{ id: "default", interests: [root], name: "Anime" }];
   preferences.avoidedTopics = ["cosplay"];
   await syncPreferences();
-  const game = post("game", "Gaming highlights from the tournament");
+  const game = post("game", `${neighbor} highlights from the tournament`);
   upstream.items = [
     game,
-    post("avoid", "Cosplay at the gaming convention"),
+    post("avoid", `Cosplay at the ${neighbor} convention`),
     post("random", "Cooking recipes for dinner"),
   ];
   const response = await GET(
@@ -1110,7 +1251,7 @@ function federated(
   text: string,
   localId = 1,
   stamp = new Date().toISOString(),
-  instance: (typeof mastodonDiscoveryInstances)[number] = "mastodon.social"
+  instance = "mastodon.social"
 ) {
   const url = `https://${instance}/@${name}`;
   const id = `https://${instance}/users/${name}`;
@@ -1698,6 +1839,88 @@ test.each([false, true])(
   }
 );
 
+test.each([
+  ["personalized", false, false],
+  ["trending", false, false],
+  ["personalized", true, true],
+  ["trending", true, false],
+] as const)(
+  "a ranked %s window rechecks its tail and continues upstream (advisory=%s, explicit=%s)",
+  async (mode, advisory, explicit) => {
+    if (advisory) {
+      preferences = {
+        ...preferences,
+        showExplicitContent: explicit,
+        blueskyLabels: { other: "show", abuse: "hide", misleading: "hide" },
+      };
+      await syncPreferences();
+    }
+    const items = Array.from({ length: 40 }, (_, index) => {
+      const row = post(
+        `candidate${index}`,
+        `Software design journal entry ${index}`
+      );
+      if (index < 20) {
+        row.createdAt = new Date(Date.now() - 18 * 3_600_000).toISOString();
+        row.upstreamCounts.likes = 15;
+      }
+      return row;
+    });
+    upstream = { cursor: crypto.randomUUID(), partial: false, items };
+    const query = `mode=${mode}&mixed=1&federated=1`;
+    const head = await getMixedDiscovery(`${query}&refresh=1`);
+    expect(
+      read.mock.calls.some(
+        (args) => args[10] && args[9] === advisory && args[6] === explicit
+      )
+    ).toBe(true);
+    expect(head.items).toHaveLength(20);
+    expect(
+      head.items.some((item) =>
+        items.slice(20).some((row) => item.id === row.id)
+      )
+    ).toBe(true);
+    const calls = read.mock.calls.length;
+    const resume = `${query}&cursor=${head.cursor}`;
+    const getStatus = async (requestedMode: string) => {
+      const params = resume.replace(mode, requestedMode);
+      const response = await GET(
+        new Request(`http://localhost/api/protocols/bluesky/discover?${params}`)
+      );
+      return response.status;
+    };
+    expect(await getStatus("latest")).toBe(410);
+    const tail = await getMixedDiscovery(resume);
+    expect(read.mock.calls).toHaveLength(calls);
+    expect(tail.items).toHaveLength(20);
+    expect(
+      [...head.items, ...tail.items].map((item) => item.id).toSorted()
+    ).toEqual(items.map((item) => item.id).toSorted());
+    expect(tail.cursor?.split(".")[0]).toBe(upstream.cursor);
+    const invalidated = advisory
+      ? `asm:protocols:{inventory:${explicit ? "advisory-adult" : "advisory"}:v1}:invalidated`
+      : "asm:protocols:{inventory:v2}:invalidated";
+    const withdrawn = tail.items[0]?.id;
+    if (!withdrawn) {
+      throw new Error("Missing deferred primary post");
+    }
+    await redis.hset(invalidated, withdrawn, Date.now());
+    try {
+      expect(await getStatus(mode)).toBe(410);
+    } finally {
+      await redis.hdel(invalidated, withdrawn);
+    }
+    upstream = {
+      cursor: null,
+      partial: false,
+      items: [post("last", "Software testing and static typing")],
+    };
+    const last = await getMixedDiscovery(`${query}&cursor=${tail.cursor}`);
+    expect(last.cursor).toBeNull();
+    expect(last.items.map((item) => item.id)).toEqual([upstream.items[0]?.id]);
+  }
+);
+
 test("a sparse primary cannot cap Mastodon discovery or strand an eligible tail", async () => {
   const start = Date.now() - 1000;
   upstream = {
@@ -2047,4 +2270,95 @@ test("cold Gusts allows endorsed recent local clips only after review and never 
   expect(trending.items).toEqual([]);
   expect(explore.items).toEqual([]);
   expect(home.items).toEqual([]);
+});
+
+test("an empty primary does not hide verified arrivals and reordered snapshots cannot announce them twice", async () => {
+  const { discoveryActivity, prepareDiscovery, preparedDiscovery } =
+    await import("@/lib/protocols/prepared-discovery");
+  const { preparationKey } = await import("@asm/db");
+  const { FEED_EVENTS_CHANNEL } = await import("@asm/protocols/discovery");
+  const context = await networkFeedContext(viewerId);
+  const activity = discoveryActivity(
+    viewerId,
+    context,
+    "en",
+    "all",
+    "personalized",
+    true
+  );
+  const key = `${preparationKey(activity)}:bluesky`;
+  for (const name of [
+    key,
+    `${key}:lease`,
+    `${key}:accepted`,
+    mastodonInventoryKey,
+  ]) {
+    keys.add(name);
+  }
+  upstream = { items: [], cursor: null, partial: false };
+  const first = federated("dev", "Software debugging with a profiler", 581);
+  const next = federated("maker", "Software builds and reproducibility", 582);
+  const scopedSubscriber = redis.duplicate();
+  const events: string[] = [];
+  scopedSubscriber.on("message", (_, raw) => {
+    if (raw.includes(viewerId)) {
+      events.push(raw);
+    }
+  });
+  await scopedSubscriber.subscribe(FEED_EVENTS_CHANNEL);
+  const prepare = async (items: ExternalPost[]) => {
+    await redis.del(`${key}:lease`);
+    await redis.set(mastodonInventoryKey, JSON.stringify(items), "EX", 90);
+    expect(await prepareDiscovery(activity)).toBe(true);
+  };
+  try {
+    await prepare([first]);
+    const snapshot = await preparedDiscovery(activity, context);
+    expect(snapshot?.federated.map((row) => row.id)).toEqual([first.id]);
+    await prepare([next, first]);
+    await prepare([first, next]);
+    await scopedSubscriber.ping();
+    expect(events).toHaveLength(1);
+    expect(JSON.parse(events[0])).toMatchObject({
+      viewerId,
+      mode: "personalized",
+    });
+    expect(events[0]).not.toContain(first.id);
+  } finally {
+    await scopedSubscriber.quit();
+  }
+});
+
+test("a corroborated origin fills spare capacity, rejects foreign rows and disappears when its roster expires", async () => {
+  const host = "peer.example.net";
+  const key = mastodonInventoryFor(host);
+  keys.add(key);
+  keys.add(mastodonPeerKey);
+  const local = federated(
+    "tester",
+    "Software design notes",
+    1,
+    undefined,
+    host
+  );
+  const foreign = federated("foreign", "Software review", 2);
+  const old = {
+    ...federated("expired", "Software update", 3, undefined, host),
+    countersObservedAt: Date.now() - 120_000,
+  };
+  await redis.set(key, JSON.stringify([local, foreign, old]), "EX", 60);
+  await redis.set(mastodonPeerKey, JSON.stringify([host]), "EX", 60);
+  const query = "mode=latest&mixed=1&federated=1&source=mastodon";
+  const current = await getMixedDiscovery(query);
+  expect(current.items.map((row) => row.id)).toEqual([local.id]);
+  keys.add(mastodonSubjectKey);
+  await redis.set(mastodonSubjectKey, JSON.stringify([host]), "EX", 60);
+  const both = await getMixedDiscovery(query);
+  expect(both.items.map((row) => row.id)).toEqual([local.id]);
+  await redis.del(mastodonPeerKey);
+  const exact = await getMixedDiscovery(query);
+  expect(exact.items.map((row) => row.id)).toEqual([local.id]);
+  await redis.del(mastodonSubjectKey);
+  const after = await getMixedDiscovery(query);
+  expect(after.items).toEqual([]);
 });

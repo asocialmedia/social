@@ -110,6 +110,21 @@ describe("community paths and parsing", () => {
     expect(page.nextCursor).toBe("next");
   });
 
+  test("the profile drawer requests joined communities only", async () => {
+    const page = await fetchCommunitiesPage(
+      { category: "all", cursor: null, joined: true, query: "" },
+      {
+        apiBase: API,
+        cookie: "session=1",
+        baseFetch: stubFetch((url) => {
+          expect(new URL(url).searchParams.get("joined")).toBe("1");
+          return Response.json({ joined: [community] });
+        }),
+      }
+    );
+    expect(page.joined[0]?.slug).toBe("general");
+  });
+
   test("fetches a community page with the session cookie", async () => {
     let requested = "";
     const page = await fetchCommunitiesPage(

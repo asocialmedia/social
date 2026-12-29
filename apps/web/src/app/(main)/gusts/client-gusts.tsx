@@ -36,6 +36,7 @@ import { AuthPromptCard } from "@/components/auth/shell/auth-prompt-card";
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import { NewContentPill } from "@/components/feeds/new-content-pill";
 import type { NewContentAuthor } from "@/components/feeds/new-content-pill";
+import { gustPositionReader } from "@/components/gusts/centered-gust";
 import { GustCard } from "@/components/gusts/gust-card";
 import { GustCardSkeleton } from "@/components/gusts/gust-card-skeleton";
 import { GustFeedControls } from "@/components/gusts/gust-feed-controls";
@@ -969,36 +970,40 @@ const GustStream = ({
     }
   }, [initialPostId, posts]);
 
-  // Set up IntersectionObserver to detect currently centered Reel
+  // Read the actual snapped position once per frame. Pending slots count
+  // too, so the previous clip stops while the next page is loading.
   useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const index = Number((entry.target as HTMLElement).dataset.index);
-            if (!Number.isNaN(index)) {
-              setActiveIndex(index);
-            }
-          }
-        }
-      },
-      {
-        root: containerRef.current,
-        threshold: 0.6,
-      }
-    );
-
-    for (const [index] of posts.entries()) {
-      const el = itemRefs.current[index];
-      if (el) {
-        observer.observe(el);
-      }
+    const container = containerRef.current;
+    if (!container || !streamSlots.length) {
+      return;
     }
-
+    const checkPosition = gustPositionReader(container, setActiveIndex);
+    let frame: number | undefined;
+    const measure = () => {
+      frame = undefined;
+      checkPosition(true);
+    };
+    const recovery = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        checkPosition();
+      }
+    }, 250);
+    const schedule = () => {
+      frame ??= requestAnimationFrame(measure);
+    };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(container);
+    container.addEventListener("scroll", schedule, { passive: true });
+    schedule();
     return () => {
       observer.disconnect();
+      window.clearInterval(recovery);
+      container.removeEventListener("scroll", schedule);
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
     };
-  }, [posts]);
+  }, [streamSlots]);
 
   useGustPagination({
     activeIndex,

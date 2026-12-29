@@ -42,8 +42,7 @@ import { Path, Svg } from "react-native-svg";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { useSessionContext } from "@/features/auth/state/session";
-import { activeCommunityStore } from "@/features/communities/state/active-community";
-import { useComposerStore } from "@/features/composer/state/composer-store";
+import { openPostComposer } from "@/features/composer/state/open-post-composer";
 import { subscribeHeaderVisibility } from "@/features/feed/lib/header-visibility";
 import { requestFeedTop } from "@/features/feed/state/feed-store";
 import { dockTabState } from "@/features/home/lib/dock-navigation";
@@ -399,7 +398,6 @@ export function MobileBottomNav({
     );
   };
 
-  const openComposer = useComposerStore((state) => state.open);
   const openCamera = () => {
     onNavigate?.();
     if (!isLoggedIn) {
@@ -416,14 +414,7 @@ export function MobileBottomNav({
       goToLogin();
       return;
     }
-    const activeCommunity = activeCommunityStore.getState().active;
-    if (activeCommunity?.canPost) {
-      useComposerStore
-        .getState()
-        .openWithContext({ community: activeCommunity, kind: "community" });
-      return;
-    }
-    openComposer("post");
+    openPostComposer();
   };
 
   return (

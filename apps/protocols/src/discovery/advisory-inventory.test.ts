@@ -25,6 +25,54 @@ function store(initial: ExternalPost[] = []) {
     },
   };
 }
+test.each([true, false])(
+  "a full advisory store still ranks public matches without upstream reads, explicit=%s",
+  async (explicit) => {
+    const publicRows = store(
+      Array.from({ length: 70 }, (_, i) => inventoryPost(i))
+    );
+    const scoped = store(
+      Array.from({ length: 1999 }, (_, i) =>
+        inventoryPost(100 + i, "unrelated")
+      )
+    );
+    await scoped.put([{ ...inventoryPost(0), revision: "updated-labels" }]);
+    const read = advisoryDiscovery(
+      publicRows,
+      scoped,
+      new MemoryDiscoveryStore(),
+      () => Promise.reject(new Error("unexpected refill")),
+      explicit
+    );
+    const head = await read(
+      "personalized",
+      undefined,
+      "en",
+      ["typescript"],
+      "all",
+      true
+    );
+    expect(head.items).toHaveLength(40);
+    expect(
+      head.items.find((item) => item.id === inventoryPost(0).id)?.revision
+    ).toBe("updated-labels");
+    const tail = await read(
+      "personalized",
+      head.cursor ?? undefined,
+      "en",
+      ["typescript"],
+      "all",
+      true
+    );
+    expect(tail.items).toHaveLength(20);
+    expect(
+      new Set([...head.items, ...tail.items].map((row) => row.id)).size
+    ).toBe(60);
+    const original = await publicRows.read();
+    expect(original[0]?.revision).toBe("cid");
+  }
+);
+
 test("a warmed public page is immediately available without routing advisory writes or cursors to the public store", async () => {
   const shared = store(Array.from({ length: 50 }, (_, i) => inventoryPost(i)));
   const privateRows = store();

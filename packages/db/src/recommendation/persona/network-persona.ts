@@ -35,7 +35,11 @@ import {
 import { observeAudience, topicOrders } from "../topics/topic-learning";
 import { readAccountPolicy, readNetworkPreferences } from "./account-policy";
 import { adult, correctBirthday } from "./age";
-import { buildUserProfile, SIGNAL_WEIGHTS } from "./profile";
+import {
+  buildUserProfile,
+  mergeIncidentalSkips,
+  SIGNAL_WEIGHTS,
+} from "./profile";
 import type { ProfileSignal, UserProfile } from "./profile";
 
 export const networkSql = readSqlBundle(source, {
@@ -369,6 +373,7 @@ const personaSnapshotSchema = z.object({
       .optional(),
     negativeAuthorWeights: weightsSchema.optional(),
     negativeTagWeights: weightsSchema.optional(),
+    incidentalSkips: z.array(z.string()).optional(),
     sessionExposure: z
       .object({
         authors: weightsSchema,
@@ -656,6 +661,7 @@ async function buildNetworkPersona(
         base.negativeAuthorWeights,
         profile.negativeAuthorWeights
       ),
+      incidentalSkips: mergeIncidentalSkips(base, profile),
       negativeTagWeights: strongestWeights(
         base.negativeTagWeights,
         profile.negativeTagWeights

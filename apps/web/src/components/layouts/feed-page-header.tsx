@@ -21,7 +21,9 @@ export function FeedPageHeader({
   const goBack = useGoBack(fallbackHref);
   const { openSpotlight } = useSpotlight();
   return (
-    <header className="grid grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2 px-4 pb-2">
+    <header
+      className={`grid items-center gap-2 px-4 pb-2 ${action ? "grid-cols-[1fr_minmax(0,auto)_1fr]" : "grid-cols-[2.5rem_1fr_2.5rem]"}`}
+    >
       <button
         type="button"
         aria-label="Back"
@@ -38,7 +40,7 @@ export function FeedPageHeader({
         )}
         <span className="min-w-0 truncate">{title}</span>
       </h1>
-      {action ?? (
+      <div className="flex items-center justify-end gap-2 [&>button]:size-10 [&>button>svg]:size-5">
         <button
           type="button"
           aria-label="Search asocialmedia"
@@ -47,7 +49,8 @@ export function FeedPageHeader({
         >
           <Search className="size-5" aria-hidden />
         </button>
-      )}
+        {action}
+      </div>
     </header>
   );
 }

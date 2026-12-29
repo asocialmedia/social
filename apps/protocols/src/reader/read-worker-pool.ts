@@ -29,7 +29,7 @@ function readResourceKey(target: URL, operation: string, search: boolean) {
     return `${operation}:${target.searchParams}`;
   }
   // A single slow tag should not block every topic on the same seed. Only
-  // the fixed public schedule gets separate keys. Origin throttles still win.
+  // the current public schedule gets separate keys. Origin throttles still win.
   const subject = mastodonSubjectPages(target);
   if (subject) {
     return subject.legacy;
@@ -60,6 +60,7 @@ const createNode = (node: ReadWorkerNode, now: () => number) => ({
   blocked: new Map<string, number>(),
   busy: new Map<string, number>(),
   blockedSearches: new Map<string, number>(),
+  slowSubjects: new Map<string, { resources: Set<string>; at: number }>(),
   deniedSearches: new Map<string, { resources: Set<string>; at: number }>(),
   generatorBackoff: createGeneratorBackoff(now),
   operationFailures: new Map<string, { count: number; at: number }>(),
@@ -156,6 +157,26 @@ export function createReadWorkerPool(options: {
       : `${target.origin}${target.pathname}`;
     const resource = readResourceKey(target, operationKey, search);
     const rateLimitScope = publicReadRateLimitScope(target);
+    const scheduledSubject =
+      mastodon && operation === "mastodon.tag" && operationKey !== resource;
+    const recordSlowSubject = (node: typeof local) => {
+      if (!scheduledSubject) {
+        return;
+      }
+      // A single cold subject only penalizes that URL. Consecutive failures
+      // across different subjects are evidence about this route to the origin.
+      const previous = node.slowSubjects.get(operationKey);
+      const window =
+        previous && now() - previous.at < 30_000
+          ? previous
+          : { at: now(), resources: new Set<string>() };
+      window.resources.add(resource);
+      node.slowSubjects.set(operationKey, window);
+      if (window.resources.size >= 3) {
+        block(node.blocked, operationKey, failureDelay(node, operationKey));
+        node.slowSubjects.delete(operationKey);
+      }
+    };
     let pauseMs = 1000;
     let lastStatus = 503;
     let lastFailure: Response | undefined;
@@ -223,8 +244,14 @@ export function createReadWorkerPool(options: {
         break;
       }
       const ordered = [...readNodes.slice(next), ...readNodes.slice(0, next)];
-      const pressure = (candidate: typeof local) =>
-        candidate.active / (candidate.capacity ?? 8);
+      const pressure = (candidate: typeof local) => {
+        const slow = candidate.slowSubjects.get(operationKey);
+        const penalty =
+          scheduledSubject && slow && now() - slow.at < 30_000
+            ? slow.resources.size
+            : 0;
+        return candidate.active / (candidate.capacity ?? 8) + penalty;
+      };
       const node =
         (attempt > 0
           ? readNodes.find(
@@ -283,6 +310,15 @@ export function createReadWorkerPool(options: {
           if (subject?.full === raw) {
             url = subject.legacy;
             headers.set(subjectDepthHeader, "40");
+          }
+          // A legacy reader can return the standard local page. The coordinator
+          // applies the clip filter and verifies each selected status separately.
+          if (
+            mastodon &&
+            target.pathname.startsWith("/api/v1/timelines/tag/") &&
+            target.searchParams.get("only_media") === "true"
+          ) {
+            url = raw.replace("&only_media=true&limit=40", "&limit=20");
           }
           url = `${node.url}/v1/worker/read?${new URLSearchParams({ url })}`;
           headers.set("authorization", `Bearer ${node.token}`);
@@ -397,6 +433,13 @@ export function createReadWorkerPool(options: {
             pauseMs
           );
           pauseMs = Math.max(pauseMs, blockedUntil - now());
+          if (
+            trusted &&
+            !workerBusy &&
+            [408, 502, 504].includes(upstreamStatus)
+          ) {
+            recordSlowSubject(node);
+          }
           if (trusted) {
             const body = await readJsonBounded(
               response,
@@ -447,6 +490,7 @@ export function createReadWorkerPool(options: {
           }
           return { error: "UpstreamRejected" };
         });
+        node.slowSubjects.delete(operationKey);
         node.operationFailures.delete(operationKey);
         node.operationFailures.delete(resource);
         node.deniedSearches.delete(operationKey);
@@ -459,6 +503,9 @@ export function createReadWorkerPool(options: {
           signal.reason instanceof Error &&
           signal.reason.name === "TimeoutError";
         // Keep slow public lookups scoped to the resource while transport failures pause the operation.
+        if (timedOut) {
+          recordSlowSubject(node);
+        }
         const resourceTimeout = timedOut && !search;
         const failureKey = resourceTimeout ? resource : operationKey;
         if (!timedOut) {
@@ -481,6 +528,8 @@ export function createReadWorkerPool(options: {
             reason,
             retryAfterMs: operationPauseMs,
             timeoutMs: attemptTimeoutMs,
+            elapsedMs: now() - startedAt,
+            attempt: attempt + 1,
           },
           message:
             "Protocol read worker unavailable; trying available capacity",

@@ -38,6 +38,15 @@ if (import.meta.main) {
     const { createRedisRateLimitStore } =
       await import("./security/redis-store");
     const { getStateRedisClient } = await import("@asm/db");
+    // Start the connection before the first request's rate-limit deadline.
+    void getStateRedisClient()
+      .ping()
+      .catch(() => {
+        logger.warn(
+          { event: "auth.limiter.warmup" },
+          "State Redis warmup failed"
+        );
+      });
     securityStore = createRedisRateLimitStore(getStateRedisClient);
     logger.info("security: using redis-backed rate limit store");
   }

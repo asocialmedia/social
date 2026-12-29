@@ -1,25 +1,22 @@
 "use client";
 
 import { Bookmark, Clapperboard, Newspaper, Globe } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 
 import { RightSidebarDrawer } from "@/components/layouts/navigation/right-sidebar-drawer";
 import SearchField from "@/components/layouts/navigation/search-field";
+import SidebarFooterLinks from "@/components/layouts/shell/sidebar-footer-links";
 import PostHistoryCard from "@/components/posts/views/post-history-card";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useSidebarSwipe } from "@/hooks/use-sidebar-swipe";
 import { formatNumber } from "@/lib/utils";
 
-const COPYRIGHT_YEAR = new Date().getFullYear();
+type BookmarkCategory = "posts" | "gusts" | "world";
 
-const FOOTER_LINKS = [
-  { href: "/toc", label: "Terms" },
-  { href: "/privacy", label: "Privacy" },
-  { href: "https://x.com/parazeeknova", label: "Twitter" },
-  { href: "https://github.com/asocialmedia/social", label: "Github" },
-  { href: "/support", label: "Support" },
-];
+interface CategoryNavigation {
+  activeTab: string;
+  onSelect: (tab: BookmarkCategory) => void;
+}
 
 interface BookmarksSidebarProps {
   gustBookmarkCount: number;
@@ -27,18 +24,52 @@ interface BookmarksSidebarProps {
   postBookmarkCount: number;
 }
 
+function BookmarkHeading({
+  total,
+  compact,
+}: {
+  total: number;
+  compact?: boolean;
+}) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <span className="orange-3d-surface grid size-9 shrink-0 place-items-center rounded-xl bg-linear-to-b from-[#ff9500] to-[#e65500] text-white">
+        <Bookmark aria-hidden className="size-4" fill="currentColor" />
+      </span>
+      <div className="flex-1">
+        <h2 className="text-sm font-semibold">Your Bookmarks</h2>
+        {compact ? (
+          <p className="text-muted-foreground text-xs tabular-nums">
+            {total.toLocaleString()} saved
+          </p>
+        ) : null}
+      </div>
+      {compact ? null : (
+        <span
+          className="chip-3d-raised rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
+          title={String(total)}
+        >
+          <span className="sr-only">Total </span>
+          {formatNumber(total)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function BookmarkCards({
   gustBookmarkCount,
   hnBookmarkCount,
   postBookmarkCount,
-  compact = false,
-}: BookmarksSidebarProps & { compact?: boolean }) {
+  navigation,
+}: BookmarksSidebarProps & { navigation?: CategoryNavigation }) {
   const totalBookmarks =
     postBookmarkCount + gustBookmarkCount + hnBookmarkCount;
 
   const categories = [
     {
       label: "Fleets",
+      tab: "posts",
       value: postBookmarkCount,
       icon: Newspaper,
       color: "text-orange-500",
@@ -46,6 +77,7 @@ function BookmarkCards({
     },
     {
       label: "Gusts",
+      tab: "gusts",
       value: gustBookmarkCount,
       icon: Clapperboard,
       color: "text-sky-500",
@@ -53,28 +85,20 @@ function BookmarkCards({
     },
     {
       label: "World",
+      tab: "world",
       value: hnBookmarkCount,
       icon: Globe,
       color: "text-muted-foreground",
       bar: "segment-3d",
     },
-  ];
+  ] as const;
   return (
     <>
-      <section className="surface-3d space-y-4 rounded-2xl! p-4">
-        <div className="flex items-center gap-2.5">
-          <span className="orange-3d-surface grid size-9 place-items-center rounded-xl bg-linear-to-b from-[#ff9500] to-[#e65500] text-white">
-            <Bookmark aria-hidden className="size-4" fill="currentColor" />
-          </span>
-          <h2 className="flex-1 text-sm font-semibold">Your Bookmarks</h2>
-          <span
-            className="chip-3d-raised rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
-            title={String(totalBookmarks)}
-          >
-            <span className="sr-only">Total </span>
-            {formatNumber(totalBookmarks)}
-          </span>
-        </div>
+      <section
+        aria-label="Saved by category"
+        className="surface-3d space-y-3 rounded-2xl! p-3 xl:space-y-4 xl:p-4"
+      >
+        {navigation ? null : <BookmarkHeading total={totalBookmarks} />}
         {totalBookmarks > 0 ? (
           <div
             className="segmented-3d flex h-3.5 gap-0.5 rounded-full! p-[3px]"
@@ -91,63 +115,86 @@ function BookmarkCards({
               ))}
           </div>
         ) : null}
-        <dl className="divide-border/60 divide-y">
-          {categories.map(({ label, value, icon: Icon, color }) => (
-            <div
-              key={label}
-              className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
-            >
-              <dt className="flex items-center gap-2.5 text-sm">
+        <div className="xl:divide-border/60 flex flex-col gap-1 xl:gap-0 xl:divide-y">
+          {categories.map(({ label, tab, value, icon: Icon, color }) => {
+            const row = (
+              <>
                 <Icon aria-hidden className={`size-4 ${color}`} />
-                {label}
-              </dt>
-              <dd
-                title={String(value)}
-                className="text-sm font-semibold tabular-nums"
+                <span className="flex-1 text-left text-sm">{label}</span>
+                <span
+                  title={String(value)}
+                  className="text-sm font-semibold tabular-nums"
+                >
+                  {formatNumber(value)}
+                </span>
+              </>
+            );
+            return navigation ? (
+              <button
+                type="button"
+                key={tab}
+                aria-current={navigation.activeTab === tab ? "true" : undefined}
+                onClick={() => navigation.onSelect(tab)}
+                className={`flex min-h-11 items-center gap-2.5 rounded-xl! px-2.5 ${navigation.activeTab === tab ? "btn-3d-surface" : "pill-3d-hover"}`}
               >
-                {formatNumber(value)}
-              </dd>
-            </div>
-          ))}
-        </dl>
+                {row}
+              </button>
+            ) : (
+              <div
+                key={tab}
+                className="flex items-center gap-2.5 py-2.5 first:pt-0 last:pb-0"
+              >
+                {row}
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       <PostHistoryCard
-        mediaQuery={compact ? undefined : "(min-width: 80rem)"}
+        mediaQuery={navigation ? undefined : "(min-width: 80rem)"}
       />
 
-      <footer className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 px-3 pt-1 text-xs">
-        <span>© {COPYRIGHT_YEAR} asocialmedia</span>
-        {FOOTER_LINKS.map(({ href, label }) => (
-          <Link
-            className="hover:text-foreground transition-colors"
-            href={href}
-            key={label}
-            target={href.startsWith("http") ? "_blank" : undefined}
-          >
-            {label}
-          </Link>
-        ))}
-      </footer>
+      <SidebarFooterLinks />
     </>
   );
 }
 
 export function BookmarksDrawer({
   host,
+  activeTab,
+  onSelect,
   ...counts
-}: BookmarksSidebarProps & { host: HTMLDivElement | null }) {
+}: BookmarksSidebarProps &
+  CategoryNavigation & { host: HTMLDivElement | null }) {
   const [open, setOpen] = useState(false);
   const wide = useMediaQuery("(min-width: 80rem)");
+  if (wide && open) {
+    setOpen(false);
+  }
   useSidebarSwipe(wide ? null : host, "right", setOpen);
+  const total =
+    counts.postBookmarkCount +
+    counts.gustBookmarkCount +
+    counts.hnBookmarkCount;
   return (
     <RightSidebarDrawer
       host={host}
-      open={open && !wide}
+      header={<BookmarkHeading total={total} compact />}
+      open={open}
       setOpen={setOpen}
       title="Bookmark stats and history"
     >
-      <BookmarkCards compact {...counts} />
+      <BookmarkCards
+        {...counts}
+        navigation={{
+          activeTab,
+          onSelect: (tab) => {
+            setOpen(false);
+            onSelect(tab);
+          },
+        }}
+      />
     </RightSidebarDrawer>
   );
 }

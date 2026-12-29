@@ -62,7 +62,7 @@ export interface AsyncRateLimitStore {
   ) => RateLimitHit | Promise<RateLimitHit>;
 }
 
-class InMemoryRateLimitStore implements AsyncRateLimitStore {
+export class InMemoryRateLimitStore implements AsyncRateLimitStore {
   private readonly entries = new Map<
     string,
     { count: number; resetAt: number }

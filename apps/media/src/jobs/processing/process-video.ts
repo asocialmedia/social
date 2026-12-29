@@ -26,6 +26,7 @@ import type { ProbeResult } from "../../pipeline/transcode/ffmpeg";
 import { workerEnv } from "../../runtime/env";
 import { getS3 } from "../../storage/s3";
 import { persistMediaDerivatives } from "./derivatives";
+import { publishHlsFiles } from "./hls-publication";
 
 const PROGRESSIVE_MAX_HEIGHT = 1080;
 
@@ -40,6 +41,7 @@ export async function processMediaVideo(input: {
   await withSpan(
     "job.media-process-video",
     async () => {
+      const startedAt = Date.now();
       const s3 = getS3();
       // Bounded probe: a malformed container that hangs ffprobe must not
       // pin a worker slot until BullMQ retries run out.
@@ -67,7 +69,10 @@ export async function processMediaVideo(input: {
       // video's own audio. The audio is downloaded and remuxed over the clip
       // (video stream copied, audio transcoded to AAC, shortest duration) so
       // every derivative below - poster, MP4, HLS - carries the new track.
-      const overlay = await prisma.orm.public.PostMedia.select("audioOverlayId")
+      const overlay = await prisma.orm.public.PostMedia.select(
+        "audioOverlayId",
+        "hasHls"
+      )
         .where({ id: input.mediaId })
         .first();
       if (overlay?.audioOverlayId) {
@@ -297,6 +302,161 @@ export async function processMediaVideo(input: {
       } as const;
       derivatives.push(posterRow);
 
+      const hlsDir = `${input.sourcePath}-hls`;
+      const published = new Set<string>();
+      const publishStage = async (first: number, end: number) => {
+        if (first >= end) {
+          return;
+        }
+        await Bun.$`mkdir -p ${hlsDir}`.quiet();
+        const rungs = plan.hlsLadder.slice(0, end);
+        for (let index = first; index < rungs.length; index += 1) {
+          const rung = rungs[index];
+          if (!rung) {
+            continue;
+          }
+          const variantPath = `${hlsDir}/${rung.variant}.m3u8`;
+          const segmentPattern = `${hlsDir}/seg-${rung.variant}-%04d.m4s`;
+          await runFfmpeg(
+            [
+              ...rotationFilter,
+              "-i",
+              input.sourcePath,
+              "-vf",
+              `${toneMap}scale=w='if(gte(iw,ih),-2,${rung.height})':h='if(gte(iw,ih),${rung.height},-2)'`,
+              "-c:v",
+              "libx264",
+              "-preset",
+              "veryfast",
+              "-crf",
+              "20",
+              "-maxrate",
+              `${rung.videoKbps}k`,
+              "-bufsize",
+              `${rung.videoKbps * 2}k`,
+              "-force_key_frames",
+              "expr:gte(t,n_forced*2)",
+              "-map",
+              "0:v:0",
+              "-map",
+              "0:a:0?",
+              "-sc_threshold",
+              "0",
+              "-pix_fmt",
+              "yuv420p",
+              "-c:a",
+              "aac",
+              "-b:a",
+              `${rung.audioKbps}k`,
+              "-map_metadata",
+              "-1",
+              "-f",
+              "hls",
+              "-hls_time",
+              "2",
+              "-hls_playlist_type",
+              "vod",
+              "-hls_flags",
+              "independent_segments",
+              "-hls_segment_type",
+              "fmp4",
+              "-hls_fmp4_init_filename",
+              `init-${rung.variant}.mp4`,
+              "-hls_segment_filename",
+              segmentPattern,
+              variantPath,
+            ],
+            input.limits.processingTimeoutMs
+          );
+
+          // Master playlist on the last pass. RESOLUTION must be concrete
+          // pixels: compute the even-aligned width from the source aspect.
+          if (index === rungs.length - 1 && probe.video) {
+            const aspect =
+              probe.video.width > 0 && probe.video.height > 0
+                ? probe.video.width / probe.video.height
+                : 16 / 9;
+            // Advertise frame rate without claiming an unverified H.264 profile.
+            const FRAME_RATE =
+              Number.isFinite(probe.video.fps) && probe.video.fps > 0
+                ? probe.video.fps.toFixed(3).replace(/\.?0+$/, "")
+                : "30";
+
+            const masterLines = [
+              "#EXTM3U",
+              "#EXT-X-VERSION:7",
+              ...rungs.map((entry) => {
+                const width =
+                  aspect >= 1
+                    ? Math.round((entry.height * aspect) / 2) * 2
+                    : entry.height;
+                const height =
+                  aspect >= 1
+                    ? entry.height
+                    : Math.round(entry.height / aspect / 2) * 2;
+                return `#EXT-X-STREAM-INF:BANDWIDTH=${Math.ceil((entry.videoKbps + (probe.audio ? entry.audioKbps : 0)) * 1100)},RESOLUTION=${width}x${height},FRAME-RATE=${FRAME_RATE}\n${entry.variant}.m3u8`;
+              }),
+            ].join("\n");
+            await Bun.write(`${hlsDir}/master.m3u8`, `${masterLines}\n`);
+          }
+        }
+
+        const files = await Array.fromAsync(
+          new Bun.Glob("*").scan({ cwd: hlsDir })
+        );
+        const keyFor = (entry: string) =>
+          derivativeKey(
+            MEDIA_PIPELINE_VERSION,
+            input.storageId ?? input.mediaId,
+            `hls/${entry}`
+          );
+        await publishHlsFiles(
+          files.filter((entry) => !published.has(entry)),
+          async (entry) => {
+            const key = keyFor(entry);
+            await s3.write(key, Bun.file(`${hlsDir}/${entry}`));
+            if (!published.has(entry)) {
+              input.uploadedKeys?.push(key);
+            }
+            published.add(entry);
+          }
+        );
+        if (first === 0) {
+          await prisma.transaction(async (transaction) => {
+            await persistMediaDerivatives(transaction, input.mediaId, [
+              {
+                durationMs: Math.round(probe.durationSec * 1000),
+                key: keyFor("master.m3u8"),
+                kind: "hls",
+                mimeType: "application/vnd.apple.mpegurl",
+                pipelineVersion: MEDIA_PIPELINE_VERSION,
+                variant: "master",
+              },
+            ]);
+            await transaction.orm.public.PostMedia.where({
+              id: input.mediaId,
+              status: "READY",
+            }).updateFirst({ hasHls: true });
+          });
+        }
+        mediaLogger.info(
+          {
+            event: "media.hls.published",
+            mediaId: input.mediaId,
+            levels: end,
+            elapsedMs: Date.now() - startedAt,
+          },
+          "Published playable HLS ladder"
+        );
+      };
+
+      // A complete low-bandwidth rendition is playable while the MP4 and
+      // higher levels encode. Keep an existing ladder live during upgrades.
+      const initialLevels = plan.hls && !overlay?.hasHls ? 1 : 0;
+      if (initialLevels) {
+        await publishStage(0, initialLevels);
+      }
+
       // 2. Progressive MP4 (social clips): H.264 High + AAC, faststart.
       // CRF 20 keeps re-encoded clips visually transparent next to the
       // original upload; CRF 23 reads as noticeably softer on phones.
@@ -352,141 +512,16 @@ export async function processMediaVideo(input: {
         });
       }
 
-      progressiveSize = Bun.file(`${input.sourcePath}.mp4`).size;
-      await prisma.transaction((transaction) =>
-        persistMediaDerivatives(transaction, input.mediaId, derivatives)
-      );
-
-      // 3. HLS ladder for long-form: fMP4 segments per planned rung.
-      if (plan.hls) {
-        const hlsDir = `${input.sourcePath}-hls`;
-        await Bun.$`mkdir -p ${hlsDir}`.quiet();
-        const rungs = plan.hlsLadder;
-        for (let index = 0; index < rungs.length; index += 1) {
-          const rung = rungs[index];
-          if (!rung) {
-            continue;
-          }
-          const variantPath = `${hlsDir}/${rung.variant}.m3u8`;
-          const initSegment = `${hlsDir}/init-${rung.variant}.mp4`;
-          const segmentPattern = `${hlsDir}/seg-${rung.variant}-%04d.m4s`;
-          await runFfmpeg(
-            [
-              ...rotationFilter,
-              "-i",
-              input.sourcePath,
-              "-vf",
-              `${toneMap}scale=w='if(gte(iw,ih),-2,${rung.height})':h='if(gte(iw,ih),${rung.height},-2)'`,
-              "-c:v",
-              "libx264",
-              "-preset",
-              "fast",
-              "-crf",
-              "20",
-              "-maxrate",
-              `${rung.videoKbps}k`,
-              "-bufsize",
-              `${rung.videoKbps * 2}k`,
-              "-force_key_frames",
-              "expr:gte(t,n_forced*2)",
-              "-map",
-              "0:v:0",
-              "-map",
-              "0:a:0?",
-              "-sc_threshold",
-              "0",
-              "-pix_fmt",
-              "yuv420p",
-              "-c:a",
-              "aac",
-              "-b:a",
-              `${rung.audioKbps}k`,
-              "-map_metadata",
-              "-1",
-              "-f",
-              "hls",
-              "-hls_time",
-              "2",
-              "-hls_playlist_type",
-              "vod",
-              "-hls_flags",
-              "independent_segments",
-              "-hls_segment_type",
-              "fmp4",
-              "-hls_fmp4_init_filename",
-              `init-${rung.variant}.mp4`,
-              "-hls_segment_filename",
-              segmentPattern,
-              variantPath,
-            ],
-            input.limits.processingTimeoutMs
-          );
-          void initSegment;
-
-          // Master playlist on the last pass. RESOLUTION must be concrete
-          // pixels: compute the even-aligned width from the source aspect.
-          if (index === rungs.length - 1 && probe.video) {
-            const aspect =
-              probe.video.width > 0 && probe.video.height > 0
-                ? probe.video.width / probe.video.height
-                : 16 / 9;
-            // Advertise frame rate without claiming an unverified H.264 profile.
-            const FRAME_RATE =
-              Number.isFinite(probe.video.fps) && probe.video.fps > 0
-                ? probe.video.fps.toFixed(3).replace(/\.?0+$/, "")
-                : "30";
-
-            const masterLines = [
-              "#EXTM3U",
-              "#EXT-X-VERSION:7",
-              ...rungs.map((entry) => {
-                const width =
-                  aspect >= 1
-                    ? Math.round((entry.height * aspect) / 2) * 2
-                    : entry.height;
-                const height =
-                  aspect >= 1
-                    ? entry.height
-                    : Math.round(entry.height / aspect / 2) * 2;
-                return `#EXT-X-STREAM-INF:BANDWIDTH=${Math.ceil((entry.videoKbps + (probe.audio ? entry.audioKbps : 0)) * 1100)},RESOLUTION=${width}x${height},FRAME-RATE=${FRAME_RATE}\n${entry.variant}.m3u8`;
-              }),
-            ].join("\n");
-            await Bun.write(`${hlsDir}/master.m3u8`, `${masterLines}\n`);
-          }
-        }
-
-        // Upload every playlist/segment under the deterministic prefix.
-        for (const entry of await Array.fromAsync(
-          new Bun.Glob("**/*").scan({ cwd: hlsDir })
-        )) {
-          const localPath = `${hlsDir}/${entry}`;
-          const key = derivativeKey(
-            MEDIA_PIPELINE_VERSION,
-            input.storageId ?? input.mediaId,
-            `hls/${entry}`
-          );
-          await s3.write(key, Bun.file(localPath));
-          input.uploadedKeys?.push(key);
-          if (!derivatives.some((d) => d.kind === "hls")) {
-            derivatives.push({
-              durationMs: Math.round(probe.durationSec * 1000),
-              key: derivativeKey(
-                MEDIA_PIPELINE_VERSION,
-                input.storageId ?? input.mediaId,
-                "hls/master.m3u8"
-              ),
-              kind: "hls",
-              mimeType: "application/vnd.apple.mpegurl",
-              pipelineVersion: MEDIA_PIPELINE_VERSION,
-              variant: "master",
-            });
-          }
-        }
+      if (plan.progressiveMp4) {
+        progressiveSize = Bun.file(`${input.sourcePath}.mp4`).size;
       }
-
       await prisma.transaction((transaction) =>
         persistMediaDerivatives(transaction, input.mediaId, derivatives)
       );
+
+      if (plan.hls) {
+        await publishStage(initialLevels, plan.hlsLadder.length);
+      }
 
       // AV1 + Opus is served only to clients declaring decoder support.
       // Keep the H.264/HLS result live if the optional encoder is unavailable.

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   createReader,
+  issueInterval,
   createWorldInventory,
   readMainEditions,
   sectionReader,
@@ -596,4 +597,12 @@ test("an unchanged edition renews the sidebar lease but never outlives a publish
       expiry + 1
     )
   ).toBe(next);
+});
+
+test("publisher cadence ignores future dates and duplicate dates, bounds backoff", () => {
+  expect(issueInterval([50, 40, 30, 20, 20, 1000], false, 50)).toBe(120_000);
+  expect(issueInterval([50, 40, 30, 20], true, 50)).toBe(300_000);
+  expect(issueInterval([1, 10_000_000, 20_000_000], true, 20_000_000)).toBe(
+    1_200_000
+  );
 });

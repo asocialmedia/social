@@ -11,7 +11,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { usePathname, useRouter } from "expo-router";
 import { ArrowLeft, Bell, Search, X } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   Animated,
   Easing,
@@ -54,6 +54,7 @@ import {
 } from "@/theme";
 
 import { NAV_ACTIVE_DARK, NAV_ACTIVE_LIGHT } from "./mobile-bottom-nav";
+import { ProfileSidebarContext } from "./profile-sidebar-layout";
 import { resolveProfileImageUrl } from "./profile-utils";
 import { usePopupProfile } from "./use-popup-profile";
 import { UserProfilePopup } from "./user-profile-popup";
@@ -92,7 +93,11 @@ export function MobileHeader({
   const { isDark, theme } = useAppTheme();
   const router = useRouter();
   const pathname = usePathname();
+  const sidebar = useContext(ProfileSidebarContext);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
+  if (profileUserId && (sidebar || profileUserId !== user?.id)) {
+    setProfileUserId(null);
+  }
   // The URL that last failed to load. A boolean would stick forever: a new
   // (valid) URL must render normally, which comparing against the failed
   // one guarantees without key-remount tricks.
@@ -185,12 +190,12 @@ export function MobileHeader({
                 size={32}
               />
             ) : null}
-            {user ? (
+            {user && !sidebar?.open ? (
               <Pressable
                 accessibilityLabel={`Open profile menu for ${user.username}`}
                 accessibilityRole="button"
                 hitSlop={6}
-                onPress={() => setProfileUserId(user.id)}
+                onPress={sidebar?.show ?? (() => setProfileUserId(user.id))}
               >
                 <View style={styles.avatarFrame}>
                   <Image
@@ -386,10 +391,12 @@ export function MobileHeader({
           </View>
         </View>
       </Animated.View>
-      <UserProfilePopup
-        onClose={() => setProfileUserId(null)}
-        userId={profileUserId}
-      />
+      {sidebar ? null : (
+        <UserProfilePopup
+          onClose={() => setProfileUserId(null)}
+          userId={profileUserId}
+        />
+      )}
     </SafeAreaView>
   );
 }

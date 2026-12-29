@@ -60,3 +60,26 @@ test("language selection follows explicit metadata and remains neutral for uncer
   expect(networkLanguageMatches("Hello", ["fr"], ["en", "ja"])).toBe(false);
   expect(networkLanguageMatches("Hello", ["fr"], [])).toBe(true);
 });
+
+test("confident language conflicts override a client default while uncertain captions and multilingual readers retain matches", () => {
+  const body =
+    "El antiguo edificio del ferrocarril al lado de la casa fue vendido el año pasado y será reformado en los próximos meses para que los vecinos puedan utilizarlo como biblioteca.";
+  expect(networkLanguageMatches(body, ["en"], "en-IN")).toBe(false);
+  expect(networkLanguageMatches(body, [], "en")).toBe(false);
+  expect(networkLanguageMatches(body, ["en"], ["en", "es"])).toBe(true);
+  expect(networkLanguageMatches(body, ["es"], "es")).toBe(true);
+  expect(
+    networkLanguageMatches(
+      "海と空 #海岸 #朝日 https://example.org/reading",
+      [],
+      "en"
+    )
+  ).toBe(true);
+  expect(
+    networkLanguageMatches(
+      "A drawing of the morning rush at the train station, inspired by all the miles I travel every day on the way to work.",
+      ["en"],
+      "en-IN"
+    )
+  ).toBe(true);
+});

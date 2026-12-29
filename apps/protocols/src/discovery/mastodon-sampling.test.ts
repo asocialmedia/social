@@ -4,6 +4,7 @@ import { mastodonOperation } from "../reader/mastodon-read";
 import { mastodonFixture } from "./mastodon-fixture";
 import { mastodonCandidates, mastodonRefreshSlot } from "./mastodon-inventory";
 import { normalizeMastodonStatus } from "./mastodon-status";
+import { OriginSampling } from "./origin-sampling";
 
 function original(number: number, subject: string, author = number) {
   const id = String(number);
@@ -78,7 +79,9 @@ test("an endorsed short clip wins before author deduplication and is checked aga
       "mastodon.social",
       undefined,
       true,
-      previous
+      previous,
+      undefined,
+      { global: ["motion"] }
     );
   const first = await sample([], true);
   expect(first.items.map((post) => post.id)).toEqual([endorsed.uri]);
@@ -178,12 +181,26 @@ test("a full rotation rechecks sparse subjects between reads with one bounded co
         "mastodon.social",
         undefined,
         false,
-        previous
+        previous,
+        undefined,
+        {
+          local: ["cosplay"],
+          global: [
+            "anime",
+            "manga",
+            "fanart",
+            "animation",
+            "gamedev",
+            "opensource",
+            "science",
+            "visualnovel",
+          ],
+        }
       );
       expect(tags.size).toBeGreaterThanOrEqual(4);
       expect(tags.size).toBeLessThanOrEqual(5);
-      expect(batches.map((group) => group.length)).toEqual([20, 20]);
-      expect(new Set(batches.flat()).size).toBe(40);
+      expect(batches.map((group) => group.length)).toEqual([20, 20, 20]);
+      expect(new Set(batches.flat()).size).toBe(60);
       previous = result.items;
       if (minute >= 1) {
         const representative = previous.find((post) =>
@@ -191,7 +208,7 @@ test("a full rotation rechecks sparse subjects between reads with one bounded co
         );
         expect(representative?.countersObservedAt).toBe(Date.now());
       }
-      if (minute >= 2) {
+      if (minute >= 4) {
         for (const topic of ["anime", "manga"]) {
           const confirmed = previous.filter((post) =>
             post.tags?.includes(topic)
@@ -203,10 +220,10 @@ test("a full rotation rechecks sparse subjects between reads with one bounded co
         }
       }
     }
-    expect(counts.get("anime")).toBe(4);
-    expect(counts.get("manga")).toBe(4);
-    expect(counts.get("cosplay")).toBe(2);
-    expect(counts.get("visualnovel")).toBe(1);
+    expect(counts.get("anime")).toBe(3);
+    expect(counts.get("manga")).toBe(3);
+    expect(counts.get("cosplay")).toBe(12);
+    expect(counts.get("visualnovel")).toBe(3);
     for (const name of [
       "fanart",
       "animation",
@@ -282,6 +299,8 @@ test("a heartbeat staggers seeds and a failed verification never counts as a sam
 test("a blocked trend request cannot idle the second slot or prevent a deeper local subject read", async () => {
   const trend = Promise.withResolvers<Response>();
   const fresh = original(700, "art");
+  const sampler = new OriginSampling();
+  sampler.record("art", 1, Date.now(), 20);
   const paths: string[] = [];
   let active = 0;
   let peak = 0;
@@ -299,6 +318,9 @@ test("a blocked trend request cannot idle the second slot or prevent a deeper lo
         }
         if (kind === "tag") {
           trend.resolve(Response.json([]));
+          if (!url.pathname.endsWith("/art")) {
+            return Response.json([]);
+          }
           expect(url.searchParams.get("limit")).toBe("40");
           return Response.json([
             ...Array.from({ length: 20 }, () => ({})),
@@ -313,9 +335,18 @@ test("a blocked trend request cannot idle the second slot or prevent a deeper lo
       } finally {
         active -= 1;
       }
-    }
+    },
+    "mastodon.social",
+    undefined,
+    false,
+    [],
+    undefined,
+    { sampler, local: ["art"], global: ["subject1", "subject2"] }
   );
   expect(result.items.map((post) => post.id)).toEqual([fresh.uri]);
   expect(peak).toBe(2);
-  expect(paths).toHaveLength(6);
+  expect(
+    paths.filter((path) => path.includes("/tag/") && path.endsWith("limit=40"))
+  ).toHaveLength(1);
+  expect(paths).toHaveLength(7);
 });

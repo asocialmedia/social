@@ -1,15 +1,12 @@
 import { useRouter } from "expo-router";
-import {
-  Bookmark,
-  Clapperboard,
-  Globe,
-  History,
-  Newspaper,
-  ChevronRight,
-} from "lucide-react-native";
+import { Bookmark, Clapperboard, Globe, Newspaper } from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
 
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import { pressedPill } from "@/components/surface/recipes";
 import { RightSidebarContent } from "@/features/home/components/right-sidebar-content";
+import { SidebarFooterLinks } from "@/features/home/components/sidebar-footer-links";
+import { SidebarRecents } from "@/features/home/components/sidebar-recents";
 import {
   SettingsCard,
   SettingsDialogIcon,
@@ -28,40 +25,47 @@ const categories = [
 ] as const;
 
 export function BookmarksSidebar({
+  activeTab,
   counts,
   onClose,
   onSelect,
 }: {
+  activeTab: BookmarkTab;
   counts: BookmarkCounts | null;
   onClose: () => void;
   onSelect: (tab: BookmarkTab) => void;
 }) {
   const router = useRouter();
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const selected = pressedPill(isDark);
   const total = counts
     ? counts.postCount + counts.gustCount + counts.hnCount
     : null;
   return (
-    <RightSidebarContent onClose={onClose}>
-      <SettingsCard style={{ gap: 12, padding: 16 }}>
-        <View className="flex-row items-center gap-2.5">
+    <RightSidebarContent
+      onClose={onClose}
+      header={
+        <View className="flex-1 flex-row items-center gap-2.5">
           <SettingsDialogIcon icon={Bookmark} />
-          <Text
-            accessibilityRole="header"
-            className="font-sofiaProSoftBold flex-1 text-sm"
-            style={{ color: theme.inputText }}
-          >
-            Your Bookmarks
-          </Text>
-          {total !== null && (
+          <View className="flex-1">
             <Text
+              accessibilityRole="header"
               className="font-sofiaProSoftBold text-sm"
               style={{ color: theme.inputText }}
             >
-              {formatNumber(total)}
+              Your Bookmarks
             </Text>
-          )}
+            <Text
+              className="font-sofiaProSoft text-xs"
+              style={{ color: theme.dividerText }}
+            >
+              {total === null ? "Loading…" : `${total.toLocaleString()} saved`}
+            </Text>
+          </View>
         </View>
+      }
+    >
+      <SettingsCard padded={false} style={{ gap: 12, padding: 12 }}>
         {total ? (
           <SettingsWell
             style={{
@@ -88,67 +92,59 @@ export function BookmarksSidebar({
             })}
           </SettingsWell>
         ) : null}
-        <View>
-          {categories.map(({ label, tab, icon: Icon, color }) => (
-            <Pressable
-              key={tab}
-              accessibilityRole="button"
-              onPress={() => {
-                onClose();
-                onSelect(tab);
-              }}
-              className="min-h-12 flex-row items-center gap-2.5"
-            >
-              <Icon color={color} size={16} />
-              <Text
-                className="font-sofiaProSoftMed flex-1 text-sm"
-                style={{ color: theme.inputText }}
+        <View className="gap-1">
+          {categories.map(({ label, tab, icon: Icon, color }) => {
+            const active = tab === activeTab;
+            const text = active ? selected.color : theme.inputText;
+            const row = (
+              <View className="min-h-11 w-full flex-row items-center gap-2.5 px-2.5">
+                <Icon color={color} size={16} />
+                <Text
+                  className="font-sofiaProSoftMed flex-1 text-sm"
+                  style={{ color: text }}
+                >
+                  {label}
+                </Text>
+                <Text
+                  className="font-sofiaProSoftBold text-sm"
+                  style={{ color: text }}
+                >
+                  {counts ? formatNumber(bookmarkTabCount(tab, counts)) : "—"}
+                </Text>
+              </View>
+            );
+            return (
+              <Pressable
+                key={tab}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                className="active:opacity-70"
+                onPress={() => {
+                  onClose();
+                  onSelect(tab);
+                }}
               >
-                {label}
-              </Text>
-              <Text
-                className="font-sofiaProSoftBold text-sm"
-                style={{ color: theme.inputText }}
-              >
-                {counts ? formatNumber(bookmarkTabCount(tab, counts)) : "—"}
-              </Text>
-            </Pressable>
-          ))}
+                {active ? (
+                  <Gradient3D
+                    colors={selected.gradient}
+                    shadows={selected.shadows}
+                    radius={12}
+                  >
+                    {row}
+                  </Gradient3D>
+                ) : (
+                  row
+                )}
+              </Pressable>
+            );
+          })}
         </View>
       </SettingsCard>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => {
-          onClose();
-          router.push("/history");
-        }}
-      >
-        <SettingsCard
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            padding: 16,
-          }}
-        >
-          <SettingsDialogIcon icon={History} />
-          <View className="flex-1">
-            <Text
-              className="font-sofiaProSoftBold text-sm"
-              style={{ color: theme.inputText }}
-            >
-              Recents
-            </Text>
-            <Text
-              className="font-sofiaProSoft text-xs"
-              style={{ color: theme.dividerText }}
-            >
-              Recently visited posts
-            </Text>
-          </View>
-          <ChevronRight size={16} color={theme.dividerText} />
-        </SettingsCard>
-      </Pressable>
+      <SidebarRecents
+        onClose={onClose}
+        onOpenHistory={() => router.push("/history")}
+      />
+      <SidebarFooterLinks onClose={onClose} />
     </RightSidebarContent>
   );
 }

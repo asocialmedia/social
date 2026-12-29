@@ -14,6 +14,11 @@ import type { WorldSort } from "@asm/ui/lib/world-filters";
 import { uniqueArticles } from "@asm/ui/lib/world-stories";
 import type { Outlet, WorldStory, WorldEntry } from "@asm/ui/lib/world-stories";
 
+import { explorationMode } from "@/lib/protocols/exploration";
+import {
+  semanticMatches,
+  semanticNeighbors,
+} from "@/lib/protocols/semantic-retrieval";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
 import { coverageGroups, coverageScores, supportedCoverage } from "./coverage";
@@ -234,6 +239,31 @@ function homeHistoryStart(sort: WorldSort, now: number) {
   return feedHistoryStart(sort === "Latest" ? "latest" : "trending", now);
 }
 
+function relatedArticles(context: NetworkFeedContext) {
+  const roots = context.selected.interests;
+  const mode = explorationMode(context.selected);
+  if (mode === "focused") {
+    return new Set<string>();
+  }
+  const matches = semanticMatches("world", roots);
+  const excluded = [
+    ...scopedNetworkPreferences(context.preferences, context.topicScope)
+      .avoidedTopics,
+    ...("persona" in context ? context.persona.avoidedTopics : []),
+  ];
+  const adjacent = semanticNeighbors(roots).filter(
+    (term) =>
+      !(context.profile.negativeTagWeights?.[term] ?? 0) &&
+      !matchesAvoidedTopic(term, [term], excluded)
+  );
+  // Related headlines must independently match a supported neighbor's vector.
+  const limit = mode === "broad" ? 3 : 1;
+  for (const id of semanticMatches("world", adjacent.slice(0, limit))) {
+    matches.add(id);
+  }
+  return matches;
+}
+
 // Take turns across declared topics. Trending reads the full matched
 // edition so a busy publisher's quiet stories cannot crowd out active ones.
 export function homeCandidates(
@@ -293,6 +323,16 @@ export function homeCandidates(
       : [];
   });
   groups.unshift(...headlineGroups);
+  if (sort === "Mixed" && explorationMode(context.selected) !== "focused") {
+    const related = relatedArticles(context);
+    if (related.size) {
+      groups.push(
+        items
+          .filter((item) => related.has(JSON.stringify([item.key, item.title])))
+          .toSorted((a, b) => b.published - a.published)
+      );
+    }
+  }
   if (sort === "Trending") {
     return [...new Set(groups.flat())].filter(inRange);
   }
@@ -362,6 +402,13 @@ export function scoreArticles(
     context,
     sort
   );
+  const semantic =
+    home &&
+    sort === "Mixed" &&
+    context &&
+    explorationMode(context.selected) !== "focused"
+      ? relatedArticles(context)
+      : new Set<string>();
   const ranked: { item: WorldEntry; score: number }[] = [];
   for (const item of items) {
     if (
@@ -425,9 +472,14 @@ export function scoreArticles(
     if (!hasLabel && phrases.size) {
       matched.push(...headlineMatches(item, phrases).filter(matchesContext));
     }
+    const related =
+      !matched.length &&
+      semantic.size > 0 &&
+      semantic.has(JSON.stringify([item.key, item.title])) &&
+      !labels.some((tag) => negative.has(tag) || deliberate.has(tag));
     if (
       home &&
-      ((!matched.length && (!context || terms.size > 0)) ||
+      ((!related && !matched.length && (!context || terms.size > 0)) ||
         matchesAvoidedTopic("", labels, [
           "nsfw",
           "adult",
@@ -543,12 +595,55 @@ export const articleDiversity = (home: boolean) => ({
   maxSingleTopicShare: 0.6,
 });
 
+// Candidates arrive in descending relevance within each publisher. Charge
+// diminishing marginal value only after suppression and deduplication.
+export function balancePublishers(
+  candidates: ReturnType<typeof scoreArticles>
+) {
+  const counts = new Map<string, number>();
+  return candidates.map((row) => {
+    const source = row.post.authorId;
+    const position = (counts.get(source) ?? 0) + 1;
+    counts.set(source, position);
+    return position === 1
+      ? row
+      : { ...row, score: row.score / Math.sqrt(position) };
+  });
+}
+
+// The generic diversity pass can promote a month-old singleton above the
+// entire current edition. Scale that displacement by the relative age decay.
+export function freshPublisherOrder<T extends { item: WorldStory }>(
+  rows: T[],
+  now: number
+) {
+  if (rows.length < 2) {
+    return rows;
+  }
+  const decay = (row: T) =>
+    1 + Math.max(0, now - row.item.published) / (36 * 3_600_000);
+  const recent = Math.min(...rows.map(decay));
+  const tolerance = recent * Math.sqrt(articleDiversity(true).pageSize);
+  return rows
+    .map((row, i) => ({
+      row,
+      position: (i + 1) * Math.max(1, decay(row) / tolerance),
+    }))
+    .toSorted((a, b) => a.position - b.position)
+    .map(({ row }) => row);
+}
+
 export function rankArticles(...args: Parameters<typeof scoreArticles>) {
   const candidates = scoreArticles(...args);
   if (args[7] === "Latest") {
     return candidates.map((row) => row.post.item);
   }
-  return rankSnapshot(candidates, articleDiversity(args[5])).map(
+  const mixed = args[5] && (args[7] ?? "Mixed") === "Mixed";
+  const ranked = rankSnapshot(
+    mixed ? balancePublishers(candidates) : candidates,
+    articleDiversity(args[5])
+  );
+  return (mixed ? freshPublisherOrder(ranked, args[4]) : ranked).map(
     (row) => row.item
   );
 }

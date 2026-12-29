@@ -20,8 +20,7 @@ import { z } from "zod";
 import { mastodonUrl, fetchMastodon } from "../reader/mastodon-read";
 import type { MastodonRead } from "../reader/mastodon-read";
 import {
-  companionSubjects,
-  publicSubjects,
+  approvePublicSubjects,
   mastodonSubjectPages,
 } from "../reader/mastodon-subjects";
 import {
@@ -34,60 +33,12 @@ import {
   normalizeMastodonStatus,
   mastodonAttachmentSources,
 } from "./mastodon-status";
+import { statusProof } from "./mastodon-subject-directory";
+import type { SubjectNomination } from "./mastodon-subject-directory";
+import type { OriginSampling } from "./origin-sampling";
+import { crossNetworkSubjects } from "./public-sampling";
 
 const tag = z.object({ name: z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u) });
-
-function scheduledSubjects(instance: MastodonInstance, minute: number) {
-  const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
-  const position = origins.indexOf(instance);
-  if (position === -1) {
-    return [];
-  }
-  if (instance === "sakurajima.moe") {
-    return ["anime", "manga", "gaming"];
-  }
-  const slot = (minute + position * 2) % publicSubjects.length;
-  return publicSubjects[slot] ?? [];
-}
-
-function readsCompanion(instance: MastodonInstance) {
-  return instance === "mastodon.social" || instance === "mastodon.online";
-}
-
-function publicTags(
-  instance: MastodonInstance,
-  minute: number,
-  trends: string[]
-) {
-  const subjects = scheduledSubjects(instance, minute);
-  if (!subjects.length) {
-    return [];
-  }
-  // Read the less frequent subject before the optional tail of the batch.
-  const slots =
-    trends.length === 2
-      ? [subjects[2], subjects[0], subjects[1]]
-      : subjects.slice(0, 2);
-  const names = new Map<string, string>();
-  const extra = readsCompanion(instance)
-    ? [
-        companionSubjects[
-          (minute + (instance === "mastodon.social" ? 0 : 4)) %
-            companionSubjects.length
-        ],
-      ]
-    : [];
-  for (const name of [...slots, ...extra, ...trends]) {
-    if (!name) {
-      continue;
-    }
-    const key = name.toLowerCase();
-    if (!names.has(key)) {
-      names.set(key, name);
-    }
-  }
-  return [...names.values()].slice(0, 2 + trends.length + extra.length);
-}
 
 const maxAgeMs = 7 * 86_400_000;
 const recentSnapshot = z.array(mastodonPostSchema).max(mastodonOriginLimit);
@@ -110,48 +61,21 @@ function endorsedClip(post: ExternalPost) {
   );
 }
 
-// Keep two independent authors per recent subject in contention. Include
-// the current rotation so a failed tag read cannot evict both originals.
-// Only IDs carry forward. The batch must confirm each before publication.
-function returningSubjects(
-  posts: ExternalPost[],
-  instance: MastodonInstance,
-  minute: number
-) {
-  const remaining = new Set(posts);
-  const groups: ExternalPost[][] = [];
-  const subjects = new Set(
-    [1, 2, 0].flatMap((age) => [
-      ...scheduledSubjects(instance, minute - age),
-      ...publicTags(instance, minute - age, []),
-    ])
-  );
-  // A companion runs only once per nine minutes. Keep one author in
-  // contention between samples, including while a media verdict is pending.
-  const topics = readsCompanion(instance)
-    ? new Set([...subjects, ...companionSubjects])
-    : subjects;
-  for (const name of topics) {
-    const limit = subjects.has(name) ? 2 : 1;
-    const representatives: ExternalPost[] = [];
-    for (const post of remaining) {
-      if (post.tags?.some((tagName) => tagName.toLowerCase() === name)) {
-        representatives.push(post);
-        remaining.delete(post);
-        if (representatives.length === limit) {
-          break;
-        }
-      }
-    }
-    if (representatives.length) {
-      groups.push(representatives);
-    }
+// Carry representatives of the least represented subjects first. Only
+// identities are retained and every author must pass verification again.
+function returningSubjects(posts: ExternalPost[]) {
+  const groups = new Map<string, ExternalPost[]>();
+  for (const post of posts) {
+    const key = post.tags?.[0]?.toLowerCase() ?? "";
+    const rows = groups.get(key) ?? [];
+    rows.push(post);
+    groups.set(key, rows);
   }
-  return [...groups, [...remaining]];
-}
-
-function localTimeline(instance: MastodonInstance) {
-  return instance === "fosstodon.org" || instance === "mastodon.world";
+  const ordered = [...groups.values()].toSorted((a, b) => a.length - b.length);
+  return [
+    ordered.flatMap((rows) => rows.slice(0, 1)),
+    ordered.flatMap((rows) => rows.slice(1)),
+  ];
 }
 
 // Limit each input to one author per pass. A dense trend page cannot take
@@ -182,7 +106,7 @@ export function verificationWindow(
 // Spread background bursts across the existing one-second heartbeat.
 // Each per-origin lease still controls admission across replicas.
 export function mastodonRefreshSlot(now: number, count: number) {
-  return Math.floor(now / 2000) % count;
+  return Math.floor(now / (count > 10 ? 1000 : 2000)) % count;
 }
 
 export async function mastodonCandidates(
@@ -203,6 +127,9 @@ export async function mastodonCandidates(
     verificationFailures: number;
     samplingFailures: number;
     samplingRequests: number;
+    deepTagRequests: number;
+    sharedSubjects: number;
+    sharedAuthors: number;
     sampledAuthors: number;
     sampledClips: number;
     carried: number;
@@ -210,17 +137,33 @@ export async function mastodonCandidates(
     directoryRead: boolean;
     directoryAuthors: number;
     extraVerified: number;
+    nominated: number;
+    confirmed: number;
   }) => void,
-  plan?: { account?: string }
+  plan?: {
+    account?: string;
+    local?: string[];
+    global?: string[];
+    editorial?: string[];
+    sampler?: OriginSampling;
+    peerPosition?: number;
+    targets?: SubjectNomination[];
+    exactOnly?: boolean;
+    nominate?: (issuer: string, rows: unknown[]) => void;
+  }
 ) {
   const started = Date.now();
   let backoff = 0;
   // A slow optional timeline must leave time for authoritative status checks.
   const sampling = AbortSignal.any([signal, AbortSignal.timeout(7000)]);
+  let deepTagRequests = 0;
   const read = async (operation: MastodonRead, deadline = signal) => {
     const url = mastodonUrl(instance, operation);
     const page =
       operation.kind === "tag" ? mastodonSubjectPages(new URL(url)) : undefined;
+    if (page) {
+      deepTagRequests += 1;
+    }
     const response = await request(page?.full ?? url, {
       headers: {
         accept: "application/json",
@@ -229,6 +172,9 @@ export async function mastodonCandidates(
       redirect: "error",
       signal: deadline,
     });
+    if (operation.kind === "public") {
+      plan?.sampler?.timelineResponse(response.status, Date.now());
+    }
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
         backoff = Math.max(backoff, 15 * 60_000);
@@ -276,34 +222,65 @@ export async function mastodonCandidates(
     }
   };
   const minute = Math.floor(started / 60_000);
-  const initial: MastodonRead[] = [
-    { kind: "trends", offset: 0 },
-    { kind: "tags" },
-  ];
-  if (localTimeline(instance)) {
+  const peer = plan?.peerPosition !== undefined;
+  const initial: MastodonRead[] = [{ kind: "trends", offset: 0 }];
+  if (!peer) {
+    initial.push({ kind: "tags" });
+  }
+  if (since && (plan?.sampler?.canReadTimeline(started) ?? true)) {
     initial.push({ kind: "public", since });
   }
-  if (videoActive) {
-    const rotation = ["animation", "gamedev", "video"] as const;
-    const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
-    const slot = minute + Math.max(0, origins.indexOf(instance));
-    initial.push({
-      kind: "clips",
-      tag: rotation[slot % rotation.length] ?? "animation",
-    });
-  }
-
-  // Keep both slots busy even when one timeline stalls. The base subjects
-  // need no trend response. A late tag list only adds missing public reads.
-  let subjects = publicTags(instance, minute, []);
+  const origins: readonly MastodonInstance[] = mastodonDiscoveryInstances;
+  const position = plan?.peerPosition ?? Math.max(0, origins.indexOf(instance));
+  const rotation = crossNetworkSubjects(
+    plan?.local ?? previous.flatMap((post) => post.tags ?? []),
+    plan?.global ?? [],
+    plan?.editorial ?? [],
+    minute,
+    position,
+    previous.flatMap((post) => post.tags ?? [])
+  );
+  const { focus } = rotation;
+  const selectedSubjects =
+    plan?.sampler?.choose(rotation, started) ?? rotation.tags;
+  const subjects = peer ? selectedSubjects.slice(0, 1) : selectedSubjects;
+  const schedule = (names: string[]) => {
+    if (peer) {
+      return;
+    }
+    const deep = names.filter((name) =>
+      plan?.sampler?.deeperPage(
+        name.toLowerCase(),
+        focus.includes(name.toLowerCase()),
+        started
+      )
+    );
+    approvePublicSubjects(instance, names, deep);
+  };
+  schedule(subjects);
+  let sampledMedia = false;
   const requested = new Set<string>();
   let directoryRead = false;
   let directoryAuthors = 0;
   const refills: MastodonRead[] = [];
+  if (!since && plan?.sampler?.canReadTimeline(started)) {
+    refills.push({ kind: "public" });
+  }
   const nextSample = (): MastodonRead | undefined => {
+    if (plan?.exactOnly) {
+      return;
+    }
     const first = initial.shift();
     if (first) {
       return first;
+    }
+    const clipSubject = subjects[(minute + position) % subjects.length];
+    if (!peer && videoActive && !sampledMedia && clipSubject) {
+      sampledMedia = true;
+      return {
+        kind: "clips",
+        tag: clipSubject,
+      };
     }
     for (const name of subjects) {
       const key = name.toLowerCase();
@@ -312,7 +289,7 @@ export async function mastodonCandidates(
         return { kind: "tag", tag: name };
       }
     }
-    if (plan?.account && !directoryRead) {
+    if (!peer && plan?.account && !directoryRead) {
       directoryRead = true;
       return { kind: "posts", id: plan.account };
     }
@@ -345,10 +322,14 @@ export async function mastodonCandidates(
         const selected = [
           ...new Set([...names.slice(offset), ...names.slice(0, offset)]),
         ].slice(0, 2);
-        subjects = publicTags(instance, minute, selected);
+        schedule(selected);
+        subjects.push(...selected);
       } else if (operation.kind === "trends" && operation.offset === 0) {
         accept(entry.rows);
-        if (entry.rows.length === 40 && authors.size < 8) {
+        if (!peer) {
+          plan?.nominate?.(instance, entry.rows);
+        }
+        if (!peer && entry.rows.length === 40 && authors.size < 8) {
           refills.push(
             { kind: "trends", offset: 40 },
             { kind: "trends", offset: 80 }
@@ -378,8 +359,8 @@ export async function mastodonCandidates(
         }
       }
     }
+    const before = authors.size;
     if (operation.kind === "posts") {
-      const before = authors.size;
       accept(
         rows.filter(
           (row) =>
@@ -395,6 +376,14 @@ export async function mastodonCandidates(
       directoryAuthors += authors.size - before;
     } else {
       accept(rows, operation.kind === "clips");
+      if (operation.kind === "tag") {
+        plan?.sampler?.record(
+          operation.tag.toLowerCase(),
+          authors.size - before,
+          started,
+          rows.length
+        );
+      }
     }
   }
   const sampledClips = [...posts.values()].filter(
@@ -404,7 +393,7 @@ export async function mastodonCandidates(
   // Reuse identities only. Every body and count must come from this round's batch.
   const now = Date.now();
   const carry: ExternalPost[] = [];
-  for (const post of previous) {
+  for (const post of plan?.exactOnly ? [] : previous) {
     if (
       post.reading?.instance !== instance ||
       !post.author.id.startsWith(`https://${instance}/`) ||
@@ -479,28 +468,63 @@ export async function mastodonCandidates(
       ? ranked
       : [first, newest, ...rest.filter((post) => post !== newest)];
   });
+  // Revalidate authors in corroborated subjects alongside emerging ones.
+  // Each author belongs to one lane and still consumes one verification slot.
+  const priority = new Map<string, ExternalPost[]>();
+  const rest: ExternalPost[] = [];
+  for (const post of others) {
+    const term = post.tags
+      ?.find((name) => focus.includes(name.toLowerCase()))
+      ?.toLowerCase();
+    if (!term) {
+      rest.push(post);
+      continue;
+    }
+    const group = priority.get(term) ?? [];
+    group.push(post);
+    priority.set(term, group);
+  }
+  const limit = plan ? mastodonOriginLimit : 40;
   const selectedPosts = verificationWindow(
     [
       ...freshGroups,
       returningClips,
-      ...returningSubjects(others, instance, minute),
+      ...priority.values(),
+      ...returningSubjects(rest),
     ],
-    plan ? mastodonOriginLimit : 40
+    peer ? 20 : limit
   );
+  // Reserve room for exact public nominations inside the same request budget.
+  // The receiving server's local IDs and cached representations are never used.
+  const slots = new Map<string, string>();
+  for (const target of plan?.targets ?? []) {
+    if (
+      target.origin === instance &&
+      slots.size < (plan?.exactOnly ? 20 : 10)
+    ) {
+      slots.set(target.id, target.proof);
+    }
+  }
+  const nominated = new Set(slots.keys());
+  for (const post of selectedPosts) {
+    if (slots.size >= (peer ? 20 : limit)) {
+      break;
+    }
+    const id = mastodonLocalId.parse(post.reading?.statusId);
+    slots.set(id, statusProof(post.id));
+  }
+  const requestedIds = [...slots.keys()];
   const batches = Array.from(
-    { length: Math.ceil(selectedPosts.length / 20) },
-    (_, index) => selectedPosts.slice(index * 20, (index + 1) * 20)
+    { length: Math.ceil(requestedIds.length / 20) },
+    (_, index) => requestedIds.slice(index * 20, (index + 1) * 20)
   );
   const clips = new Map<string, string>();
   const verified = new Map<string, ExternalPost>();
   const verifying = Date.now();
   const checks = await Promise.allSettled(
-    (backoff || signal.aborted ? [] : batches).map(async (group) => {
-      const ids = group.map((post) =>
-        mastodonLocalId.parse(post.reading?.statusId)
-      );
+    (backoff || signal.aborted ? [] : batches).map(async (ids) => {
       const rows = await read({ kind: "batch", ids });
-      const expected = new Set(group.map((post) => post.id));
+      const expected = new Set(ids);
       if (rows.length > ids.length) {
         throw new Error("Invalid Mastodon hydration batch");
       }
@@ -509,14 +533,16 @@ export async function mastodonCandidates(
         const post = normalizeMastodonStatus(row, at, instance);
         if (
           !post ||
-          !expected.has(post.id) ||
+          !post.reading?.statusId ||
+          !expected.has(post.reading.statusId) ||
+          slots.get(post.reading.statusId) !== statusProof(post.id) ||
           at - Date.parse(post.createdAt) >= maxAgeMs
         ) {
           continue;
         }
-        const prior = verified.get(post.id) ?? posts.get(post.id);
-        if (prior && Date.parse(post.revision) >= Date.parse(prior.revision)) {
-          verified.set(post.id, post);
+        const prior = verified.get(post.reading.statusId) ?? posts.get(post.id);
+        if (!prior || Date.parse(post.revision) >= Date.parse(prior.revision)) {
+          verified.set(post.reading.statusId, post);
           const sources = mastodonAttachmentSources(row);
           for (const [index, media] of post.media.entries()) {
             const url = sources[index];
@@ -532,25 +558,42 @@ export async function mastodonCandidates(
   const verificationFailures = checks.filter(
     (entry) => entry.status === "rejected"
   ).length;
+  const accepted = new Map<string, ExternalPost>();
+  for (const id of requestedIds) {
+    const post = verified.get(id);
+    if (post) {
+      const prior = accepted.get(post.author.id);
+      if (!prior || compare(post, prior) < 0) {
+        accepted.set(post.author.id, post);
+      }
+    }
+  }
+  const items = [...accepted.values()];
+  const confirmed = new Set(items.map((post) => post.id));
   observe?.({
+    nominated: nominated.size,
+    confirmed: items.filter((post) =>
+      nominated.has(post.reading?.statusId ?? "")
+    ).length,
     samplingMs: verifying - started,
     verificationMs: Date.now() - verifying,
-    selected: selectedPosts.length,
-    clips: [...verified.values()].filter(
-      (post) => post.media[0]?.type === "video"
-    ).length,
+    selected: slots.size,
+    clips: items.filter((post) => post.media[0]?.type === "video").length,
     verificationFailures,
     samplingFailures,
     samplingRequests: samples.length,
+    deepTagRequests,
+    sharedSubjects: focus.length,
+    sharedAuthors: selectedPosts.filter((post) =>
+      post.tags?.some((name) => focus.includes(name.toLowerCase()))
+    ).length,
     sampledAuthors: authors.size,
     sampledClips,
-    carried: returning.filter((post) => verified.has(post.id)).length,
+    carried: returning.filter((post) => confirmed.has(post.id)).length,
     cancelled: signal.aborted,
     directoryRead,
     directoryAuthors,
-    extraVerified: selectedPosts
-      .slice(40)
-      .filter((post) => verified.has(post.id)).length,
+    extraVerified: items.slice(40).length,
   });
   const complete =
     checks.length === batches.length &&
@@ -560,7 +603,7 @@ export async function mastodonCandidates(
     ...(clips.size ? { clips } : {}),
     ...(cursor && complete ? { cursor } : {}),
     backoff,
-    items: selectedPosts.flatMap((post) => verified.get(post.id) ?? []),
+    items,
     failed: samplingFailures + verificationFailures,
   };
 }
@@ -575,7 +618,8 @@ export function createMastodonRefresh(
     signal: AbortSignal,
     since: string | undefined,
     previous: readonly ExternalPost[],
-    account?: string
+    account?: string,
+    local?: string[]
   ) => ReturnType<typeof mastodonCandidates>,
   instance: MastodonInstance = "mastodon.social",
   reconcile?: (signal: AbortSignal, owner: string) => Promise<void>
@@ -607,9 +651,7 @@ export function createMastodonRefresh(
         }
       }
       const generation = (await redis.get(`${inventory}:generation`)) ?? "0";
-      const since = localTimeline(instance)
-        ? mastodonLocalId.safeParse(await redis.get(cursorKey)).data
-        : undefined;
+      const since = mastodonLocalId.safeParse(await redis.get(cursorKey)).data;
       const directoryKey = `${inventory}:creators:v1`;
       const [previous, rawDirectory] = await Promise.all([
         readMastodonInventory(redis, inventory),
@@ -621,7 +663,16 @@ export function createMastodonRefresh(
         signal,
         since,
         prior,
-        selectCreator(directory, Date.now())?.id
+        selectCreator(directory, Date.now())?.id,
+        directory
+          .toSorted(
+            (a, b) =>
+              Number(b.endorsed) - Number(a.endorsed) ||
+              b.publications - a.publications
+          )
+          .map((row) => row.topic)
+          .filter(Boolean)
+          .slice(0, 128)
       );
       const { items, failed, backoff, cursor, clips } = snapshot;
       // Cancellation vetoes publication, but the current owner still owes the server its pause.

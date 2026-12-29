@@ -2,7 +2,7 @@ import { externalTargetHidden } from "@asm/db";
 import {
   mastodonActorForPost,
   mastodonPostId,
-  mastodonMediaHost,
+  mastodonAttachmentAllowed,
   mastodonInstance,
 } from "@asm/protocols/discovery";
 import { z } from "zod";
@@ -60,13 +60,13 @@ async function deliver(request: Request) {
   );
   const image = detail?.post?.media[index];
   const url = detail?.attachments?.[index];
-  const host = mastodonMediaHost(mastodonInstance.parse(new URL(uri).hostname));
+  const origin = mastodonInstance.parse(new URL(uri).hostname);
   if (
     !image ||
     !url ||
     !detail?.post ||
     detail.post.revision !== revision ||
-    !url.startsWith(`https://${host}/media_attachments/files/`)
+    !mastodonAttachmentAllowed(origin, url)
   ) {
     return unavailable();
   }

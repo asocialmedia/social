@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 
 import {
+  hiddenExternalTargets,
+  filterExternalMediaSafety,
+  networkLanguageMatches,
   preparationKey,
   promotionPolicy,
   redis,
@@ -9,12 +12,12 @@ import {
 import type { RefreshOptions } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
+  FEED_EVENTS_CHANNEL,
   abortable,
   discoveryContentSchema,
   discoveryLocaleSchema,
   externalNetworkPostRecommended,
   externalNetworkPostAllowed,
-  externalPostSchema,
   mastodonPostId,
   mastodonOriginLimit,
   legacyMastodonOriginLimit,
@@ -30,9 +33,12 @@ import { z } from "zod";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
+import { currentPosts } from "./current-inventory";
+import { explorationMode } from "./exploration";
 import {
   discoveryTopics,
   isRelatedFeedPost,
+  localDiscoveryTopics,
   relatedFeedTopics,
   scheduleExternalForViewer,
 } from "./recommendations";
@@ -56,7 +62,7 @@ const preparedReferences = z.array(
 );
 const snapshot = z.object({
   at: z.number().finite(),
-  primary: ids.max(20),
+  primary: ids.max(40),
   federated: preparedReferences.max(legacyReferenceLimit).default([]),
   additionalFederated: preparedReferences
     .max(previousReferenceLimit - legacyReferenceLimit)
@@ -107,13 +113,14 @@ export function discoveryActivity(
     networkScope: createHash("sha256")
       .update(
         JSON.stringify([
-          "bluesky-v1",
+          federated ? "bluesky-ranked-window" : "bluesky-v1",
           bluesky,
           context.revision,
           context.preferences.contentLanguages,
           context.preferences.language,
           context.preferences.avoidedTopics,
           context.selected.interests,
+          explorationMode(context.selected),
           context.preferences.showExplicitContent,
           focusedDiscoveryTopics(context).toSorted(),
           relatedFeedTopics(context).slice(0, 15).toSorted(),
@@ -125,68 +132,6 @@ export function discoveryActivity(
 
 const snapshotKey = (options: RefreshOptions) =>
   `${preparationKey(options)}:bluesky`;
-
-// Hydrate only the requested slice from the authoritative inventory, including every deletion fence.
-// A snapshot contains references only. Losing Redis or the underlying post cannot revive a cached copy.
-async function currentPosts(requested: string[], explicit: boolean) {
-  if (!requested.length) {
-    return [];
-  }
-  const oldest = Date.now() - 600_000;
-  const readBucket = async (prefix: string) => {
-    const rows = await redis.eval(
-      `
-local result={}
-for i=2,#ARGV do
- local id=ARGV[i]
- local author=string.match(id,'^at://([^/]+)/') or ''
- local at=tonumber(redis.call('ZSCORE',KEYS[1],id) or '0')
- local fence=math.max(tonumber(redis.call('HGET',KEYS[3],id) or '0'),tonumber(redis.call('HGET',KEYS[3],author) or '0'))
- local value=''
- if at>tonumber(ARGV[1]) and at>fence then
-   value=redis.call('HGET',KEYS[2],id) or ''
- end
- result[#result+1]={at,fence,value}
-end
-return result`,
-      3,
-      `${prefix}:time`,
-      `${prefix}:posts`,
-      `${prefix}:invalidated`,
-      oldest,
-      ...requested
-    );
-    return z
-      .array(z.tuple([z.number(), z.number(), z.string()]))
-      .length(requested.length)
-      .parse(rows);
-  };
-  // The coordinator merges both buckets for opted-in readers. Honor the newer fence from either.
-  const [standard, extended] = await Promise.all([
-    readBucket("asm:protocols:{inventory:v2}"),
-    explicit ? readBucket("asm:protocols:{inventory:explicit:v2}") : undefined,
-  ]);
-  const posts: ExternalPost[] = [];
-  const seen = new Set<string>();
-  for (const [index, row] of standard.entries()) {
-    const other = extended?.[index];
-    const fence = Math.max(row[1], other?.[1] ?? 0);
-    const [at, , raw] = other?.[2] ? other : row;
-    if (!raw || at <= fence) {
-      continue;
-    }
-    const parsed = externalPostSchema.safeParse(JSON.parse(raw));
-    if (
-      parsed.success &&
-      parsed.data.id === requested[index] &&
-      !seen.has(parsed.data.id)
-    ) {
-      seen.add(parsed.data.id);
-      posts.push(parsed.data);
-    }
-  }
-  return posts;
-}
 
 async function load(
   options: RefreshOptions,
@@ -208,7 +153,10 @@ async function load(
     context.preferences.showExplicitContent
   );
   const items = posts.filter((post) => primary.has(post.id));
-  if (!items.length || items.length !== primary.size) {
+  if (
+    (!items.length && !saved.federated.length) ||
+    items.length !== primary.size
+  ) {
     return null;
   }
   return {
@@ -279,9 +227,10 @@ export async function prepareDiscovery(options: RefreshOptions) {
   }
   const at = Date.now();
   const topics = focusedDiscoveryTopics(context);
-  const neighbors = relatedFeedTopics(context).slice(0, 15);
+  const learned = relatedFeedTopics(context);
+  const neighbors = localDiscoveryTopics(context, learned).slice(0, 15);
   const signal = AbortSignal.timeout(3000);
-  const read = (terms: string[]) =>
+  const read = (terms: string[], expanded = false) =>
     blueskySource.discover(
       {
         mode,
@@ -290,11 +239,12 @@ export async function prepareDiscovery(options: RefreshOptions) {
         includeExplicit: context.preferences.showExplicitContent,
         content,
         inventoryOnly: true,
+        expanded,
       },
       { signal, requestId: crypto.randomUUID() }
     );
   const [page, extra, previous, supplement] = await Promise.all([
-    read(topics),
+    read(topics, options.bluesky.federated),
     Promise.all(
       Array.from({ length: Math.ceil(neighbors.length / 5) }, (_, i) =>
         read(neighbors.slice(i * 5, i * 5 + 5)).catch(() => null)
@@ -309,7 +259,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
   ]);
   const federated = supplement?.items ?? [];
   if (
-    !page.items.length ||
+    (!page.items.length && !federated.length) ||
     (page.partial && previous && page.items.length < previous.page.items.length)
   ) {
     return false;
@@ -333,7 +283,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
         context.preferences,
         context.topicScope
       ) &&
-      isRelatedFeedPost(post, context, neighbors)
+      isRelatedFeedPost(post, context, neighbors, learned)
     ) {
       pool.set(post.id, post);
     }
@@ -352,7 +302,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
   const primary = primaryPosts
     .filter((post) => !suppressed.has(post.id))
     .map((post) => post.id);
-  if (!primary.length) {
+  if (!primary.length && !federated.length) {
     return false;
   }
   const ordered = await scheduleExternalForViewer(
@@ -367,7 +317,7 @@ export async function prepareDiscovery(options: RefreshOptions) {
             context.selected.interests,
             context.topicScope
           ) ||
-            (isRelatedFeedPost(post, context, neighbors) &&
+            (isRelatedFeedPost(post, context, neighbors, learned) &&
               externalNetworkPostAllowed(
                 post,
                 context.preferences,
@@ -392,6 +342,38 @@ export async function prepareDiscovery(options: RefreshOptions) {
   const references = ordered
     .filter((post) => post.source === "mastodon")
     .map(({ id, source, revision }) => ({ id, source, revision }));
+  if (!primary.length && !references.length) {
+    return false;
+  }
+  // This is a wake-up signal only. The normal route owns the final count.
+  // Never enqueue media work or announce withheld rows from a background probe.
+  const pending = [...primaryPosts, ...ordered.slice(0, 40)].filter(
+    (post) =>
+      !suppressed.has(post.id) &&
+      (content !== "video" ||
+        post.media.some((asset) => asset.type === "video")) &&
+      networkLanguageMatches(
+        post.text,
+        post.languages,
+        context.preferences.contentLanguages ?? [context.preferences.language]
+      ) &&
+      externalNetworkPostRecommended(
+        post,
+        context.preferences,
+        context.selected.interests,
+        context.topicScope
+      )
+  );
+  const approved = await Promise.all([
+    hiddenExternalTargets(pending.flatMap((post) => [post.id, post.author.id])),
+    filterExternalMediaSafety(pending, { enqueue: false, feed: true }),
+  ])
+    .then(([hidden, visible]) =>
+      visible
+        .filter((post) => !hidden.has(post.id) && !hidden.has(post.author.id))
+        .map((post) => createHash("sha256").update(post.id).digest("base64url"))
+    )
+    .catch(() => null);
   const value = snapshot.parse({
     at,
     primary,
@@ -418,13 +400,35 @@ export async function prepareDiscovery(options: RefreshOptions) {
       `
 if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
 redis.call('SET',KEYS[2],ARGV[2],'EX',90)
+if ARGV[3]~='' then
+ local current=cjson.decode(ARGV[3])
+ local initialized=redis.call('EXISTS',KEYS[3])==1
+ local arrivals=0
+ for _,id in ipairs(current) do
+  if redis.call('ZSCORE',KEYS[3],id)==false then arrivals=arrivals+1 end
+  redis.call('ZADD',KEYS[3],ARGV[6],id)
+ end
+ redis.call('ZREMRANGEBYRANK',KEYS[3],0,-201)
+ redis.call('EXPIRE',KEYS[3],180)
+ if initialized and arrivals>0 then redis.call('PUBLISH',ARGV[4],ARGV[5]) end
+end
 redis.call('EXPIRE',KEYS[1],5)
 return 1`,
-      2,
+      3,
       lease,
       key,
+      `${key}:accepted`,
       owner,
-      JSON.stringify(value)
+      JSON.stringify(value),
+      approved ? JSON.stringify(approved) : "",
+      FEED_EVENTS_CHANNEL,
+      JSON.stringify({
+        source: "bluesky",
+        mode,
+        locale,
+        viewerId: options.userId,
+      }),
+      at
     )) === 1
   );
 }

@@ -2,6 +2,8 @@ import { z } from "zod";
 
 const profile = z.object({
   avatarUrl: z.string().nullish(),
+  badge: z.string().nullish(),
+  badges: z.array(z.string()).optional(),
   displayName: z.string().nullish(),
   username: z.string().min(1),
 });
@@ -29,6 +31,7 @@ const trend = z.discriminatedUnion("type", [
     type: z.literal("bluesky_topic"),
     topic: z.string().min(1),
     displayName: z.string().optional(),
+    description: z.string().nullish(),
   }),
 ]);
 export const trendsSchema = z.object({

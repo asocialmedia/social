@@ -2,6 +2,7 @@ import {
   mastodonImageSource,
   mastodonAuthorId,
   mastodonMediaHost,
+  mastodonAttachmentAllowed,
   mastodonAttachmentSource,
 } from "@asm/protocols/discovery";
 
@@ -22,11 +23,13 @@ export async function mastodonImage(
     return null;
   }
   const source = new URL(url);
-  const mediaHost = mastodonMediaHost(new URL(actor).hostname);
+  const origin = new URL(actor).hostname;
   const type = banner ? "headers" : "avatars";
   if (
-    source.hostname !== mediaHost ||
-    (context === undefined && !source.pathname.startsWith(`/accounts/${type}/`))
+    context === undefined
+      ? source.hostname !== mastodonMediaHost(origin) ||
+        !source.pathname.startsWith(`/accounts/${type}/`)
+      : !mastodonAttachmentAllowed(origin, url)
   ) {
     return null;
   }

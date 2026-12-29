@@ -36,6 +36,8 @@ test("the compact Bookmarks sidebar exposes a drawer trigger below desktop width
   const html = renderToStaticMarkup(
     <BookmarksDrawer
       host={null}
+      activeTab="posts"
+      onSelect={mock()}
       gustBookmarkCount={0}
       hnBookmarkCount={2}
       postBookmarkCount={5}

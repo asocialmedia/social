@@ -10,6 +10,10 @@ assertDirectoryPin(
 // eslint-disable-next-line eslint/sort-keys -- Keep app overrides together after the shared config.
 const nextConfig: NextConfig = withStreamConfig({
   ...config,
+  serverExternalPackages: [
+    ...(config.serverExternalPackages ?? []),
+    "onnxruntime-node",
+  ],
   deploymentId: process.env.NEXT_DEPLOYMENT_ID,
   // The floating badge overlaps the sidebar theme control and mobile dock.
   devIndicators: false,

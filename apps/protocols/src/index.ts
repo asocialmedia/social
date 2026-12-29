@@ -3,6 +3,7 @@ import type { ProtocolDiagnostic } from "@asm/protocols/contracts";
 import type RedisConnection from "ioredis";
 
 import { version } from "../package.json";
+import type { SubjectNomination } from "./discovery/mastodon-subject-directory";
 import type { ProtocolIngestionQueue } from "./ingestion/ingestion-queue";
 import { loadProtocolsEnvironment } from "./runtime/load-env";
 
@@ -382,11 +383,12 @@ export async function startProtocols() {
     locale = "",
     topics = [],
     content = "all",
-    inventoryOnly = false
+    inventoryOnly = false,
+    expanded = false
   ) => {
     ingestion?.watch(topics);
     const local = await inventory
-      ?.read(mode, cursor, locale, topics, content, !inventoryOnly)
+      ?.read(mode, cursor, locale, topics, content, !inventoryOnly, expanded)
       .catch((error: unknown) => {
         if (cursor) {
           throw error;
@@ -475,7 +477,8 @@ export async function startProtocols() {
     locale = "",
     topics = [],
     content = "all",
-    inventoryOnly = false
+    inventoryOnly = false,
+    expanded = false
   ) => {
     ingestion?.watch(topics);
     const local = await explicitInventory?.read(
@@ -484,7 +487,8 @@ export async function startProtocols() {
       locale,
       topics,
       content,
-      !inventoryOnly
+      !inventoryOnly,
+      expanded
     );
     if (local) {
       // Safe cached candidates can render immediately while the opt-in pool replenishes separately.
@@ -535,17 +539,58 @@ export async function startProtocols() {
     let nextSavedCheck = 0;
     let mastodonActiveUntil = 0;
     let mastodonVideoUntil = 0;
-    const mastodonRefreshers = mastodonDiscoveryInstances.map((instance) =>
-      createMastodonRefresh(
+    const { editionSignalsKey, mastodonSubjectKey } =
+      await import("@asm/protocols/contracts");
+    let editorial: { until: number; terms: string[] } = { until: 0, terms: [] };
+    const refreshEditorial = async () => {
+      const raw = await publisher.get(editionSignalsKey);
+      if (!raw || raw.length > 32_768) {
+        return;
+      }
+      const terms: unknown = JSON.parse(raw);
+      if (
+        Array.isArray(terms) &&
+        terms.length <= 128 &&
+        terms.every(
+          (term) =>
+            typeof term === "string" && /^[\p{L}\p{N}_]{3,48}$/u.test(term)
+        )
+      ) {
+        editorial = { until: Date.now() + 90_000, terms };
+      }
+    };
+    const { OriginSampling } = await import("./discovery/origin-sampling");
+    const { createPeerDirectory } = await import("./discovery/mastodon-peers");
+    const { sampleSubjects, targetOrigins } =
+      await import("./discovery/mastodon-subject-directory");
+    const directory = createPeerDirectory(redis);
+    let targets: SubjectNomination[] = [];
+    let exactOrigins = new Set<string>();
+    const acceptPeers = process.env.ASM_MASTODON_PEERS !== "0";
+    const nominate = (issuer: string, rows: unknown[]) => {
+      void directory
+        .observe(issuer, rows)
+        .catch(() =>
+          logger.warn(
+            { event: "discovery.peers.report_failed" },
+            "Peer report deferred"
+          )
+        );
+    };
+    const refresher = (instance: string, peerPosition?: number) => {
+      const peer = peerPosition !== undefined;
+      const origin = peer ? "peer" : instance;
+      const sampler = new OriginSampling();
+      return createMastodonRefresh(
         redis,
         abort.signal,
         (accepted, failed) => {
           logger.info(
-            { event: "discovery.mastodon", instance, accepted, failed },
+            { event: "discovery.mastodon", instance: origin, accepted, failed },
             "Mastodon inventory refresh"
           );
         },
-        (signal, since, previous, account) =>
+        (signal, since, previous, account, local) =>
           mastodonCandidates(
             signal,
             pool?.fetch,
@@ -555,19 +600,84 @@ export async function startProtocols() {
             previous,
             (stats) =>
               logger.info(
-                { event: "discovery.mastodon.stages", instance, ...stats },
+                {
+                  event: "discovery.mastodon.stages",
+                  instance: origin,
+                  ...stats,
+                },
                 "Mastodon verification stages"
               ),
-            { account }
+            {
+              account,
+              local,
+              sampler,
+              peerPosition,
+              targets: Date.now() < peerExpiry ? targets : [],
+              exactOnly: exactOrigins.has(instance),
+              nominate: !peer && acceptPeers ? nominate : undefined,
+              global: ingestion?.publicSubjects(),
+              editorial: editorial.until > Date.now() ? editorial.terms : [],
+            }
           ),
         instance,
         pool ? mastodonReconciliation(redis, pool.fetch, instance) : undefined
-      )
+      );
+    };
+    const seeds = mastodonDiscoveryInstances.map((instance) =>
+      refresher(instance)
     );
-    const refreshMastodon = () =>
-      mastodonRefreshers[
-        mastodonRefreshSlot(Date.now(), mastodonRefreshers.length)
-      ]?.();
+    let peers = new Map<string, ReturnType<typeof refresher>>();
+    let peerExpiry = 0;
+    let nextPeers = 0;
+    const renewPeers = async () => {
+      const [broad, sample] = await Promise.all([
+        directory.refresh(),
+        sampleSubjects(
+          redis,
+          abort.signal,
+          ingestion?.publicSubjects() ?? [],
+          editorial.until > Date.now() ? editorial.terms : []
+        ).catch(() => null),
+      ]);
+      targets = sample?.targets ?? [];
+      const exact = targetOrigins(targets, broad);
+      exactOrigins = new Set(exact);
+      const names = [...broad, ...exact];
+      await redis.set(mastodonSubjectKey, JSON.stringify(exact), "EX", 130);
+      peers = new Map(
+        names.map((name, index) => [
+          name,
+          peers.get(name) ?? refresher(name, seeds.length + index),
+        ])
+      );
+      peerExpiry = Date.now() + 90_000;
+      logger.info(
+        {
+          event: "discovery.peers",
+          origins: peers.size,
+          exactOrigins: exact.length,
+          targets: targets.length,
+          sampled: sample?.sampled ?? 0,
+          confirmed: sample?.confirmed ?? 0,
+          failed: sample?.failed ?? 1,
+        },
+        "Public origin directory refreshed"
+      );
+    };
+    const refreshMastodon = () => {
+      const now = Date.now();
+      if (acceptPeers && now >= nextPeers) {
+        nextPeers = now + 60_000;
+        void renewPeers().catch(() =>
+          logger.warn(
+            { event: "discovery.peers.failed" },
+            "Peer refresh deferred"
+          )
+        );
+      }
+      const active = now < peerExpiry ? [...seeds, ...peers.values()] : seeds;
+      return active[mastodonRefreshSlot(now, active.length)]?.();
+    };
     const publisher = redis;
     const reportWarmupFailure = createDiscoveryWarmupFailureReporter(logger);
     const runWarmup = createDiscoveryWarmupRunner();
@@ -575,6 +685,7 @@ export async function startProtocols() {
     subscriber.on("error", () => {
       // Existing health and storage logging owns Redis availability reporting.
     });
+    const { tryRecentSupply } = await import("./discovery/recent-supply");
     const live = createDiscoveryLive({
       inventory: inventoryStore,
       publish: (channel, message) => publisher.publish(channel, message),
@@ -584,6 +695,67 @@ export async function startProtocols() {
         const local = await liveInventory
           ?.read(mode, undefined, locale, topics, content, false)
           .catch(() => null);
+        if (
+          inventoryStore &&
+          liveInventory &&
+          hydrationReads &&
+          process.env.ASM_RECENT_SUPPLY !== "0"
+        ) {
+          const onFailure = (error: unknown) => {
+            logger.warn(
+              {
+                event: "discovery.recent.failed",
+                mode,
+                content,
+                error: error instanceof Error ? error.name : "unknown",
+              },
+              "Optional discovery sample failed"
+            );
+          };
+          const sampled = await tryRecentSupply(
+            {
+              client: {
+                searchPosts: effectiveClient.searchPosts.bind(effectiveClient),
+                allowsRecommendations:
+                  hydrationReads.client.allowsRecommendations,
+              },
+              acquire: async (key) =>
+                (await publisher.set(key, "1", "EX", 75, "NX")) === "OK",
+              inventory: inventoryStore,
+              publish: (ids) =>
+                publisher.publish(
+                  INVENTORY_EVENTS_CHANNEL,
+                  JSON.stringify(ids)
+                ),
+              watch: { mode, locale, topics, content, explicit },
+              head: local?.items ?? [],
+              now: Date.now(),
+            },
+            onFailure
+          );
+          if (sampled === null && local?.items.length) {
+            return local;
+          }
+          if (sampled) {
+            logger.info(
+              { event: "discovery.recent", ...sampled },
+              "Recent public supply"
+            );
+            // Re-read through all watch gates. A rising candidate can enter
+            // Latest immediately but cannot enter Trending until it qualifies.
+            const updated = sampled.eligible
+              ? await liveInventory
+                  .read(mode, undefined, locale, topics, content, false)
+                  .catch((error: unknown) => {
+                    onFailure(error);
+                    return local;
+                  })
+              : local;
+            if (updated) {
+              return updated;
+            }
+          }
+        }
         const recentSince = Date.now() - 30 * 60_000;
         if (
           local &&
@@ -729,6 +901,148 @@ export async function startProtocols() {
         // The subscriber reconnects in the background.
       });
     }
+    const {
+      measureTopicSupply,
+      externalPostTopics,
+      publicAssociationKey,
+      publicEvidence,
+    } = await import("@asm/protocols/contracts");
+    const {
+      isFeedPromotion,
+      hasRestrictedDiscoveryLabels,
+      blueskyMediaIsExplicit,
+    } = await import("@asm/protocols/discovery");
+    const { createDiscoveryRotation } =
+      await import("./discovery/discovery-rotation");
+    const refreshQueue = ingestionQueue;
+    const inventoryBusy = async () => {
+      if (!ingestion || ingestion.pendingCount >= 20) {
+        return true;
+      }
+      if (!refreshQueue) {
+        return false;
+      }
+      const counts = await refreshQueue.queue.getJobCounts(
+        "wait",
+        "active",
+        "delayed"
+      );
+      return Object.values(counts).reduce((sum, n) => sum + n, 0) >= 8;
+    };
+    const { createPublicSampler } = await import("./discovery/public-supply");
+    const samplePublic =
+      config.jetstreamEnabled &&
+      inventoryStore &&
+      ingestion &&
+      hydrationReads &&
+      process.env.ASM_PUBLIC_SAMPLING !== "0"
+        ? createPublicSampler({
+            client: {
+              searchPosts: effectiveClient.searchPosts.bind(effectiveClient),
+              allowsRecommendations:
+                hydrationReads.client.allowsRecommendations,
+            },
+            redis: publisher,
+            inventory: inventoryStore,
+            publish: (ids) =>
+              publisher.publish(INVENTORY_EVENTS_CHANNEL, JSON.stringify(ids)),
+            busy: async () => {
+              const upstream = upstreamHealth.snapshot();
+              return (
+                upstream.limited > 0 ||
+                upstream.failed > upstream.succeeded ||
+                (await inventoryBusy())
+              );
+            },
+          })
+        : undefined;
+    const sampleSubjectsForInventory = async () => {
+      if (!samplePublic || !ingestion) {
+        return;
+      }
+      const now = Date.now();
+      const result = await samplePublic(
+        editorial.until > now ? editorial.terms : [],
+        ingestion.publicSubjects,
+        now
+      );
+      if (result) {
+        logger.info(
+          { event: "discovery.public_sample", ...result },
+          "Public subject coverage"
+        );
+      }
+    };
+    const rotate =
+      inventoryStore &&
+      ingestion &&
+      refreshQueue &&
+      process.env.ASM_DISCOVERY_ROTATION !== "0"
+        ? createDiscoveryRotation({
+            redis: publisher,
+            read: () => inventoryStore.read(),
+            watched: ingestion.watchedTopics,
+            enqueue: refreshQueue.enqueue,
+            busy: inventoryBusy,
+          })
+        : undefined;
+    const rotateInventory = async () => {
+      const result = await rotate?.();
+      if (result) {
+        logger.info(
+          { event: "discovery.rotation", ...result },
+          "Public post rechecks"
+        );
+      }
+    };
+    let nextSupplyAt = 0;
+    const measureSupply = async () => {
+      if (
+        !inventoryStore ||
+        !(await publisher.set(
+          `${publicAssociationKey}:lease`,
+          "1",
+          "EX",
+          55,
+          "NX"
+        ))
+      ) {
+        return;
+      }
+      const inventoryRows = await inventoryStore.read();
+      const supply = measureTopicSupply(
+        inventoryRows.map((post) => ({
+          author: post.author.id,
+          topics: publicEvidence(externalPostTopics(post), post.text),
+          at: Date.parse(post.createdAt),
+          ready:
+            !post.replyTo &&
+            !isFeedPromotion(post) &&
+            !hasRestrictedDiscoveryLabels(post) &&
+            !blueskyMediaIsExplicit(post),
+        })),
+        Date.now()
+      );
+      const links = supply.index.links();
+      await publisher.set(
+        publicAssociationKey,
+        JSON.stringify(links),
+        "EX",
+        120
+      );
+      logger.info(
+        {
+          event: "discovery.supply",
+          protocol: "bluesky",
+          stage: "inventory",
+          rows: inventoryRows.length,
+          topics: supply.topics,
+          links: links.length,
+          samples: JSON.stringify(supply.samples),
+        },
+        "Public topic supply"
+      );
+    };
     let renewPublicWatchAt = 0;
     let workerRoster: RedisConnection | undefined;
     if (config.workerRosterRedisUrl) {
@@ -807,6 +1121,21 @@ export async function startProtocols() {
       if (publisher.status !== "ready") {
         return;
       }
+      if (Date.now() >= nextSupplyAt) {
+        nextSupplyAt = Date.now() + 60_000;
+        void refreshEditorial().catch(() =>
+          logger.warn(
+            { event: "discovery.editorial.failed" },
+            "Edition signal refresh deferred"
+          )
+        );
+        void measureSupply().catch(() =>
+          logger.warn(
+            { event: "discovery.supply.failed" },
+            "Public inventory report deferred"
+          )
+        );
+      }
       if (config.jetstreamEnabled && Date.now() >= renewPublicWatchAt) {
         // Keep an engagement-qualified shared pool warm even without viewer watches.
         live.watch({ locale: "all", mode: "latest", topics: [] });
@@ -835,6 +1164,22 @@ export async function startProtocols() {
         // A failed reconciliation is retried by the next tick.
       });
       void ingestion?.tick();
+      if (samplePublic) {
+        void sampleSubjectsForInventory().catch(() =>
+          logger.warn(
+            { event: "discovery.public_sample.failed" },
+            "Public subject refresh deferred"
+          )
+        );
+      }
+      if (config.jetstreamEnabled && rotate) {
+        void rotateInventory().catch(() =>
+          logger.warn(
+            { event: "discovery.rotation.failed" },
+            "Inventory recheck deferred"
+          )
+        );
+      }
     }, 1000);
     timer.unref();
     stopLive = () => {
@@ -867,15 +1212,17 @@ export async function startProtocols() {
     explicitDiscover,
     advisoryClient,
     advisoryDiscover:
-      (explicit) => (mode, cursor, locale, topics, content, inventoryOnly) =>
+      (explicit) =>
+      (mode, cursor, locale, topics, content, inventoryOnly, expanded) =>
         inventoryOnly
-          ? discover(mode, cursor, locale, topics, content, true)
+          ? discover(mode, cursor, locale, topics, content, true, expanded)
           : advisoryReader(explicit).read(
               mode,
               cursor,
               locale ?? "",
               topics ?? [],
-              content ?? "all"
+              content ?? "all",
+              expanded
             ),
     health: () => ({
       ...health,

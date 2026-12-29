@@ -101,7 +101,13 @@ test("a throttled hashtag stops further reads and untrusted tags cannot alter th
         return Promise.resolve(new Response(null, { status: 429 }));
       }
       return Promise.resolve(Response.json([status]));
-    }
+    },
+    "mastodon.social",
+    undefined,
+    false,
+    [],
+    undefined,
+    { local: ["subject"], global: ["first", "second"] }
   );
   expect(result.items).toHaveLength(0);
   expect(result.failed).toBe(1);
@@ -179,7 +185,13 @@ test("a busy origin reads at most two timelines at once and drops queued refills
         });
       }
       return Response.json(Array.from({ length: 40 }, () => status));
-    }
+    },
+    "mastodon.social",
+    undefined,
+    false,
+    [],
+    undefined,
+    { local: ["subject"], global: ["first", "second"] }
   );
   expect(peak).toBe(2);
   expect(paths.some((path) => path.includes("offset="))).toBe(false);
@@ -876,7 +888,10 @@ test("video watches request one bounded local media page and revalidate GIFV bef
     },
     "mastodon.social",
     undefined,
-    true
+    true,
+    [],
+    undefined,
+    { global: ["motion"] }
   );
   expect(read.filter((value) => value === "clips")).toHaveLength(1);
   expect(read.at(-1)).toBe("batch");
@@ -926,9 +941,14 @@ test("discovery rotates public subjects across origins without a viewer query", 
             }
             return emptyTimeline();
           },
-          instance
+          instance,
+          undefined,
+          false,
+          [],
+          undefined,
+          { global: Array.from({ length: 20 }, (_, i) => `topic${i}`) }
         );
-        expect(tags).toHaveLength(instance === "fosstodon.org" ? 2 : 3);
+        expect(tags).toHaveLength(2);
         for (const [index, path] of tags.entries()) {
           expect(path.searchParams.get("local")).toBe("true");
           expect([...path.searchParams.keys()].toSorted()).toEqual([
@@ -1065,9 +1085,45 @@ test("active public clip sampling staggers the first three origin requests", asy
         },
         instance,
         undefined,
-        true
+        true,
+        [],
+        undefined,
+        { global: Array.from({ length: 20 }, (_, i) => `topic${i}`) }
       )
     )
   );
   expect(tags.size).toBe(3);
+});
+
+test("timeline support is learned per origin without blocking its other public feeds", async () => {
+  const { OriginSampling } = await import("./origin-sampling");
+  const sampler = new OriginSampling();
+  let timeline = 0;
+  let trends = 0;
+  const refresh = () =>
+    mastodonCandidates(
+      new AbortController().signal,
+      (url) => {
+        if (url.includes("timelines/public")) {
+          timeline += 1;
+          return Promise.resolve(new Response(null, { status: 422 }));
+        }
+        if (url.includes("trends/tags")) {
+          trends += 1;
+        }
+        return Promise.resolve(Response.json([]));
+      },
+      "mastodon.online",
+      undefined,
+      false,
+      [],
+      undefined,
+      { sampler }
+    );
+  const first = await refresh();
+  expect(first.failed).toBe(1);
+  const second = await refresh();
+  expect(second.failed).toBe(0);
+  expect(timeline).toBe(1);
+  expect(trends).toBe(2);
 });

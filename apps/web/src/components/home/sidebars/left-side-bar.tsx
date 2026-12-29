@@ -21,14 +21,11 @@ import {
   Globe,
   Home,
   MessagesSquare,
-  Moon,
   PenSquare,
   Search,
-  Sun,
   User,
   Users,
 } from "lucide-react";
-import { useTheme } from "next-themes";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -44,7 +41,6 @@ import { warmWorld } from "@/components/world/world-browse";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useUnreadNotificationCount } from "@/hooks/notifications/use-unread-notification-count";
 import { useBookmarkCount } from "@/hooks/posts/use-bookmark-count";
-import { useIsHydrated } from "@/hooks/use-is-hydrated";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useOpenComposer } from "@/hooks/use-open-composer";
 import { useUserDataQuery } from "@/hooks/users/use-user-data-query";
@@ -57,6 +53,7 @@ import { cn, isRouteActive } from "@/lib/utils";
 import { useActiveCommunityStore } from "@/store/active-community-store";
 import { useSidebarStore } from "@/store/sidebar-store";
 
+import { SidebarThemeToggle } from "./left/sidebar-theme-toggle";
 import UserProfilePopover from "./left/user-profile-popover";
 
 interface LeftSidebarProps {
@@ -177,8 +174,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
   const handleWorldIntent = () => warmWorld(queryClient, user?.id ?? "");
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
-  const { resolvedTheme, setTheme } = useTheme();
-  const mounted = useIsHydrated();
   const { data: bookmarkCount } = useBookmarkCount();
   const { data: unreadNotificationCount } = useUnreadNotificationCount();
   const unreadMessageCount = useUnreadMessageCount();
@@ -206,10 +201,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
     refreshConversationList,
     showRecentChats || pathname === "/messages"
   );
-
-  const handleToggleTheme = useCallback(() => {
-    setTheme(resolvedTheme === "dark" ? "light" : "dark");
-  }, [resolvedTheme, setTheme]);
 
   const handleOpenComposer = useCallback(() => {
     openComposer();
@@ -386,25 +377,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
     requiresAuth: true,
   };
 
-  const themeToggleButton = (
-    <button
-      aria-label={
-        mounted && resolvedTheme === "dark"
-          ? "Switch to light mode"
-          : "Switch to dark mode"
-      }
-      className="pill-3d-hover group text-muted-foreground my-auto flex size-10 shrink-0 items-center justify-center self-center rounded-full"
-      onClick={handleToggleTheme}
-      type="button"
-    >
-      {mounted && resolvedTheme === "dark" ? (
-        <Sun className="h-5 w-5" />
-      ) : (
-        <Moon className="h-5 w-5" />
-      )}
-    </button>
-  );
-
   if (isCollapsed) {
     return (
       <aside className="bg-background border-border/60 sticky top-0 hidden h-screen w-16 shrink-0 flex-col items-center border-r py-5 transition-[width] duration-300 ease-in-out lg:flex">
@@ -521,7 +493,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
                 </TooltipContent>
               </Tooltip>
             ) : null}
-            {themeToggleButton}
+            <SidebarThemeToggle />
           </div>
         </TooltipProvider>
       </aside>
@@ -606,7 +578,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
         <div className="flex items-stretch gap-2">
           {userData ? <SidebarUserArea userData={userData} /> : null}
 
-          {themeToggleButton}
+          <SidebarThemeToggle />
         </div>
       </div>
     </aside>

@@ -89,6 +89,7 @@ export const interestSchema = z
       .regex(/^[\p{L}\p{N}\p{M}][\p{L}\p{N}\p{M} .+#_&()'’:,;!?/-]*$/u)
   );
 export const networkProfileSchema = z.object({
+  exploration: z.enum(["focused", "adaptive", "broad"]).optional(),
   activityResetAt: z.number().int().nonnegative().optional(),
   id: z
     .string()

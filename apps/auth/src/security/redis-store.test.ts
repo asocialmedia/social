@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 // Fake ioredis client exposing just the pipeline surface the redis store
-// uses (INCR + EXPIRE), with an injectable failure mode for fail-open tests.
+// uses (INCR + EXPIRE), with an injectable failure mode for fallback tests.
 const counters = new Map<string, number>();
 
 function resetFake() {
@@ -96,14 +96,16 @@ describe("createRedisRateLimitStore", () => {
     expect(nextWindow.hit).toBe(false);
   });
 
-  test("fails open when redis throws", async () => {
+  test("enforces the current window when redis throws", async () => {
     failing = true;
     const store = createRedisRateLimitStore(() => fakeClient as never);
     const result = await store.hit("anon:9.9.9.9", 60_000, 1, 1_000_000);
     expect(result.hit).toBe(false);
+    const blocked = await store.hit("anon:9.9.9.9", 60_000, 1, 1_000_001);
+    expect(blocked.hit).toBe(true);
   });
 
-  test("fails open quickly when redis never answers", async () => {
+  test("uses the local window promptly when redis never answers", async () => {
     const unresponsiveClient = {
       pipeline() {
         return {
@@ -139,4 +141,21 @@ test("credential inspections preserve the failure budget and expire with the Red
   await store.hit("credential-failure:fixture", 60_000, 1, 300);
   expect(await inspect(59_000)).toEqual({ hit: true, retryAfterSeconds: 1 });
   expect(await inspect(60_000)).toMatchObject({ hit: false });
+});
+
+test("an outage and recovery do not reset a local failure budget or extend its bucket", async () => {
+  failing = false;
+  resetFake();
+  const store = createRedisRateLimitStore(() => fakeClient as never);
+  const key = "credential-failure:outage";
+  await store.hit(key, 60_000, 2, 59_500);
+  failing = true;
+  await store.hit(key, 60_000, 2, 59_600);
+  expect(await store.inspect?.(key, 60_000, 2, 59_700)).toEqual({
+    hit: true,
+    retryAfterSeconds: 1,
+  });
+  failing = false;
+  expect(await store.hit(key, 60_000, 2, 59_800)).toMatchObject({ hit: true });
+  expect(await store.hit(key, 60_000, 2, 60_000)).toMatchObject({ hit: false });
 });

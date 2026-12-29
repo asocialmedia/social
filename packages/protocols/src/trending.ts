@@ -13,10 +13,10 @@ export function externalTrendingEngagement(
   );
 }
 
-export function isExternalTrendingPost(
-  post: Pick<ExternalPost, "upstreamCounts"> &
-    Partial<Pick<ExternalPost, "source" | "createdAt" | "countersObservedAt">>
-): boolean {
+type TrendObservation = Pick<ExternalPost, "upstreamCounts"> &
+  Partial<Pick<ExternalPost, "source" | "createdAt" | "countersObservedAt">>;
+
+export function hasEstablishedEngagement(post: TrendObservation): boolean {
   if (externalTrendingEngagement(post) >= MIN_BLUESKY_TRENDING_ENGAGEMENT) {
     return true;
   }
@@ -37,6 +37,43 @@ export function isExternalTrendingPost(
     boundedCount(post.upstreamCounts.likes) +
     boundedCount(post.upstreamCounts.reposts);
   return endorsements >= (age <= 24 * 3_600_000 ? 2 : 4);
+}
+
+// Require the pace to reach the established floor within the recent supply
+// horizon. Re-evaluate the current age on cached reads so a stalled post
+// cannot keep its early advantage. Replies are not endorsements.
+export function isRisingTrend(post: TrendObservation, now: number): boolean {
+  if (
+    post.source !== "bluesky" ||
+    !post.createdAt ||
+    !post.countersObservedAt
+  ) {
+    return false;
+  }
+  const observed = post.countersObservedAt;
+  const created = Date.parse(post.createdAt);
+  const age = Math.max(now, observed) - created;
+  const horizon = 6 * 3_600_000;
+  if (
+    !(observed >= created - 60_000 && observed <= now + 60_000) ||
+    now - observed > 15 * 60_000 ||
+    !(age >= 0 && age < horizon)
+  ) {
+    return false;
+  }
+  const counts = post.upstreamCounts;
+  const support =
+    boundedCount(counts.likes) +
+    boundedCount(counts.reposts) +
+    boundedCount(counts.quotes);
+  return (
+    support >=
+    Math.max(3, Math.ceil((MIN_BLUESKY_TRENDING_ENGAGEMENT * age) / horizon))
+  );
+}
+
+export function isExternalTrendingPost(post: TrendObservation): boolean {
+  return hasEstablishedEngagement(post) || isRisingTrend(post, Date.now());
 }
 
 function boundedCount(value?: number) {

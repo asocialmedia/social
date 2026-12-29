@@ -29,6 +29,7 @@ interface BlueskyDiscovery {
   includeExplicit?: boolean;
   content?: DiscoveryContent;
   inventoryOnly?: boolean;
+  expanded?: boolean;
   advisory?: boolean;
 }
 
@@ -54,7 +55,8 @@ export const blueskySource = defineSourceAdapter({
       query.includeExplicit,
       query.content,
       query.inventoryOnly,
-      query.advisory
+      query.advisory,
+      query.expanded
     ),
   async lookup(id, { signal, requestId }) {
     const posts = await readBlueskyPosts([id], signal, requestId);

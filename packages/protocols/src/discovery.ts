@@ -29,6 +29,7 @@ export {
   mastodonInventoryKey,
   mastodonLink,
   mastodonAttachmentSource,
+  mastodonAttachmentAllowed,
   mastodonAttachmentPath,
   mastodonImageSource,
   mastodonMediaHost,
@@ -85,7 +86,12 @@ export {
   postHasExplicitMedia,
 } from "./content-safety";
 export type { BlueskyContentLabels } from "./content-safety";
-export { isDiscoveryColdStart } from "./discovery-quality";
+export {
+  isDiscoveryColdStart,
+  discoveryContextGap,
+  matchesCaptionLanguage,
+  cacheCaptionRanks,
+} from "./discovery-quality";
 export {
   decideFeedAuthority,
   feedAuthorityExpirySeconds,
@@ -158,6 +164,7 @@ export {
 
 export {
   externalTrendingEngagement,
+  hasEstablishedEngagement,
   externalTrendingMomentum,
   externalTrendEvidence,
   trendingStrength,

@@ -4,13 +4,14 @@ import { isPrivateOrReservedHost } from "@asm/protocols/contracts";
 import {
   abortable,
   mastodonBatchIds,
+  mastodonDiscoveryInstances,
   mastodonInstance,
   mastodonLocalId,
 } from "@asm/protocols/discovery";
 import type { MastodonInstance } from "@asm/protocols/discovery";
 import { z } from "zod";
 
-import { mastodonSubjectPages } from "./mastodon-subjects";
+import { scheduledSubject, mastodonSubjectPages } from "./mastodon-subjects";
 
 const tagName = z.string().regex(/^[\p{L}\p{N}_]{1,64}$/u);
 const accountName = z.string().regex(/^[A-Za-z0-9_]{1,64}$/);
@@ -32,7 +33,7 @@ const operation = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("clips"),
-    tag: z.enum(["animation", "gamedev", "video"]),
+    tag: tagName,
   }),
   z.strictObject({
     kind: z.literal("tag"),
@@ -82,7 +83,7 @@ export function mastodonUrl(instance: MastodonInstance, input: MastodonRead) {
       return `${base}/trends/statuses?limit=40${read.offset ? `&offset=${read.offset}` : ""}`;
     }
     case "clips": {
-      return `${base}/timelines/tag/${read.tag}?local=true&only_media=true&limit=40`;
+      return `${base}/timelines/tag/${encodeURIComponent(read.tag)}?local=true&only_media=true&limit=40`;
     }
     case "tags": {
       return `${base}/trends/tags?limit=10`;
@@ -155,7 +156,10 @@ export function mastodonOperation(
     value === "tag" &&
     query.has("only_media")
   ) {
-    candidate = { kind: "clips", tag: child };
+    if (!child || !scheduledSubject(target.hostname, child)) {
+      return;
+    }
+    candidate = { kind: "clips", tag: decodeURIComponent(child) };
   } else if (resource === "timelines") {
     candidate =
       value === "public"
@@ -197,6 +201,37 @@ export async function fetchMastodon(
   if (!mastodonOperation(target)) {
     throw new Error("Unsupported Mastodon operation");
   }
+  return await fetchPinned(target, init, resolve);
+}
+
+// The coordinator chooses public subjects independently of any viewer.
+// The interactive reader cannot supply a federated URL or extra parameters.
+export async function fetchFederatedSubject(
+  issuer: string,
+  term: string,
+  signal: AbortSignal
+) {
+  if (
+    process.env.ASM_MASTODON_READS === "0" ||
+    !mastodonDiscoveryInstances.some((seed) => seed === issuer) ||
+    !tagName.safeParse(term).success
+  ) {
+    throw new Error("Unsupported Mastodon subject");
+  }
+  const target = new URL(
+    `https://${issuer}/api/v1/timelines/tag/${encodeURIComponent(term)}?limit=40`
+  );
+  return await fetchPinned(target, { signal }, lookup);
+}
+
+async function fetchPinned(
+  target: URL,
+  init: RequestInit,
+  resolve: (
+    host: string,
+    options: { all: true }
+  ) => Promise<{ address: string; family: number }[]>
+) {
   const host = target.hostname;
   const addresses = await abortable(
     resolve(host, { all: true }),

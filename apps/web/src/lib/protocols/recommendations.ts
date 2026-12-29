@@ -2,6 +2,9 @@ import type { UserProfile } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import {
   externalRegionalRelevance,
+  discoveryLinkText,
+  externalPostTopics,
+  publicEvidence,
   createExternalTopicMatcher,
   mergeTopicWeights,
 } from "@asm/protocols/contracts";
@@ -9,9 +12,11 @@ import {
   discoveryTopicsSchema,
   matchesAvoidedTopic,
   networkInterestTerms,
+  networkInterestScore,
   isExternalTrendingPost,
   externalTrendEvidence,
   externalTrendingMomentum,
+  isPromotionCommentary,
 } from "@asm/protocols/discovery";
 import type { NetworkTopicScope } from "@asm/protocols/discovery";
 
@@ -21,6 +26,9 @@ import {
   externalCopyContext,
 } from "@/lib/posts/unique-feed-content";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
+
+import { explorationMode } from "./exploration";
+import { semanticNeighbors } from "./semantic-retrieval";
 
 export function normalizeDiscoveryTopics(topics: readonly string[]): string[] {
   return [
@@ -72,6 +80,9 @@ export function relatedDiscoveryTopics(
 }
 
 export function relatedFeedTopics(context: NetworkFeedContext) {
+  if (explorationMode(context.selected) === "focused") {
+    return [];
+  }
   const direct =
     "directNeighbors" in context ? context.directNeighbors : undefined;
   const persona = "persona" in context ? context.persona : undefined;
@@ -89,78 +100,151 @@ export function relatedFeedTopics(context: NetworkFeedContext) {
   return topics.length || !scoped?.length ? topics : choose(scoped);
 }
 
-// Related discovery uses the existing four-slot budget. These public tag
-// relationships help new profiles before the shared graph has enough edges.
-// Never use them for direct matches, upstream fetches, or general search.
-const publicNeighbors = new Map<string, string[]>([
-  [
-    "anime",
-    [
-      "manga",
-      "animeart",
-      "sakuga",
-      "animation",
-      "cosplay",
-      "fanart",
-      "animefanart",
-      "studioghibli",
-      "ghibli",
-      "animesketch",
-      "manhwa",
-      "visualnovel",
-    ],
-  ],
-  ["manga", ["anime", "mangaart", "manhwa"]],
-  ["animation", ["sakuga", "anime", "stopmotion"]],
-  ["gaming", ["gamedev", "indiegames", "indiedev"]],
-  ["gamedev", ["indiedev", "indiegames", "pixelart"]],
-  [
-    "photography",
-    ["streetphotography", "naturephotography", "astrophotography"],
-  ],
-  ["programming", ["coding", "opensource", "webdev"]],
-  ["art", ["illustration", "digitalart", "fanart", "pixelart"]],
-  ["space", ["astronomy", "astrophotography"]],
-]);
+// Replace complete public snapshots so deletions and stale publishers age out.
+type Associations = Map<
+  string,
+  { until: number; topics: Map<string, string[]> }
+>;
+const runtime = globalThis as typeof globalThis & {
+  asmAssociations?: Associations;
+};
+runtime.asmAssociations ??= new Map();
+const associations = runtime.asmAssociations;
+export function publicAnchors() {
+  return [
+    ...new Set(
+      [...associations.values()]
+        .filter((store) => store.until > Date.now())
+        .flatMap((store) => [...store.topics.keys()].slice(0, 128))
+    ),
+  ];
+}
+export function replaceAssociations(
+  source: string,
+  links: readonly { term: string; related: string[] }[]
+) {
+  associations.set(source, {
+    until: Date.now() + 180_000,
+    topics: new Map(links.map((row) => [row.term, row.related])),
+  });
+}
+export function publicNeighbors(roots: readonly string[]) {
+  const now = Date.now();
+  return [
+    ...new Set(
+      [...associations.values()].flatMap((snapshot) =>
+        snapshot.until > now
+          ? roots.flatMap(
+              (root) => snapshot.topics.get(root.toLowerCase()) ?? []
+            )
+          : []
+      )
+    ),
+  ];
+}
+
+// This distinction applies only to inventory we already hold. The list of
+// topics that can leave Web on a protocol request stays conservative.
+export function locallyRejectedTopics(profile: UserProfile) {
+  const weak = new Set(profile.incidentalSkips);
+  return new Set(
+    Object.entries(profile.negativeTagWeights ?? {})
+      .filter(([term, weight]) => weight > 0 && !weak.has(term))
+      .map(([term]) => term)
+  );
+}
 
 export function localDiscoveryTopics(
   context: NetworkFeedContext,
   learned: readonly string[],
-  interests: readonly string[] = context.selected.interests
+  interests: readonly string[] = context.selected.interests,
+  sharedNeighbors: readonly string[] = []
 ) {
+  if (explorationMode(context.selected) === "focused") {
+    return [];
+  }
   const excluded = [
-    ...context.preferences.avoidedTopics,
-    ...Object.keys(context.profile.negativeTagWeights ?? {}).filter(
-      (key) => (context.profile.negativeTagWeights?.[key] ?? 0) > 0
-    ),
-  ];
-  const neighbors = normalizeDiscoveryTopics(interests).flatMap(
-    (root) => publicNeighbors.get(root) ?? []
-  );
-  return [
-    ...new Set([
-      ...learned.slice(0, 15),
-      ...neighbors.filter(
-        (topic) => !matchesAvoidedTopic(topic, [topic], excluded)
-      ),
+    ...context.preferences.avoidedTopics.flatMap((term) => [
+      term,
+      ...(context.topicScope?.avoided[term] ?? []),
     ]),
+    ...("persona" in context ? context.persona.avoidedTopics : []),
+    ...locallyRejectedTopics(context.profile),
+  ];
+  const roots = normalizeDiscoveryTopics(interests);
+  const neighbors = normalizeDiscoveryTopics([
+    ...semanticNeighbors(roots),
+    ...sharedNeighbors,
+    ...publicNeighbors(roots),
+  ]).filter((topic) => !roots.includes(topic) && isRetrievalTopic(topic));
+  return [
+    ...new Set(
+      [
+        ...learned.slice(0, 2),
+        ...neighbors.slice(0, 3),
+        ...learned.slice(2, 15),
+        ...neighbors.slice(3),
+      ].filter((topic) => !matchesAvoidedTopic(topic, [topic], excluded))
+    ),
   ].slice(0, 40);
 }
 
 export function isRelatedFeedPost(
   post: ExternalPost,
   context: NetworkFeedContext,
-  neighbors: readonly string[]
+  neighbors: readonly string[],
+  learned: readonly string[] = []
 ) {
-  return (
-    neighbors.length > 0 &&
-    externalNetworkInterestScore(post, neighbors) > 0 &&
+  if (
+    !neighbors.length ||
     externalNetworkInterestScore(
       post,
       context.selected.interests,
       context.topicScope
-    ) === 0
+    ) > 0
+  ) {
+    return false;
+  }
+  // Public neighbors are exploratory. A word in a credit, attachment or
+  // quoted reply is insufficient. A learned subject can use authored prose.
+  const tags = publicEvidence(externalPostTopics(post), post.text);
+  if (tags.some((tag) => neighbors.includes(tag))) {
+    return true;
+  }
+  const personal = learned.filter((term) => neighbors.includes(term));
+  return (
+    personal.length > 0 && networkInterestScore(post.text, [], personal) > 0
   );
+}
+
+// Hashtags can describe an audience as well as the actual subject. When
+// only labels match, distribute confidence among the author's distinct tags.
+// A caption, meaningful title or independent semantic match restores it.
+function topicFocus(
+  post: ExternalPost,
+  interests: readonly string[],
+  scope: NetworkTopicScope | undefined,
+  confidence: number
+) {
+  if (!interests.length || confidence > 0) {
+    return 1;
+  }
+  const tags = publicEvidence(externalPostTopics(post), post.text);
+  if (tags.length < 2) {
+    return 1;
+  }
+  const words = post.text.replaceAll(
+    /https?:\/\/\S+|@\S+|#[\p{L}\p{M}\p{N}_]+/giu,
+    " "
+  );
+  return networkInterestScore(
+    `${words} ${discoveryLinkText(post)}`,
+    [],
+    interests,
+    scope
+  )
+    ? 1
+    : 1 / Math.sqrt(tags.length);
 }
 
 export function viewerDiscoveryTopics(
@@ -260,6 +344,54 @@ export function discoveryTopics(
   return related ? [...direct.slice(0, 4), related] : direct.slice(0, 5);
 }
 
+// Shrink small samples towards neutral and compare endorsement rates within
+// each network. Missing audience data and reply-only activity earn no bonus.
+export function relativeMomentum(posts: readonly ExternalPost[], now: number) {
+  const cohorts = new Map<
+    string,
+    { id: string; rate: number; confidence: number }[]
+  >();
+  for (const post of posts) {
+    const { followers } = post.author.upstreamCounts;
+    const { likes, reposts, quotes } = post.upstreamCounts;
+    const endorsements = (likes ?? 0) + 2 * (reposts ?? 0) + (quotes ?? 0);
+    const age = (now - Date.parse(post.createdAt)) / 3_600_000;
+    if (
+      !followers ||
+      followers < 1 ||
+      !Number.isFinite(followers) ||
+      !(endorsements > 0) ||
+      !(age >= 0)
+    ) {
+      continue;
+    }
+    const group = cohorts.get(post.source) ?? [];
+    group.push({
+      id: post.id,
+      rate:
+        Math.log1p(endorsements) /
+        (Math.log1p(followers + endorsements) * Math.sqrt(1 + age)),
+      confidence: endorsements / (endorsements + 5),
+    });
+    cohorts.set(post.source, group);
+  }
+  const boosts = new Map<string, number>();
+  for (const group of cohorts.values()) {
+    if (group.length < 3) {
+      continue;
+    }
+    const ordered = group.map((row) => row.rate).toSorted((a, b) => a - b);
+    const center = ordered[Math.floor(ordered.length / 2)];
+    for (const row of group) {
+      const lift = (row.rate - center) / (row.rate + center);
+      if (lift > 0) {
+        boosts.set(row.id, lift * row.confidence);
+      }
+    }
+  }
+  return boosts;
+}
+
 function scoreExternalForViewer(
   posts: ExternalPost[],
   profile: UserProfile,
@@ -272,14 +404,18 @@ function scoreExternalForViewer(
     interests?: readonly string[];
     topicScope?: NetworkTopicScope;
     recentlyServed?: ReadonlySet<string>;
+    peerServed?: ReadonlySet<string>;
     primaryIds?: ReadonlySet<string>;
     socialProof?: ReadonlyMap<string, number>;
+    captionConfidence?: (post: ExternalPost) => number;
     followedAuthors?: ReadonlySet<string>;
     allowExploration?: boolean;
     video?: boolean;
   } = {}
 ) {
   const now = options.now ?? Date.now();
+  const relative =
+    options.mode === "trending" ? relativeMomentum(posts, now) : undefined;
   const interests = options.interests ?? [];
   const positive = mergeTopicWeights(
     profile.tagWeights,
@@ -290,6 +426,7 @@ function scoreExternalForViewer(
   const negative = mergeTopicWeights(profile.negativeTagWeights);
   const positiveTerms = Object.entries(positive);
   const negativeTerms = Object.entries(negative);
+  const available = new Set(posts.map((post) => post.id));
   const score = (post: ExternalPost, fit: number) => {
     const matchTopic = createExternalTopicMatcher({
       ...post,
@@ -329,9 +466,33 @@ function scoreExternalForViewer(
     value += externalRegionalRelevance(post, options.locale ?? "all") * 0.2;
     const hours = Math.max(0, (now - Date.parse(post.createdAt)) / 3_600_000);
     const counts = post.upstreamCounts;
-    value -= post.replyTo ? 0.1 : 0;
+    // A contextless reply with little independent evidence should not outrank
+    // original work simply because it has never appeared on an earlier page.
+    const support =
+      (counts.likes ?? 0) + (counts.reposts ?? 0) + (counts.quotes ?? 0);
+    const substance =
+      post.media.length || post.externalLink || post.quote
+        ? 1
+        : Math.min(1, post.text.trim().length / 100);
+    const uncertainty = (1 - substance) / Math.sqrt(1 + support);
+    if (post.replyTo) {
+      value -=
+        0.1 +
+        (options.mode === "trending" || available.has(post.replyTo)
+          ? 0
+          : uncertainty * 1.5);
+    }
+
     value +=
       Math.min(1, Math.max(0, options.socialProof?.get(post.id) ?? 0)) * 2;
+    // Positive evidence can lift a substantive caption. Missing vectors,
+    // short visual works and a temporarily cold index receive no penalty.
+    const confidence = options.captionConfidence?.(post) ?? 0;
+    const focus = topicFocus(post, interests, options.topicScope, confidence);
+    const affinityFit = fit * focus;
+    if (Number.isFinite(confidence) && value >= 0) {
+      value += 2 * Math.max(0, Math.min(1, confidence));
+    }
     // A long tag list can match many unrelated interests. Reduce its rank
     // without penalizing concise captions, links, or untagged visual art.
     const tags = new Set(post.text.toLowerCase().match(/#[\p{L}\p{N}_]+/gu));
@@ -342,7 +503,22 @@ function scoreExternalForViewer(
       4,
       Math.max(0, tags.size - 4) * (caption.length < 24 ? 0.8 : 0.35)
     );
-    const seen = (options.recentlyServed?.has(post.id) ? 3 : 0) + stuffing;
+    // Repeated price tiers are weak evidence of a catalogue. Preserve
+    // commentary and single prices. A ranking cost never hides a post.
+    const prices = new Set(
+      caption.normalize("NFKC").match(/\p{Sc}\s*\d+(?:[.,]\d+)*/gu)
+    );
+    const listing =
+      prices.size > 1 && !isPromotionCommentary(caption)
+        ? Math.min(3, Math.log2(prices.size) * 1.5)
+        : 0;
+    // Exposure in the other ranked tab only breaks close contests. Keep
+    // strong trends and never remove the fallback in a sparse window.
+    const seen =
+      (options.recentlyServed?.has(post.id) ? 3 : 0) +
+      (options.peerServed?.has(post.id) ? 1.5 : 0) +
+      stuffing +
+      listing;
     if (options.mode === "trending") {
       const observed = options.trendGrowth?.get(post.id) ?? 0;
       const growth = Number.isFinite(observed)
@@ -350,8 +526,8 @@ function scoreExternalForViewer(
         : 0;
       // Favor direct matches over incidental mentions, with diminishing returns for keyword lists.
       const affinity =
-        Math.min(1, fit) * 2 +
-        Math.max(0, Math.min(3, fit) - 1) * 0.4 +
+        Math.min(1, affinityFit) * 2 +
+        Math.max(0, Math.min(3, affinityFit) - 1) * 0.4 +
         2 * Math.tanh(value / 3);
       // An old topic match is not evidence of renewed activity. Retain negative feedback in full.
       const hasEndorsement =
@@ -359,7 +535,11 @@ function scoreExternalForViewer(
       const credit =
         (hasEndorsement ? 1 : 0.25) / (1 + Math.max(0, hours - 6) / 24);
       const prior =
-        Math.min(0, affinity) + Math.max(0, affinity) * credit + growth - seen;
+        Math.min(0, affinity) +
+        Math.max(0, affinity) * credit +
+        growth +
+        (relative?.get(post.id) ?? 0) -
+        seen;
       return {
         prior,
         hours,
@@ -379,8 +559,8 @@ function scoreExternalForViewer(
         Math.min(4, Math.log1p(engagement) * 0.5) / (1 + hours / 24) ** 0.8;
     }
     const personalized =
-      Math.min(1, fit) * 4 +
-      Math.max(0, Math.min(3, fit) - 1) * 0.5 +
+      Math.min(1, affinityFit) * 4 +
+      Math.max(0, Math.min(3, affinityFit) - 1) * 0.5 +
       2 / (1 + hours / 2) +
       value -
       seen;
@@ -625,12 +805,44 @@ export function diversifyDiscoverySources(
   });
 }
 
-// Ranked feeds consume the primary cursor immediately. Latest can resume both sources.
+// Estimate a related-content budget from the balance of positive and negative
+// evidence for nearby subjects. Never reserve space when the pool is empty.
+export function explorationBudget(
+  profile: UserProfile,
+  terms: readonly string[],
+  mode: ReturnType<typeof explorationMode> = "adaptive"
+) {
+  if (mode === "focused") {
+    return 0;
+  }
+  const ceiling = mode === "broad" ? 9 : 6;
+  if (!terms.length) {
+    return Math.round((ceiling * 2) / 3);
+  }
+  const positive = mergeTopicWeights(
+    profile.tagWeights,
+    profile.topicAffinities,
+    profile.sessionTagWeights
+  );
+  const negative = mergeTopicWeights(profile.negativeTagWeights);
+  const total = (weights: Record<string, number>) =>
+    terms.reduce(
+      (sum, term) => sum + Math.log1p(Math.max(0, weights[term] ?? 0)),
+      0
+    );
+  const likes = total(positive);
+  const skips = total(negative);
+  return Math.round((ceiling * (2 + likes)) / (3 + likes + skips));
+}
+
+// A mixed page can defer primary rows under a viewer-scoped continuation.
 export function boundDiscoveryPage(
   ranked: ExternalPost[],
   primary: ExternalPost[],
   relatedIds: ReadonlySet<string>,
-  chronological = false
+  chronological = false,
+  exploration = 4,
+  primaryLimit = 50
 ) {
   const limit = 50;
   const consumed = new Set(primary.map((post) => post.id));
@@ -648,12 +860,21 @@ export function boundDiscoveryPage(
     return { items: unique.slice(0, limit), deferred: unique.slice(limit) };
   }
   const regular = unique.filter((post) => !relatedIds.has(post.id));
-  const reserved = regular.filter((post) => consumed.has(post.id)).length;
+  // A sparse or heavily filtered shortlist fits directly. Splitting a few
+  // extra rows into a separate request would make the next scroll shallow.
+  const available = regular.filter((post) => consumed.has(post.id)).length;
+  const reserved = available >= primaryLimit * 1.5 ? primaryLimit : available;
+  let primaryRemaining = reserved;
   const deferred: ExternalPost[] = [];
   let remaining = Math.max(0, limit - reserved);
   const result = regular
     .filter((post) => {
       if (consumed.has(post.id)) {
+        if (primaryRemaining <= 0) {
+          deferred.push(post);
+          return false;
+        }
+        primaryRemaining -= 1;
         return true;
       }
       if (!remaining) {
@@ -666,11 +887,31 @@ export function boundDiscoveryPage(
       return true;
     })
     .slice(0, limit);
+  const represented = new Set(result.map((post) => post.author.id));
+  // A niche with one creator can still offer a different subject. In a
+  // larger pool spend exploration on authors missing from the main page.
+  if (
+    !unique.some(
+      (post) => relatedIds.has(post.id) && !represented.has(post.author.id)
+    )
+  ) {
+    represented.clear();
+  }
   const related = unique
-    .filter((post) => relatedIds.has(post.id))
-    .slice(0, Math.min(4, limit - result.length));
+    .filter((post) => {
+      if (!relatedIds.has(post.id) || represented.has(post.author.id)) {
+        return false;
+      }
+      represented.add(post.author.id);
+      return true;
+    })
+    .slice(0, Math.min(exploration, limit - result.length));
   for (const [index, item] of related.entries()) {
-    result.splice(index * 5 + 4, 0, item);
+    result.splice(
+      Math.floor(((index + 1) * 20) / Math.max(1, exploration)) - 1,
+      0,
+      item
+    );
   }
   return { items: result, deferred };
 }

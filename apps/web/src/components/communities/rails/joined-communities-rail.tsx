@@ -20,7 +20,11 @@ import CommunityAvatar from "../card/community-avatar";
 // community accent) with its a/<slug> address beside it. Rows reuse the parent
 // nav's pill geometry and hover, so the two levels stay one system. Renders
 // nothing until the viewer joins one.
-export function JoinedCommunitiesRail() {
+export function JoinedCommunitiesRail({
+  onNavigate,
+}: {
+  onNavigate?: () => void;
+}) {
   const { user } = useSession();
   const pathname = usePathname();
   const query = useJoinedCommunitiesQuery(Boolean(user));
@@ -47,6 +51,7 @@ export function JoinedCommunitiesRail() {
         const hasUnread = unreadIds.has(community.id);
         return (
           <Link
+            onNavigate={onNavigate}
             aria-current={isActive ? "location" : undefined}
             className={cn(
               "group flex w-full items-center gap-2.5 rounded-2xl border border-transparent px-3 py-1.5 text-sm transition-all duration-200 ease-out",

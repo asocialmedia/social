@@ -13,7 +13,11 @@ import {
   requestId,
 } from "../runtime/observability";
 import type { ProtocolLogger } from "../runtime/observability";
-import { mastodonSubjectPages, subjectDepthHeader } from "./mastodon-subjects";
+import {
+  acceptDepthHint,
+  mastodonSubjectPages,
+  subjectDepthHeader,
+} from "./mastodon-subjects";
 import {
   publicReadOperation,
   publicReadHeaders,
@@ -96,6 +100,9 @@ export function createReadWorkerApp(options: {
         requestId(request),
         options.logger,
         async () => {
+          if (request.headers.get(subjectDepthHeader) === "40") {
+            acceptDepthHint(target);
+          }
           const subject =
             request.headers.get(subjectDepthHeader) === "40"
               ? mastodonSubjectPages(target)

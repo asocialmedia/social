@@ -13,6 +13,8 @@ import {
 } from "@asm/ui/lib/world-stories";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
+import { installSegment } from "@/lib/protocols/semantic-retrieval";
+
 import { recentCoverage } from "./coverage";
 import { publisherEdition } from "./editions";
 import { editionTrends, homeCandidates, rankArticles } from "./ranking";
@@ -908,4 +910,76 @@ test("editorial suffixes match a chosen subject even after skips on an incidenta
   );
   expect(ranked.map((item) => item.key)).toEqual(["direct", "corner"]);
   expect(ranked[1]?.matched).toEqual(["anime"]);
+});
+
+test("focused profiles exclude indirect matches from both World sampling and scoring", () => {
+  const root = crypto.randomUUID();
+  const edition = [{ ...article("other", []), title: "Independent reporting" }];
+  const focused = {
+    ...context,
+    selected: {
+      ...context.selected,
+      interests: [root],
+      exploration: "focused" as const,
+    },
+  };
+  const adaptive = {
+    ...context,
+    selected: { ...context.selected, interests: [root] },
+  };
+  const vectors = new Map(
+    Array.from(
+      { length: 50 },
+      (_, i) => [String(i), new Float32Array([0, 1])] as const
+    )
+  );
+  const anchor = new Float32Array([1, 0]);
+  vectors.set(JSON.stringify(["other", "Independent reporting"]), anchor);
+  installSegment("world", vectors, new Map([[root, anchor]]), Date.now());
+  try {
+    expect(homeCandidates(edition, adaptive, now)).toHaveLength(1);
+    expect(homeCandidates(edition, focused, now)).toHaveLength(0);
+    expect(
+      rankArticles(edition, adaptive, {}, new Map(), now, true)
+    ).toHaveLength(1);
+    expect(
+      rankArticles(edition, focused, {}, new Map(), now, true)
+    ).toHaveLength(0);
+  } finally {
+    installSegment("world", new Map(), new Map(), Date.now());
+  }
+});
+
+test("Mixed rewards a relevant less frequent outlet without changing Latest or forcing in stale stories", () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({
+    ...article(String(i), ["anime"]),
+    title: crypto.randomUUID(),
+    published: now - i * 60_000,
+  }));
+  items.push(
+    {
+      ...article("rare", ["anime"], "guardian"),
+      title: crypto.randomUUID(),
+      published: now - 24 * 3_600_000,
+    },
+    {
+      ...article("older", ["anime"], "variety"),
+      title: crypto.randomUUID(),
+      published: now - 24 * 30 * 3_600_000,
+    }
+  );
+  const mixed = rankArticles(items, context, {}, new Map(), now, true);
+  const latest = rankArticles(
+    items,
+    context,
+    {},
+    new Map(),
+    now,
+    true,
+    new Set(),
+    "Latest"
+  );
+  expect(mixed.slice(0, 5).some((row) => row.key === "rare")).toBe(true);
+  expect(latest.findIndex((row) => row.key === "rare")).toBe(20);
+  expect(mixed.slice(0, 10).some((row) => row.key === "older")).toBe(false);
 });

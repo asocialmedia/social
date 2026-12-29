@@ -18,22 +18,14 @@ import { ClefDeferredError } from "../../analyze/classification/clef";
 import { assessExternalImages } from "../../analyze/safety/external-image-assessment";
 import { recordMediaMetric } from "../../observability/metrics";
 import { workerEnv } from "../../runtime/env";
+import { ExternalMediaDownloadDeferredError } from "./download-budget";
 import {
   ExpiredMastodonMediaError,
   prepareMastodonMedia,
 } from "./mastodon-clip";
 import { hasPromotionalImage } from "./promotional-image";
 
-export class ExternalMediaDownloadDeferredError extends Error {
-  readonly retryAt: number;
-  readonly status: number | undefined;
-  constructor(message: string, retryAt: number, status?: number) {
-    super(message);
-    this.name = "ExternalMediaDownloadDeferredError";
-    this.retryAt = retryAt;
-    this.status = status;
-  }
-}
+export { ExternalMediaDownloadDeferredError } from "./download-budget";
 
 export const externalSafetyJobSchema = z.object({
   images: z.array(z.string().max(4096)).min(1).max(20),

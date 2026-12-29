@@ -297,7 +297,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Bluesky Jetstream",
           "blue",
           "Bluesky",
-          "Jetstream, generators and packs",
+          "Streams, public topics and clips",
         ],
         [
           910,
@@ -305,7 +305,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Mastodon",
           "purple",
           "Mastodon APIs",
-          "WebFinger, tags and profiles",
+          "Shared and editorial subjects",
         ],
         [
           1270,
@@ -332,7 +332,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Network mixer",
-          "ASM, Bluesky and Mastodon",
+          "ASM and verified network posts",
         ],
         [
           900,
@@ -367,7 +367,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Home timeline",
-          "ASM, Bluesky and Mastodon",
+          "ASM and verified network posts",
         ],
         [
           1075,
@@ -490,7 +490,7 @@ flow(
       [
         "ASM Web",
         "Web prepares candidates",
-        "Apply blocks, label rules and safety",
+        "Caption context and profile controls",
       ],
       ["Worker link server", "Permanent ranking link", "Private tunnel to Web"],
       [
@@ -548,12 +548,12 @@ flow(
     [
       "blue",
       "External ranking",
-      "Trending can lift three competitive recent authors. Latest keeps time order. RSS matches subjects in editorial labels.",
+      "Rank up to 40 candidates. Prefer unseen posts across tabs. Weak skips reduce rank. Explicit rejections exclude.",
     ],
     [
       "purple",
       "Background work",
-      "The scheduler selects one worker by capacity and affinity. Redis leases coalesce equivalent requests across replicas.",
+      "Web refreshes graph candidates after delivery. Redis leases coalesce reads and the scheduler selects a ranking worker.",
     ],
     [
       "orange",
@@ -568,20 +568,20 @@ flow(
   "Home combines native posts, Bluesky, Mastodon and RSS  ·  Each source can continue independently",
   [
     [
-      ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
+      ["Bluesky worker", "Protocols worker", "Verify arrivals and recheck IDs"],
       [
         "Protocols coordinator",
         "Protocols coordinator",
-        "Counter checks and public tags",
+        "Verify authors on stream and refill",
       ],
-      ["Bluesky worker", "Protocols worker", "Hydration and public API reads"],
+      ["Bluesky worker", "Protocols worker", "Verify arrivals and recheck IDs"],
       ["Bluesky worker", "Protocols worker", "Optional reads through Data"],
     ],
     [
       [
         "Worker gateway",
         "ASM Media + gateway",
-        "Check media, posts and text edits",
+        "Check origin, media and text edits",
       ],
       [
         "Worker link server",
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Check visibility and add eligible RSS"],
+      ["feed", "Page assembly", "Check graph scope, visibility and RSS"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -638,17 +638,17 @@ flow(
     [
       "green",
       "Media safety",
-      "Web queues complete galleries and clips. The browser retries visible post views. PostgreSQL deduplicates claims.",
+      "Delay galleries until all downloads fit. Keep unreviewed media hidden. PostgreSQL deduplicates view claims.",
     ],
     [
       "blue",
       "Active feeds",
-      "Visible tabs probe quiet feeds. Trending admits rising posts. Mastodon and RSS still require topic and safety checks.",
+      "Credit updates to their tab. Use local posts if search fails. Recheck rising trends and recover stalled Gusts.",
     ],
     [
       "orange",
-      "Read failures",
-      "Workers retry Bluesky batches after endpoint outages. Posts wait for visibility checks. Per-host limits isolate failures.",
+      "Local checks",
+      "Back off slow tag routes per origin. Recheck withdrawals and viewer policy. Cold models keep lexical reads.",
     ],
   ]
 );

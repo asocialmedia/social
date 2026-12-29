@@ -332,6 +332,24 @@ function score(post: unknown): number {
     .normalize("NFKC")
     .replaceAll(/[\u200B-\u200D\uFEFF]/g, "")
     .trim();
+  // A priced catalogue card can present several labelled destinations
+  // without a purchase verb. Use only the author's own text and links.
+  if (
+    /(?:\p{Sc}\s?\d|\d\s?\p{Sc})/u.test(
+      message.replaceAll(/https?:\/\/\S+/giu, "")
+    ) &&
+    !isPromotionCommentary(message) &&
+    !firstPersonPronoun.test(message) &&
+    new Set(
+      [
+        ...message.matchAll(
+          /^\s*[\p{L}\p{N}][\p{L}\p{N} \t-]{0,24}:\s*(?<target>https?:\/\/\S+)/gimu
+        ),
+      ].map((match) => match.groups?.target)
+    ).size >= 2
+  ) {
+    return -90;
+  }
   // Stock alerts often omit a call to action. Require the seller's own price and a destination.
   if (
     stockAnnouncement.test(message) &&

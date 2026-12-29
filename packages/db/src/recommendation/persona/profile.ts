@@ -56,6 +56,7 @@ export interface UserProfile {
   expandedEntityWeights?: Record<string, number>;
   negativeAuthorWeights?: Record<string, number>;
   negativeTagWeights?: Record<string, number>;
+  incidentalSkips?: string[];
   topicAffinities?: Record<string, number>;
   formatAffinities?: {
     audio: number;
@@ -179,6 +180,7 @@ export function buildUserProfile(
   const tagWeights: Record<string, number> = {};
   const negativeAuthorWeights: Record<string, number> = {};
   const negativeTagWeights: Record<string, number> = {};
+  const deliberate = new Set<string>();
 
   const formatCounts = { audio: 0, image: 0, text: 0, video: 0 };
   const topicCounts: Record<string, number> = {};
@@ -229,6 +231,9 @@ export function buildUserProfile(
       }
       const distinctTags = [...new Set(signal.tags)].filter(Boolean);
       for (const tag of distinctTags) {
+        if (signal.kind !== "skip") {
+          deliberate.add(tag);
+        }
         addWeight(negativeTagWeights, tag, magnitude / distinctTags.length);
       }
       continue;
@@ -394,6 +399,14 @@ export function buildUserProfile(
     formatAffinities,
     negativeAuthorWeights: saturateNegative(negativeAuthorWeights),
     negativeTagWeights: saturateNegative(negativeTagWeights),
+    // A swipe can reflect timing or playback. Keep its ranking penalty but
+    // require accumulated evidence comparable to an intentional rejection
+    // before removing the whole subject from local exploration.
+    incidentalSkips: Object.keys(negativeTagWeights).filter(
+      (tag) =>
+        !deliberate.has(tag) &&
+        negativeTagWeights[tag] < Math.abs(SIGNAL_WEIGHTS.notInterested)
+    ),
     sessionTagWeights: normalize(sessionTagWeights),
     signalCount: positiveSignalCount,
     summary: {
@@ -405,4 +418,19 @@ export function buildUserProfile(
     tasteVector,
     topicAffinities,
   };
+}
+
+type SkipEvidence = Pick<UserProfile, "incidentalSkips" | "negativeTagWeights">;
+
+export function mergeIncidentalSkips(
+  base: SkipEvidence,
+  profile: SkipEvidence
+) {
+  const weakBase = new Set(base.incidentalSkips);
+  const weakProfile = new Set(profile.incidentalSkips);
+  return [...new Set([...weakBase, ...weakProfile])].filter(
+    (tag) =>
+      (!base.negativeTagWeights?.[tag] || weakBase.has(tag)) &&
+      (!profile.negativeTagWeights?.[tag] || weakProfile.has(tag))
+  );
 }

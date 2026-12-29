@@ -6,9 +6,11 @@ import {
   abortable,
   blueskyMediaIsExplicit,
   hasRestrictedDiscoveryLabels,
+  discoveryContextGap,
   isAuthenticationNotice,
   isFeedPromotion,
   isExternalTrendingPost,
+  hasEstablishedEngagement,
 } from "@asm/protocols/discovery";
 import type {
   DiscoveryContent,
@@ -28,9 +30,10 @@ import type { DiscoveryStore } from "./discovery-store";
 export { RedisInventoryStore } from "./discovery-inventory-store";
 export type { InventoryStore } from "./discovery-inventory-store";
 
+const historySize = 2000;
 const continuationSchema = z.object({
   scope: z.string(),
-  seen: z.array(z.string().max(2300)).max(2000),
+  seen: z.array(z.string().max(2300)).max(historySize),
   sourceChain: z.string().optional(),
   sourceCursor: z.string().optional(),
   sourceStarted: z.boolean().default(false),
@@ -44,30 +47,37 @@ type ReadSource = (
   content: DiscoveryContent
 ) => Promise<DiscoveryPage>;
 
+interface InventoryWatch {
+  mode: DiscoveryMode;
+  locale: string;
+  topics: string[];
+  content: DiscoveryContent;
+  explicit: boolean;
+}
+
+function timely(post: ExternalPost, mode: DiscoveryMode, now: number) {
+  return (
+    isFreshDiscoveryPost(post, now) &&
+    (mode !== "trending" || isExternalTrendingPost(post))
+  );
+}
+
 export function matchesInventoryWatch(
   post: ExternalPost,
-  {
-    mode,
-    locale,
-    topics,
-    content,
-    explicit,
-  }: {
-    mode: DiscoveryMode;
-    locale: string;
-    topics: string[];
-    content: DiscoveryContent;
-    explicit: boolean;
-  },
+  watch: InventoryWatch,
   now: number
+) {
+  return timely(post, watch.mode, now) && matchesContent(post, watch);
+}
+
+function matchesContent(
+  post: ExternalPost,
+  { locale, topics, content, explicit }: InventoryWatch
 ) {
   if (
     (!explicit && blueskyMediaIsExplicit(post)) ||
     hasRestrictedDiscoveryLabels(post)
   ) {
-    return false;
-  }
-  if (!isFreshDiscoveryPost(post, now)) {
     return false;
   }
   if (
@@ -77,13 +87,7 @@ export function matchesInventoryWatch(
     return false;
   }
   // The unscoped pool also supplies guest previews, which require proven engagement.
-  if (
-    (mode === "trending" || !topics.length) &&
-    !isExternalTrendingPost(post)
-  ) {
-    return false;
-  }
-  if (!matchesDiscoveryLanguage(post, locale)) {
+  if (!topics.length && !hasEstablishedEngagement(post)) {
     return false;
   }
   if (topics.length) {
@@ -95,7 +99,12 @@ export function matchesInventoryWatch(
       return false;
     }
   }
-  return !isAuthenticationNotice(post.text) && !isFeedPromotion(post);
+  return (
+    !discoveryContextGap(post) &&
+    matchesDiscoveryLanguage(post, locale) &&
+    !isAuthenticationNotice(post.text) &&
+    !isFeedPromotion(post)
+  );
 }
 
 export class DiscoveryInventory {
@@ -127,7 +136,8 @@ export class DiscoveryInventory {
     locale: string,
     topics: string[],
     content: DiscoveryContent,
-    replenish = true
+    replenish = true,
+    expanded = false
   ): Promise<DiscoveryPage | null> {
     // Rank with the current weights but keep the cursor when the same terms merely change order.
     const scopeFor = (terms: string[]) =>
@@ -193,14 +203,14 @@ export class DiscoveryInventory {
       this.matches.set(scope, matches);
     }
     const eligible = (post: ExternalPost) => {
-      if (known.has(post.id) || !isFreshDiscoveryPost(post, now)) {
+      if (known.has(post.id) || !timely(post, mode, now)) {
         return false;
       }
       const cached = matches.get(post);
       if (cached !== undefined) {
         return cached;
       }
-      const allowed = matchesInventoryWatch(post, watch, now);
+      const allowed = matchesContent(post, watch);
       matches.set(post, allowed);
       return allowed;
     };
@@ -502,9 +512,12 @@ export class DiscoveryInventory {
       }
       ranked.sort((a, b) => b.score - a.score);
     }
+    // Only a signed ranked head asks for a wider local shortlist. Scope,
+    // refill limits and cursor history stay identical for the next read.
+    const pageSize = expanded && !cursor && mode !== "latest" ? 40 : 20;
     const selected: ExternalPost[] = [];
     const authors = new Map<string, number>();
-    while (ranked.length && selected.length < 20) {
+    while (ranked.length && selected.length < pageSize) {
       const index =
         mode === "latest"
           ? 0
@@ -522,17 +535,20 @@ export class DiscoveryInventory {
       );
     }
     let next: string | null = null;
+    // Scoped and public stores together can exceed one cursor's history.
+    // End a full session before dropping IDs would replay the first page.
     if (
-      ranked.length ||
-      selected.length === 20 ||
-      (this.readSource && (!sourceStarted || sourceCursor))
+      seen.length + selected.length < historySize &&
+      (ranked.length ||
+        selected.length >= 20 ||
+        (this.readSource && (!sourceStarted || sourceCursor)))
     ) {
       next = crypto.randomUUID();
       const saved = await this.continuations.set(
         `inventory:${next}`,
         JSON.stringify({
           scope,
-          seen: [...seen, ...selected.map((post) => post.id)].slice(-2000),
+          seen: [...seen, ...selected.map((post) => post.id)],
           sourceChain,
           sourceCursor,
           sourceStarted,
