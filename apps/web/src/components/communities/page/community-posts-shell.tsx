@@ -17,6 +17,7 @@ import {
 import type { ReactNode, Ref, RefObject } from "react";
 
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
+import { CollapsibleTopBar } from "@/components/layouts/shell/collapsible-top-bar";
 import { useCommunityHeaderIdentity } from "@/hooks/use-community-header-identity";
 import { attachCommunityHeaderSnap } from "@/lib/communities/header-snap";
 import { communityHeaderFrame } from "@/lib/communities/header-transform";
@@ -37,6 +38,7 @@ interface CommunityPostsShellProps extends CommunityNavigationProps {
   handle: string;
   accentColor: string;
   backLink?: ReactNode;
+  mobileTopBar?: ReactNode;
   renderHeader: (motion: CommunityHeaderMotion) => ReactNode;
   children: (scrollRef: RefObject<HTMLDivElement | null>) => ReactNode;
 }
@@ -46,6 +48,7 @@ export function CommunityPostsShell({
   handle,
   accentColor,
   backLink,
+  mobileTopBar,
   renderHeader,
   children,
   navigationOpen,
@@ -53,6 +56,8 @@ export function CommunityPostsShell({
   onOpenNavigation,
   navigationTriggerRef,
 }: CommunityPostsShellProps) {
+  const hasTopBar = Boolean(mobileTopBar);
+  const [hideTopBar, setHideTopBar] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -109,6 +114,7 @@ export function CommunityPostsShell({
     const detach = attachCommunityHeaderSnap({
       initialCompact: layoutCompact.get() === 1 || viewport.scrollTop > 2,
       interactionTarget: window,
+      onTopBarHiddenChange: hasTopBar ? setHideTopBar : undefined,
       onCompactChange: (compact) => {
         const endpoint = Number(compact);
         if (layoutCompact.get() === endpoint) {
@@ -144,6 +150,7 @@ export function CommunityPostsShell({
   }, [
     headerHeight,
     layoutCompact,
+    hasTopBar,
     navigationModalOpen,
     progress,
     reducedMotion,
@@ -184,7 +191,7 @@ export function CommunityPostsShell({
     };
   }, [headerHeight, measureAvatar, measureName, measureSlug]);
 
-  return (
+  const posts = (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         className={cn(
@@ -281,5 +288,15 @@ export function CommunityPostsShell({
       </section>
       <FeedScrollbar containerRef={scrollRef} />
     </div>
+  );
+  return (
+    <>
+      {mobileTopBar ? (
+        <CollapsibleTopBar hidden={hideTopBar}>
+          {mobileTopBar}
+        </CollapsibleTopBar>
+      ) : null}
+      {posts}
+    </>
   );
 }

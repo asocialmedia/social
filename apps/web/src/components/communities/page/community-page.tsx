@@ -17,6 +17,7 @@ import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar"
 import CommunityPageSkeleton from "@/components/layouts/skeletons/community-page-skeleton";
 import { useCommunityChatViewport } from "@/hooks/use-community-chat-viewport";
 import { useCommunityNavigation } from "@/hooks/use-community-navigation";
+import { useSidebarSwipe } from "@/hooks/use-sidebar-swipe";
 import { communityChatChannelsQuery } from "@/lib/communities/chat-channels-query";
 import { communityChatUiEnabled } from "@/lib/communities/chat-features";
 import {
@@ -214,6 +215,13 @@ export default function ClientCommunity({
   }, [router]);
 
   const isBlocked = community.mature && !matureAccepted;
+  useSidebarSwipe(
+    !navigation.desktop && !isBlocked && !lostPrivateAccess
+      ? workspaceElement
+      : null,
+    "left",
+    navigation.setOpen
+  );
   const chatChannels = useQuery({
     ...communityChatChannelsQuery(slug, user?.id),
     enabled:
@@ -296,13 +304,15 @@ export default function ClientCommunity({
           replacing it. `overflow-hidden` also clips the blur's soft bleed. */}
       <div
         ref={attachWorkspace}
+        data-sidebar-reveal=""
         className={cn(
-          "relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden",
+          "bg-background relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden",
           view === "chat" &&
             "fixed inset-x-0 top-[var(--community-chat-top,0px)] z-20 h-[var(--community-chat-height,100dvh)] md:relative md:inset-auto md:z-auto md:h-full"
         )}
       >
         <div
+          data-sidebar-page=""
           aria-hidden={isBlocked || undefined}
           className={cn(
             "flex min-h-0 min-w-0 flex-1",
@@ -353,7 +363,6 @@ export default function ClientCommunity({
               view === "posts" && "lg:max-w-5xl"
             )}
           >
-            {view === "posts" ? <MobileTopBar /> : null}
             <CommunityWorkspaceViewContext.Provider value={workspace}>
               {children}
             </CommunityWorkspaceViewContext.Provider>
@@ -366,6 +375,7 @@ export default function ClientCommunity({
               stats={stats}
             />
           ) : null}
+          {view === "posts" ? <MobileBottomNav /> : null}
         </div>
 
         {isBlocked ? (
@@ -375,7 +385,6 @@ export default function ClientCommunity({
             onLeave={handleLeave}
           />
         ) : null}
-        {view === "posts" ? <MobileBottomNav /> : null}
       </div>
     </CommunityWorkspacePortalContext.Provider>
   );
@@ -392,6 +401,7 @@ export function CommunityPostsView() {
   } = useCommunityWorkspace();
   return (
     <CommunityPostsWorkspace
+      mobileTopBar={<MobileTopBar />}
       community={community}
       members={stats.members}
       membership={membership}

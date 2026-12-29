@@ -95,8 +95,8 @@ export default function CommunityPrivateLanding({
   }
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col bg-[hsl(var(--background-alt))]">
-      <MobileTopBar />
       <CommunityPostsWorkspace
+        mobileTopBar={<MobileTopBar />}
         community={community}
         membership={preview?.membership ?? null}
         members={community.memberCount}

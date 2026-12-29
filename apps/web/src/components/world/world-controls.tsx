@@ -65,6 +65,7 @@ const EMPTY_OUTLETS: readonly Outlet[] = [];
 
 export function WorldSortMenu({
   sort,
+  inline = false,
   onSort,
   pinned = EMPTY_OUTLETS,
   muted = EMPTY_OUTLETS,
@@ -73,6 +74,7 @@ export function WorldSortMenu({
   onResetAll,
 }: {
   sort: WorldSort;
+  inline?: boolean;
   onSort: (next: WorldSort) => void;
   pinned?: readonly Outlet[];
   muted?: readonly Outlet[];
@@ -109,230 +111,249 @@ export function WorldSortMenu({
     return list.toSorted((a, b) => rank(a) - rank(b));
   }, [mutedSet, outletQuery, pinnedSet]);
 
+  const controls = (
+    <div className="flex flex-col gap-1.5">
+      {worldSorts.map((option) => {
+        const Icon = icons[option];
+        const active = sort === option;
+        const filled = active && option !== "Mixed";
+        return (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={active}
+            className={cn(
+              "focus-visible:ring-ring text-foreground flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none active:translate-y-px",
+              !active && "group sidebar-row-hover",
+              active && !filled && "surface-3d bg-card",
+              filled &&
+                "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white"
+            )}
+            onClick={() => onSort(option)}
+          >
+            <span
+              className={cn(
+                "flex size-8 shrink-0 items-center justify-center rounded-lg",
+                filled && "bg-white/20 text-white",
+                active &&
+                  !filled &&
+                  "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white",
+                !active &&
+                  "chip-3d-raised text-muted-foreground group-hover:text-foreground"
+              )}
+            >
+              <Icon className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] leading-tight font-semibold">
+                {option}
+              </span>
+              <span
+                className={cn(
+                  "block text-[11px] leading-tight",
+                  filled
+                    ? "text-white/80"
+                    : "text-muted-foreground group-hover:text-inherit"
+                )}
+              >
+                {descriptions[option]}
+              </span>
+            </span>
+            {active && (
+              <Check
+                aria-hidden
+                className={cn(
+                  "size-4 shrink-0",
+                  filled ? "text-white" : "text-orange-500"
+                )}
+                strokeWidth={3}
+              />
+            )}
+          </button>
+        );
+      })}
+      {onTogglePin && onToggleMute ? (
+        <div className="border-border/60 mt-1.5 border-t pt-2.5">
+          <button
+            type="button"
+            aria-expanded={manageOpen}
+            className="hover:bg-accent/40 flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-1.5 py-1.5 transition-colors"
+            onClick={() => setManageOpen((open) => !open)}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="chip-3d-raised text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-lg">
+                <SlidersHorizontal className="size-3.5" />
+              </span>
+              <span className="min-w-0 text-left">
+                <span className="text-foreground block text-xs font-semibold">
+                  Tune outlets
+                </span>
+                <span className="text-muted-foreground block text-[10px]">
+                  {pinned.length || muted.length
+                    ? `${pinned.length} pinned · ${muted.length} muted`
+                    : `${sources.length} sources`}
+                </span>
+              </span>
+            </span>
+            <span className="chip-3d-raised text-muted-foreground inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium">
+              <span>{manageOpen ? "Hide" : "Manage"}</span>
+              <ChevronDown
+                className={cn(
+                  "size-3 transition-transform duration-150",
+                  manageOpen && "rotate-180"
+                )}
+              />
+            </span>
+          </button>
+          {manageOpen ? (
+            <div className="mt-2 flex flex-col gap-2">
+              <div className="relative">
+                <Search
+                  aria-hidden
+                  className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
+                />
+                <Input
+                  aria-label="Filter outlets"
+                  className="h-8 pr-8 pl-8 text-xs"
+                  onChange={(event) => setOutletQuery(event.target.value)}
+                  placeholder="Filter outlets…"
+                  value={outletQuery}
+                />
+                {outletQuery ? (
+                  <button
+                    aria-label="Clear outlet filter"
+                    className="text-muted-foreground hover:text-foreground absolute inset-y-0 right-0 grid w-8 cursor-pointer place-items-center"
+                    onClick={() => setOutletQuery("")}
+                    type="button"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                ) : null}
+              </div>
+              <div className="well-3d hide-native-scrollbar max-h-60 overflow-y-auto rounded-xl! p-1">
+                {filteredOutlets.length === 0 ? (
+                  <p className="text-muted-foreground py-4 text-center text-xs">
+                    No outlets match “{outletQuery}”
+                  </p>
+                ) : (
+                  <div className="divide-border/40 flex flex-col divide-y">
+                    {filteredOutlets.map((outlet) => {
+                      const isPinned = pinnedSet.has(outlet);
+                      const isMuted = mutedSet.has(outlet);
+                      const theme = outletThemes[outlet];
+                      return (
+                        <div
+                          className={cn(
+                            "flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors",
+                            isPinned && "bg-orange-500/8",
+                            isMuted && "opacity-60"
+                          )}
+                          key={outlet}
+                        >
+                          <OutletMark small source={outlet} />
+                          <span className="min-w-0 flex-1">
+                            <span
+                              className={cn(
+                                "text-foreground block truncate text-xs font-semibold",
+                                isMuted && "text-muted-foreground line-through"
+                              )}
+                            >
+                              {outlets[outlet]}
+                            </span>
+                            <span className="text-muted-foreground block truncate text-[10px]">
+                              {theme.category}
+                            </span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1">
+                            <button
+                              aria-label={`Pin ${outlets[outlet]}`}
+                              aria-pressed={isPinned}
+                              className={cn(
+                                "flex size-7 cursor-pointer items-center justify-center rounded-lg! transition-colors active:translate-y-px",
+                                isPinned
+                                  ? "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white"
+                                  : "chip-3d-raised text-muted-foreground hover:text-foreground"
+                              )}
+                              onClick={() => onTogglePin(outlet)}
+                              title={isPinned ? "Unpin outlet" : "Pin outlet"}
+                              type="button"
+                            >
+                              <Pin
+                                className={cn(
+                                  "size-3.5",
+                                  isPinned && "fill-current"
+                                )}
+                              />
+                            </button>
+                            <button
+                              aria-label={`Mute ${outlets[outlet]}`}
+                              aria-pressed={isMuted}
+                              className={cn(
+                                "flex size-7 cursor-pointer items-center justify-center rounded-lg! transition-colors active:translate-y-px",
+                                isMuted
+                                  ? "border border-red-500/50 bg-red-500/18 text-red-500"
+                                  : "chip-3d-raised text-muted-foreground hover:text-red-500"
+                              )}
+                              onClick={() => onToggleMute(outlet)}
+                              title={isMuted ? "Unmute outlet" : "Mute outlet"}
+                              type="button"
+                            >
+                              <EyeOff className="size-3.5" />
+                            </button>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              {(pinned.length > 0 || muted.length > 0) && onResetAll ? (
+                <button
+                  className="chip-3d-raised text-muted-foreground hover:text-foreground w-full cursor-pointer rounded-lg py-1.5 text-[11px] font-semibold"
+                  onClick={onResetAll}
+                  type="button"
+                >
+                  Reset outlet preferences
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+  function reset() {
+    onSort("Mixed");
+    onResetAll?.();
+  }
+  if (inline) {
+    return (
+      <section
+        aria-label="Feed tuning"
+        className="surface-3d space-y-2 rounded-2xl! p-2.5"
+      >
+        {controls}
+        {isCustomized ? (
+          <button
+            type="button"
+            className="btn-3d-gray w-full rounded-xl! px-3 py-2 text-xs font-semibold"
+            onClick={reset}
+          >
+            Reset feed tuning
+          </button>
+        ) : null}
+      </section>
+    );
+  }
+
   return (
     <div className="mx-2 flex shrink-0">
       <FeedSettingsMenu
         label={`Sort World by ${sort}`}
         isCustomized={isCustomized}
-        onReset={() => {
-          onSort("Mixed");
-          onResetAll?.();
-        }}
+        onReset={reset}
       >
-        <div className="flex flex-col gap-1.5">
-          {worldSorts.map((option) => {
-            const Icon = icons[option];
-            const active = sort === option;
-            const filled = active && option !== "Mixed";
-            return (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={active}
-                className={cn(
-                  "focus-visible:ring-ring text-foreground flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none active:translate-y-px",
-                  !active && "group sidebar-row-hover",
-                  active && !filled && "surface-3d bg-card",
-                  filled &&
-                    "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white"
-                )}
-                onClick={() => onSort(option)}
-              >
-                <span
-                  className={cn(
-                    "flex size-8 shrink-0 items-center justify-center rounded-lg",
-                    filled && "bg-white/20 text-white",
-                    active &&
-                      !filled &&
-                      "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white",
-                    !active &&
-                      "chip-3d-raised text-muted-foreground group-hover:text-foreground"
-                  )}
-                >
-                  <Icon className="size-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] leading-tight font-semibold">
-                    {option}
-                  </span>
-                  <span
-                    className={cn(
-                      "block text-[11px] leading-tight",
-                      filled
-                        ? "text-white/80"
-                        : "text-muted-foreground group-hover:text-inherit"
-                    )}
-                  >
-                    {descriptions[option]}
-                  </span>
-                </span>
-                {active && (
-                  <Check
-                    aria-hidden
-                    className={cn(
-                      "size-4 shrink-0",
-                      filled ? "text-white" : "text-orange-500"
-                    )}
-                    strokeWidth={3}
-                  />
-                )}
-              </button>
-            );
-          })}
-          {onTogglePin && onToggleMute ? (
-            <div className="border-border/60 mt-1.5 border-t pt-2.5">
-              <button
-                type="button"
-                aria-expanded={manageOpen}
-                className="hover:bg-accent/40 flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-1.5 py-1.5 transition-colors"
-                onClick={() => setManageOpen((open) => !open)}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="chip-3d-raised text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-lg">
-                    <SlidersHorizontal className="size-3.5" />
-                  </span>
-                  <span className="min-w-0 text-left">
-                    <span className="text-foreground block text-xs font-semibold">
-                      Tune outlets
-                    </span>
-                    <span className="text-muted-foreground block text-[10px]">
-                      {pinned.length || muted.length
-                        ? `${pinned.length} pinned · ${muted.length} muted`
-                        : `${sources.length} sources`}
-                    </span>
-                  </span>
-                </span>
-                <span className="chip-3d-raised text-muted-foreground inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium">
-                  <span>{manageOpen ? "Hide" : "Manage"}</span>
-                  <ChevronDown
-                    className={cn(
-                      "size-3 transition-transform duration-150",
-                      manageOpen && "rotate-180"
-                    )}
-                  />
-                </span>
-              </button>
-              {manageOpen ? (
-                <div className="mt-2 flex flex-col gap-2">
-                  <div className="relative">
-                    <Search
-                      aria-hidden
-                      className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
-                    />
-                    <Input
-                      aria-label="Filter outlets"
-                      className="h-8 pr-8 pl-8 text-xs"
-                      onChange={(event) => setOutletQuery(event.target.value)}
-                      placeholder="Filter outlets…"
-                      value={outletQuery}
-                    />
-                    {outletQuery ? (
-                      <button
-                        aria-label="Clear outlet filter"
-                        className="text-muted-foreground hover:text-foreground absolute inset-y-0 right-0 grid w-8 cursor-pointer place-items-center"
-                        onClick={() => setOutletQuery("")}
-                        type="button"
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    ) : null}
-                  </div>
-                  <div className="well-3d hide-native-scrollbar max-h-60 overflow-y-auto rounded-xl! p-1">
-                    {filteredOutlets.length === 0 ? (
-                      <p className="text-muted-foreground py-4 text-center text-xs">
-                        No outlets match “{outletQuery}”
-                      </p>
-                    ) : (
-                      <div className="divide-border/40 flex flex-col divide-y">
-                        {filteredOutlets.map((outlet) => {
-                          const isPinned = pinnedSet.has(outlet);
-                          const isMuted = mutedSet.has(outlet);
-                          const theme = outletThemes[outlet];
-                          return (
-                            <div
-                              className={cn(
-                                "flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors",
-                                isPinned && "bg-orange-500/8",
-                                isMuted && "opacity-60"
-                              )}
-                              key={outlet}
-                            >
-                              <OutletMark small source={outlet} />
-                              <span className="min-w-0 flex-1">
-                                <span
-                                  className={cn(
-                                    "text-foreground block truncate text-xs font-semibold",
-                                    isMuted &&
-                                      "text-muted-foreground line-through"
-                                  )}
-                                >
-                                  {outlets[outlet]}
-                                </span>
-                                <span className="text-muted-foreground block truncate text-[10px]">
-                                  {theme.category}
-                                </span>
-                              </span>
-                              <span className="flex shrink-0 items-center gap-1">
-                                <button
-                                  aria-label={`Pin ${outlets[outlet]}`}
-                                  aria-pressed={isPinned}
-                                  className={cn(
-                                    "flex size-7 cursor-pointer items-center justify-center rounded-lg! transition-colors active:translate-y-px",
-                                    isPinned
-                                      ? "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white"
-                                      : "chip-3d-raised text-muted-foreground hover:text-foreground"
-                                  )}
-                                  onClick={() => onTogglePin(outlet)}
-                                  title={
-                                    isPinned ? "Unpin outlet" : "Pin outlet"
-                                  }
-                                  type="button"
-                                >
-                                  <Pin
-                                    className={cn(
-                                      "size-3.5",
-                                      isPinned && "fill-current"
-                                    )}
-                                  />
-                                </button>
-                                <button
-                                  aria-label={`Mute ${outlets[outlet]}`}
-                                  aria-pressed={isMuted}
-                                  className={cn(
-                                    "flex size-7 cursor-pointer items-center justify-center rounded-lg! transition-colors active:translate-y-px",
-                                    isMuted
-                                      ? "border border-red-500/50 bg-red-500/18 text-red-500"
-                                      : "chip-3d-raised text-muted-foreground hover:text-red-500"
-                                  )}
-                                  onClick={() => onToggleMute(outlet)}
-                                  title={
-                                    isMuted ? "Unmute outlet" : "Mute outlet"
-                                  }
-                                  type="button"
-                                >
-                                  <EyeOff className="size-3.5" />
-                                </button>
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                  {(pinned.length > 0 || muted.length > 0) && onResetAll ? (
-                    <button
-                      className="chip-3d-raised text-muted-foreground hover:text-foreground w-full cursor-pointer rounded-lg py-1.5 text-[11px] font-semibold"
-                      onClick={onResetAll}
-                      type="button"
-                    >
-                      Reset outlet preferences
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+        {controls}
       </FeedSettingsMenu>
     </div>
   );

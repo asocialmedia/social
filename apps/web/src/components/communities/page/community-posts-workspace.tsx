@@ -14,11 +14,13 @@ type CommunityPostsWorkspaceProps = Omit<
 > &
   CommunityNavigationProps & {
     children?: ReactNode;
+    mobileTopBar?: ReactNode;
   };
 
 export default function CommunityPostsWorkspace({
   community,
   children,
+  mobileTopBar,
   canReadContent = true,
   navigationOpen,
   navigationModalOpen,
@@ -28,6 +30,7 @@ export default function CommunityPostsWorkspace({
 }: CommunityPostsWorkspaceProps) {
   return (
     <CommunityPostsShell
+      mobileTopBar={mobileTopBar}
       name={community.name}
       handle={`a/${community.slug}`}
       accentColor={community.accentColor}

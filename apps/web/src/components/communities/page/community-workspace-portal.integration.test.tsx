@@ -1,21 +1,17 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 
 import { Window } from "happy-dom";
 import { act, createRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 
+import { useSidebarSwipe } from "@/hooks/use-sidebar-swipe";
 import {
   communitySectionScope,
   useCommunitySectionStore,
 } from "@/store/community-section-store";
 
 import { CommunityWorkspacePortalContext } from "./community-workspace-context";
-import CommunityWorkspaceNavigation from "./community-workspace-navigation";
-
-mock.module("@/components/layouts/navigation/mobile/mobile-bottom-nav", () => ({
-  default: () => <nav aria-label="Primary">App navigation</nav>,
-}));
 
 const originals = new Map<string, PropertyDescriptor | undefined>();
 let root: Root | undefined;
@@ -41,7 +37,7 @@ afterEach(async () => {
   dom = undefined;
 });
 
-test("community drawer stays inside its portal host and dismisses through its close control", async () => {
+test("the community drawer stays in its host through canceled and committed gestures and button dismissal", async () => {
   dom = new Window({ url: "http://localhost:3000/a/table" });
   const bindings = {
     CustomEvent: dom.CustomEvent,
@@ -68,11 +64,15 @@ test("community drawer stays inside its portal host and dismisses through its cl
       writable: true,
     });
   }
+  const { default: CommunityWorkspaceNavigation } =
+    await import("./community-workspace-navigation");
   const appNavigation = dom.document.createElement("aside");
   appNavigation.id = "root-navigation";
   const workspace = dom.document.createElement("main");
   dom.document.body.append(appNavigation, workspace);
   const host = workspace as unknown as HTMLDivElement;
+  host.getBoundingClientRect = () =>
+    new bindings.window.DOMRect(0, 0, 400, 800);
   const triggerRef = createRef<HTMLButtonElement>();
   useCommunitySectionStore
     .getState()
@@ -81,7 +81,8 @@ test("community drawer stays inside its portal host and dismisses through its cl
       postsHref: "/a/table?sort=top",
     });
   function Harness() {
-    const [open, setOpen] = useState(true);
+    const [open, setOpen] = useState(false);
+    useSidebarSwipe(host, "left", setOpen);
     return (
       <CommunityWorkspacePortalContext.Provider value={host}>
         <button type="button" ref={triggerRef} onClick={() => setOpen(true)}>
@@ -105,6 +106,31 @@ test("community drawer stays inside its portal host and dismisses through its cl
   }
   root = createRoot(host);
   await act(() => root?.render(<Harness />));
+  const touch = async (type: string, clientX: number) => {
+    const point = { clientX, clientY: 180 };
+    await act(() => {
+      host.dispatchEvent(
+        Object.assign(
+          new bindings.Event(type, { bubbles: true, cancelable: true }),
+          { touches: [point], changedTouches: [point] }
+        )
+      );
+    });
+  };
+  await touch("touchstart", 20);
+  await touch("touchmove", 105);
+  expect(host.style.getPropertyValue("--sidebar-drag")).not.toBe("");
+  expect(workspace.querySelector('[role="dialog"]')?.dataset.state).toBe(
+    "open"
+  );
+  await touch("touchcancel", 105);
+  expect(
+    workspace.querySelector('[data-state="open"][role="dialog"]')
+  ).toBeNull();
+  expect(host.style.getPropertyValue("--sidebar-drag")).toBe("");
+  await touch("touchstart", 20);
+  await touch("touchmove", 152);
+  await touch("touchend", 152);
   await act(async () => {
     await Bun.sleep(10);
   });
@@ -114,9 +140,10 @@ test("community drawer stays inside its portal host and dismisses through its cl
   expect(appNavigation.querySelector('[role="dialog"]')).toBeNull();
   expect(dialog?.classList.contains("absolute")).toBe(true);
   expect(dialog?.classList.contains("fixed")).toBe(false);
-  const backdrop = workspace.querySelector('[class*="bg-black/35"]');
+  expect(dialog?.dataset.sidebarDrawer).toBe("left");
+  const backdrop = workspace.querySelector("[data-sidebar-dismiss]");
   expect(backdrop?.classList.contains("absolute")).toBe(true);
-  expect(dialog?.querySelector('[aria-label="Primary"]')).not.toBeNull();
+  expect(dialog?.querySelector('[aria-label="Primary"]')).toBeNull();
   expect(Boolean(dialog?.querySelector('a[href="/a/table?sort=top"]'))).toBe(
     true
   );

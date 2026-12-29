@@ -58,6 +58,7 @@ export default function ClientComm() {
   const { user } = useSession();
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
+  const [revealHost, setRevealHost] = useState<HTMLDivElement | null>(null);
   const [search, setSearch] = useState("");
   const [source, setSource] = useState<CommunitySource>("All");
   const showNative = source !== "Lemmy";
@@ -299,10 +300,17 @@ export default function ClientComm() {
   // wider than the viewport); `overscroll-x-contain` keeps a swipe from
   // chaining out to the page. Same treatment as the app's other chip/rail strips.
   return (
-    <>
+    <div
+      ref={setRevealHost}
+      data-sidebar-reveal=""
+      className="bg-background relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden xl:contents"
+    >
       {/* `communities-cq` makes this column the query container for the card
           width variable, so grid cards and rail cards read back the same size. */}
-      <div className="communities-cq border-border/60 flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] [--community-gutter:1rem] sm:border-x sm:[--community-gutter:1.5rem]">
+      <div
+        data-sidebar-page=""
+        className="communities-cq border-border/60 flex min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] [--community-gutter:1rem] sm:border-x sm:[--community-gutter:1.5rem]"
+      >
         <CollapsibleTopBar hidden={hideTopBar}>
           <MobileTopBar />
         </CollapsibleTopBar>
@@ -358,7 +366,10 @@ export default function ClientComm() {
               className="sticky top-0 z-20 bg-[hsl(var(--background-alt))]/95 backdrop-blur-md"
               ref={stripRef}
             >
-              <div className="hide-native-scrollbar flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 py-1.5 sm:px-6 sm:py-2.5">
+              <div
+                data-sidebar-scroll-x=""
+                className="hide-native-scrollbar flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 py-1.5 sm:px-6 sm:py-2.5"
+              >
                 {COMMUNITY_DISCOVERY_CATEGORIES.map((entry) => {
                   const isActive = entry.key === category;
                   const nativeCount = showNative ? (counts[entry.key] ?? 0) : 0;
@@ -434,7 +445,11 @@ export default function ClientComm() {
                 ) : null}
                 <div className="flex items-center gap-2">
                   <CommunitySourceMenu value={source} onChange={setSource} />
-                  <CommunitiesRightRail {...railProps} compact />
+                  <CommunitiesRightRail
+                    {...railProps}
+                    compact
+                    host={revealHost}
+                  />
                 </div>
               </div>
             </header>
@@ -602,19 +617,19 @@ export default function ClientComm() {
             </div>
           </div>
         </div>
+        {/* Same hide signal as the collapsible top bar above, so the dock and
+          the top chrome move in lockstep instead of flickering against each
+          other on separate scroll listeners. */}
+        <MobileBottomNav hidden={hideTopBar} />
       </div>
 
       <CommunitiesRightRail {...railProps} />
 
-      {/* Same hide signal as the collapsible top bar above, so the dock and
-          the top chrome move in lockstep instead of flickering against each
-          other on separate scroll listeners. */}
-      <MobileBottomNav hidden={hideTopBar} />
       <CreateCommunityDialog
         onOpenChange={setIsCreateOpen}
         open={isCreateOpen}
       />
-    </>
+    </div>
   );
 }
 

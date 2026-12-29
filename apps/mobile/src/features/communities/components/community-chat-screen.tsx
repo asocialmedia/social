@@ -55,6 +55,7 @@ import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
 import { premiumInput } from "@/components/surface/recipes";
+import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
@@ -994,6 +995,7 @@ function CommunityChatTimelineScreen() {
       options,
       roomId,
       roomReady,
+      setChannelsOpen,
       slug,
     ])
   );
@@ -1505,7 +1507,7 @@ function CommunityChatTimelineScreen() {
     : null;
   const inputStyle = premiumInput(isDark, false);
 
-  return (
+  const page = (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={0}
@@ -2232,44 +2234,54 @@ function CommunityChatTimelineScreen() {
           }}
         />
       ) : null}
-      {channelsOpen ? (
-        <CommunityNavigationDrawer
-          about={
-            detail && detail.community.type !== "PRIVATE" ? (
-              <CommunityAboutCard detail={detail} />
-            ) : undefined
-          }
-          people={
-            rosterAccess?.visible ? (
-              <CommunityRosterCard
-                key={JSON.stringify([slug, user?.id, rosterAccess.canModerate])}
-                canModerate={rosterAccess.canModerate}
-                slug={slug}
-                viewerId={user?.id}
-                onProfile={(username) => {
-                  setChannelsOpen(false);
-                  router.push({
-                    pathname: "/users/[username]",
-                    params: { username },
-                  });
-                }}
-              />
-            ) : undefined
-          }
-          avatarUrl={detail?.community.avatarUrl ?? null}
-          active="chat"
-          accentColor={detail?.community.accentColor ?? null}
-          channelId={channelId}
-          channels={channels}
-          communityName={detail?.community.name ?? "Community"}
-          onClose={() => setChannelsOpen(false)}
-          slug={slug}
-          threadId={threadId}
-          threads={threads}
-          viewerId={user?.id}
-        />
-      ) : null}
     </KeyboardAvoidingView>
+  );
+  const sidebar = (
+    <CommunityNavigationDrawer
+      about={
+        detail && detail.community.type !== "PRIVATE" ? (
+          <CommunityAboutCard detail={detail} />
+        ) : undefined
+      }
+      people={
+        rosterAccess?.visible ? (
+          <CommunityRosterCard
+            key={JSON.stringify([slug, user?.id, rosterAccess.canModerate])}
+            canModerate={rosterAccess.canModerate}
+            slug={slug}
+            viewerId={user?.id}
+            onProfile={(username) => {
+              setChannelsOpen(false);
+              router.push({
+                pathname: "/users/[username]",
+                params: { username },
+              });
+            }}
+          />
+        ) : undefined
+      }
+      avatarUrl={detail?.community.avatarUrl ?? null}
+      active="chat"
+      accentColor={detail?.community.accentColor ?? null}
+      channelId={channelId}
+      channels={channels}
+      communityName={detail?.community.name ?? "Community"}
+      onClose={() => setChannelsOpen(false)}
+      slug={slug}
+      threadId={threadId}
+      threads={threads}
+      viewerId={user?.id}
+    />
+  );
+  return (
+    <SidebarReveal
+      side="left"
+      open={channelsOpen}
+      onOpenChange={setChannelsOpen}
+      sidebar={sidebar}
+    >
+      {page}
+    </SidebarReveal>
   );
 }
 

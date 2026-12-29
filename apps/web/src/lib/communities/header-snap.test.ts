@@ -143,3 +143,38 @@ test("reattaching after a modal preserves a compact header even at scroll top ze
   expect(states).toEqual([true]);
   dispose();
 });
+
+test("the mobile bar returns on scroll reversal while the community toolbar stays compact", () => {
+  const viewport = new ScrollViewport();
+  const compact: boolean[] = [];
+  const hidden: boolean[] = [];
+  const dispose = attachCommunityHeaderSnap({
+    viewport,
+    interactionTarget: new EventTarget(),
+    onCompactChange: (value) => compact.push(value),
+    onTopBarHiddenChange: (value) => hidden.push(value),
+  });
+  try {
+    viewport.dispatchEvent(
+      Object.assign(pointer("pointerdown", 300), { clientX: 10 })
+    );
+    viewport.dispatchEvent(
+      Object.assign(pointer("pointermove", 290), { clientX: 60 })
+    );
+    viewport.dispatchEvent(
+      Object.assign(pointer("pointermove", 260), { clientX: 90 })
+    );
+    expect(hidden).toEqual([]);
+    viewport.scrollTop = 350;
+    viewport.dispatchEvent(new Event("scroll"));
+    viewport.scrollTop = 347;
+    viewport.dispatchEvent(new Event("scroll"));
+    expect(hidden).toEqual([true]);
+    viewport.scrollTop = 300;
+    viewport.dispatchEvent(new Event("scroll"));
+    expect(hidden).toEqual([true, false]);
+    expect(compact).toEqual([false, true]);
+  } finally {
+    dispose();
+  }
+});

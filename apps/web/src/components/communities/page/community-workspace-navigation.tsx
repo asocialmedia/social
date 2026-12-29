@@ -7,10 +7,7 @@ import {
 import {
   Sheet,
   SheetClose,
-  SheetOverlay,
-  SheetPortal,
   SheetDescription,
-  SheetDialogContent,
   SheetHeader,
   SheetTitle,
 } from "@asm/ui/shadui/sheet";
@@ -29,7 +26,7 @@ import Link from "next/link";
 import type { ReactNode, RefObject } from "react";
 import { useContext } from "react";
 
-import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
+import SidebarRevealContent from "@/components/layouts/navigation/sidebar-reveal-content";
 import { useCommunitySectionLinks } from "@/hooks/use-community-section-links";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { communityChatUiEnabled } from "@/lib/communities/chat-features";
@@ -363,57 +360,40 @@ export default function CommunityWorkspaceNavigation({
         </div>
       </aside>
       <Sheet open={!desktop && open} onOpenChange={onOpenChange}>
-        {workspaceElement ? (
-          <SheetPortal container={workspaceElement}>
-            <SheetOverlay className="absolute bg-black/35" />
-            <SheetDialogContent
-              id={desktop ? undefined : COMMUNITY_NAVIGATION_ID}
-              className="community-accent-scope group data-[state=closed]:animate-out absolute inset-0 z-50 h-full overflow-hidden outline-none data-[state=closed]:duration-240 motion-reduce:data-[state=closed]:duration-100"
-              style={communityAccentStyle(accentColor)}
-              onPointerDown={(event) => {
-                if (event.target === event.currentTarget) {
-                  onOpenChange(false);
-                }
-              }}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                triggerRef.current?.focus();
-              }}
+        <SidebarRevealContent
+          host={workspaceElement}
+          side="left"
+          id={desktop ? undefined : COMMUNITY_NAVIGATION_ID}
+          className="community-accent-scope"
+          style={communityAccentStyle(accentColor)}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            triggerRef.current?.focus();
+          }}
+        >
+          <SheetHeader className="sr-only">
+            <SheetTitle>{communityName} navigation</SheetTitle>
+            <SheetDescription>
+              Switch between community posts, chat and channels.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="relative flex min-h-0 flex-1 flex-col pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+            <SheetClose
+              aria-label="Close"
+              className="icon-btn-3d absolute top-3 right-3 flex size-10 items-center justify-center"
             >
-              <SheetHeader className="sr-only">
-                <SheetTitle>{communityName} navigation</SheetTitle>
-                <SheetDescription>
-                  Switch between community posts, chat and channels.
-                </SheetDescription>
-              </SheetHeader>
-              <div className="panel-3d group-data-[state=open]:animate-in group-data-[state=open]:slide-in-from-left group-data-[state=closed]:animate-out group-data-[state=closed]:slide-out-to-left pointer-events-auto relative flex h-full w-80 max-w-[calc(100%_-_2.75rem)] flex-col gap-0 rounded-l-none! rounded-r-2xl! pt-[env(safe-area-inset-top)] pb-[calc(env(safe-area-inset-bottom)+6rem)] group-data-[state=closed]:duration-240 group-data-[state=open]:duration-250 motion-reduce:animate-none!">
-                <SheetClose
-                  aria-label="Close"
-                  className={cn(
-                    sidebarIconButton,
-                    "absolute top-[calc(env(safe-area-inset-top)+0.625rem)] right-3"
-                  )}
-                >
-                  <X className="size-4" />
-                </SheetClose>
-                <div className="flex min-h-15 shrink-0 items-center gap-2 py-3 pr-16 pl-3">
-                  {identity}
-                  {communityLabel}
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                  {sectionLinks(false)}
-                  {navigationContent}
-                </div>
-              </div>
-              <MobileBottomNav
-                hidden={false}
-                closing={!open}
-                sidebar
-                onNavigate={() => onOpenChange(false)}
-              />
-            </SheetDialogContent>
-          </SheetPortal>
-        ) : null}
+              <X className="size-4" />
+            </SheetClose>
+            <div className="flex min-h-15 shrink-0 items-center gap-2 py-3 pr-16 pl-3">
+              {identity}
+              {communityLabel}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {sectionLinks(false)}
+              {navigationContent}
+            </div>
+          </div>
+        </SidebarRevealContent>
       </Sheet>
     </>
   );

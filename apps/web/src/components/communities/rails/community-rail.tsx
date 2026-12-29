@@ -99,6 +99,7 @@ export default function CommunityRail({
         {/* Match scroll padding to the responsive page gutter so snapping
             keeps the first card aligned with the collection heading. */}
         <div
+          data-sidebar-scroll-x=""
           className="hide-native-scrollbar flex snap-x snap-mandatory scroll-pl-4 gap-4 overflow-x-auto overscroll-x-contain px-4 pb-1 sm:scroll-pl-6 sm:px-6"
           ref={trackRef}
         >

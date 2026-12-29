@@ -39,6 +39,7 @@ import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { MotionModal } from "@/components/surface/motion-modal";
 import { metaChip } from "@/components/surface/recipes";
+import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
@@ -670,22 +671,28 @@ export function CommunityDetailScreen() {
   if (!detail && privatePreview?.scope === landingScope) {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-        <MobileHeader
-          hideOnScroll={false}
-          user={headerUser}
-          unreadCount={unreadNotifications}
-        />
-        <CommunityPrivateLanding
-          key={landingScope}
-          bottomPadding={bottomDockPadding({
-            bottomInset: insets.bottom,
-            dockHeight,
-          })}
-          initialPreview={privatePreview.preview}
-          isLoggedIn={Boolean(user)}
-          onAccessGranted={handleRetry}
-          onRequireLogin={handleRequireLogin}
-        />
+        <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
+        <Animated.View
+          style={[
+            styles.listWrap,
+            {
+              marginBottom: -HEADER_BAR_HEIGHT,
+              transform: [{ translateY: followUp }],
+            },
+          ]}
+        >
+          <CommunityPrivateLanding
+            key={landingScope}
+            bottomPadding={bottomDockPadding({
+              bottomInset: insets.bottom,
+              dockHeight,
+            })}
+            initialPreview={privatePreview.preview}
+            isLoggedIn={Boolean(user)}
+            onAccessGranted={handleRetry}
+            onRequireLogin={handleRequireLogin}
+          />
+        </Animated.View>
         <MobileBottomNav onHeightChange={setDockHeight} />
       </View>
     );
@@ -709,7 +716,7 @@ export function CommunityDetailScreen() {
       membership.membership.role === "MODERATOR");
   const chip = metaChip(isDark);
   const banner = communityMediaUrl(community.bannerUrl, apiBase);
-  return (
+  const page = (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
       <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
       <GestureDetector gesture={pull.gesture}>
@@ -997,45 +1004,55 @@ export function CommunityDetailScreen() {
             />
           </MotionModal>
         )}
-      {navigationOpen && detail ? (
-        <CommunityNavigationDrawer
-          key={`${user?.id ?? "guest"}:${slug}`}
-          about={
-            <View style={{ gap: 12 }}>
-              <CommunityAboutCard detail={detail} />
-              <CommunityRules rules={community.rules} />
-            </View>
-          }
-          people={
-            community.type === "PRIVATE" &&
-            membership.membership?.status !== "ACTIVE" ? undefined : (
-              <CommunityRosterCard
-                key={String(membership.canModerate)}
-                onProfile={(username) => {
-                  setNavigationOpen(false);
-                  router.push({
-                    pathname: "/users/[username]",
-                    params: { username },
-                  });
-                }}
-                canModerate={membership.canModerate}
-                viewerId={user?.id}
-                slug={slug}
-              />
-            )
-          }
-          avatarUrl={detail.community.avatarUrl}
-          sort={sort}
-          onSort={setSort}
-          active="posts"
-          accentColor={detail.community.accentColor}
-          communityName={detail.community.name}
-          onClose={() => setNavigationOpen(false)}
-          slug={slug}
-          viewerId={user?.id}
-        />
-      ) : null}
     </View>
+  );
+  const sidebar = detail ? (
+    <CommunityNavigationDrawer
+      key={`${user?.id ?? "guest"}:${slug}`}
+      about={
+        <View style={{ gap: 12 }}>
+          <CommunityAboutCard detail={detail} />
+          <CommunityRules rules={community.rules} />
+        </View>
+      }
+      people={
+        community.type === "PRIVATE" &&
+        membership.membership?.status !== "ACTIVE" ? undefined : (
+          <CommunityRosterCard
+            key={String(membership.canModerate)}
+            onProfile={(username) => {
+              setNavigationOpen(false);
+              router.push({
+                pathname: "/users/[username]",
+                params: { username },
+              });
+            }}
+            canModerate={membership.canModerate}
+            viewerId={user?.id}
+            slug={slug}
+          />
+        )
+      }
+      avatarUrl={detail.community.avatarUrl}
+      sort={sort}
+      onSort={setSort}
+      active="posts"
+      accentColor={detail.community.accentColor}
+      communityName={detail.community.name}
+      onClose={() => setNavigationOpen(false)}
+      slug={slug}
+      viewerId={user?.id}
+    />
+  ) : null;
+  return (
+    <SidebarReveal
+      side="left"
+      open={navigationOpen && Boolean(detail)}
+      onOpenChange={setNavigationOpen}
+      sidebar={sidebar}
+    >
+      {page}
+    </SidebarReveal>
   );
 }
 const styles = StyleSheet.create({

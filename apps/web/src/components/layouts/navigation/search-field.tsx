@@ -7,8 +7,10 @@ import { useSpotlight } from "@/components/search/spotlight-provider";
 // Every search entry point opens the same results UI and source/type filters.
 export default function SearchField({
   onAfterSearch,
+  placeholder = "Search on asocialmedia",
 }: {
   onAfterSearch?: () => void;
+  placeholder?: string;
 } = {}) {
   const { openSpotlight } = useSpotlight();
   return (
@@ -22,7 +24,7 @@ export default function SearchField({
       type="button"
     >
       <Search aria-hidden className="size-4 shrink-0" />
-      <span>Search on asocialmedia</span>
+      <span className="truncate">{placeholder}</span>
     </button>
   );
 }
