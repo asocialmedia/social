@@ -27,10 +27,26 @@
       "type": "image/png"
     },
     {
-      "src": "/favicon/android-chrome-512x512.png",
+      "src": "/favicon/maskable_icon.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/home-narrow.jpg",
+      "sizes": "780x1708",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "The For you feed on mobile with photo and art posts"
+    },
+    {
+      "src": "/screenshots/home-wide.jpg",
+      "sizes": "2040x1440",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "The desktop For you feed with trending topics, suggested accounts and recent posts"
     }
   ]
 }

@@ -24,7 +24,7 @@ self.addEventListener("push", (event) => {
   const title = payload.title || "asocialmedia";
   const path = payload.path || "/notifications";
   const options = {
-    badge: "/favicon/android-chrome-192x192.png",
+    badge: "/favicon/notification-badge.png",
     body: payload.body || "",
     data: { path },
     icon: "/favicon/android-chrome-192x192.png",
