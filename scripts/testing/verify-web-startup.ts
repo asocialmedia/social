@@ -22,8 +22,9 @@ function initialScripts(page: string) {
         if (!src || element.hasAttribute("nomodule")) {
           return;
         }
-        assert.ok(
-          !src.startsWith("https://tracking.przknv.cc"),
+        assert.notEqual(
+          new URL(src, "https://asocialmedia.cc").hostname,
+          "tracking.przknv.cc",
           `${page} starts analytics before load`
         );
         if (

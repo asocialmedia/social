@@ -164,6 +164,8 @@ Web and native use the same [settings API](../../apps/web/src/app/api/communitie
 
 The [native community chat switch](../../apps/mobile/src/features/communities/lib/community-chat-features.ts) defaults to enabled alongside the web release. Set `EXPO_PUBLIC_COMMUNITY_CHAT_ENABLED=false` at build time to hide native chat entry points. The server checks its own feature flag and room permissions on every request.
 
+The [native chat composer](../../apps/mobile/src/features/communities/components/community-chat-composer.tsx) keeps unsent text in session memory by account, community and room. Opening a reply or pin in another history window shows the same draft. A successful text send clears the matching draft, while a sticker send leaves it intact. Signing out or losing room access clears the draft.
+
 The [channel list](../../packages/db/src/communities/chat.ts) checks read access before looking up unread messages for a signed-in viewer. One query checks all readable channels against that viewer’s read positions. It skips deleted messages, the viewer’s own messages and senders blocked in either direction. Listing a channel leaves its read position unchanged.
 
 Native posts carry the edit time, revision count and reply policy through feed and detail reads. The [author endpoint](../../apps/web/src/app/api/posts/%5BpostId%5D/controls/route.ts) checks ownership and the revision before changing text. Authors can edit five times in the first 24 hours and change reply permissions independently. New Eddies and response posts [check the target and thread root](../../apps/web/src/lib/moderation/post-enforcement.ts) against current moderation, reply and follow state. Closing replies preserves existing discussions.

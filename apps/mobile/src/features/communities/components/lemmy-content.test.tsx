@@ -258,9 +258,15 @@ test("community actions follow the name and membership details below the avatar"
       4 members
     </CommunityDetailHeader>
   );
-  expect(html.replaceAll(/<[^>]*>/gu, "").trim()).toBe(
-    "BannerAvatarGenerala/general4 membersCreate post"
-  );
+  let text = "";
+  new HTMLRewriter()
+    .onDocument({
+      text(chunk) {
+        text += chunk.text;
+      },
+    })
+    .transform(html);
+  expect(text.trim()).toBe("BannerAvatarGenerala/general4 membersCreate post");
 });
 
 const { LemmyCommunityCard, LemmyCommunityHeader } =

@@ -19,14 +19,15 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import { ComposerToolButton } from "@/features/messages/components/composer-tool-button";
 import { MessageExpressionKeyboard } from "@/features/messages/components/message-expression-keyboard";
 import { surface3d, sendButton } from "@/features/messages/lib/message-recipes";
+import { useMessageTextDraft } from "@/features/messages/state/message-text-draft";
 import { useAppTheme } from "@/theme";
 
-// The timeline composer, memoized with local draft state so typing does not
-// re-render the FlatList above it. The screen only learns the text on submit.
+// Only the composer subscribes to the room draft, so typing skips the timeline.
 export const CommunityChatComposer = memo(
   ({
     accent,
     channelName,
+    draftKey,
     thread,
     inputRef,
     onClearReply,
@@ -36,12 +37,12 @@ export const CommunityChatComposer = memo(
     onRetry,
     replyingToName,
     replyText,
-    resetKey,
     sendError,
     sending,
   }: {
     accent: string;
     channelName: string;
+    draftKey: string;
     thread: boolean;
     inputRef: RefObject<TextInputInstance | null>;
     onClearReply: () => void;
@@ -51,14 +52,15 @@ export const CommunityChatComposer = memo(
     onRetry: () => void;
     replyingToName: string | null;
     replyText?: string;
-    resetKey: number;
     sendError: string | null;
     sending: boolean;
   }) => {
     const { theme, isDark } = useAppTheme();
     const surface = surface3d(isDark);
     const insets = useSafeAreaInsets();
-    const [draft, setDraft] = useState({ resetKey, value: "" });
+    const content = useMessageTextDraft(
+      (state) => state.drafts[draftKey] ?? ""
+    );
     const [focused, setFocused] = useState(false);
     const button = sendButton(isDark);
     const [expressions, setExpressions] = useState<
@@ -89,14 +91,18 @@ export const CommunityChatComposer = memo(
         hide.remove();
       };
     }, []);
-    const content = draft.resetKey === resetKey ? draft.value : "";
     const trimmed = content.trim();
 
     const updateDraft = (value: string) => {
       if (sendError) {
         onEditFailedDraft();
       }
-      setDraft({ resetKey, value });
+      const drafts = useMessageTextDraft.getState();
+      if (value) {
+        drafts.save(draftKey, value);
+      } else {
+        drafts.clear(draftKey);
+      }
     };
     return (
       <View

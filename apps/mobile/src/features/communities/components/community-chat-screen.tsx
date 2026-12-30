@@ -54,6 +54,7 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
 import { PrivateThreadDevices } from "@/features/messages/components/private-devices";
+import { useMessageTextDraft } from "@/features/messages/state/message-text-draft";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { readSseStream } from "@/lib/network/sse-stream";
@@ -392,10 +393,8 @@ function CommunityChatTimelineScreen() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Bumped after a successful send so the memoized composer clears its draft
-  // without the draft living in this screen's state (which would re-render the
-  // whole timeline on every keystroke).
-  const [composerResetKey, setComposerResetKey] = useState(0);
+  // Reply and pin jumps can open another history window for the same room.
+  const draftKey = JSON.stringify(["community-chat", user?.id, slug, roomId]);
   // Explicit send state machine (audit S1-2): send no-ops unless idle or
   // failed. A single boolean let two rapid Enter presses race past the guard
   // before setSending(true) committed; the union plus its ref mirror make the
@@ -767,6 +766,7 @@ function CommunityChatTimelineScreen() {
             },
             onEvent: async (event, data) => {
               if (event === "access-revoked") {
+                useMessageTextDraft.getState().clear(draftKey);
                 setAccessRevoked(true);
                 setMessages([]);
                 setThreads([]);
@@ -902,6 +902,7 @@ function CommunityChatTimelineScreen() {
     }, [
       apiBase,
       channelId,
+      draftKey,
       fetchLatest,
       loading,
       mergeMessages,
@@ -1141,10 +1142,7 @@ function CommunityChatTimelineScreen() {
     }
   }
 
-  // Takes the composer text as an argument so the memoized composer owns the
-  // draft: typing never touches this screen's state, so it never re-renders
-  // the timeline. The pending/error restore only reuses the previous attempt
-  // when the text is unchanged since the failure.
+  // Reuse a failed attempt only while the text and reply target still match.
   const submit = useCallback(
     async (text: string, stickerId?: string) => {
       const state = sendStateRef.current;
@@ -1184,6 +1182,14 @@ function CommunityChatTimelineScreen() {
           outgoing,
           await options()
         );
+        // Another history window may have edited this draft during the send.
+        const drafts = useMessageTextDraft.getState();
+        if (
+          outgoing.content &&
+          drafts.drafts[draftKey]?.trim() === outgoing.content
+        ) {
+          drafts.clear(draftKey);
+        }
         if (roomGenRef.current !== generation) {
           return;
         }
@@ -1197,9 +1203,6 @@ function CommunityChatTimelineScreen() {
         }
         setPending(null);
         setReplyTarget(null);
-        if (!outgoing.stickerId) {
-          setComposerResetKey((value) => value + 1);
-        }
         const idle: CommunityChatSendState = { kind: "idle" };
         sendStateRef.current = idle;
         setSendState(idle);
@@ -1223,6 +1226,7 @@ function CommunityChatTimelineScreen() {
       }
     },
     [
+      draftKey,
       roomId,
       mergeMessages,
       options,
@@ -1705,6 +1709,7 @@ function CommunityChatTimelineScreen() {
                 <CommunityChatComposer
                   accent={communityAccent}
                   channelName={channelName}
+                  draftKey={draftKey}
                   thread={Boolean(threadId)}
                   inputRef={composerRef}
                   onClearReply={handleClearReply}
@@ -1723,7 +1728,6 @@ function CommunityChatTimelineScreen() {
                       ? replyTarget.payload.content
                       : undefined
                   }
-                  resetKey={composerResetKey}
                   sendError={sendError}
                   sending={sending}
                 />

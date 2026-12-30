@@ -5,6 +5,8 @@ import { act } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { useMessageTextDraft } from "@/features/messages/state/message-text-draft";
+
 function Box({ children }: { children: ReactNode }) {
   return <div>{children}</div>;
 }
@@ -77,7 +79,7 @@ mock.module(
 );
 const { CommunityChatComposer } = await import("./community-chat-composer");
 
-test("community tools sit above the field, and retry keeps a draft until success or editing", async () => {
+test("community tools sit above the field and room drafts survive reply jumps and retries", async () => {
   const dom = new Window();
   const globals = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({
@@ -96,6 +98,7 @@ test("community tools sit above the field, and retry keeps a draft until success
   const props = {
     accent: "#ff9500",
     channelName: "general",
+    draftKey: "general-thread",
     thread: true,
     inputRef: { current: null },
     onClearReply: mock(),
@@ -105,7 +108,6 @@ test("community tools sit above the field, and retry keeps a draft until success
     onRetry: mock(),
     replyingToName: "Ada",
     replyText: "First post",
-    resetKey: 0,
     sendError: null,
     sending: false,
   };
@@ -127,6 +129,13 @@ test("community tools sit above the field, and retry keeps a draft until success
     expect(host.textContent).not.toContain("Sticker tray");
     expect(trigger?.getAttribute("aria-expanded")).toBe("false");
     await act(() => input()?.onChangeText("  hello  "));
+    await act(() => root.render(null));
+    await act(() =>
+      root.render(<CommunityChatComposer {...props} draftKey="other-room" />)
+    );
+    expect(input()?.value).toBe("");
+    await act(() => root.render(<CommunityChatComposer {...props} />));
+    expect(input()?.value).toBe("  hello  ");
     await act(() => input()?.onSubmitEditing());
     expect(submit).toHaveBeenCalledWith("hello");
     await act(() =>
@@ -135,9 +144,7 @@ test("community tools sit above the field, and retry keeps a draft until success
     expect(input()?.value).toBe("  hello  ");
     await act(() => input()?.onChangeText("try again"));
     expect(edit).toHaveBeenCalledTimes(1);
-    await act(() =>
-      root.render(<CommunityChatComposer {...props} resetKey={1} />)
-    );
+    await act(() => useMessageTextDraft.getState().clear(props.draftKey));
     expect(input()?.value).toBe("");
     expect(
       host
@@ -146,6 +153,7 @@ test("community tools sit above the field, and retry keeps a draft until success
     ).toBe(true);
   } finally {
     await act(() => root.unmount());
+    useMessageTextDraft.getState().clear(props.draftKey);
     await dom.happyDOM.close();
     for (const [key, descriptor] of globals) {
       if (descriptor) {
