@@ -120,6 +120,16 @@ test("cold history stays outside the cache until lifecycle authorizes display", 
     await act(() => Bun.sleep(10));
     expect(node.textContent).toContain("room newest");
     expect(requests).toHaveLength(3);
+    globalThis.fetch = Object.assign(
+      () => Promise.resolve(new Response("Forbidden", { status: 403 })),
+      { preconnect: originalFetch.preconnect }
+    );
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["chat-lifecycle"] });
+      await Bun.sleep(10);
+    });
+    expect(node.textContent).not.toContain("room newest");
+    expect(node.textContent).toContain("Retry");
   } finally {
     await act(() => root.unmount());
     globalThis.fetch = originalFetch;

@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { useSession } from "@/app/(main)/session-provider";
 import { useMessagesIdentity } from "@/components/messages/message-identity-provider";
 import {
+  ChatControlError,
   fetchChatLifecycle,
   mutateChatLifecycle,
 } from "@/lib/messages/lifecycle-client";
@@ -25,6 +26,12 @@ import {
   acknowledgeIncognitoIntroduction,
 } from "./incognito-introduction";
 import { createThreadOpening } from "./thread-opening";
+
+function accessDenied(error: unknown) {
+  return (
+    error instanceof ChatControlError && [401, 403, 404].includes(error.status)
+  );
+}
 
 export function ChatLifecycleBoundary({
   conversationId,
@@ -80,7 +87,7 @@ export function ChatLifecycleBoundary({
     refetchInterval: (current) =>
       current.state.data?.activeSession || !connected ? 5000 : 30_000,
     refetchOnWindowFocus: "always",
-    retry: 2,
+    retry: (failures, error) => !accessDenied(error) && failures < 2,
   });
   const { refetch } = query;
   const refresh = useCallback(() => {
@@ -381,7 +388,12 @@ export function ChatLifecycleBoundary({
       />
       <div className="flex h-full min-h-0 min-w-0 flex-1">
         {(() => {
-          if (!snapshot || pendingClear) {
+          if (
+            !userId ||
+            !snapshot ||
+            pendingClear ||
+            accessDenied(query.error)
+          ) {
             return (
               <div
                 className="flex h-full flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
