@@ -53,7 +53,10 @@ function Box({ children }: { children: ReactNode }) {
 }
 const handleScroll = mock();
 const handleScrollEndDrag = mock();
-const list = mock((_props: Record<string, unknown>) => null);
+const pullShift = { value: 18 };
+const list = mock((_props: Record<string, unknown>) => (
+  <div data-reader-list="" />
+));
 mock.module("react-native-gesture-handler", () => ({ GestureDetector: Box }));
 mock.module("@/components/feedback/use-pull-to-refresh", () => ({
   usePullToRefresh: ({
@@ -65,6 +68,7 @@ mock.module("@/components/feedback/use-pull-to-refresh", () => ({
     refreshing: boolean;
     updatedMessage: string;
   }) => ({
+    pullShift,
     onScroll: handleScroll,
     onScrollEndDrag: handleScrollEndDrag,
     loader: (
@@ -78,7 +82,23 @@ mock.module("@/components/feedback/use-pull-to-refresh", () => ({
   }),
 }));
 mock.module("react-native", () => ({
-  Animated: { View: Box },
+  Animated: {
+    View: ({
+      children,
+      style,
+    }: {
+      children: ReactNode;
+      style: { transform: { translateY: unknown }[] };
+    }) => (
+      <div
+        data-pull-shift={
+          style.transform[0]?.translateY === pullShift ? "linked" : "missing"
+        }
+      >
+        {children}
+      </div>
+    ),
+  },
   FlatList: list,
   View: Box,
   AppState: {
@@ -341,6 +361,9 @@ test("visible readers revalidate on return, foreground, reconnect and pull, clea
     await act(reconnect);
     expect(host.textContent).toBe("Version 4");
     const props = list.mock.calls.at(-1)?.[0];
+    const moving = host.querySelector('[data-pull-shift="linked"]');
+    expect(moving?.querySelector("[data-reader-list]")).toBeTruthy();
+    expect(moving?.querySelector("button")).toBeNull();
     expect(props?.onScroll).toBe(handleScroll);
     expect(props?.onScrollEndDrag).toBe(handleScrollEndDrag);
     expect(props).not.toHaveProperty("onRefresh");

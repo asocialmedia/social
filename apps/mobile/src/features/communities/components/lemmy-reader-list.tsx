@@ -1,7 +1,7 @@
 import type { LemmyPost, LemmyReplyNode } from "@asm/protocols/contracts";
 import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref, RefObject } from "react";
-import { FlatList, ScrollView, View } from "react-native";
+import { Animated, FlatList, ScrollView, View } from "react-native";
 import type {
   FlatListProps,
   ScrollViewInstance,
@@ -96,37 +96,41 @@ export function LemmyReaderList({
   return (
     <GestureDetector gesture={pull.gesture}>
       <View collapsable={false} style={{ flex: 1, overflow: "hidden" }}>
-        <FlatList
-          {...LIST_VIRTUALIZATION_PROPS}
-          {...listProps}
-          ref={listRef}
-          renderScrollComponent={(props) => (
-            <ReaderScrollView {...props} gesture={pull.nativeScrollGesture} />
-          )}
-          alwaysBounceVertical
-          overScrollMode="never"
-          showsVerticalScrollIndicator={false}
-          scrollEventThrottle={16}
-          ListHeaderComponent={
-            stickyHeader ? (
-              <View
-                onLayout={(event) => {
-                  headerHeight.current = event.nativeEvent.layout.height;
-                }}
-                accessibilityElementsHidden={mode !== "expanded"}
-                importantForAccessibility={
-                  mode === "expanded" ? "auto" : "no-hide-descendants"
-                }
-              >
-                {ListHeaderComponent}
-              </View>
-            ) : (
-              ListHeaderComponent
-            )
-          }
-          onScroll={stickyHeader ? handleFeedScroll : handleScroll}
-          onScrollEndDrag={handleScrollEndDrag}
-        />
+        <Animated.View
+          style={{ flex: 1, transform: [{ translateY: pull.pullShift }] }}
+        >
+          <FlatList
+            {...LIST_VIRTUALIZATION_PROPS}
+            {...listProps}
+            ref={listRef}
+            renderScrollComponent={(props) => (
+              <ReaderScrollView {...props} gesture={pull.nativeScrollGesture} />
+            )}
+            alwaysBounceVertical
+            overScrollMode="never"
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            ListHeaderComponent={
+              stickyHeader ? (
+                <View
+                  onLayout={(event) => {
+                    headerHeight.current = event.nativeEvent.layout.height;
+                  }}
+                  accessibilityElementsHidden={mode !== "expanded"}
+                  importantForAccessibility={
+                    mode === "expanded" ? "auto" : "no-hide-descendants"
+                  }
+                >
+                  {ListHeaderComponent}
+                </View>
+              ) : (
+                ListHeaderComponent
+              )
+            }
+            onScroll={stickyHeader ? handleFeedScroll : handleScroll}
+            onScrollEndDrag={handleScrollEndDrag}
+          />
+        </Animated.View>
         {stickyHeader && mode !== "expanded" ? (
           <View className="absolute inset-x-0 top-0">
             {stickyHeader.identity}
