@@ -1,6 +1,31 @@
 // Each configured origin learns which public pages produce eligible originals.
 // Keep only decaying counts. Neither viewer requests nor post bodies enter this state.
 export class OriginSampling {
+  private readonly failures = new Map<
+    string,
+    { count: number; at: number; resume: number }
+  >();
+
+  canSample(kind: string, now: number) {
+    return (this.failures.get(kind)?.resume ?? 0) <= now;
+  }
+
+  // Count failed turns, not pages. One slow subject must not pause a healthy route.
+  sampleResult(kind: string, success: boolean, now: number) {
+    if (success) {
+      this.failures.delete(kind);
+      return;
+    }
+    const previous = this.failures.get(kind);
+    const count =
+      previous && now - previous.at < 15 * 60_000 ? previous.count + 1 : 1;
+    const delay =
+      count < 2
+        ? 0
+        : Math.min(8 * 60_000, 120_000 * 2 ** Math.min(2, count - 2));
+    this.failures.set(kind, { at: now, count, resume: now + delay });
+  }
+
   private timelineRetryAt = 0;
   private readonly results = new Map<
     string,

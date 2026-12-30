@@ -126,6 +126,9 @@ export async function mastodonCandidates(
     clips: number;
     verificationFailures: number;
     samplingFailures: number;
+    samplingDeferred: number;
+    samplingTimeouts: number;
+    newNominations: number;
     samplingRequests: number;
     deepTagRequests: number;
     sharedSubjects: number;
@@ -295,6 +298,8 @@ export async function mastodonCandidates(
     }
     return refills.shift();
   };
+  let samplingDeferred = 0;
+  let samplingTimeouts = 0;
   const samples: { operation: MastodonRead; rows?: unknown[] }[] = [];
   const sample = async () => {
     while (!sampling.aborted) {
@@ -305,12 +310,27 @@ export async function mastodonCandidates(
       if (!operation) {
         break;
       }
+      if (
+        peer &&
+        plan?.sampler &&
+        !plan.sampler.canSample(operation.kind, started)
+      ) {
+        samplingDeferred += 1;
+        continue;
+      }
       const entry: (typeof samples)[number] = { operation };
       samples.push(entry);
       try {
         // oxlint-disable-next-line no-await-in-loop -- each slot starts its next read only after settling
         entry.rows = await read(operation, sampling);
-      } catch {
+      } catch (error) {
+        if (
+          !signal.aborted &&
+          (sampling.aborted ||
+            (error instanceof Error && error.name === "TimeoutError"))
+        ) {
+          samplingTimeouts += 1;
+        }
         continue;
       }
       if (operation.kind === "tags") {
@@ -339,6 +359,17 @@ export async function mastodonCandidates(
     }
   };
   await Promise.all([sample(), sample()]);
+  if (peer && plan?.sampler && !signal.aborted && !backoff) {
+    for (const kind of new Set(samples.map((entry) => entry.operation.kind))) {
+      plan.sampler.sampleResult(
+        kind,
+        samples.some(
+          (entry) => entry.operation.kind === kind && entry.rows !== undefined
+        ),
+        started
+      );
+    }
+  }
   let cursor: string | undefined;
   for (const { operation, rows } of samples) {
     if (
@@ -497,13 +528,18 @@ export async function mastodonCandidates(
   // Reserve room for exact public nominations inside the same request budget.
   // The receiving server's local IDs and cached representations are never used.
   const slots = new Map<string, string>();
-  for (const target of plan?.targets ?? []) {
-    if (
-      target.origin === instance &&
-      slots.size < (plan?.exactOnly ? 20 : 10)
-    ) {
-      slots.set(target.id, target.proof);
+  const priorIds = new Set(previous.map((post) => post.reading?.statusId));
+  const targets = (plan?.targets ?? []).filter(
+    (target) => target.origin === instance
+  );
+  // Recheck previous successes too, but let unseen nominations compete first when the window is full.
+  for (const target of targets.toSorted(
+    (a, b) => Number(priorIds.has(a.id)) - Number(priorIds.has(b.id))
+  )) {
+    if (slots.size >= (plan?.exactOnly ? 20 : 10)) {
+      break;
     }
+    slots.set(target.id, target.proof);
   }
   const nominated = new Set(slots.keys());
   for (const post of selectedPosts) {
@@ -511,7 +547,9 @@ export async function mastodonCandidates(
       break;
     }
     const id = mastodonLocalId.parse(post.reading?.statusId);
-    slots.set(id, statusProof(post.id));
+    if (!slots.has(id)) {
+      slots.set(id, statusProof(post.id));
+    }
   }
   const requestedIds = [...slots.keys()];
   const batches = Array.from(
@@ -581,6 +619,9 @@ export async function mastodonCandidates(
     clips: items.filter((post) => post.media[0]?.type === "video").length,
     verificationFailures,
     samplingFailures,
+    samplingDeferred,
+    samplingTimeouts,
+    newNominations: [...nominated].filter((id) => !priorIds.has(id)).length,
     samplingRequests: samples.length,
     deepTagRequests,
     sharedSubjects: focus.length,

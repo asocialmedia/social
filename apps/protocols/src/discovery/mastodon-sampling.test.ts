@@ -350,3 +350,39 @@ test("a blocked trend request cannot idle the second slot or prevent a deeper lo
   ).toHaveLength(1);
   expect(paths).toHaveLength(7);
 });
+
+test("peer sampling pauses only a failing operation and recovers on a successful probe", async () => {
+  const sampler = new OriginSampling();
+  const operations: string[] = [];
+  const run = () =>
+    mastodonCandidates(
+      new AbortController().signal,
+      (url) => {
+        const kind = mastodonOperation(new URL(url));
+        if (kind) {
+          operations.push(kind);
+        }
+        return Promise.resolve(
+          kind === "trends"
+            ? new Response(null, { status: 503 })
+            : Response.json([])
+        );
+      },
+      "mastodon.social",
+      undefined,
+      false,
+      [],
+      undefined,
+      { peerPosition: 0, sampler, global: ["photography"] }
+    );
+  await run();
+  await run();
+  operations.length = 0;
+  await run();
+  expect(operations).not.toContain("trends");
+  expect(operations).toContain("public");
+  expect(sampler.canSample("trends", Date.now() + 121_000)).toBe(true);
+  sampler.sampleResult("trends", true, Date.now() + 121_000);
+  sampler.sampleResult("trends", false, Date.now() + 182_000);
+  expect(sampler.canSample("trends", Date.now() + 183_000)).toBe(true);
+});
