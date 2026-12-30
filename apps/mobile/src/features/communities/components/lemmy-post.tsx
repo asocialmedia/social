@@ -297,7 +297,6 @@ function LemmyPostActions({
             <ExternalLink color={muted} size={16} />
           </Pressable>
         ) : null}
-        <LemmyBookmarkButton post={post} />
       </View>
     </View>
   );
@@ -342,7 +341,12 @@ export function LemmyPostCard({
       />
       <UserAvatar seed={post.author} url={null} size={width >= 640 ? 40 : 36} />
       <View className="min-w-0 flex-1 gap-[10px]">
-        <Byline item={post} />
+        <View className="-mt-[6px] -mr-[4px] -mb-[4px] flex-row items-center gap-[8px]">
+          <View className="min-w-0 flex-1">
+            <Byline item={post} />
+          </View>
+          <LemmyBookmarkButton post={post} />
+        </View>
         {detail ? (
           <Text
             accessibilityRole="header"

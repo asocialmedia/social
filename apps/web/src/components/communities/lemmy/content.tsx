@@ -153,18 +153,6 @@ function LemmyPostActions({
             <ExternalLink aria-hidden className="size-4" />
           </a>
         ) : null}
-        {user ? (
-          <LemmyBookmarkButton post={post} viewer={user.id} />
-        ) : (
-          <Link
-            href={`/login?next=${encodeURIComponent(lemmyPath("post", post.ref))}`}
-            aria-label="Sign in to bookmark"
-            className={iconAction}
-            prefetch={false}
-          >
-            <Bookmark className="size-4 sm:size-4.5" aria-hidden />
-          </Link>
-        )}
       </div>
     </div>
   );
@@ -179,6 +167,7 @@ export function LemmyPostCard({
   post: LemmyPost;
   detail?: boolean;
 }) {
+  const { user } = useSession();
   const href = lemmyPath("post", post.ref);
   return (
     <article className="animate-in fade-in [animation-duration:300ms] motion-reduce:animate-none">
@@ -195,7 +184,23 @@ export function LemmyPostCard({
         <div className="flex items-start gap-3">
           <UserAvatar seed={post.author} className="size-9 sm:size-10" />
           <div className="min-w-0 flex-1 space-y-2.5">
-            <Byline item={post} />
+            <header className="-mr-1 flex items-center justify-between gap-2">
+              <Byline item={post} />
+              <div className="text-muted-foreground -my-1.5 flex shrink-0">
+                {user ? (
+                  <LemmyBookmarkButton post={post} viewer={user.id} />
+                ) : (
+                  <Link
+                    href={`/login?next=${encodeURIComponent(href)}`}
+                    aria-label="Sign in to bookmark"
+                    className={iconAction}
+                    prefetch={false}
+                  >
+                    <Bookmark className="size-4 sm:size-4.5" aria-hidden />
+                  </Link>
+                )}
+              </div>
+            </header>
             {detail ? (
               <h1 className="text-xl leading-tight font-bold wrap-anywhere sm:text-2xl">
                 {post.title}

@@ -162,7 +162,6 @@ test("post actions keep compact counts, a named source link and no duplicate dis
   expect(card).toContain('title="14 points"');
   expect(card).toContain('aria-label="Lemmy score, 14 points"');
   expect(card).toContain("btn-3d-gray");
-  expect(card).toContain('aria-label="Sign in to bookmark"');
   expect(card).toContain('aria-label="2 comments"');
   expect(card).toContain('aria-label="Open on piefed.social"');
   expect(card).toContain('href="https://piefed.social/post/1"');
@@ -173,4 +172,10 @@ test("post actions keep compact counts, a named source link and no duplicate dis
   expect(detail).toContain('title="-2 points"');
   expect(detail).not.toContain('aria-label="2 comments"');
   expect(detail).toContain('aria-label="Open on piefed.social"');
+  for (const html of [card, detail]) {
+    expect(html).toMatch(
+      /<header\b.*?<\/time>.*?aria-label="Sign in to bookmark".*?<\/header>/u
+    );
+    expect(html.match(/Sign in to bookmark/gu)).toHaveLength(1);
+  }
 });

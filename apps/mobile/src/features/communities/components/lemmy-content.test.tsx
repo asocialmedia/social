@@ -760,15 +760,20 @@ test("Lemmy shares open a global draft only for signed-in readers of public post
   }
 });
 
-test("Lemmy scores are disabled and saved posts use the remove action", () => {
-  const html = renderToStaticMarkup(
-    <LemmyPostCard
-      post={{ ...previewPost, bookmarkId: "saved", score: -3 }}
-      matureCommunity={false}
-    />
-  );
-  expect(html).toContain(
-    'aria-label="Lemmy score, -3 points" aria-disabled="true"'
-  );
-  expect(html).toContain("Remove bookmark");
-});
+test.each([false, true])(
+  "Lemmy shows one bookmark beside the author above the title, detail=%s",
+  (detail) => {
+    const html = renderToStaticMarkup(
+      <LemmyPostCard
+        detail={detail}
+        post={{ ...previewPost, bookmarkId: "saved", score: -3 }}
+        matureCommunity={false}
+      />
+    );
+    expect(html).toContain(
+      'aria-label="Lemmy score, -3 points" aria-disabled="true"'
+    );
+    expect(html).toMatch(/@artist@example\.org.*Remove bookmark.*Thoughts/u);
+    expect(html.match(/Remove bookmark/gu)).toHaveLength(1);
+  }
+);

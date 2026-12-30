@@ -723,7 +723,7 @@ test("the Lemmy control saves and removes a discussion without casting a vote", 
   ) as typeof fetch;
   const toggle = async (name: string) => {
     const button = dom.document.querySelector<HTMLButtonElement>(
-      `button[aria-label="${name}"]`
+      `article header button[aria-label="${name}"]`
     );
     expect(button).toBeTruthy();
     await act(() => button?.click());
