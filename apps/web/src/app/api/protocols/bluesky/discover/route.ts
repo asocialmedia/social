@@ -88,6 +88,7 @@ import {
   recordTrendGrowth,
 } from "@/lib/protocols/trend-growth";
 import { discoveryMetadata } from "@/lib/recommendations/discovery-metadata";
+import { discoveryTrial } from "@/lib/recommendations/discovery-trial";
 import { exploreTopics } from "@/lib/recommendations/explore-topics";
 import { externalServingReports } from "@/lib/recommendations/external-serving";
 import {
@@ -1006,6 +1007,38 @@ export function GET(request: Request) {
           expanded ? 20 : 50
         );
     ({ items } = bounded);
+    // Keep the page boundary and all audience, safety and promotion decisions.
+    const trial =
+      viewer &&
+      includeSocialCandidates &&
+      federated &&
+      !skipPrimary &&
+      content.data === "all" &&
+      !clips &&
+      !refresh &&
+      !prefetch &&
+      breadth !== "focused" &&
+      !sourceStatus &&
+      !page.partial &&
+      social &&
+      !social.partial &&
+      followed &&
+      !followed.partial &&
+      !policy.demoted.size &&
+      !relatedIds.size
+        ? await discoveryTrial(
+            {
+              viewer,
+              profileId: network.selected.id,
+              revision: network.revision,
+            },
+            items,
+            request.signal
+          )
+        : undefined;
+    if (trial) {
+      ({ items } = trial);
+    }
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
         (a, b) =>
@@ -1115,7 +1148,7 @@ export function GET(request: Request) {
       cursor: nextCursor,
       discoveryLevel: level.data,
       items: await Promise.all(
-        items.map(async (post) => ({
+        items.map(async (post, position) => ({
           ...(social ? social.annotate(post) : post),
           ...(level.data > 0 || relatedIds.has(post.id)
             ? {
@@ -1134,6 +1167,15 @@ export function GET(request: Request) {
                   () =>
                     signNetworkObservation(viewer, {
                       authorId: post.author.id,
+                      ...(trial
+                        ? {
+                            discovery: {
+                              policy: "discovery-mmr-v2",
+                              arm: trial.arm,
+                              position,
+                            },
+                          }
+                        : {}),
                       historySurface: servedSurface,
                       hasImage: post.media.some(
                         (media) => media.type === "image"
@@ -1265,6 +1307,7 @@ export function GET(request: Request) {
       getWebLogger()?.info(
         {
           event: "feed.discovery.coverage",
+          ...(trial ? { discovery_mmr_v2: trial.arm } : {}),
           serving_surface: exploring ? "explore" : "default",
           ...(measureClips
             ? {

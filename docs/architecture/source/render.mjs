@@ -546,7 +546,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Rank up to 40 candidates. Exclude rejected posts. Weigh repeated sources against rank distance and freshness.",
+      "Rank eligible posts and mix sources. Internal V2 can space copies on approved Home pages. Missing consent keeps control.",
     ],
     [
       "purple",
@@ -601,7 +601,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Mix ranked sources by rank and age"],
+      ["feed", "Page assembly", "Mix sources, gate internal V2"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -646,7 +646,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Render two Web rows early. Back off invalid previews. Check RSS expiry, policy and withdrawals.",
+      "Recheck V2 consent before reordering a Home page. Render two Web rows early. Check RSS expiry and withdrawals.",
     ],
   ]
 );

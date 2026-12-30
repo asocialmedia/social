@@ -89,36 +89,7 @@ export function fuse(
   return [...scores].toSorted((a, b) => b[1] - a[1]).slice(0, budget);
 }
 
-// The synthetic story group denotes a copy, not every post on a topic.
-export function diversify(rows: readonly InventoryRow[], penalty: number) {
-  const remaining = rows.map((row, index) => ({
-    row,
-    utility: 1 - index / rows.length,
-    similarity: 0,
-  }));
-  const result: InventoryRow[] = [];
-  while (remaining.length) {
-    let best = 0;
-    const marginal = (item: (typeof remaining)[number]) =>
-      item.utility - penalty * item.similarity;
-    for (let i = 1; i < remaining.length; i += 1) {
-      if (marginal(remaining[i]) > marginal(remaining[best])) best = i;
-    }
-    const [chosen] = remaining.splice(best, 1);
-    result.push(chosen.row);
-    for (const item of remaining) {
-      const similarity =
-        item.row.story === chosen.row.story
-          ? 1
-          : item.row.source === chosen.row.source &&
-              item.row.actor === chosen.row.actor
-            ? 0.5
-            : 0;
-      item.similarity = Math.max(item.similarity, similarity);
-    }
-  }
-  return result;
-}
+export { diversify } from "@asm/web/src/lib/recommendations/discovery-composition";
 
 export function supplyEstimate(
   attempts: readonly { at: number; cost: number; stories: string[] }[],

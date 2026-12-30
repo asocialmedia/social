@@ -188,6 +188,12 @@ export async function POST(request: Request) {
   const summary = networkFeedbackSummary(checks, outcomes);
   const { accepted, retries } = summary;
   const native = verified.filter((receipt) => receipt?.source === "asm");
+  const discoveryImpressions = (arm: "control" | "mmr") =>
+    verified.filter(
+      (receipt, index) =>
+        receipt?.discovery?.arm === arm &&
+        events[index]?.eventType === "IMPRESSION"
+    ).length;
   const joined = native.filter((receipt) => receipt?.decision);
   logger.info(
     {
@@ -196,6 +202,8 @@ export async function POST(request: Request) {
         request.headers.get("x-asm-client") === "mobile" ? "mobile" : "other",
       ...summary,
       signedDecisions: joined.length,
+      discoveryV2ControlImpressions: discoveryImpressions("control"),
+      discoveryV2MmrImpressions: discoveryImpressions("mmr"),
       signedHead: joined.filter(
         (receipt) => receipt?.decision && receipt.decision.position < 20
       ).length,

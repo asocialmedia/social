@@ -16,7 +16,7 @@ Auth warms the state Redis connection at startup. The shared counter remains aut
 | [Federated communities](lemmy.md) and [read path](federated-communities.svg) | How web and mobile cache and rank Lemmy directories, save private bookmarks, share links, draft ASM posts and preview comments while preserving ASM membership, moderation and Aura |
 | [Mastodon](mastodon.md) | How WebFinger, live search, OAuth, discussion recovery and withdrawals work across servers |
 | [Recommendations](recommendation-system.svg) | How direct and related matches reach ranking and how Web checks the worker result |
-| [Offline recommendation replay](recommendation-replay.md) | Generated V2 decisions, control checks, [inventory reconciliation](inventory-reconciliation.md), [counter comparisons](recommendation-replay.md#counter-comparison), [judgment scoring](recommendation-replay.md#score-the-generated-review-sheet) and rollout gates |
+| [Recommendation replay](recommendation-replay.md) | Generated V2 decisions, [internal page composition](recommendation-replay.md#internal-page-composition), [inventory reconciliation](inventory-reconciliation.md), [counter comparisons](recommendation-replay.md#counter-comparison), [judgment scoring](recommendation-replay.md#score-the-generated-review-sheet) and rollout gates |
 | [Ordinary messages](encrypted-messages.svg) | Where key recovery and search indexing apply to existing history |
 | [Private delivery](private-delivery.svg) | How devices enroll, members approve the switch and the relay handles new messages |
 
