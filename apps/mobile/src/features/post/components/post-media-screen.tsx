@@ -16,21 +16,16 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Href } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import type { VideoView as VideoViewType } from "expo-video";
+import { MessageSquare, X, Share2, Download } from "lucide-react-native";
 import {
-  MessageSquare,
-  Pause,
-  Play,
-  Speech,
-  Subtitles,
-  Volume2,
-  VolumeX,
-  X,
-  Share2,
-  Download,
-  Maximize,
-} from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FlatList, ViewStyle } from "react-native";
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type { FlatList } from "react-native";
 import {
   ScrollView,
   Share,
@@ -101,6 +96,7 @@ import {
   splitTranscriptIntoTimedLines,
 } from "@/features/feed/lib/transcript-cues";
 import type { TranscriptCue } from "@/features/feed/lib/transcript-cues";
+import { videoHandoff, resumeSeconds } from "@/features/feed/lib/video-handoff";
 import {
   clampSeekTarget,
   DOUBLE_TAP_SEEK_SECONDS,
@@ -114,7 +110,9 @@ import {
 } from "@/features/feed/state/video-captions-store";
 import { useVideoMuteStore } from "@/features/feed/state/video-mute-store";
 import { GustEddiesSheet } from "@/features/gusts/components/gust-eddies-sheet";
-import { TranscriptDrawer } from "@/features/gusts/components/transcript-drawer";
+import { ClockedTranscriptDrawer } from "@/features/gusts/components/gust-playback-views";
+import { createPlaybackClock } from "@/features/gusts/lib/playback-clock";
+import type { PlaybackClock } from "@/features/gusts/lib/playback-clock";
 import { BioContent } from "@/features/home/components/bio-content";
 import { resolveProfileImageUrl } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
@@ -132,6 +130,7 @@ import { postDetailCache, postDetailKey } from "../lib/post-cache";
 import { resolvePostMediaIndex } from "../lib/post-path";
 import { MediaDescription, mediaDescription } from "./media-description";
 import { MediaFilmstrip } from "./media-filmstrip";
+import { MediaPlaybackDock } from "./media-playback-dock";
 import { MediaRouteSkeleton } from "./media-route-skeleton";
 
 // Every chrome surface below is web's dark slate `MOBILE_CHIP_3D`, imported from
@@ -151,65 +150,8 @@ import { MediaRouteSkeleton } from "./media-route-skeleton";
 const VIEWER_CHIP_SHADOWS =
   "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1px 2px rgba(255, 255, 255, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.12), 0 2px 6px rgba(0, 0, 0, 0.45)";
 
-// Bottom action row sizing. Web's panel mixes h-11 (44 eddie) with h-7 (28
-// vote) and h-9 (36 share/bookmark), which reads mismatched on a phone. The
-// last pass forced everything to 36, which flipped the problem: the bare vote
-// buttons (36 + 21px glyphs in divider grey) dwarfed the eddie chip. Split
-// the difference: the eddie pill keeps a 36px height with an 18px glyph so it
-// stays the primary target, while the bare icon buttons drop to 32px visual
-// (44px touch via hitSlop) with matching 18px glyphs in white. Same glyph,
-// same white, level baseline.
-const MEDIA_EDDIE_HEIGHT = 36;
-const MEDIA_ICON_SIZE = 32;
+const MEDIA_ICON_SIZE = 36;
 const MEDIA_ACTION_GLYPH = 18;
-
-// Web marks the live captions/transcript toggles with `border-orange-500/60`,
-// which on native is the chip's outer ring.
-const VIEWER_CHIP_ACTIVE_SHADOWS =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1px 2px rgba(255, 255, 255, 0.3), 0 0 0 1px rgba(249, 115, 22, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45)";
-
-function formatPlaybackTime(totalSeconds: number): string {
-  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) {
-    return "0:00";
-  }
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = Math.floor(totalSeconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
-
-function ChipButton({
-  active = false,
-  children,
-  label,
-  onPress,
-  style,
-}: {
-  active?: boolean;
-  children: React.ReactNode;
-  label: string;
-  onPress: () => void;
-  style?: ViewStyle;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      hitSlop={6}
-      onPress={onPress}
-      style={style}
-    >
-      <Gradient3D
-        colors={DARK_CHIP_GRADIENT}
-        radius={9999}
-        shadows={active ? VIEWER_CHIP_ACTIVE_SHADOWS : VIEWER_CHIP_SHADOWS}
-        style={styles.chip}
-      >
-        {children}
-      </Gradient3D>
-    </Pressable>
-  );
-}
 
 // Playback handle for the panel's video control row. The surface owns the
 // expo-video player; the bottom panel drives it through this handle, exactly
@@ -218,7 +160,7 @@ export interface VideoHandle {
   cycleSpeed: () => void;
   enterFullscreen: () => void;
   // The transcript drawer seeks by cue start time, like web's onSeek.
-  seek: (seconds: number) => void;
+  seek: (seconds: number, resume?: boolean) => void;
   // Double-tap zones seek ±10s without disturbing play state, like web's
   // half-screen double-click zones. Clamped into the duration.
   seekBy: (deltaSeconds: number) => void;
@@ -227,20 +169,22 @@ export interface VideoHandle {
 }
 
 export interface VideoSnapshot {
-  currentTime: number;
+  clock: PlaybackClock;
   duration: number;
   playing: boolean;
   rate: number;
 }
 
 // Fullscreen video surface: the expo-video picture plus the timed caption
-// overlay. Playback chrome lives in the bottom panel (VideoControlsRow),
+// overlay. Playback chrome lives in the bottom panel (MediaPlaybackDock),
 // mirroring web's mobile panel where the control rows sit below the actions.
 // Captions default on like web's video-captions-store.
 function VideoSurface({
   active,
   apiBase,
   captionsEnabled,
+  clocks,
+  postId,
   media,
   onCues,
   onSnapshot,
@@ -249,10 +193,12 @@ function VideoSurface({
   active: boolean;
   apiBase: string;
   captionsEnabled: boolean;
+  clocks: Map<string, PlaybackClock>;
+  postId: string;
   media: FeedMedia;
   // The resolved cue list (VTT when the media has one, otherwise the stored
   // transcript) is lifted so the transcript sheet reads the same source the
-  // caption overlay does. Keyed by media id because every surface stays mounted.
+  // caption overlay does. Keyed by media id so each page keeps its own cues.
   onCues: (mediaId: string, cues: TranscriptCue[]) => void;
   onSnapshot: (snapshot: VideoSnapshot) => void;
   registerHandle: (mediaId: string, handle: VideoHandle | null) => void;
@@ -266,7 +212,17 @@ function VideoSurface({
     // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
     created.timeUpdateEventInterval = 0.25;
   });
-  const [currentTime, setCurrentTime] = useState(0);
+  const clock = useMemo(
+    () =>
+      clocks.get(media.id) ??
+      videoHandoff.read(postId, media.id) ??
+      createPlaybackClock(),
+    [clocks, media.id, postId]
+  );
+  useEffect(() => {
+    clocks.set(media.id, clock);
+    videoHandoff.accept(clock);
+  }, [clock, clocks, media.id]);
   const [duration, setDuration] = useState(() => player.duration);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
@@ -281,8 +237,8 @@ function VideoSurface({
 
   // The panel row mirrors this snapshot (play state, clock, speed).
   useEffect(() => {
-    onSnapshot({ currentTime, duration, playing, rate });
-  }, [currentTime, duration, onSnapshot, playing, rate]);
+    onSnapshot({ clock, duration, playing, rate });
+  }, [clock, duration, onSnapshot, playing, rate]);
 
   // Paging away pauses, like scrolling a feed video out of the viewport.
   useEffect(() => {
@@ -313,7 +269,7 @@ function VideoSurface({
           }
         })();
       },
-      seek: (seconds: number) => {
+      seek: (seconds: number, resume = true) => {
         try {
           // oxlint-disable-next-line react/immutability -- expo-video's documented player API
           player.currentTime = seconds;
@@ -321,11 +277,10 @@ function VideoSurface({
           // Older runtimes reject a seek before the first frame; the rejected
           // seek leaves the playhead where it was.
         }
-        // Resume rather than toggle: tapping a cue in a paused video should
-        // play it, and toggling would pause a video that was already playing.
-        // Same as the gust card's transcript seek. Kept outside the try so a
-        // rejected seek never strands a paused video.
-        player.play();
+        // Transcript jumps resume playback. Scrubbing preserves pause.
+        if (resume) {
+          player.play();
+        }
       },
       seekBy: (deltaSeconds: number) => {
         const target = clampSeekTarget(
@@ -359,14 +314,32 @@ function VideoSurface({
   }, [media.id, player, rate, registerHandle, setMuted]);
 
   useEffect(() => {
+    const initial = clock.get();
+    let started = false;
+    const start = (length: number) => {
+      if (started) {
+        return;
+      }
+      started = true;
+      const seconds = resumeSeconds(initial, length);
+      if (seconds > 0) {
+        // oxlint-disable-next-line react/immutability -- expo-video seeks via the native currentTime setter.
+        player.currentTime = seconds;
+      }
+      player.play();
+    };
     const subs = [
       player.addListener("timeUpdate", (payload) => {
-        setCurrentTime(payload.currentTime);
+        if (started) {
+          clock.set(payload.currentTime);
+        }
       }),
+      player.addListener("playToEnd", () => clock.set(0)),
       player.addListener("sourceLoad", (payload) => {
         if (Number.isFinite(payload.duration) && payload.duration > 0) {
           setDuration(payload.duration);
         }
+        start(payload.duration);
       }),
       player.addListener("playingChange", (payload) => {
         setPlaying(payload.isPlaying);
@@ -377,12 +350,17 @@ function VideoSurface({
           setBuffering(false);
           return;
         }
+        if (payload.status === "readyToPlay") {
+          start(player.duration);
+        }
         // Web shows its Spinner3D overlay on `waiting` and clears it on
         // `playing`. expo-video reports the same stall through `loading`.
         setBuffering(payload.status === "loading");
       }),
     ];
-    player.play();
+    if (!initial || player.status === "readyToPlay") {
+      start(player.duration);
+    }
     return () => {
       for (const sub of subs) {
         sub.remove();
@@ -390,7 +368,7 @@ function VideoSurface({
       // useVideoPlayer releases playback before this effect's cleanup runs.
       // Calling pause here would touch an already-released native object.
     };
-  }, [player]);
+  }, [clock, player]);
 
   useEffect(() => {
     let cancelled = false;
@@ -430,7 +408,6 @@ function VideoSurface({
     [media.transcript]
   );
   const cues = fetchedCues.length > 0 ? fetchedCues : directCues;
-  const activeCue = captionsEnabled ? findActiveCue(cues, currentTime) : null;
 
   useEffect(() => {
     onCues(media.id, cues);
@@ -459,121 +436,31 @@ function VideoSurface({
           <Spinner3D size={48} />
         </View>
       ) : null}
-      {activeCue ? (
-        <View pointerEvents="none" style={styles.captionRow}>
-          <View style={styles.captionBox}>
-            <Text numberOfLines={2} style={styles.captionText}>
-              {activeCue.text}
-            </Text>
-          </View>
-        </View>
+      {captionsEnabled && cues.length > 0 ? (
+        <ViewerCaption clock={clock} cues={cues} />
       ) : null}
     </View>
   );
 }
 
-// Bottom-panel video control row, mirroring web's mobile panel row: the 48px
-// play button + clock on the left; mute, speed, captions, transcript and
-// fullscreen chips on the right (all size-5 icons). Drives the active surface
-// through its handle; every press guards on null (gated or unmounted).
-function VideoControlsRow({
-  captionsEnabled,
-  showTextControls = true,
-  onToggleCaptions,
-  onToggleTranscript,
-  showTranscript,
-  snapshot,
-  video,
+function ViewerCaption({
+  clock,
+  cues,
 }: {
-  captionsEnabled: boolean;
-  showTextControls?: boolean;
-  onToggleCaptions: () => void;
-  onToggleTranscript: () => void;
-  showTranscript: boolean;
-  snapshot: VideoSnapshot;
-  video: VideoHandle | null;
+  clock: PlaybackClock;
+  cues: TranscriptCue[];
 }) {
-  const isMuted = useVideoMuteStore((state) => state.isMuted);
-  return (
-    <View style={styles.videoControls}>
-      {
-        // Web groups the play button and the clock in one left cluster, so the
-        // clock keeps its natural width. Flat in the row it was the only
-        // flexing child, and `minWidth: 0` let it shrink below its content and
-        // break "0:10 / 0:10" onto two lines.
-        <View style={styles.videoControlsLeft}>
-          <Pressable
-            accessibilityLabel={snapshot.playing ? "Pause video" : "Play video"}
-            accessibilityRole="button"
-            onPress={() => video?.togglePlay()}
-          >
-            <Gradient3D
-              colors={ORANGE_GRADIENT}
-              radius={9999}
-              shadows={ACCENT_CHIP_SHADOWS}
-              style={styles.playBtn}
-            >
-              {snapshot.playing ? (
-                <Pause color="#ffffff" fill="#ffffff" size={20} />
-              ) : (
-                <Play color="#ffffff" fill="#ffffff" size={20} />
-              )}
-            </Gradient3D>
-          </Pressable>
-          <Text numberOfLines={1} style={styles.videoTime}>
-            {formatPlaybackTime(snapshot.currentTime)} /{" "}
-            {formatPlaybackTime(snapshot.duration)}
-          </Text>
-        </View>
-      }
-      <View style={styles.videoBtns}>
-        <ChipButton
-          label={isMuted ? "Unmute" : "Mute"}
-          onPress={() => video?.toggleMute()}
-        >
-          {isMuted ? (
-            <VolumeX color="#ffffff" size={20} />
-          ) : (
-            <Volume2 color="#ffffff" size={20} />
-          )}
-        </ChipButton>
-        <ChipButton
-          label="Playback speed"
-          onPress={() => video?.cycleSpeed()}
-          style={styles.speedChip}
-        >
-          <Text style={styles.speedText}>{snapshot.rate}x</Text>
-        </ChipButton>
-        {showTextControls ? (
-          <>
-            <ChipButton
-              active={captionsEnabled}
-              label={captionsEnabled ? "Disable captions" : "Enable captions"}
-              onPress={onToggleCaptions}
-            >
-              <Subtitles
-                color={captionsEnabled ? "#ff9500" : "#ffffff"}
-                size={20}
-              />
-            </ChipButton>
-            <ChipButton
-              active={showTranscript}
-              label={showTranscript ? "Hide transcript" : "Transcript"}
-              onPress={onToggleTranscript}
-            >
-              <Speech
-                color={showTranscript ? "#ff9500" : "#ffffff"}
-                size={20}
-              />
-            </ChipButton>
-          </>
-        ) : null}
-        <ChipButton label="Fullscreen" onPress={() => video?.enterFullscreen()}>
-          <Maximize color="#ffffff" size={20} />
-        </ChipButton>
+  const seconds = useSyncExternalStore(clock.subscribe, clock.get, clock.get);
+  const cue = findActiveCue(cues, seconds);
+  return cue ? (
+    <View pointerEvents="none" style={styles.captionRow}>
+      <View style={styles.captionBox}>
+        <Text numberOfLines={2} style={styles.captionText}>
+          {cue.text}
+        </Text>
       </View>
     </View>
-  );
+  ) : null;
 }
 
 type MediaStatus = "error" | "loading" | "not-found" | "ready";
@@ -730,12 +617,15 @@ export function PostMediaScreen({
   const activeMediaIdRef = useRef<string | null>(null);
   const [activeVideoHandle, setActiveVideoHandle] =
     useState<VideoHandle | null>(null);
-  const [videoSnap, setVideoSnap] = useState<VideoSnapshot>({
-    currentTime: 0,
+  const clocks = useMemo(() => new Map<string, PlaybackClock>(), []);
+  useEffect(() => () => videoHandoff.leave(clocks), [clocks]);
+  const isMuted = useVideoMuteStore((state) => state.isMuted);
+  const [videoSnap, setVideoSnap] = useState<VideoSnapshot>(() => ({
+    clock: createPlaybackClock(),
     duration: 0,
     playing: false,
     rate: 1,
-  });
+  }));
   const publishVideoSnap = useCallback((snapshot: VideoSnapshot) => {
     setVideoSnap(snapshot);
   }, []);
@@ -751,8 +641,7 @@ export function PostMediaScreen({
       } else {
         videoHandles.current.delete(mediaId);
       }
-      // Surfaces stay mounted across pages; mirror the visible one to state
-      // (registration alone fires only on mount/unmount).
+      // Only the current page owns the controls.
       if (mediaId === activeMediaIdRef.current) {
         setActiveVideoHandle(handle);
       }
@@ -1040,6 +929,9 @@ export function PostMediaScreen({
         }
         return (
           <VideoSurface
+            key={item.id}
+            clocks={clocks}
+            postId={post.id}
             active={active}
             apiBase={apiBase}
             captionsEnabled={captionsEnabled}
@@ -1308,25 +1200,13 @@ export function PostMediaScreen({
                   onPress={() => {
                     setShowEddies(true);
                   }}
-                  style={styles.eddiesBtn}
+                  hitSlop={4}
+                  style={styles.eddiesChip}
                 >
-                  <Gradient3D
-                    colors={DARK_CHIP_GRADIENT}
-                    radius={9999}
-                    shadows={VIEWER_CHIP_SHADOWS}
-                    style={styles.eddiesChip}
-                  >
-                    <MessageSquare
-                      color="#ffffff"
-                      fill={
-                        (post._count?.comments ?? 0) > 0 ? "#ffffff" : "none"
-                      }
-                      size={MEDIA_ACTION_GLYPH}
-                    />
-                    <Text style={styles.eddiesText}>
-                      {post._count?.comments ?? 0}
-                    </Text>
-                  </Gradient3D>
+                  <MessageSquare color="#ffffff" size={MEDIA_ACTION_GLYPH} />
+                  <Text style={styles.eddiesText}>
+                    {post._count?.comments ?? 0}
+                  </Text>
                 </Pressable>
                 {post.external ? (
                   <ExternalVoteAction
@@ -1386,7 +1266,8 @@ export function PostMediaScreen({
               </View>
             </View>
             {currentMedia && isVideoMedia(currentMedia) && !post.moderated ? (
-              <VideoControlsRow
+              <MediaPlaybackDock
+                isMuted={isMuted}
                 showTextControls={!post.external}
                 captionsEnabled={captionsEnabled}
                 onToggleCaptions={() => setCaptionsEnabled(!captionsEnabled)}
@@ -1421,9 +1302,9 @@ export function PostMediaScreen({
         // Zeph header, no copy, no search, no cue timestamps and no tap to
         // seek. Reusing the shared drawer is what keeps the two in parity.
         showTranscript && !post.external && isVideoMedia(currentMedia) ? (
-          <TranscriptDrawer
+          <ClockedTranscriptDrawer
             cues={transcriptCues}
-            currentTime={videoSnap.currentTime}
+            clock={videoSnap.clock}
             loading={false}
             onClose={() => setShowTranscript(false)}
             onSeek={(seconds) => {
@@ -1518,12 +1399,9 @@ function GalleryImage({
 const styles = StyleSheet.create({
   actions: {
     alignItems: "center",
-    borderTopColor: "rgba(255, 255, 255, 0.1)",
-    borderTopWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: 12,
-    paddingTop: 12,
+    marginTop: 8,
   },
   actionsLeft: {
     alignItems: "center",
@@ -1573,10 +1451,6 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     textAlign: "center",
   },
-  chip: {
-    height: 44,
-    width: 44,
-  },
   chromeBtn: {
     height: 40,
     width: 40,
@@ -1595,17 +1469,13 @@ const styles = StyleSheet.create({
   contentWrap: {
     marginTop: 10,
   },
-  eddiesBtn: {
-    borderRadius: 9999,
-  },
   eddiesChip: {
     alignItems: "center",
     flexDirection: "row",
     gap: 6,
-    height: MEDIA_EDDIE_HEIGHT,
-    justifyContent: "center",
-    minWidth: MEDIA_EDDIE_HEIGHT,
-    paddingHorizontal: 14,
+    minHeight: 36,
+    minWidth: 44,
+    paddingHorizontal: 6,
   },
   eddiesText: {
     color: "#ffffff",
@@ -1706,10 +1576,6 @@ const styles = StyleSheet.create({
   panelBody: {
     paddingHorizontal: 12,
   },
-  playBtn: {
-    height: 48,
-    width: 48,
-  },
   root: {
     backgroundColor: "#000000",
     flex: 1,
@@ -1720,18 +1586,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: 0,
     top: 0,
-  },
-  speedChip: {
-    height: 44,
-    minWidth: 44,
-    paddingHorizontal: 6,
-    width: "auto",
-  },
-  speedText: {
-    color: "#ffffff",
-    fontFamily: "SofiaProBold",
-    fontSize: 14,
-    fontWeight: "normal",
   },
   stateArt: {
     height: 160,
@@ -1756,27 +1610,6 @@ const styles = StyleSheet.create({
     height: 320,
     width: "100%",
   },
-  videoBtns: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-  },
-  videoControls: {
-    alignItems: "center",
-    borderTopColor: "rgba(255, 255, 255, 0.1)",
-    borderTopWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    justifyContent: "space-between",
-    marginTop: 12,
-    paddingTop: 12,
-    width: "100%",
-  },
-  videoControlsLeft: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 12,
-  },
   videoFailed: {
     alignItems: "center",
     justifyContent: "center",
@@ -1786,13 +1619,6 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontFamily: "SofiaProMed",
     fontSize: 14,
-    fontWeight: "normal",
-  },
-  videoTime: {
-    color: "#ffffff",
-    fontFamily: "SofiaProMed",
-    fontSize: 14,
-    fontVariant: ["tabular-nums"],
     fontWeight: "normal",
   },
   videoWrap: {

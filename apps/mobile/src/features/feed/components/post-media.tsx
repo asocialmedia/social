@@ -43,6 +43,7 @@ import noMediaImage from "@/assets/images/nomedia.png";
 import nosearchImage from "@/assets/images/nosearch.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { createPlaybackClock } from "@/features/gusts/lib/playback-clock";
 import { useNetworkPlayback } from "@/features/network/state/use-network-playback";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import {
@@ -90,6 +91,7 @@ import {
   updateVideoClockDuration,
   updateVideoClockTime,
 } from "../lib/video-clock";
+import { resumeSeconds, videoHandoff } from "../lib/video-handoff";
 import {
   isFeedMediaActive,
   subscribeFeedMediaActivity,
@@ -549,8 +551,8 @@ export function VideoTile({
   );
   const observedPost = useContext(MediaPostContext);
   useNetworkPlayback(observationPost ?? observedPost, player, visible);
-  // SDK 58 recreates the player when its source changes. Event state belongs
-  // to that instance; an old playing/error event must not describe the next one.
+  // SDK 58 normally replaces the source in place. If replacement fails it
+  // recreates the player, so ignore playback events from the old instance.
   const [playback, setPlayback] = useState(() => ({
     isPlaying: player.playing,
     player,
@@ -584,7 +586,11 @@ export function VideoTile({
   // viewport clears it, so scrolling back resumes autoplay.
   const manualPausedRef = useRef(false);
   const endedRef = useRef(false);
-  const playbackTimeRef = useRef(0);
+  const [clock] = useRecyclingState(
+    () => createPlaybackClock(),
+    [postId, dimensionsKey]
+  );
+  const loadedPlayer = useRef<VideoPlayer | null>(null);
   const loadedDurationRef = useRef<number | null>(null);
 
   const remoteHls = media.hasHls && media.id.startsWith("https://");
@@ -594,7 +600,16 @@ export function VideoTile({
   const controlsVisible = autoPlayEnabled === true || engaged;
 
   useEventListener(player, "timeUpdate", (event) => {
-    playbackTimeRef.current = event.currentTime;
+    // A newly mounted decoder emits zero before sourceLoad. Only the visible,
+    // loaded player owns this clock while the viewer is away.
+    if (
+      visible &&
+      prepareVideo &&
+      loadedPlayer.current === player &&
+      !endedRef.current
+    ) {
+      clock.set(event.currentTime);
+    }
   });
   useEventListener(player, "sourceLoad", (event) => {
     const track = event.availableVideoTracks.find(
@@ -604,14 +619,21 @@ export function VideoTile({
       rememberMediaDimensions(dimensionsKey, track.size);
     }
     loadedDurationRef.current = event.duration > 0 ? event.duration : null;
-    if (playbackTimeRef.current > 0 && event.duration > 0) {
+    if (!prepareVideo) {
+      return;
+    }
+    loadedPlayer.current = player;
+    const returned = videoHandoff.takeBack(postId, media.id);
+    const start = resumeSeconds(returned ?? clock.get(), event.duration);
+    clock.set(start);
+    if (start > 0) {
       // oxlint-disable-next-line react/immutability -- restore the playhead through expo-video's documented seek property
-      player.currentTime = Math.min(playbackTimeRef.current, event.duration);
+      player.currentTime = start;
     }
   });
   useEventListener(player, "playToEnd", () => {
     endedRef.current = true;
-    playbackTimeRef.current = 0;
+    clock.set(0);
   });
   useEventListener(player, "playingChange", (payload) => {
     setPlayback({ isPlaying: payload.isPlaying, player });
@@ -646,6 +668,11 @@ export function VideoTile({
   // A paused native player still buffers and owns a decoder. Off-screen
   // cards use a null source; visible paused frames retain their loaded source.
   useEffect(() => {
+    // replaceAsync(null) keeps the player object. Ignore unloaded ticks
+    // until the next sourceLoad restores the selected clip's position.
+    if (!prepareVideo) {
+      loadedPlayer.current = null;
+    }
     if (!visible || (exclusiveAutoplay && !autoplayOwner)) {
       manualPausedRef.current = false;
       // oxlint-disable-next-line react/set-state-in-effect -- reset the frame latch when the external viewport releases this native source
@@ -735,8 +762,7 @@ export function VideoTile({
     }
     setEngaged(true);
     if (!prepareVideo) {
-      // The source-bearing player is created on the next render. Its effect
-      // starts playback; issuing play on the empty player sends stale events.
+      // The next render attaches the source and starts playback.
       manualPausedRef.current = false;
       return;
     }
@@ -780,6 +806,22 @@ export function VideoTile({
     },
     videoFrameStyle,
   ];
+
+  const openVideo = () => {
+    if (useMediaPreviewStore.getState().request) {
+      return;
+    }
+    if (!onPressPreview) {
+      togglePlayback();
+      return;
+    }
+    if (prepareVideo && loadedPlayer.current === player && !endedRef.current) {
+      clock.set(resumeSeconds(player.currentTime, player.duration));
+    }
+    // The departing decoder can still send its final ticks during navigation.
+    videoHandoff.offer(postId, media.id, createPlaybackClock(clock.get()));
+    onPressPreview();
+  };
 
   const playbackLabel = isPlaying ? "Pause video" : "Play video";
   const previewLabel = onPressPreview ? "Open video" : playbackLabel;
@@ -843,9 +885,7 @@ export function VideoTile({
         accessibilityRole={onPressPreview ? "link" : "button"}
         onPress={(event) => {
           event.stopPropagation();
-          if (!useMediaPreviewStore.getState().request) {
-            (onPressPreview ?? togglePlayback)();
-          }
+          openVideo();
         }}
         style={styles.fill}
       />
@@ -928,7 +968,7 @@ export function VideoTile({
             hitSlop={6}
             onPress={(event) => {
               event.stopPropagation();
-              onPressPreview();
+              openVideo();
             }}
             style={styles.playBadge}
           >
