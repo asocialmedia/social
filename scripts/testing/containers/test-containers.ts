@@ -65,9 +65,10 @@ export async function withIntegrationContainers<T>(
 
   // Verify the optional role grants on the disposable migrated schema only.
   const permissions = await Promise.all(
-    ["services/security/roles.sql", "scripts/testing/service-roles.sql"].map(
-      (file) => Bun.file(path.join(rootDir, file)).text()
-    )
+    [
+      "services/security/roles.sql",
+      "scripts/testing/containers/service-roles.sql",
+    ].map((file) => Bun.file(path.join(rootDir, file)).text())
   );
   const roleCheck = await postgres.exec([
     "psql",

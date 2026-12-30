@@ -1,8 +1,11 @@
 import { availableParallelism } from "node:os";
 import path from "node:path";
 
-import { withIntegrationContainers } from "./test-containers";
-import { collectTestFiles, isIntegrationTestFile } from "./test-file-discovery";
+import { withIntegrationContainers } from "./containers/test-containers";
+import {
+  collectTestFiles,
+  isIntegrationTestFile,
+} from "./runner/test-file-discovery";
 
 const ENV_FILE_NAME = ".env.test";
 const TIMINGS_FILE_NAME = ".cache/testing/test-timings.json";

@@ -10,7 +10,7 @@ import { auditCountryHeaders, parseAuditCountry } from "./site-audit-headers";
 import { routeAuditComplete, withAuditDeadline } from "./site-audit-progress";
 import { siteRouteInventory } from "./site-route-inventory";
 
-const root = path.resolve(import.meta.dir, "../..");
+const root = path.resolve(import.meta.dir, "../../..");
 const { origin } = new URL(process.argv[2] ?? "http://localhost:3002");
 const output = path.resolve(root, process.argv[3] ?? "artifacts/site-audit");
 const fixtureFile = process.argv

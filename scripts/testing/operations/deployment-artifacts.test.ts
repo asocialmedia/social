@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
-const repositoryRoot = path.join(import.meta.dirname, "../..");
+const repositoryRoot = path.join(import.meta.dirname, "../../..");
 
 describe("Prisma sync deployment artifact", () => {
   test("the checkpoint bundle uses the standalone runtime's Postgres dependency", async () => {

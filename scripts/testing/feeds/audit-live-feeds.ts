@@ -1,4 +1,4 @@
-// Run against local Postgres/Redis/auth and real Bluesky: bun --env-file=.env.test scripts/testing/audit-live-feeds.ts --keep.
+// Run against local Postgres/Redis/auth and real Bluesky: bun --env-file=.env.test scripts/testing/feeds/audit-live-feeds.ts --keep.
 // oxlint-disable no-await-in-loop
 import { createHmac } from "node:crypto";
 import { chmod, mkdir, rm } from "node:fs/promises";

@@ -1,4 +1,4 @@
-// Run with bun --env-file=.env.test scripts/testing/load-web-network.ts --users=1000 --concurrency=32.
+// Run with bun --env-file=.env.test scripts/testing/feeds/load-web-network.ts --users=1000 --concurrency=32.
 // For 1000 concurrent requests, start Bun with BUN_CONFIG_MAX_HTTP_REQUESTS=1000.
 import { mkdir } from "node:fs/promises";
 

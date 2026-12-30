@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { bashCommand } from "../testing/bash-command";
+import { bashCommand } from "../testing/runner/bash-command";
 
 const repositoryRoot = path.resolve(import.meta.dir, "../..");
 const fakeToken = "dokploy-test-token";

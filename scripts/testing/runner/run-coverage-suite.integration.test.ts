@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const root = path.resolve(import.meta.dir, "../..");
+const root = path.resolve(import.meta.dir, "../../..");
 const coverageConfig = "scripts/bunfig.coverage.toml";
 // The subprocess starts five containers and migrates PostgreSQL. ClamAV alone
 // can take four minutes to start.
@@ -17,8 +17,13 @@ test("coverage starts fresh containers after the unit run and merges real Bun re
   const sandbox = await mkdtemp(path.join(tmpdir(), "asm-container-coverage-"));
   try {
     await Promise.all(
-      [".github", "packages", "scripts/testing", "services/security"].map(
-        (directory) => mkdir(path.join(sandbox, directory), { recursive: true })
+      [
+        ".github",
+        "packages",
+        "scripts/testing/containers",
+        "services/security",
+      ].map((directory) =>
+        mkdir(path.join(sandbox, directory), { recursive: true })
       )
     );
     await Promise.all([
@@ -34,7 +39,7 @@ test("coverage starts fresh containers after the unit run and merges real Bun re
       ),
       ...[
         "services/security/roles.sql",
-        "scripts/testing/service-roles.sql",
+        "scripts/testing/containers/service-roles.sql",
       ].map((file) =>
         Bun.write(path.join(sandbox, file), Bun.file(path.join(root, file)))
       ),
@@ -95,7 +100,7 @@ test("coverage starts fresh containers after the unit run and merges real Bun re
     const processResult = Bun.spawn(
       [
         process.execPath,
-        path.join(import.meta.dir, "run-coverage-suite.ts"),
+        path.join(root, "scripts/testing/run-coverage-suite.ts"),
         "all",
       ],
       {

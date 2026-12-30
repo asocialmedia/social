@@ -70,7 +70,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: bash scripts/testing/migration-image.sh
+      - run: bash scripts/testing/operations/migration-image.sh
   restore:
     runs-on: ubuntu-26.04
     container: postgres:19
@@ -89,7 +89,7 @@ jobs:
         with:
           persist-credentials: false
       - run: apt-get update && apt-get install -y age openssl
-      - run: bash scripts/testing/encrypted-restore.sh
+      - run: bash scripts/testing/security/encrypted-restore.sh
   workload-identity:
     runs-on: ubuntu-26.04
     steps:
@@ -97,10 +97,10 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y haproxy wireguard-tools
-      - run: bash scripts/testing/mtls.sh
-      - run: bash scripts/testing/private-network.sh --render-only
+      - run: bash scripts/testing/security/mtls.sh
+      - run: bash scripts/testing/security/private-network.sh --render-only
       - run: cargo build --locked -p asm-recsys
-      - run: bash scripts/testing/ranking-rollout.sh
+      - run: bash scripts/testing/operations/ranking-rollout.sh
   relay-integration:
     strategy:
       matrix:
@@ -119,9 +119,9 @@ jobs:
       - name: Exercise authorized delivery, deletion deadlines and cleanup retries
         run: |
           bun --env-file=.env.test -e '
-            import { withIntegrationContainers } from "./scripts/testing/test-containers.ts";
+            import { withIntegrationContainers } from "./scripts/testing/containers/test-containers.ts";
             process.exitCode = await withIntegrationContainers(process.cwd(), async (env) => {
-              const child = Bun.spawn(["bash", "scripts/testing/secure-delivery.sh"], {
+              const child = Bun.spawn(["bash", "scripts/testing/security/secure-delivery.sh"], {
                 env: { ...process.env, ...env, NODE_ENV: "test" },
                 stdout: "inherit",
                 stderr: "inherit",
@@ -148,10 +148,10 @@ jobs:
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/gradle-9.4.1/bin/gradle" -p services/security/interop installDist
       - name: Compile messaging fixtures against verified Android bindings
-        run: GRADLE="$RUNNER_TEMP/gradle-9.4.1/bin/gradle" bash scripts/testing/secure-android-bindings.sh
+        run: GRADLE="$RUNNER_TEMP/gradle-9.4.1/bin/gradle" bash scripts/testing/security/secure-android-bindings.sh
       - name: Exercise browser devices, native Proteus and MLS, and Rust delivery
         env:
           ASM_NATIVE_BINARY: services/security/interop/build/install/asm-interop/bin/asm-interop
         run: |
           bun apps/web/scripts/verify-directory.ts
-          bash scripts/testing/secure-browser.sh
+          bash scripts/testing/security/secure-browser.sh

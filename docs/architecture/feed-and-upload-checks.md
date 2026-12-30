@@ -112,10 +112,10 @@ On Linux with unprivileged user and network namespaces, Python 3, iproute2, redi
 
 ```sh
 cargo build --release --locked -p asm-scheduler -p asm-recsys
-bash scripts/testing/ranking-restart.sh
+bash scripts/testing/operations/ranking-restart.sh
 ```
 
-The [drill](../../scripts/testing/ranking-restart.sh) starts an isolated Redis process, two schedulers and one worker on loopback. Only generated numeric rows and temporary credentials enter that network. It stops the ranker and checks that the scheduler returns the control permutation for a new live request while preparation reports 503. It restarts the ranker, pauses it during a separate preparation and stops the scheduler holding that lease. The other scheduler must respect the lease, serve fresh live work and recover preparation after expiry. Both schedulers then handle a burst of matching requests. The timings include polling and local process startup. They do not measure production availability or HTTP router failover.
+The [drill](../../scripts/testing/operations/ranking-restart.sh) starts an isolated Redis process, two schedulers and one worker on loopback. Only generated numeric rows and temporary credentials enter that network. It stops the ranker and checks that the scheduler returns the control permutation for a new live request while preparation reports 503. It restarts the ranker, pauses it during a separate preparation and stops the scheduler holding that lease. The other scheduler must respect the lease, serve fresh live work and recover preparation after expiry. Both schedulers then handle a burst of matching requests. The timings include polling and local process startup. They do not measure production availability or HTTP router failover.
 
 ### Publisher recovery
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 : "${CHROME_PATH:?Provide the Chrome executable for the browser test}"
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 fixtures=$(mktemp -d)
 trap 'rm -rf -- "$fixtures"' EXIT
 bash scripts/security/media-ca.sh "$fixtures/root" "$fixtures/pass" "$fixtures/worker"

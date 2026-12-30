@@ -125,4 +125,4 @@ MEDIA_C2PA_CERT_PATH=/run/secrets/asm-media/chain.pem
 MEDIA_C2PA_KEY_PATH=/run/secrets/asm-media/key.pem
 ```
 
-Run `CHROME_PATH=/path/to/chrome bash scripts/testing/verify-media.sh` with FFmpeg and OpenSSL installed. This creates an isolated test authority and removes the test keys on exit.
+Run `CHROME_PATH=/path/to/chrome bash scripts/testing/operations/verify-media.sh` with FFmpeg and OpenSSL installed. This creates an isolated test authority and removes the test keys on exit.

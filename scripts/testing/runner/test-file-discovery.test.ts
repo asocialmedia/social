@@ -29,6 +29,18 @@ describe("test-file-discovery", () => {
     );
     await ensureFile(path.join(sandbox, "packages", "db", "gamma.spec.ts"));
     await ensureFile(path.join(sandbox, "packages", "db", "delta_test_.ts"));
+    await ensureFile(
+      path.join(sandbox, "scripts", "testing", "runner", "run-tests.test.ts")
+    );
+    await ensureFile(
+      path.join(
+        sandbox,
+        "scripts",
+        "testing",
+        "replay",
+        "assignment.integration.test.ts"
+      )
+    );
     await ensureFile(path.join(sandbox, "node_modules", "x", "ignore.test.ts"));
     await ensureFile(path.join(sandbox, "coverage", "ignore.spec.ts"));
     await ensureFile(path.join(sandbox, ".next", "ignore.test.ts"));
@@ -45,14 +57,20 @@ describe("test-file-discovery", () => {
       "apps/auth/beta.integration.test.ts",
       "packages/db/delta_test_.ts",
       "packages/db/gamma.spec.ts",
+      "scripts/testing/replay/assignment.integration.test.ts",
+      "scripts/testing/runner/run-tests.test.ts",
     ]);
 
     expect(unit).toEqual([
       "apps/auth/alpha.test.ts",
       "packages/db/delta_test_.ts",
       "packages/db/gamma.spec.ts",
+      "scripts/testing/runner/run-tests.test.ts",
     ]);
 
-    expect(integration).toEqual(["apps/auth/beta.integration.test.ts"]);
+    expect(integration).toEqual([
+      "apps/auth/beta.integration.test.ts",
+      "scripts/testing/replay/assignment.integration.test.ts",
+    ]);
   });
 });

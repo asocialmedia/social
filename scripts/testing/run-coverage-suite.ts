@@ -2,9 +2,9 @@ import { constants } from "node:fs";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { withIntegrationContainers } from "./test-containers";
-import { collectTestFiles } from "./test-file-discovery";
-import type { TestScope } from "./test-file-discovery";
+import { withIntegrationContainers } from "./containers/test-containers";
+import { collectTestFiles } from "./runner/test-file-discovery";
+import type { TestScope } from "./runner/test-file-discovery";
 
 type CoverageScope = TestScope;
 

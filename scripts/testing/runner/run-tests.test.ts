@@ -7,7 +7,7 @@ import {
   batchTestCommands,
   defaultTestFileWorkers,
   runTestSuite,
-} from "./run-tests";
+} from "../run-tests";
 
 test("default workers scale with CPUs while bounding memory pressure", () => {
   expect(defaultTestFileWorkers(1)).toBe(1);

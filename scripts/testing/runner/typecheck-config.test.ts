@@ -3,10 +3,10 @@ import { fileURLToPath } from "node:url";
 
 test("TypeScript checks run inside Turbo and Cargo checks all Rust targets", async () => {
   const manifest = await Bun.file(
-    new URL("../../package.json", import.meta.url)
+    new URL("../../../package.json", import.meta.url)
   ).json();
   const config = await Bun.file(
-    new URL("../../turbo.json", import.meta.url)
+    new URL("../../../turbo.json", import.meta.url)
   ).json();
 
   expect(manifest.scripts["check-types"]).toBe(
@@ -33,10 +33,10 @@ test("TypeScript checks run inside Turbo and Cargo checks all Rust targets", asy
 
 test("shared TypeScript projects retain compiler state across Turbo cache misses", async () => {
   for (const file of [
-    "../../config/typescript/tsconfig.base.json",
-    "../../packages/config/base.tsconfig.json",
-    "../../apps/mobile/tsconfig.json",
-    "../../apps/mobile/scripts/tsconfig.json",
+    "../../../config/typescript/tsconfig.base.json",
+    "../../../packages/config/base.tsconfig.json",
+    "../../../apps/mobile/tsconfig.json",
+    "../../../apps/mobile/scripts/tsconfig.json",
   ]) {
     const config = Bun.JSONC.parse(
       await Bun.file(new URL(file, import.meta.url)).text()
@@ -47,7 +47,7 @@ test("shared TypeScript projects retain compiler state across Turbo cache misses
 
 test("web type checking generates route-aware declarations before invoking TypeScript", async () => {
   const manifest = await Bun.file(
-    new URL("../../apps/web/package.json", import.meta.url)
+    new URL("../../../apps/web/package.json", import.meta.url)
   ).json();
   expect(manifest.scripts["check-types"]).toBe("next typegen && tsc --noEmit");
 });
@@ -63,7 +63,7 @@ test("web builds check types without generating portable library declarations", 
       "--showConfig",
     ],
     {
-      cwd: fileURLToPath(new URL("../..", import.meta.url)),
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
       stderr: "pipe",
       stdout: "pipe",
     }

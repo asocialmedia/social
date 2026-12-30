@@ -79,7 +79,7 @@ Set ASM_FEED_FATIGUE=1 with RECOMMENDATION_EXPERIMENT_PERCENT between 0 and 100 
 
 Development, integration containers and the recovery drill target PostgreSQL 19.0. The Prisma 8.0.1 adapter exports capability presets through postgres18. That preset describes the contract's required feature set. It does not select the database binary. Retain it until Prisma provides a tested 19 preset.
 
-Run `bash scripts/testing/recovery-drill.sh` in devenv from the root. The drill starts temporary password-protected loopback databases, verifies a physical backup, streams a new row, stops the original writer, promotes the standby and checks a second write. It repeats the handoff with an append-only Redis replica and verifies that an expired Jetstream owner cannot advance the cursor. It uses generated credentials, ignores deployed endpoints and removes only its own data.
+Run `bash scripts/testing/operations/recovery-drill.sh` in devenv from the root. The drill starts temporary password-protected loopback databases, verifies a physical backup, streams a new row, stops the original writer, promotes the standby and checks a second write. It repeats the handoff with an append-only Redis replica and verifies that an expired Jetstream owner cannot advance the cursor. It uses generated credentials, ignores deployed endpoints and removes only its own data.
 
 Run `psql -X -v ON_ERROR_STOP=1 -f scripts/maintenance/sql/pg19-plan-cost.sql` against a monitored database with pg_stat_statements preloaded and the PostgreSQL 19 extension installed. Review generic and custom plan calls alongside execution cost and temporary writes. The report excludes query text. Counts accumulate until reset. Compare successive samples before investigating a plan change.
 

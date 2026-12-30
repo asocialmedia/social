@@ -25,7 +25,7 @@ const tests = [
   "apps/web/src/c.test.ts",
   "apps/mobile/src/d.test.ts",
   "apps/mobile/scripts/metro/e.test.ts",
-  "scripts/testing/runner.test.ts",
+  "scripts/testing/runner/run-tests.test.ts",
   ".github/scripts/matrix.test.ts",
   "packages/db/src/runtime-sql.test.ts",
 ];

@@ -1,4 +1,4 @@
-import { runTestSuite } from "./run-tests";
+import { runTestSuite } from "../run-tests";
 
 const fixtures = [
   "apps/auth/src/auth/middleware.integration.test.ts",
