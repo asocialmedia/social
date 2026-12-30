@@ -14,6 +14,7 @@ export function CommentsThreadView({
   loading,
   failed,
   empty,
+  heading,
   composer,
   pagination,
   pending,
@@ -25,6 +26,7 @@ export function CommentsThreadView({
   loading: boolean;
   failed: boolean;
   empty: boolean;
+  heading?: ReactNode;
   composer: ReactNode;
   pagination?: ReactNode;
   pending?: ReactNode;
@@ -60,9 +62,12 @@ export function CommentsThreadView({
       {previewHref ? null : pagination}
       {empty ? <CommentsEmptyState /> : null}
       {errorState}
-      <div className="divide-border/40 divide-y pt-1">
-        {pending}
-        {rows ? rows.slice(0, PREVIEW_THREADS) : children}
+      <div>
+        {heading}
+        <div className="divide-border/40 divide-y pt-1">
+          {pending}
+          {rows ? rows.slice(0, PREVIEW_THREADS) : children}
+        </div>
       </div>
       {previewHref && rows && (pagination || rows.length > PREVIEW_THREADS) ? (
         <div className="flex justify-center">

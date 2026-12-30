@@ -95,8 +95,9 @@ export default function CommentItem({
     : undefined;
 
   const commentWithExtras = comment as CommentWithExtras;
+  const mastodon = commentWithExtras.source === "mastodon";
   const isUpstream =
-    commentWithExtras.source === "mastodon" ||
+    mastodon ||
     commentWithExtras.source === "bluesky" ||
     comment.id.startsWith("at://") ||
     Boolean(comment.user?.id.startsWith("did:"));
@@ -195,6 +196,7 @@ export default function CommentItem({
   return (
     <EddieView
       depth={depth}
+      mastodon={mastodon}
       isLast={isLast}
       avatar={avatarNode}
       author={
@@ -203,10 +205,19 @@ export default function CommentItem({
             {comment.accountDeleted ? "Deleted user" : "[deleted]"}
           </span>
         ) : (
-          <>
+          <div
+            className={
+              mastodon
+                ? "flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5"
+                : "contents"
+            }
+          >
             {isUpstream ? (
               <Link
-                className="text-foreground truncate font-semibold hover:underline"
+                className={cn(
+                  "text-foreground truncate font-semibold hover:underline",
+                  mastodon && "max-w-[calc(100%-1.5rem)]"
+                )}
                 href={blueskyProfilePath(commentUser.id)}
               >
                 {displayName}
@@ -231,7 +242,10 @@ export default function CommentItem({
               />
             )}
             <Link
-              className="text-muted-foreground truncate hover:underline"
+              className={cn(
+                "text-muted-foreground truncate hover:underline",
+                mastodon && "basis-full text-xs leading-5"
+              )}
               href={
                 isUpstream
                   ? blueskyProfilePath(commentUser.id)
@@ -240,7 +254,7 @@ export default function CommentItem({
             >
               @{username}
             </Link>
-          </>
+          </div>
         )
       }
       createdAt={comment.createdAt}

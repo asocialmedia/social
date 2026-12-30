@@ -17,6 +17,7 @@ import { buildCommentTree } from "@/components/comments/thread/comment-tree";
 import { CommentsThreadView } from "@/components/comments/thread/comments-thread-view";
 import { externalCommentView } from "@/lib/posts/external-comment-view";
 
+import { MastodonRepliesHeader } from "./mastodon-replies-header";
 import { useExternalInteractions } from "./use-external-interactions";
 
 export function ExternalDiscussion({
@@ -169,45 +170,38 @@ export function DiscussionView({
         ) : null
       }
       composer={
-        <>
-          <CommentInput
-            applyCreated={() => {
-              void comments.refetch();
-            }}
-            post={post}
-            controller={{
-              maxLength,
-              pending,
-              submit: async (content) => {
-                const saved = await submit(content, requestId.current);
-                if (saved) {
-                  requestId.current = crypto.randomUUID();
-                  await comments.refetch();
-                }
-                return saved;
-              },
-            }}
-          />
-          {mastodon && (
-            <div className="text-muted-foreground px-1 text-sm">
-              {upstream
-                ? `${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Use the heart to reply on Mastodon`
-                : "Only eligible public replies from Mastodon appear here."}{" "}
-              Eddies stay on asocialmedia.
-              {partial && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  onClick={() => {
+        <CommentInput
+          applyCreated={() => {
+            void comments.refetch();
+          }}
+          post={post}
+          controller={{
+            maxLength,
+            pending,
+            submit: async (content) => {
+              const saved = await submit(content, requestId.current);
+              if (saved) {
+                requestId.current = crypto.randomUUID();
+                await comments.refetch();
+              }
+              return saved;
+            },
+          }}
+        />
+      }
+      heading={
+        mastodon && (
+          <MastodonRepliesHeader
+            count={upstream}
+            onRetry={
+              partial
+                ? () => {
                     void comments.refetch();
-                  }}
-                >
-                  Retry missing replies
-                </Button>
-              )}
-            </div>
-          )}
-        </>
+                  }
+                : undefined
+            }
+          />
+        )
       }
     >
       {tree.map((node, index) => (
