@@ -6,6 +6,7 @@ import {
   communityHeaderFrame,
   communityHeaderProgress,
   communityToolbarState,
+  lemmyHeaderMode,
 } from "./community-header-identity";
 
 describe("community header collapse math", () => {
@@ -77,4 +78,19 @@ test("short community feeds hide both bars on a deliberate scroll and reveal on 
   expect(state.hidden).toBe(false);
   advanceHeaderScroll(state, 0, COMMUNITY_HIDE_AFTER);
   expect(state.baseline).toBe(0);
+});
+
+test("Lemmy pins the identity after layout and restores sorting on a deliberate reversal", () => {
+  const state = { baseline: 0, hidden: false };
+  const scroll = (offset: number) => {
+    advanceHeaderScroll(state, offset, COMMUNITY_HIDE_AFTER);
+    return lemmyHeaderMode(248, offset, state.hidden);
+  };
+  expect(lemmyHeaderMode(0, 300, true)).toBe("expanded");
+  expect(scroll(199)).toBe("expanded");
+  expect(scroll(200)).toBe("identity");
+  expect(scroll(500)).toBe("identity");
+  expect(scroll(495)).toBe("identity");
+  expect(scroll(470)).toBe("sorts");
+  expect(scroll(0)).toBe("expanded");
 });

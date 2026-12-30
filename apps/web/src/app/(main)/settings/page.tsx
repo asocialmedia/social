@@ -11,6 +11,7 @@ import type { SocialProvider } from "@/components/settings/linked-accounts";
 import { settingsTitleFromParams } from "@/components/settings/settings-tab-state";
 import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 import ClientSettings from "./client-settings";
 
@@ -27,6 +28,7 @@ export async function generateMetadata({
     return typeof value === "string" ? value : null;
   };
   return {
+    ...socialPreview("settings"),
     robots: { follow: false, index: false },
     title: { absolute: settingsTitleFromParams(read("tab"), read("section")) },
   };

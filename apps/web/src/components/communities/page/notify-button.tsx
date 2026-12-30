@@ -67,8 +67,9 @@ export default function CommunityNotifyButton({
       }
       aria-pressed={subscribed}
       className={cn(
-        "icon-btn-3d flex size-9 shrink-0 items-center justify-center rounded-full",
-        subscribed && "icon-btn-3d-active",
+        "focus-visible:outline-foreground flex size-9 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2",
+        // Keep the translucent navigation tint legible over a photo banner.
+        subscribed ? "pill-nav-active bg-background!" : "icon-btn-3d",
         className
       )}
       disabled={subscriptionMutation.isPending}

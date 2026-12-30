@@ -4,69 +4,50 @@ import {
   useRootNavigationState,
   useRouter,
 } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 
-import {
-  loadLaunchResumeRoute,
-  saveResumeRoute,
-  resumableQuery,
-} from "@/lib/lifecycle/app-resume";
+import { saveResumeRoute, resumableQuery } from "@/lib/lifecycle/app-resume";
+import type { ResumeState } from "@/lib/lifecycle/app-resume";
 import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 
 import { resumeHref, startupDestination } from "./startup";
 
 // Keep Home beneath the restored destination and release startup only when
 // the navigator commits that route. Incoming deep links take precedence.
-export function ResumeGate({ onReady }: { onReady: () => void }) {
+export function ResumeGate({
+  onReady,
+  resume,
+}: {
+  onReady: () => void;
+  resume: ResumeState | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const navigation = useRootNavigationState();
-  const currentPath = useRef(pathname);
-  const restored = useRef(false);
+  const destination = useRef<string | null>(null);
   useEffect(() => {
-    currentPath.current = pathname;
-  }, [pathname]);
-  const [destination, setDestination] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!navigation?.key || restored.current) {
+    if (!navigation?.key) {
       return;
     }
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      cancelled = true;
-      onReady();
-    }, 2500);
-    void (async () => {
-      try {
-        const resume = await loadLaunchResumeRoute();
-        if (cancelled) {
+    if (destination.current === null) {
+      destination.current = startupDestination(pathname, resume);
+      if (resume && destination.current !== pathname) {
+        try {
+          router.navigate(resumeHref(resume) as "/");
+        } catch {
+          onReady();
           return;
         }
-        const target = startupDestination(currentPath.current, resume);
-        restored.current = true;
-        setDestination(target);
-        if (resume && target !== currentPath.current) {
-          router.navigate(resumeHref(resume) as "/");
-        }
-      } catch {
-        if (!cancelled) {
-          onReady();
-        }
       }
-    })();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [navigation?.key, onReady, router]);
-
-  useEffect(() => {
-    if (destination !== null && pathname === destination) {
-      onReady();
     }
-  }, [destination, onReady, pathname]);
+    if (pathname === destination.current) {
+      onReady();
+      return;
+    }
+    const timer = setTimeout(onReady, 2500);
+    return () => clearTimeout(timer);
+  }, [navigation?.key, onReady, pathname, resume, router]);
   return null;
 }
 

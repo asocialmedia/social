@@ -126,7 +126,7 @@ export function useFeedTab({
       policy,
     ]
   );
-  const cacheKey = `${variant}:${userId ?? "guest"}:${network.scope}:${network.locale}${source === "asm" && variant !== "following" ? ":asm" : ""}`;
+  const cacheKey = `${variant}:${userId ?? "guest"}:${network.previewScope ?? network.scope}:${network.locale}${source === "asm" && variant !== "following" ? ":asm" : ""}`;
   useEffect(() => {
     if (active && userId) {
       selectBackgroundFeed(

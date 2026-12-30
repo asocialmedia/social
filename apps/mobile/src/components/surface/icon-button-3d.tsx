@@ -9,7 +9,12 @@ import { haptic } from "@/lib/interaction/haptics";
 import { useAppTheme } from "@/theme";
 
 import { Gradient3D } from "./gradient-3d";
-import { iconButton, pressedDanger, pressedPill } from "./recipes";
+import {
+  iconButton,
+  insetIconButton,
+  pressedDanger,
+  pressedPill,
+} from "./recipes";
 
 export function IconButton3D({
   accessibilityLabel,
@@ -18,6 +23,7 @@ export function IconButton3D({
   disabled = false,
   icon: Icon,
   iconSize = 16,
+  inset = false,
   onPress,
   size = 32,
 }: {
@@ -27,11 +33,12 @@ export function IconButton3D({
   disabled?: boolean;
   icon: ComponentType<{ color?: string; size?: number }>;
   iconSize?: number;
+  inset?: boolean;
   onPress: () => void;
   size?: number;
 }) {
   const { isDark } = useAppTheme();
-  const resting = iconButton(isDark);
+  const resting = inset ? insetIconButton(isDark) : iconButton(isDark);
   const pressedTone = danger ? pressedDanger(isDark) : pressedPill(isDark);
   return (
     <Pressable
@@ -61,7 +68,7 @@ export function IconButton3D({
             pressed && styles.pressed,
           ]}
         >
-          {pressed ? (
+          {pressed && !inset ? (
             <Gradient3D
               colors={pressedTone.gradient}
               shadows={pressedTone.shadows}
@@ -69,7 +76,9 @@ export function IconButton3D({
             />
           ) : null}
           <Icon
-            color={pressed || danger ? pressedTone.color : resting.color}
+            color={
+              (pressed && !inset) || danger ? pressedTone.color : resting.color
+            }
             size={iconSize}
           />
         </View>

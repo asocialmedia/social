@@ -1,13 +1,15 @@
+import type { LemmyCommunity } from "@asm/protocols/contracts";
 import { lemmyMarkdown } from "@asm/protocols/contracts";
 import { useCommunityImage } from "@asm/ui/hooks/use-community-image";
 import { Image } from "expo-image";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type { ImageStyle } from "react-native";
 
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { LemmyIcon } from "@/features/feed/components/lemmy-icon";
 import { hostLabel } from "@/features/home/components/profile-utils";
 import {
   SettingsButton,
@@ -79,6 +81,33 @@ export function LemmyImage({
   );
 }
 
+export function LemmyAvatar({
+  community,
+  size,
+  hide = false,
+}: {
+  community: LemmyCommunity;
+  size: number;
+  hide?: boolean;
+}) {
+  const { theme } = useAppTheme();
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${community.title} community`}
+      className="items-center justify-center overflow-hidden rounded-xl"
+      style={{ backgroundColor: theme.cardBg, width: size, height: size }}
+    >
+      <LemmyIcon size={size / 2} />
+      <LemmyImage
+        path={hide ? null : community.icon}
+        explicit={community.nsfw}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
+  );
+}
+
 export function LemmyText({
   text,
   preview = false,
@@ -89,7 +118,7 @@ export function LemmyText({
   const { theme } = useAppTheme();
   return (
     <Text
-      className="font-sofiaProSoft text-sm leading-5"
+      className="font-sofiaProSoft text-[14px] leading-[23px] sm:text-[15px]"
       style={{ color: preview ? theme.dividerText : theme.inputText }}
       numberOfLines={preview ? 3 : undefined}
       selectable={!preview}
@@ -118,7 +147,7 @@ export function LemmyText({
               (span.style === "bold" || span.style === "heading") && {
                 fontFamily: "SofiaProBold",
               },
-              span.style === "heading" && { fontSize: 16 },
+              span.style === "heading" && { fontSize: 18 },
               span.style === "code" && {
                 fontFamily: "monospace",
                 backgroundColor: theme.backgroundAlt,
@@ -141,8 +170,10 @@ export function LemmyText({
 export function LemmyMatureNotice({
   children,
   mature,
+  header,
 }: {
   children: ReactNode;
+  header?: ReactNode;
   mature: boolean;
 }) {
   const [confirmed, setConfirmed] = useState(false);
@@ -151,20 +182,23 @@ export function LemmyMatureNotice({
     return children;
   }
   return (
-    <View className="p-4">
-      <SettingsCard>
-        <Text
-          className="font-sofiaProSoftMed text-base"
-          style={{ color: theme.inputText }}
-        >
-          This Lemmy content is marked 18+.
-        </Text>
-        <SettingsButton
-          tone="gray"
-          label="Show content"
-          onPress={() => setConfirmed(true)}
-        />
-      </SettingsCard>
-    </View>
+    <>
+      {header}
+      <View className="p-4">
+        <SettingsCard>
+          <Text
+            className="font-sofiaProSoftMed text-base"
+            style={{ color: theme.inputText }}
+          >
+            This Lemmy content is marked 18+.
+          </Text>
+          <SettingsButton
+            tone="gray"
+            label="Show content"
+            onPress={() => setConfirmed(true)}
+          />
+        </SettingsCard>
+      </View>
+    </>
   );
 }

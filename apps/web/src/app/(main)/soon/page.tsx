@@ -3,8 +3,10 @@ import errorImage from "@assets/general/error.png";
 import Link from "next/link";
 
 import { StatusScreen } from "@/components/layouts/feedback/status-screen";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 export const metadata = {
+  ...socialPreview("soon"),
   description: "This feature is under development.",
   robots: { follow: false, index: false },
   title: "Coming Soon",

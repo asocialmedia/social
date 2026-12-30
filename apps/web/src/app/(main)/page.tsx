@@ -9,6 +9,7 @@ import JsonLd from "@/components/seo/json-ld";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { getRecentPostDataForCrawl } from "@/lib/posts/server-feed";
 import { getPostUrl } from "@/lib/seo/seo";
+import { socialImage, socialPreview } from "@/lib/seo/social-preview";
 
 import ClientHome from "./client-home";
 import HomeEntry from "./home-entry";
@@ -33,7 +34,9 @@ export const metadata: Metadata = {
     "social media alternative",
     "guest browsing social media",
   ],
+  twitter: socialPreview("home").twitter,
   openGraph: {
+    images: [socialImage("home")],
     description:
       "A feed that learns your taste. Aura that remembers what you contribute. Communities you have to earn. asocialmedia is the social network that knows you back.",
     siteName: siteConfig.name,

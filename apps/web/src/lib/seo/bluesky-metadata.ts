@@ -2,6 +2,8 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata } from "next";
 
+import { socialImage } from "@/lib/seo/social-preview";
+
 import { excerpt } from "./seo";
 
 export function blueskyPostPath(uri: string) {
@@ -19,7 +21,7 @@ export function blueskyPostMetadata(post: ExternalPost): Metadata {
   const imageUrl = image?.type === "video" ? image.thumbnailUrl : image?.url;
   const images = imageUrl
     ? [{ alt: image?.alt || description, url: imageUrl }]
-    : [siteConfig.ogImage];
+    : [socialImage("bluesky")];
   return {
     alternates: { canonical: url },
     description,

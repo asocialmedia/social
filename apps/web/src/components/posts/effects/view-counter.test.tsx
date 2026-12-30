@@ -124,7 +124,7 @@ test("a restored card and recycled row send visible IDs on pagehide and refresh 
       await Bun.sleep(10);
     });
     expect(sent).toEqual([
-      { postIds: ["first", "second"], viewerId: "reader" },
+      { client: "web", postIds: ["first", "second"], viewerId: "reader" },
     ]);
     expect(host.textContent).toBe("17");
   } finally {

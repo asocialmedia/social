@@ -37,8 +37,11 @@ const recentOriginal = z.object({
   in_reply_to_id: z.null(),
   in_reply_to_account_id: z.null(),
   created_at: z.iso.datetime({ offset: true }),
-  tags: z.array(z.object({ name: z.string().max(128) })).max(64),
-  media_attachments: z.array(z.object({ type: z.string() })).max(4),
+  // Do not spend verification slots on shapes the original cannot satisfy.
+  tags: z.array(z.object({ name: z.string().max(80) })).max(8),
+  media_attachments: z
+    .array(z.object({ type: z.enum(["image", "video", "gifv"]) }))
+    .max(4),
 });
 
 export function statusProof(uri: string) {
@@ -172,9 +175,45 @@ export function subjectDirectory(
     .slice(0, maxTargets);
 }
 
-export function targetOrigins(targets: SubjectNomination[], peers: string[]) {
+// A receiving server can keep nominating an original that the origin cannot
+// verify. Let another corroborated proof compete after two answered misses.
+// A new status from the same host starts with no penalty.
+const missedProofs = new Map<string, { at: number; repeated: boolean }>();
+
+export function observeSubjectProof(
+  proof: string,
+  verified: boolean,
+  now: number
+) {
+  const prior = missedProofs.get(proof);
+  missedProofs.delete(proof);
+  if (verified) {
+    return;
+  }
+  if (missedProofs.size >= maxTargets) {
+    missedProofs.delete(missedProofs.keys().next().value ?? "");
+  }
+  missedProofs.set(proof, {
+    at: now,
+    repeated: Boolean(prior && now - prior.at < 5 * minute),
+  });
+}
+
+export function subjectPriority(proof: string, now: number) {
+  const prior = missedProofs.get(proof);
+  return prior?.repeated && now - prior.at < 5 * minute ? 1 : 0;
+}
+
+export function targetOrigins(
+  targets: SubjectNomination[],
+  peers: string[],
+  now = Date.now()
+) {
   const existing = new Set([...peers, ...seeds]);
-  return [...new Set(targets.map(({ origin }) => origin))]
+  const ordered = targets.toSorted(
+    (a, b) => subjectPriority(a.proof, now) - subjectPriority(b.proof, now)
+  );
+  return [...new Set(ordered.map(({ origin }) => origin))]
     .filter((host) => !existing.has(host))
     .slice(0, mastodonSubjectLimit);
 }

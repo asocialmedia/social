@@ -680,25 +680,38 @@ export function CommunityDetailScreen() {
     () => (loadingMore ? <FeedSkeletonCard /> : undefined),
     [loadingMore]
   );
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/communities");
+    }
+  };
+  const header = (
+    <MobileHeader
+      user={headerUser}
+      hideOnScroll={Boolean(detail) && !detailError}
+      onBack={handleBack}
+      backLabel="Go back"
+      unreadCount={unreadNotifications}
+    />
+  );
   if (detailError) {
     return (
-      <View
-        style={[
-          styles.root,
-          styles.state,
-          { backgroundColor: theme.containerBg },
-        ]}
-      >
-        <Text
-          style={{
-            color: theme.inputText,
-            fontFamily: "SofiaProBold",
-            fontSize: 18,
-          }}
-        >
-          Couldn't load this community
-        </Text>
-        <StatusActionButton label="Try again" onPress={handleRetry} />
+      <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
+        {header}
+        <View style={[styles.root, styles.state]}>
+          <Text
+            style={{
+              color: theme.inputText,
+              fontFamily: "SofiaProBold",
+              fontSize: 18,
+            }}
+          >
+            Couldn't load this community
+          </Text>
+          <StatusActionButton label="Try again" onPress={handleRetry} />
+        </View>
       </View>
     );
   }
@@ -706,7 +719,7 @@ export function CommunityDetailScreen() {
   if (!detail && privatePreview?.scope === landingScope) {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-        <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
+        {header}
         <Animated.View
           style={[
             styles.listWrap,
@@ -735,11 +748,7 @@ export function CommunityDetailScreen() {
   if (!detail) {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-        <MobileHeader
-          hideOnScroll={false}
-          user={headerUser}
-          unreadCount={unreadNotifications}
-        />
+        {header}
         {settingsOpen ? (
           <View
             accessibilityLabel="Loading community settings"
@@ -763,18 +772,18 @@ export function CommunityDetailScreen() {
       membership.membership.role === "MODERATOR");
   const chip = metaChip(isDark);
   const banner = communityMediaUrl(community.bannerUrl, apiBase);
-  const navigationButton = (compact = false) => (
+  const navigationButton = (
     <IconButton3D
       accessibilityLabel="Open community sidebar"
       icon={PanelLeft}
-      size={compact ? 26 : 32}
-      iconSize={compact ? 14 : 16}
+      inset
+      size={36}
       onPress={() => setNavigationOpen(true)}
     />
   );
   const page = (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-      <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
+      {header}
       <GestureDetector gesture={pull.gesture}>
         <Animated.View
           style={[
@@ -869,8 +878,11 @@ export function CommunityDetailScreen() {
                     </Text>
                   </View>
                 </CommunityDetailHeader>
-                <Reanimated.View style={[styles.bannerButton, sortStyle]}>
-                  {navigationButton()}
+                <Reanimated.View
+                  className="absolute top-3 left-3"
+                  style={sortStyle}
+                >
+                  {navigationButton}
                 </Reanimated.View>
                 {user ? (
                   <Reanimated.View
@@ -936,19 +948,20 @@ export function CommunityDetailScreen() {
                   <Reanimated.View style={[styles.sortBar, sortStyle]}>
                     <View className="min-w-0 flex-1">
                       <FeedTabs
+                        variant="community"
                         renderLabel={({ value, label }, selected) => {
                           const Icon = value === "new" ? Clock : TrendingUp;
                           return (
-                            <View className="flex-row items-center gap-1.5">
+                            <View className="flex-row items-center gap-[6px]">
                               <Icon
-                                size={15}
-                                color={selected ? "#f97316" : theme.dividerText}
+                                size={16}
+                                color={selected ? "#f66b15" : theme.dividerText}
                               />
                               <Text
                                 className={
                                   selected
-                                    ? "font-sofiaProSoftBold text-sm"
-                                    : "font-sofiaProSoftMed text-sm"
+                                    ? "font-sofiaProSoftBold text-[14px] leading-[20px]"
+                                    : "font-sofiaProSoftMed text-[14px] leading-[20px]"
                                 }
                                 style={{
                                   color: selected
@@ -972,7 +985,7 @@ export function CommunityDetailScreen() {
                   <Reanimated.View
                     style={[styles.compactIdentity, compactStyle]}
                   >
-                    {navigationButton(true)}
+                    {navigationButton}
                     <CommunityAvatar community={community} size={28} />
                     <Text
                       numberOfLines={1}
@@ -1166,7 +1179,6 @@ const styles = StyleSheet.create({
   headerLayer: { left: 0, position: "absolute", right: 0, top: 0, zIndex: 3 },
   listWrap: { flex: 1, overflow: "hidden", position: "relative" },
   metaText: { flexShrink: 1, fontFamily: "SofiaProReg", fontSize: 13 },
-  bannerButton: { position: "absolute", left: 12, top: 12 },
   sortBar: {
     position: "absolute",
     left: 0,
@@ -1177,6 +1189,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   compactIdentity: {
+    paddingHorizontal: 12,
     alignItems: "center",
     flex: 1,
     flexDirection: "row",

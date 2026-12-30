@@ -37,7 +37,11 @@ export class FeedApiError extends Error {
 
 function callFeedApi(
   path: string,
-  options: ApiCallOptions & { body?: string; method?: string }
+  options: ApiCallOptions & {
+    body?: string;
+    method?: string;
+    signal?: AbortSignal;
+  }
 ): Promise<Response> {
   const baseFetch = options.baseFetch ?? fetch;
   const headers = withAuthHeaders({}, options.cookie);
@@ -48,6 +52,7 @@ function callFeedApi(
     body: options.body,
     headers,
     method: options.method ?? "GET",
+    ...(options.signal ? { signal: options.signal } : {}),
   } satisfies RequestInit;
   return (options.method ?? "GET").toUpperCase() === "GET"
     ? getWithTimeout(
@@ -492,33 +497,60 @@ export async function submitViewBatch(
   if (!options.viewerId || postIds.length === 0) {
     return {};
   }
-  const response = await callFeedApi("/api/views/batch", {
-    ...options,
-    body: JSON.stringify({ postIds, viewerId: options.viewerId }),
-    method: "POST",
-  });
-  if (!response.ok) {
-    throw new FeedApiError(
-      `View batch failed (${response.status})`,
-      response.status
-    );
-  }
-  const payload = (await readJson(response)) as {
-    results?: unknown;
-  } | null;
-  const results = payload?.results;
-  if (typeof results !== "object" || results === null) {
-    return {};
-  }
-  const counts: Record<string, number> = {};
-  for (const [id, count] of Object.entries(
-    results as Record<string, unknown>
-  )) {
-    if (typeof count === "number") {
-      counts[id] = count;
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? 10_000
+  );
+  try {
+    const response = await callFeedApi("/api/views/batch", {
+      signal: controller.signal,
+      ...options,
+      body: JSON.stringify({
+        client: "native",
+        postIds,
+        viewerId: options.viewerId,
+      }),
+      method: "POST",
+    });
+    if (!response.ok) {
+      throw new FeedApiError(
+        `View batch failed (${response.status})`,
+        response.status
+      );
     }
+    const payload = (await readJson(response)) as {
+      results?: unknown;
+      unavailableIds?: unknown;
+    } | null;
+    const results = payload?.results;
+    if (typeof results !== "object" || results === null) {
+      throw new Error("Invalid view acknowledgement");
+    }
+    const counts: Record<string, number> = {};
+    for (const [id, count] of Object.entries(
+      results as Record<string, unknown>
+    )) {
+      if (
+        typeof count === "number" &&
+        Number.isSafeInteger(count) &&
+        count >= 0
+      ) {
+        counts[id] = count;
+      }
+    }
+    const unavailable = new Set(
+      Array.isArray(payload?.unavailableIds) ? payload.unavailableIds : []
+    );
+    if (
+      postIds.some((id) => !Object.hasOwn(counts, id) && !unavailable.has(id))
+    ) {
+      throw new Error("Incomplete view acknowledgement");
+    }
+    return counts;
+  } finally {
+    clearTimeout(timer);
   }
-  return counts;
 }
 
 export interface ShareStats {

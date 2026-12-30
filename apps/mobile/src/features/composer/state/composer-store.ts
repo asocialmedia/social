@@ -1,6 +1,7 @@
 // Composer open/close state, ported from web's store/composer-store.ts.
 // Passing a reply target opens a Respond (a threaded post reply): it forces
 // fleet mode, since responses are always fleets.
+import type { LemmyShare } from "@asm/ui/lib/lemmy-share";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { create } from "zustand";
 
@@ -61,11 +62,17 @@ async function secureHnShareStorage(): Promise<HnShareStorage> {
 // A pending share only seeds an empty composer: never clobbers typed text,
 // an existing share, or a reply.
 function canAdoptPendingShare(state: {
-  draft: { hnStory?: HnShareDraft; text: string };
+  draft: ComposerDraft;
   replyTo: unknown;
 }): boolean {
   return (
-    !state.replyTo && !state.draft.hnStory && state.draft.text.trim() === ""
+    !state.replyTo &&
+    !state.draft.hnStory &&
+    !state.draft.lemmyShare &&
+    !state.draft.worldStory &&
+    !state.draft.communityId &&
+    !state.draft.communitySharePostId &&
+    state.draft.text.trim() === ""
   );
 }
 
@@ -181,6 +188,7 @@ export interface ComposerDraft {
   hnStory?: HnShareDraft;
   // Set by a World card's "Post to feed".
   worldStory?: WorldStory;
+  lemmyShare?: LemmyShare;
   mentions: MentionPick[];
   tags: string[];
   text: string;
@@ -294,7 +302,9 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
     // draft-hydration path — must not produce the contradictory
     // mode=="gust" && replyTo!=null combination.
     set((state) => ({
-      mode: resolveComposerMode(state.replyTo !== null, mode),
+      mode: state.draft.lemmyShare
+        ? "post"
+        : resolveComposerMode(state.replyTo !== null, mode),
     })),
   status: { kind: "closed" },
 }));

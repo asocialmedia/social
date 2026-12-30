@@ -25,6 +25,7 @@ import {
   postTitle,
   siteConfig,
 } from "@/lib/seo/seo";
+import { socialImage } from "@/lib/seo/social-preview";
 import { videoWatchPath } from "@/lib/seo/video";
 import { profilePath } from "@/lib/users/profile-path";
 
@@ -157,14 +158,7 @@ export async function generateMetadata(
     openGraph: {
       description:
         "Explore high-energy short-form video clips and creative gusts on asocialmedia.",
-      images: [
-        {
-          alt: "Gusts on asocialmedia",
-          height: 630,
-          url: absoluteUrl(siteConfig.ogImage),
-          width: 1200,
-        },
-      ],
+      images: [socialImage("gusts")],
       locale: siteConfig.locale,
       siteName: siteConfig.name,
       title: "Gusts",
@@ -176,7 +170,7 @@ export async function generateMetadata(
       card: "summary_large_image",
       description:
         "Explore high-energy short-form video clips and creative gusts on asocialmedia.",
-      images: [absoluteUrl(siteConfig.ogImage)],
+      images: [socialImage("gusts")],
       title: "Gusts",
     },
   };
@@ -262,23 +256,22 @@ async function GustsContent({ searchParams }: GustsPageProps) {
           session?.user ? undefined : (selectedPost ?? undefined)
         }
       />
-      {/* Visible crawlable fallback below the interactive area on no-JS */}
-      {selectedPost ? (
-        <nav aria-label="Watch this gust" className="px-4 py-3 text-sm">
-          {selectedPost.attachments
-            .filter((media) => media.type === "VIDEO")
-            .map((media) => (
-              <a
-                className="underline underline-offset-4"
-                key={media.id}
-                href={videoWatchPath(selectedPost.id, media.id)}
-              >
-                Open video watch page ↗
-              </a>
-            ))}
-        </nav>
-      ) : null}
       <noscript>
+        {selectedPost ? (
+          <nav aria-label="Watch this gust" className="px-4 py-3 text-sm">
+            {selectedPost.attachments
+              .filter((media) => media.type === "VIDEO")
+              .map((media) => (
+                <a
+                  className="underline underline-offset-4"
+                  key={media.id}
+                  href={videoWatchPath(selectedPost.id, media.id)}
+                >
+                  Open video watch page ↗
+                </a>
+              ))}
+          </nav>
+        ) : null}
         <div style={{ padding: 16 }}>
           <p>Recent gusts:</p>
           <ul>

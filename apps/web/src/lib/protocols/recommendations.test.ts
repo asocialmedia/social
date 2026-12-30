@@ -1299,3 +1299,25 @@ test("caption evidence outranks an incidental tag on a competing work", () => {
     })[0]?.id
   ).toBe("weak");
 });
+
+test("a competitive fresh network post can interrupt a run earlier than a stale alternative", () => {
+  const now = Date.now();
+  const first = makePosts("primary", 6).map((entry) => ({
+    ...entry,
+    createdAt: new Date(now - 12 * 3_600_000).toISOString(),
+  }));
+  const position = (hours: number) => {
+    const [entry] = makePosts("alternative", 1);
+    const alternative = {
+      ...entry,
+      source: "mastodon" as const,
+      createdAt: new Date(now - hours * 3_600_000).toISOString(),
+    };
+    return diversifyDiscoverySources(
+      [...first, alternative],
+      new Set(),
+      now
+    ).indexOf(alternative);
+  };
+  expect(position(0)).toBeLessThan(position(36));
+});

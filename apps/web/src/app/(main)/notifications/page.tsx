@@ -9,10 +9,12 @@ import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-botto
 import NotificationsSkeleton from "@/components/layouts/skeletons/notifications-skeleton";
 import PostHistoryCard from "@/components/posts/views/post-history-card";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 import Notifications from "./notifications";
 
 export const metadata: Metadata = {
+  ...socialPreview("notifications"),
   robots: { follow: false, index: false },
   title: "Rustles",
 };

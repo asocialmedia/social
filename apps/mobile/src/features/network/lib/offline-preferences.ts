@@ -1,3 +1,4 @@
+import { networkPreferenceScope } from "@asm/protocols/discovery";
 import type { NetworkSettings } from "@asm/protocols/discovery";
 import { z } from "zod";
 
@@ -27,9 +28,12 @@ export function restoreOfflinePolicy(
     const saved = policy.parse(JSON.parse(raw));
     const age = now - saved.fetchedAt;
     if (saved.viewer === viewer && age >= 0 && age < maxAge) {
+      // The key identifies the saved feed. Restrict display permissions
+      // independently so a stricter launch policy can still find safe rows.
+      const cacheScope = networkPreferenceScope(saved.settings);
       saved.settings.preferences.showExplicitContent = false;
       delete saved.settings.preferences.adultEligible;
-      return saved.settings;
+      return { cacheScope, settings: saved.settings };
     }
   } catch {
     // Malformed policies cannot enable cached feed rows.
@@ -56,6 +60,11 @@ export async function offlineRequestPolicy(
 }
 
 export async function readOfflinePolicy(viewer: string) {
+  const preview = await readHomePreviewPolicy(viewer);
+  return preview?.settings;
+}
+
+export async function readHomePreviewPolicy(viewer: string) {
   try {
     const store = await import("expo-secure-store");
     return restoreOfflinePolicy(

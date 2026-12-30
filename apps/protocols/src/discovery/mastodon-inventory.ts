@@ -33,7 +33,11 @@ import {
   normalizeMastodonStatus,
   mastodonAttachmentSources,
 } from "./mastodon-status";
-import { statusProof } from "./mastodon-subject-directory";
+import {
+  observeSubjectProof,
+  statusProof,
+  subjectPriority,
+} from "./mastodon-subject-directory";
 import type { SubjectNomination } from "./mastodon-subject-directory";
 import type { OriginSampling } from "./origin-sampling";
 import { crossNetworkSubjects } from "./public-sampling";
@@ -126,6 +130,13 @@ export async function mastodonCandidates(
     clips: number;
     verificationFailures: number;
     samplingFailures: number;
+    samplingDeferred: number;
+    samplingTimeouts: number;
+    newNominations: number;
+    nominationUnanswered: number;
+    nominationMissing: number;
+    nominationRejected: number;
+    nominationSuperseded: number;
     samplingRequests: number;
     deepTagRequests: number;
     sharedSubjects: number;
@@ -295,6 +306,8 @@ export async function mastodonCandidates(
     }
     return refills.shift();
   };
+  let samplingDeferred = 0;
+  let samplingTimeouts = 0;
   const samples: { operation: MastodonRead; rows?: unknown[] }[] = [];
   const sample = async () => {
     while (!sampling.aborted) {
@@ -305,12 +318,27 @@ export async function mastodonCandidates(
       if (!operation) {
         break;
       }
+      if (
+        (peer || operation.kind === "clips") &&
+        plan?.sampler &&
+        !plan.sampler.canSample(operation.kind, started)
+      ) {
+        samplingDeferred += 1;
+        continue;
+      }
       const entry: (typeof samples)[number] = { operation };
       samples.push(entry);
       try {
         // oxlint-disable-next-line no-await-in-loop -- each slot starts its next read only after settling
         entry.rows = await read(operation, sampling);
-      } catch {
+      } catch (error) {
+        if (
+          !signal.aborted &&
+          (sampling.aborted ||
+            (error instanceof Error && error.name === "TimeoutError"))
+        ) {
+          samplingTimeouts += 1;
+        }
         continue;
       }
       if (operation.kind === "tags") {
@@ -339,6 +367,20 @@ export async function mastodonCandidates(
     }
   };
   await Promise.all([sample(), sample()]);
+  if (plan?.sampler && !signal.aborted && !backoff) {
+    for (const kind of new Set(samples.map((entry) => entry.operation.kind))) {
+      if (!peer && kind !== "clips") {
+        continue;
+      }
+      plan.sampler.sampleResult(
+        kind,
+        samples.some(
+          (entry) => entry.operation.kind === kind && entry.rows !== undefined
+        ),
+        started
+      );
+    }
+  }
   let cursor: string | undefined;
   for (const { operation, rows } of samples) {
     if (
@@ -497,13 +539,22 @@ export async function mastodonCandidates(
   // Reserve room for exact public nominations inside the same request budget.
   // The receiving server's local IDs and cached representations are never used.
   const slots = new Map<string, string>();
-  for (const target of plan?.targets ?? []) {
-    if (
-      target.origin === instance &&
-      slots.size < (plan?.exactOnly ? 20 : 10)
-    ) {
-      slots.set(target.id, target.proof);
+  const priorIds = new Set(previous.map((post) => post.reading?.statusId));
+  const targets = (plan?.targets ?? []).filter(
+    (target) => target.origin === instance
+  );
+  // Give fresh proofs priority over repeatedly rejected nominations.
+  const proofPriority = (proof: string) =>
+    plan?.exactOnly ? subjectPriority(proof, now) : 0;
+  for (const target of targets.toSorted(
+    (a, b) =>
+      proofPriority(a.proof) - proofPriority(b.proof) ||
+      Number(priorIds.has(a.id)) - Number(priorIds.has(b.id))
+  )) {
+    if (slots.size >= (plan?.exactOnly ? 20 : 10)) {
+      break;
     }
+    slots.set(target.id, target.proof);
   }
   const nominated = new Set(slots.keys());
   for (const post of selectedPosts) {
@@ -511,7 +562,9 @@ export async function mastodonCandidates(
       break;
     }
     const id = mastodonLocalId.parse(post.reading?.statusId);
-    slots.set(id, statusProof(post.id));
+    if (!slots.has(id)) {
+      slots.set(id, statusProof(post.id));
+    }
   }
   const requestedIds = [...slots.keys()];
   const batches = Array.from(
@@ -520,6 +573,8 @@ export async function mastodonCandidates(
   );
   const clips = new Map<string, string>();
   const verified = new Map<string, ExternalPost>();
+  const answered = new Set<string>();
+  const returned = new Set<string>();
   const verifying = Date.now();
   const checks = await Promise.allSettled(
     (backoff || signal.aborted ? [] : batches).map(async (ids) => {
@@ -528,8 +583,20 @@ export async function mastodonCandidates(
       if (rows.length > ids.length) {
         throw new Error("Invalid Mastodon hydration batch");
       }
+      for (const id of ids) {
+        answered.add(id);
+      }
       const at = Date.now();
       for (const row of rows) {
+        if (
+          row &&
+          typeof row === "object" &&
+          "id" in row &&
+          typeof row.id === "string" &&
+          expected.has(row.id)
+        ) {
+          returned.add(row.id);
+        }
         const post = normalizeMastodonStatus(row, at, instance);
         if (
           !post ||
@@ -570,8 +637,32 @@ export async function mastodonCandidates(
   }
   const items = [...accepted.values()];
   const confirmed = new Set(items.map((post) => post.id));
+  // Account for each verification slot once without logging status or author IDs.
+  const outcomes = {
+    nominationUnanswered: 0,
+    nominationMissing: 0,
+    nominationRejected: 0,
+    nominationSuperseded: 0,
+  };
+  for (const id of nominated) {
+    const post = verified.get(id);
+    const proof = slots.get(id);
+    if (plan?.exactOnly && proof && answered.has(id) && !signal.aborted) {
+      observeSubjectProof(proof, Boolean(post), now);
+    }
+    if (!answered.has(id)) {
+      outcomes.nominationUnanswered += 1;
+    } else if (!returned.has(id)) {
+      outcomes.nominationMissing += 1;
+    } else if (!post) {
+      outcomes.nominationRejected += 1;
+    } else if (!confirmed.has(post.id)) {
+      outcomes.nominationSuperseded += 1;
+    }
+  }
   observe?.({
     nominated: nominated.size,
+    ...outcomes,
     confirmed: items.filter((post) =>
       nominated.has(post.reading?.statusId ?? "")
     ).length,
@@ -581,6 +672,9 @@ export async function mastodonCandidates(
     clips: items.filter((post) => post.media[0]?.type === "video").length,
     verificationFailures,
     samplingFailures,
+    samplingDeferred,
+    samplingTimeouts,
+    newNominations: [...nominated].filter((id) => !priorIds.has(id)).length,
     samplingRequests: samples.length,
     deepTagRequests,
     sharedSubjects: focus.length,

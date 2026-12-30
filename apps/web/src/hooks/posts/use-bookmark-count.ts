@@ -28,7 +28,7 @@ export function adjustBookmarkCount(
     gustCount: kind === "gust" ? prev.gustCount + delta : prev.gustCount,
     hnCount: kind === "hn" ? prev.hnCount + delta : prev.hnCount,
     postCount: kind === "post" ? prev.postCount + delta : prev.postCount,
-    // totalCount is posts + HN (historical sidebar semantics).
+    // The navigation badge excludes Gusts and includes Lemmy saves.
     totalCount:
       prev.totalCount + (kind === "post" || kind === "hn" ? delta : 0),
   };

@@ -9,12 +9,14 @@ import CommunityDensView from "@/components/communities/page/community-dens-view
 import { communityChatAvailabilityResponse } from "@/lib/communities/chat-api";
 import { communityChatUiEnabled } from "@/lib/communities/chat-features";
 import { getCommunityWorkspaceAccess } from "@/lib/communities/workspace-access";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 interface PageProps {
   params: Promise<{ channelId: string; slug: string; threadId: string }>;
 }
 
 export const metadata: Metadata = {
+  ...socialPreview("thread"),
   robots: { follow: false, index: false },
   title: "Community thread",
 };

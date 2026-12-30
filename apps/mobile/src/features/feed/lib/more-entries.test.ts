@@ -101,9 +101,13 @@ describe("buildMoreEntries", () => {
   });
 
   test("Share to feed needs a community, a session and an unmoderated post", () => {
-    expect(labels(post({ community }), { id: "reader" })).toContain(
-      "Share to feed"
-    );
+    expect(labels(post({ community }), { id: "reader" })).toEqual([
+      "Report content",
+      "Report account",
+      "Block account",
+      "Share to feed",
+      "Not interested",
+    ]);
     // No community: there is nothing to share it into.
     expect(labels(post(), { id: "reader" })).not.toContain("Share to feed");
     // Moderated posts are not offered out.

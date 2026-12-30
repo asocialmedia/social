@@ -28,7 +28,12 @@ function Surface({
     controls.set(action, onPress);
   }
   return (
-    <span role={accessibilityRole} aria-selected={accessibilityState?.selected}>
+    <span
+      role={accessibilityRole}
+      aria-label={accessibilityLabel}
+      aria-disabled={disabled || undefined}
+      aria-selected={accessibilityState?.selected}
+    >
       {children}
     </span>
   );
@@ -44,6 +49,7 @@ mock.module("react-native", () => ({
   StyleSheet: { absoluteFill: {}, create: (styles: object) => styles },
   useWindowDimensions: () => ({ width: viewportWidth, fontScale: 1 }),
 }));
+mock.module("@/lib/interaction/haptics", () => ({ haptic: mock() }));
 const push = mock();
 mock.module("expo-router", () => ({ useRouter: () => ({ push }) }));
 let previewResponse: LemmyCommentPreview | null = null;
@@ -74,19 +80,25 @@ mock.module("@/features/feed/components/feed-skeleton", () => ({
 mock.module("lucide-react-native", () => ({
   Activity: Surface,
   Users: Surface,
+  Repeat2: Surface,
   Share2: Surface,
   ArrowUp: Surface,
+  ArrowBigDown: Surface,
+  ArrowBigUp: Surface,
   ChevronLeft: Surface,
   ChevronRight: Surface,
-  Clock: Surface,
-  Flame: Surface,
-  TrendingUp: Surface,
+  BookOpen: Surface,
+  ChevronDown: Surface,
+  Clock: () => <span>Sort icon</span>,
+  Flame: () => <span>Sort icon</span>,
+  TrendingUp: () => <span>Sort icon</span>,
   ExternalLink: Surface,
   PanelRight: Surface,
   X: Surface,
   ArrowUpRight: Surface,
   Play: Surface,
   MessageCircle: Surface,
+  MessageSquare: Surface,
 }));
 mock.module("react-native-svg", () => ({
   default: Surface,
@@ -106,7 +118,10 @@ mock.module("@/features/messages/lib/message-recipes", () => ({
   chip3d: () => ({}),
 }));
 mock.module("@/components/surface/recipes", () => ({
+  panel3d: () => ({}),
+  themeText: () => ({ foreground: "black", muted: "gray" }),
   metaChip: () => ({}),
+  btnSurface: () => ({ resting: { colors: ["gray", "white"], shadows: "" } }),
   btnGray: () => ({
     resting: { colors: ["gray", "white"], shadows: "", text: "black" },
   }),
@@ -132,14 +147,21 @@ mock.module("@/components/surface/icon-button-3d", () => ({
   IconButton3D: (props: {
     accessibilityLabel: string;
     disabled?: boolean;
+    inset?: boolean;
     onPress: () => void;
-  }) => <Surface {...props}>{props.accessibilityLabel}</Surface>,
+  }) => (
+    <Surface {...props}>
+      <span data-inset={props.inset}>{props.accessibilityLabel}</span>
+    </Surface>
+  ),
 }));
 mock.module("@/features/network/components/network-panels/panel-ui", () => ({
   CountChip: ({ label }: { label: string }) => <span>{label}</span>,
 }));
-mock.module("@/features/feed/components/post-card", () => ({
-  postCardStyles: {},
+mock.module("@/components/avatar/user-avatar", () => ({
+  UserAvatar: ({ seed, size }: { seed: string; size: number }) => (
+    <span data-avatar={seed} data-size={size} />
+  ),
 }));
 mock.module("@/features/feed/lib/feed-types", () => ({
   formatRelativeDate: () => "2h",
@@ -174,6 +196,34 @@ mock.module("@/theme", () => ({ useAppTheme: () => ({ theme: {} }) }));
 mock.module("@/features/auth/lib/auth-client", () => ({ authClient: {} }));
 let signedIn = false;
 const openWithContext = mock();
+mock.module("@/components/feedback/toast", () => ({ toast: mock() }));
+mock.module("@/features/network/lib/network-api", () => ({
+  networkRequest: mock(),
+}));
+mock.module("@/features/feed/components/share-sheet", () => ({
+  ArticleShareSheet: Surface,
+}));
+mock.module("@/features/feed/components/post-actions", () => ({
+  BookmarkAction: ({ active }: { active: boolean }) => (
+    <span>{active ? "Remove bookmark" : "Bookmark"}</span>
+  ),
+  CountButton: ({
+    count,
+    label,
+    onPress,
+  }: {
+    count: number;
+    label: string;
+    onPress?: () => void;
+  }) => (
+    <Surface accessibilityLabel={label} onPress={onPress}>
+      {count}
+    </Surface>
+  ),
+  ShareButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <Surface accessibilityLabel={label} onPress={onPress} />
+  ),
+}));
 mock.module("@/features/composer/state/composer-store", () => ({
   useComposerStore: { getState: () => ({ openWithContext }) },
 }));
@@ -310,6 +360,7 @@ test("Lemmy uses the native community toolbar and keeps external counts and read
   const html = renderToStaticMarkup(
     <>
       <LemmyCommunityHeader
+        onOpenSidebar={mock()}
         community={community}
         sort="active"
         onSort={mock()}
@@ -339,8 +390,7 @@ test("Lemmy uses the native community toolbar and keeps external counts and read
     "Visit on Lemmy",
     community.handle,
     "1.2k subscribers",
-    "126 active this month",
-    "Open original post",
+    "Open on example.org",
     "About and rules",
     "Active",
     "Hot",
@@ -352,14 +402,44 @@ test("Lemmy uses the native community toolbar and keeps external counts and read
   ]) {
     expect(html).toContain(label);
   }
-  expect(html.match(/Visit on Lemmy/gu)).toHaveLength(1);
+  expect(html).not.toContain("active this month");
+  expect(html).toContain('data-avatar="@artist@example.org" data-size="36"');
+  expect(html).toMatch(
+    /New artwork.*Painting.*7 points.*3 comments.*Open on example.org/u
+  );
+  controls.get("Open on example.org")?.();
+  expect(openExternalUrl).toHaveBeenCalledWith("https://example.org/post/1");
+  expect(html.match(/aria-label="Visit on Lemmy"/gu)).toHaveLength(1);
   expect(html).toContain('data-colors="#000000,#000000"');
   expect(html).not.toContain("Open original community");
   controls.get("Visit on Lemmy")?.();
   expect(openExternalUrl).toHaveBeenCalledWith(community.id);
   expect(html.match(/role="tab"/gu)).toHaveLength(4);
-  expect(html.match(/role="tab" aria-selected="true"/gu)).toHaveLength(1);
+  expect(html.match(/role="tab"[^>]*aria-selected="true"/gu)).toHaveLength(1);
   expect(html).not.toMatch(/read.only|join|aura|members|vote|amplify/iu);
+});
+
+test("Lemmy uses text-only sorts with About and rules after the tabs", () => {
+  controls.clear();
+  const onSort = mock();
+  const openSidebar = mock();
+  const html = renderToStaticMarkup(
+    <LemmyCommunityHeader
+      community={community}
+      onOpenSidebar={openSidebar}
+      onSort={onSort}
+      sort="hot"
+    />
+  );
+  expect(html).not.toContain("Sort icon");
+  expect(html).toMatch(
+    /Active.*aria-selected="true".*Hot.*New.*Top.*About and rules/u
+  );
+  expect(html).toContain('data-inset="true">About and rules');
+  controls.get("About and rules")?.();
+  expect(openSidebar).toHaveBeenCalledTimes(1);
+  controls.get("Top")?.();
+  expect(onSort).toHaveBeenCalledWith("top");
 });
 
 test("mature discovery cards retain the Lemmy mark but omit media and description", () => {
@@ -447,6 +527,9 @@ test("the About and Rules cards keep community metadata separate and replace the
   expect(html).toContain('role="header">About');
   expect(html).toContain('role="header">Rules');
   expect(html).toContain("An art group");
+  expect(html).toContain(community.title);
+  expect(html).toContain(community.handle);
+  expect(html).toContain("Active this month");
   expect(html).toContain("Be kind");
   expect(html).toContain("Credit artists");
   expect(
@@ -454,12 +537,38 @@ test("the About and Rules cards keep community metadata separate and replace the
   ).not.toContain('role="header">Rules');
   viewportWidth = 900;
   try {
-    expect(
-      renderToStaticMarkup(<LemmySidebarButton community={community} />)
-    ).toBe("");
+    expect(renderToStaticMarkup(<LemmySidebarButton onOpen={mock()} />)).toBe(
+      ""
+    );
   } finally {
     viewportWidth = 400;
   }
+});
+
+test("the Lemmy drawer keeps long bios and multi-line rules compact and respects the age gate", () => {
+  const details = (
+    <LemmySidebarCards
+      community={{
+        ...community,
+        description: `${"Art and illustration. ".repeat(20)}\n## Rules\n1. Credit artists\nInclude the artist's name.\n2. Be kind`,
+      }}
+    />
+  );
+  const html = renderToStaticMarkup(details);
+  expect(html).toContain("Show more");
+  expect(html).toContain("Credit artists");
+  expect(html).toContain("Be kind");
+  expect(html).not.toContain("Include the artist");
+  expect(html).toContain("https://asm.test/api/media/lemmy?ref=banner");
+  expect(html).toContain("https://asm.test/api/media/lemmy?ref=icon");
+  const gated = renderToStaticMarkup(
+    <LemmyMatureNotice mature header="Go back">
+      {details}
+    </LemmyMatureNotice>
+  );
+  expect(gated).toContain("Go back");
+  expect(gated).toContain("Show content");
+  expect(gated).not.toMatch(/Credit artists|api\/media|@example.org/u);
 });
 
 const { LemmyPagination } = await import("./lemmy-pagination");
@@ -468,6 +577,7 @@ const { CommunityFeedSkeleton } = await import("./community-feed-skeleton");
 test("blocked destinations cannot create a visit control and the loading view uses skeletons", () => {
   const html = renderToStaticMarkup(
     <LemmyCommunityHeader
+      onOpenSidebar={mock()}
       community={{ ...community, id: "http://127.0.0.1/" }}
       sort="active"
       onSort={mock()}
@@ -601,6 +711,9 @@ test("only eligible visible feed rows request two top-level text previews, with 
   expect(previewRead).not.toHaveBeenCalled();
   const html = renderToStaticMarkup(previewCard());
   expect(previewRead).toHaveBeenCalledWith({ kind: "preview", post: "post-9" });
+  expect(html).toContain("Top comments");
+  expect(html).toContain('data-avatar="@user0@example.org" data-size="24"');
+  expect(html).toContain("· 4 points");
   expect(html).toContain("First &lt;ScRiPt defer&gt;");
   expect(html).toContain("@user0@example.org");
   expect(html).toContain("Second");
@@ -625,20 +738,91 @@ test("only eligible visible feed rows request two top-level text previews, with 
   );
 });
 
-test("Lemmy shares open a global draft only for signed-in readers of public posts", () => {
-  expect(renderToStaticMarkup(previewCard())).not.toContain("Share to feed");
+test("post detail uses the full text and original link without a redundant discussion link", () => {
+  const html = renderToStaticMarkup(previewCard({ detail: true }));
+  expect(html).toContain("Thoughts");
+  expect(html).toContain("Open on example.org");
+  expect(html).not.toContain("4 comments");
+  expect(html).not.toContain("Top comments");
+});
+
+test("Share is separate from posting a public Lemmy card on ASM", () => {
+  const guest = renderToStaticMarkup(previewCard());
+  expect(guest).toContain('aria-label="Share"');
+  expect(guest).not.toContain("Post on asocialmedia");
   signedIn = true;
   try {
-    expect(renderToStaticMarkup(previewCard({ mature: true }))).not.toContain(
-      "Share to feed"
+    expect(renderToStaticMarkup(previewCard({ mature: true }))).not.toMatch(
+      /Post on asocialmedia|aria-label="Share"/u
     );
-    expect(renderToStaticMarkup(previewCard())).toContain("Share to feed");
-    controls.get("Share to feed")?.();
+    const card = renderToStaticMarkup(previewCard({ comments: 1 }));
+    expect(card).toMatch(
+      /aria-label="Lemmy score, 2 points".*aria-label="1 comment".*aria-label="Post on asocialmedia".*aria-label="Share".*aria-label="Open on example.org"/u
+    );
+    controls.get("1 comment")?.();
+    expect(push).toHaveBeenCalledWith({
+      pathname: "/communities/lemmy",
+      params: { post: previewPost.ref },
+    });
+    controls.get("Share")?.();
+    expect(openWithContext).not.toHaveBeenCalled();
+    controls.get("Post on asocialmedia")?.();
     expect(openWithContext).toHaveBeenCalledWith({
       kind: "lemmy",
-      url: previewPost.id,
+      source: {
+        url: previewPost.id,
+        title: previewPost.title,
+        author: previewPost.author,
+        community: "example.org",
+      },
     });
   } finally {
     signedIn = false;
   }
+});
+
+test.each([false, true])(
+  "Lemmy shows one bookmark beside the author above the title, detail=%s",
+  (detail) => {
+    const html = renderToStaticMarkup(
+      <LemmyPostCard
+        detail={detail}
+        post={{ ...previewPost, bookmarkId: "saved", score: -3 }}
+        matureCommunity={false}
+      />
+    );
+    expect(html).toContain(
+      'aria-label="Lemmy score, -3 points" aria-disabled="true"'
+    );
+    expect(html).toMatch(/@artist@example\.org.*Remove bookmark.*Thoughts/u);
+    expect(html.match(/Remove bookmark/gu)).toHaveLength(1);
+  }
+);
+
+test("the editor shows the Lemmy source and a removable card without a raw URL", async () => {
+  const { CommunityContextPreview } =
+    await import("@/features/composer/components/community-context-preview");
+  const remove = mock();
+  const html = renderToStaticMarkup(
+    <CommunityContextPreview
+      draft={{
+        text: "",
+        tags: [],
+        mentions: [],
+        lemmyShare: {
+          url: previewPost.id,
+          title: previewPost.title,
+          author: previewPost.author,
+          community: "!games@example.org",
+        },
+      }}
+      onClear={remove}
+    />
+  );
+  expect(html).toContain(previewPost.title);
+  expect(html).toContain(previewPost.author);
+  expect(html).toContain("!games@example.org");
+  expect(html).not.toContain(previewPost.id);
+  controls.get("Remove Lemmy post")?.();
+  expect(remove).toHaveBeenCalledTimes(1);
 });

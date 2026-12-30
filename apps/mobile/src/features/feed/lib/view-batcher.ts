@@ -5,6 +5,8 @@
 // flush() sends with the caller's apiBase + session cookie.
 
 import { submitViewBatch } from "./feed-api";
+import { viewStorage } from "./view-snapshot";
+import type { ViewStorage } from "./view-snapshot";
 
 const FLUSH_DELAY_MS = 800;
 const MAX_BATCH = 100;
@@ -23,6 +25,9 @@ interface BatcherOptions {
 }
 
 export class ViewBatcher {
+  private readonly storage?: ViewStorage;
+  private writes = Promise.resolve();
+  private restoring = false;
   private consecutiveFailures = 0;
   private flushing = false;
   private generation = 0;
@@ -52,11 +57,90 @@ export class ViewBatcher {
       postIds: string[],
       options: BatcherOptions
     ) => Promise<Record<string, number>> = submitViewBatch,
-    options: { maxCounted?: number; now?: () => number } = {}
+    options: {
+      storage?: ViewStorage;
+      maxCounted?: number;
+      now?: () => number;
+    } = {}
   ) {
+    this.storage = options.storage;
     this.submit = submit;
     this.now = options.now ?? Date.now;
     this.maxCounted = Math.max(1, options.maxCounted ?? COUNTED_LIMIT);
+  }
+
+  // Serialize snapshots so a delayed write cannot undo an acknowledgement or logout.
+  private save() {
+    const { storage } = this;
+    if (!storage || this.restoring) {
+      return;
+    }
+    const { generation } = this;
+    this.writes = this.writes
+      .then(() => {
+        if (generation !== this.generation) {
+          return;
+        }
+        const { latest } = this;
+        return storage.write(
+          latest && this.pending.size
+            ? {
+                viewerId: latest.viewerId,
+                apiBase: latest.apiBase,
+                rows: [...this.pending],
+              }
+            : undefined
+        );
+      })
+      .catch(() => {
+        // Cache failures leave the in-memory queue active.
+      });
+  }
+
+  async resume(options: BatcherOptions) {
+    this.syncViewer(options.viewerId);
+    if (!this.storage || !options.viewerId || this.restoring) {
+      return;
+    }
+    this.latest = options;
+    this.restoring = true;
+    const { generation } = this;
+    await this.writes;
+    if (generation !== this.generation) {
+      return;
+    }
+    const saved = await this.storage.read().catch(() => null);
+    if (generation !== this.generation) {
+      return;
+    }
+    const now = this.now();
+    if (
+      saved?.viewerId === options.viewerId &&
+      saved.apiBase === options.apiBase &&
+      Array.isArray(saved.rows)
+    ) {
+      const restored = new Map<string, number>();
+      for (const row of saved.rows.slice(-MAX_PENDING)) {
+        if (
+          Array.isArray(row) &&
+          typeof row[0] === "string" &&
+          Number.isFinite(row[1]) &&
+          row[1] <= now &&
+          now - row[1] < RETENTION_MS &&
+          !this.counted.has(row[0])
+        ) {
+          restored.set(row[0], row[1]);
+        }
+      }
+      this.pending = new Map(
+        [...restored, ...this.pending].slice(-MAX_PENDING)
+      );
+    }
+    this.restoring = false;
+    if (saved || this.pending.size) {
+      this.save();
+    }
+    this.scheduleFlush();
   }
 
   private remember(postId: string): void {
@@ -110,6 +194,7 @@ export class ViewBatcher {
       this.counted.delete(postId);
       this.countedOrder = this.countedOrder.filter((id) => id !== postId);
     }
+    this.latest = { ...options };
     const now = this.now();
     const queuedAt = this.pending.get(postId);
     if (queuedAt === undefined || now - queuedAt >= RETENTION_MS) {
@@ -119,8 +204,8 @@ export class ViewBatcher {
       if (this.pending.size > MAX_PENDING && oldest !== undefined) {
         this.pending.delete(oldest);
       }
+      this.save();
     }
-    this.latest = { ...options };
     this.scheduleFlush();
   }
 
@@ -143,7 +228,7 @@ export class ViewBatcher {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (this.flushing) {
+    if (this.flushing || this.restoring) {
       return {};
     }
     const now = this.now();
@@ -154,6 +239,7 @@ export class ViewBatcher {
     }
     const batch = [...this.pending.keys()].slice(0, MAX_BATCH);
     if (batch.length === 0 || !this.latest) {
+      this.save();
       this.consecutiveFailures = 0;
       return {};
     }
@@ -204,6 +290,7 @@ export class ViewBatcher {
     } finally {
       if (generation === this.generation) {
         this.flushing = false;
+        this.save();
         // A batch caps at MAX_BATCH; keep draining while work remains.
         this.scheduleFlush();
       }
@@ -221,6 +308,8 @@ export class ViewBatcher {
     this.countedOrder = [];
     this.counts.clear();
     this.latest = null;
+    this.restoring = false;
+    this.save();
     this.flushing = false;
     this.consecutiveFailures = 0;
     for (const listener of this.listeners) {
@@ -243,4 +332,6 @@ export class ViewBatcher {
 }
 
 // Process-wide view batcher used by feed lists.
-export const viewBatcher = new ViewBatcher();
+export const viewBatcher = new ViewBatcher(submitViewBatch, {
+  storage: viewStorage,
+});

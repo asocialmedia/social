@@ -26,3 +26,16 @@ test("does not corrupt arbitrary At fields or already parsed Dates", () => {
     deletedAt: null,
   });
 });
+
+test("cached Mastodon revisions and dates retain their wire types beside native rows", () => {
+  const createdAt = "2026-12-30T05:00:00Z";
+  const external = {
+    source: "mastodon",
+    createdAt,
+    author: { createdAt },
+    quote: { createdAt },
+  };
+  expect(
+    parseApiJson(JSON.stringify([{ createdAt, external }, external]))
+  ).toEqual([{ createdAt: new Date(createdAt), external }, external]);
+});

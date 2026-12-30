@@ -8,6 +8,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -32,6 +33,7 @@ export const HOME_TAB_DEFS: readonly FeedTabDef[] = [
 interface FeedTabsProps<T extends string = HomeTab> {
   active: T;
   alignment?: "center" | "start";
+  variant?: "default" | "community";
   // Two-tab surfaces (notifications) stretch each trigger to half the width,
   // matching web's flex-1 tab buttons; the feed strip stays content-centered.
   fill?: boolean;
@@ -59,7 +61,9 @@ function FeedTabIndicator({
   x,
   width,
   colors,
+  spring,
 }: {
+  spring: boolean;
   x: number;
   width: number;
   colors: readonly [string, string];
@@ -67,9 +71,13 @@ function FeedTabIndicator({
   const indicatorX = useSharedValue(x);
   const indicatorWidth = useSharedValue(width);
   useEffect(() => {
-    indicatorX.set(withTiming(x, { duration: 180 }));
+    indicatorX.set(
+      spring
+        ? withSpring(x, { damping: 34, stiffness: 420 })
+        : withTiming(x, { duration: 180 })
+    );
     indicatorWidth.set(withTiming(width, { duration: 180 }));
-  }, [indicatorWidth, indicatorX, width, x]);
+  }, [indicatorWidth, indicatorX, spring, width, x]);
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: indicatorX.get() }],
     width: indicatorWidth.get(),
@@ -105,8 +113,10 @@ export function FeedTabs<T extends string = HomeTab>({
   onPressActive = false,
   tabs = HOME_TAB_DEFS as unknown as readonly FeedTabDef<T>[],
   bordered = true,
+  variant = "default",
 }: FeedTabsProps<T>) {
   const { theme } = useAppTheme();
+  const community = variant === "community";
   const [layouts, setLayouts] = useState<Record<string, TriggerLayout>>({});
   const scrollRef = useRef<ScrollViewInstance>(null);
   const scrollOffset = useRef(0);
@@ -152,6 +162,7 @@ export function FeedTabs<T extends string = HomeTab>({
       style={[
         styles.stripInner,
         scrollable ? styles.stripScrollableInner : null,
+        community && scrollable ? styles.flush : null,
         fill ? styles.stripFill : null,
         alignment === "start" ? { justifyContent: "flex-start" } : null,
       ]}
@@ -188,6 +199,10 @@ export function FeedTabs<T extends string = HomeTab>({
               styles.trigger,
               scrollable ? styles.scrollableTrigger : null,
               fill ? styles.triggerFill : null,
+              community ? styles.communityTrigger : null,
+              community && scrollable && selected
+                ? { paddingHorizontal: viewportWidth >= 640 ? 32 : 20 }
+                : null,
             ]}
           >
             {renderLabel ? (
@@ -213,6 +228,7 @@ export function FeedTabs<T extends string = HomeTab>({
           x={targetX}
           width={barWidth}
           colors={indicatorColors}
+          spring={community}
         />
       ) : null}
     </View>
@@ -224,6 +240,7 @@ export function FeedTabs<T extends string = HomeTab>({
         accessibilityRole="tablist"
         style={[
           styles.strip,
+          community ? styles.flush : null,
           {
             backgroundColor: theme.containerBg,
             borderBottomColor: theme.cardBorder,
@@ -254,6 +271,7 @@ export function FeedTabs<T extends string = HomeTab>({
       accessibilityRole="tablist"
       style={[
         styles.strip,
+        community ? styles.flush : null,
         fill ? styles.stripFill : null,
         alignment === "start" ? { justifyContent: "flex-start" } : null,
         {
@@ -269,6 +287,8 @@ export function FeedTabs<T extends string = HomeTab>({
 }
 
 const styles = StyleSheet.create({
+  communityTrigger: { height: 47, paddingVertical: 0 },
+  flush: { paddingHorizontal: 0, paddingVertical: 0 },
   indicator: {
     bottom: 0,
     height: 4,

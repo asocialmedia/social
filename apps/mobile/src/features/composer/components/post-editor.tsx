@@ -2,6 +2,7 @@ import {
   blueskyDeliveryMessage,
   blueskyThread,
 } from "@asm/protocols/contracts";
+import { lemmyShareContent } from "@asm/ui/lib/lemmy-share";
 import { useRouter } from "expo-router";
 import {
   Clapperboard,
@@ -116,8 +117,8 @@ import { BlueskyCrosspost } from "./bluesky-crosspost";
 import { CommunityContextPreview } from "./community-context-preview";
 import { ComposerLinkPreviews } from "./composer-link-previews";
 import { GustEditor } from "./gust-editor";
-import InlineRichInput from "./inline-rich-input";
 import { InlineSuggestions } from "./inline-suggestions";
+import { PostCaptionInput } from "./post-caption-input";
 import { ResponsePreview } from "./response-preview";
 
 export const POST_SCOPE = "post";
@@ -458,7 +459,12 @@ export function PostEditor({
   const modeLocked =
     gustOptions.busy ||
     isResponse ||
-    Boolean(draft.hnStory || draft.worldStory || draft.communitySharePostId) ||
+    Boolean(
+      draft.hnStory ||
+      draft.worldStory ||
+      draft.lemmyShare ||
+      draft.communitySharePostId
+    ) ||
     attachments.length > 1 ||
     hasAudioOrGif ||
     (attachments.length === 1 && !hasVideo);
@@ -472,6 +478,7 @@ export function PostEditor({
     !isGust &&
     !draft.hnStory &&
     !draft.worldStory &&
+    !draft.lemmyShare &&
     !draft.communityId &&
     !draft.communitySharePostId
   );
@@ -660,7 +667,7 @@ export function PostEditor({
             ? { externalParentUri: replyTo.externalParentUri }
             : {}),
           blueskyDid,
-          content: trimmed,
+          content: lemmyShareContent(trimmed, draft.lemmyShare),
           dismissedEmbedUrls,
           isGust: isResponse ? false : isGust,
           mediaIds,
@@ -785,7 +792,7 @@ export function PostEditor({
           { backgroundColor: input.background, boxShadow: input.shadows },
         ]}
       >
-        <InlineRichInput
+        <PostCaptionInput
           avatarBase={getApiBaseUrl()}
           mentions={draft.mentions}
           label={isGust ? "Gust caption" : "Post text"}
@@ -928,13 +935,15 @@ export function PostEditor({
       {replyTo ? (
         <ResponsePreview onClear={clearReplyTo} replyTo={replyTo} />
       ) : null}
-      {!replyTo && (draft.communityShare || draft.communityId) ? (
+      {!replyTo &&
+      (draft.communityShare || draft.communityId || draft.lemmyShare) ? (
         <CommunityContextPreview
           draft={draft}
           onClear={() =>
             setDraft({
               communityId: undefined,
               communityShare: undefined,
+              lemmyShare: undefined,
               communitySharePostId: undefined,
               communitySlug: undefined,
             })
@@ -945,7 +954,7 @@ export function PostEditor({
         <UserAvatar radius={16} size={48} url={viewerAvatar} />
         <View style={styles.column}>
           {captionBlock}
-          {draft.hnStory || draft.worldStory ? null : (
+          {draft.hnStory || draft.worldStory || draft.lemmyShare ? null : (
             <ComposerLinkPreviews
               content={draft.text}
               dismissedUrls={dismissedEmbedUrls}

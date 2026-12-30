@@ -40,7 +40,7 @@ export const siteConfig = {
   name: "asocialmedia",
   // Resolved against metadataBase, so this must be a root-absolute path or a
   // full URL. Used for the default social share card.
-  ogImage: "/favicon/og-image.png",
+  ogImage: "/og/home.jpg",
   siteName: "asocialmedia",
   twitterCreator: "@parazeeknova",
   twitterHandle: "@asocialmedia",

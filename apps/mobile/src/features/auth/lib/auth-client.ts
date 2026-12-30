@@ -68,6 +68,11 @@ const webStorage = {
 
 const authStorage = Platform.OS === "web" ? webStorage : SecureStore;
 const managedAuthStorage = storageAdapter(authStorage);
+// Use the same reader as Better Auth for sessions split across secure storage entries.
+export function readStoredSession() {
+  return managedAuthStorage.getItemAsync("asocialmedia_session_data");
+}
+
 export async function clearLocalAuth() {
   const atom = authClient.$store.atoms.session;
   atom.set({ ...atom.get(), data: null, error: null, isPending: false });

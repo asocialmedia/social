@@ -53,7 +53,7 @@ export function RightSidebarContent({
           onPress={onClose}
         />
       </View>
-      <ScrollView>
+      <ScrollView showsVerticalScrollIndicator={false}>
         <View className={header ? "gap-3 px-4 pb-4" : "gap-3 p-4"}>
           {children}
         </View>

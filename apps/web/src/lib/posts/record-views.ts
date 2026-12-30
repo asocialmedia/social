@@ -1,11 +1,23 @@
 import { consumeRateLimit, recordQualifiedPostView } from "@asm/db";
 import { createLogger } from "@asm/logger";
+import { metrics } from "@opentelemetry/api";
 
 import { explicitContentEnabled } from "./explicit-content-enabled";
 
 const logger = createLogger({ serviceName: "post-views" });
 
-export async function recordPostViews(postIds: string[], userId: string) {
+const meter = metrics.getMeter("asm-web");
+const observations = meter.createCounter("asm.post.views.observations");
+const increments = meter.createCounter("asm.post.views.increments");
+const duration = meter.createHistogram("asm.post.views.duration", {
+  unit: "s",
+});
+
+export async function recordPostViews(
+  postIds: string[],
+  userId: string,
+  client: "native" | "web" | "legacy" = "legacy"
+) {
   const started = Date.now();
   const rateLimit = await consumeRateLimit({
     bucket: "views-batch",
@@ -64,9 +76,17 @@ export async function recordPostViews(postIds: string[], userId: string) {
       outcomes[result.outcome] += 1;
     }
   }
+  for (const [outcome, count] of Object.entries(outcomes)) {
+    if (count) {
+      observations.add(count, { client, outcome });
+    }
+  }
+  increments.add(incremented, { client });
+  duration.record((Date.now() - started) / 1000, { client });
   logger.info(
     {
       event: "post.views.batch",
+      client,
       batchSize: postIds.length,
       incremented,
       durationMs: Date.now() - started,

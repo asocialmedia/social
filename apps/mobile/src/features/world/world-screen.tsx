@@ -482,6 +482,7 @@ export function WorldScreen() {
             <IconButton3D
               size={36}
               icon={PanelRight}
+              inset
               accessibilityLabel="World sidebar"
               onPress={() => setSidebarOpen(true)}
             />

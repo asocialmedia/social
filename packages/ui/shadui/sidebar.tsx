@@ -279,7 +279,7 @@ const SidebarTrigger = ({
 
   return (
     <Button
-      className={cn("h-7 w-7", className)}
+      className={cn("icon-btn-inset size-7 rounded-full", className)}
       data-sidebar="trigger"
       onClick={handleClick}
       ref={ref}

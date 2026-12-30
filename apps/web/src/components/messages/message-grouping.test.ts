@@ -98,26 +98,26 @@ describe("getMessageGroupMeta", () => {
 });
 
 describe("formatTimeDivider", () => {
-  const now = new Date("2026-06-15T15:00:00.000Z");
+  const now = new Date("2026-06-15T15:00:00.000");
 
   test("shows a bare time for today", () => {
-    const today = new Date("2026-06-15T09:30:00.000Z");
-    expect(formatTimeDivider(today, now)).toContain("AM");
+    const today = new Date("2026-06-15T09:30:00.000");
+    expect(formatTimeDivider(today, now)).toBe("9:30 AM");
     expect(formatTimeDivider(today, now)).not.toContain("Yesterday");
   });
 
   test("prefixes Yesterday for the previous day", () => {
-    const yesterday = new Date("2026-06-14T09:30:00.000Z");
+    const yesterday = new Date("2026-06-14T09:30:00.000");
     expect(formatTimeDivider(yesterday, now)).toStartWith("Yesterday ");
   });
 
   test("shows the month and day for an earlier date this year", () => {
-    const earlier = new Date("2026-03-02T09:30:00.000Z");
+    const earlier = new Date("2026-03-02T09:30:00.000");
     expect(formatTimeDivider(earlier, now)).toStartWith("Mar 2");
   });
 
   test("includes the year for an earlier year", () => {
-    const lastYear = new Date("2025-12-31T09:30:00.000Z");
+    const lastYear = new Date("2025-12-31T09:30:00.000");
     expect(formatTimeDivider(lastYear, now)).toContain("2025");
   });
 
@@ -128,6 +128,8 @@ describe("formatTimeDivider", () => {
   });
 
   test("accepts a JSON ISO string", () => {
-    expect(formatTimeDivider("2026-06-15T09:30:00.000Z", now)).toContain("AM");
+    expect(
+      formatTimeDivider(new Date(2026, 5, 15, 9, 30).toISOString(), now)
+    ).toBe("9:30 AM");
   });
 });

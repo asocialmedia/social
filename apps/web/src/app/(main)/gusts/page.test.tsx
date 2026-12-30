@@ -3,6 +3,7 @@ import { expect, mock, test } from "bun:test";
 import { renderToReadableStream } from "react-dom/server";
 
 let signedIn = true;
+const readGust = mock((): Promise<unknown> => Promise.resolve(null));
 mock.module("next/cache", () => ({ cacheLife: () => {}, cacheTag: () => {} }));
 mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
 mock.module("next/navigation", () => ({
@@ -14,7 +15,7 @@ mock.module("@asm/db", () => ({
   and: () => {},
   communityVisibilityWhere: () => () => {},
   getPostDataQuery: () => ({
-    where: () => ({ first: () => Promise.resolve(null) }),
+    where: () => ({ first: readGust }),
   }),
   mapPostData: (value: unknown) => value,
   prisma: { orm: {} },
@@ -72,4 +73,28 @@ test("a missing guest Gust still rejects the public body", async () => {
     )
   ).toBe(true);
   signedIn = true;
+});
+
+test("a public Gust keeps its watch link inside the no-script fallback", async () => {
+  signedIn = false;
+  readGust.mockResolvedValueOnce({
+    id: "public-gust",
+    attachments: [{ id: "clip", type: "VIDEO" }],
+    content: "A public clip",
+    createdAt: new Date(),
+    user: { username: "author" },
+    _count: { comments: 0 },
+    viewCount: 1,
+  });
+  try {
+    const stream = await renderToReadableStream(
+      <Page searchParams={Promise.resolve({ id: "public-gust" })} />
+    );
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(html).toContain('<noscript><nav aria-label="Watch this gust"');
+    expect(html).toContain('href="/watch/public-gust/clip"');
+  } finally {
+    signedIn = true;
+  }
 });

@@ -40,7 +40,7 @@ import type { CommunitySource } from "../lib/community-discovery";
 import { recentCommunityVisits } from "../lib/recent-community-visits";
 import { CommunityAvatar } from "./community-avatar";
 import { CommunitySourceMenu } from "./community-source";
-import { LemmyAvatar } from "./lemmy-community-card";
+import { LemmyAvatar } from "./lemmy-content";
 
 async function readPreviews(path: string, signal: AbortSignal) {
   const cookie = await authClient.getCookie();
@@ -232,6 +232,7 @@ export function useCommunityDirectoryStats({
     button: (
       <IconButton3D
         icon={PanelRight}
+        inset
         size={36}
         iconSize={18}
         accessibilityLabel="Community stats and history"

@@ -1,6 +1,8 @@
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata } from "next";
 
+import { socialImage } from "@/lib/seo/social-preview";
+
 import PrivacyPolicyPage from "./client-privacy";
 
 import "@/components/about/about.css";
@@ -13,14 +15,7 @@ export const metadata: Metadata = {
   openGraph: {
     description:
       "No ad tracking, data minimisation, and you keep your copyright. What asocialmedia stores and why.",
-    images: [
-      {
-        alt: "asocialmedia — The internet, a little closer",
-        height: 630,
-        url: "/about/share.png",
-        width: 1200,
-      },
-    ],
+    images: [socialImage("privacy")],
     siteName: siteConfig.name,
     title: `Privacy Policy — ${siteConfig.name}`,
     type: "website",
@@ -30,7 +25,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     description: "What asocialmedia stores, why it needs it, and your choices.",
-    images: ["/about/share.png"],
+    images: [socialImage("privacy")],
     title: "Privacy Policy | asocialmedia",
   },
 };

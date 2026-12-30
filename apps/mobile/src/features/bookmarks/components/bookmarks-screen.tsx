@@ -1,3 +1,4 @@
+import type { LemmyBookmark } from "@asm/protocols/contracts";
 import { hackerNewsCard } from "@asm/protocols/contracts";
 import { unavailablePostDetails } from "@asm/protocols/discovery";
 import { SIDEBAR_SWIPE_EDGE } from "@asm/ui/lib/sidebar-swipe";
@@ -23,7 +24,7 @@ import {
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import noBookmarksImage from "@/assets/images/nonotibook.png";
+import noBookmarksImage from "@/assets/images/nonotibook.webp";
 import { toast } from "@/components/feedback/toast";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
@@ -32,6 +33,10 @@ import {
 } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { LemmyBookmarkButton } from "@/features/communities/components/lemmy-bookmark-button";
+import { LemmyMatureNotice } from "@/features/communities/components/lemmy-content";
+import { LemmyPostCard } from "@/features/communities/components/lemmy-post";
+import { useLemmyViewer } from "@/features/communities/state/use-lemmy";
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import {
   FeedSkeleton,
@@ -72,6 +77,7 @@ import {
   BOOKMARK_TAB_COPY,
   bookmarkTabCount,
   fetchBookmarkCounts,
+  fetchLemmyBookmarks,
   fetchBookmarkedHn,
   fetchBookmarkedPage,
   fetchLikedPage,
@@ -81,22 +87,23 @@ import { BookmarksSidebar } from "./bookmarks-sidebar";
 import { UnavailablePosts } from "./unavailable-posts";
 
 type SavedStory = WorldStory & { id: string };
-type BookmarkItem = FeedPost | SavedStory;
+type BookmarkItem = FeedPost | SavedStory | LemmyBookmark;
 interface BookmarkPage {
   unavailableBluesky?: number;
   unavailableMastodon?: number;
   items: BookmarkItem[];
   nextCursor: string | null;
 }
-// Web's tab strip: Fleets, Gusts, World, Amplify, text labels with a
+// Web's tab strip: Fleets, Gusts, Lemmy, World, Amplify, text labels with a
 // count badge beside every tab but Amplify.
 const TABS = [
   { label: "Fleets", value: "posts" },
   { label: "Gusts", value: "gusts" },
+  { label: "Lemmy", value: "lemmy" },
   { label: "World", value: "world" },
   { label: "Amplify", value: "likes" },
 ] as const;
-const TAB_ORDER = ["posts", "gusts", "world", "likes"] as const;
+const TAB_ORDER = ["posts", "gusts", "lemmy", "world", "likes"] as const;
 const cache = new ResourceCache<BookmarkPage>({
   maxEntries: 20,
   staleMs: 60_000,
@@ -111,6 +118,9 @@ async function loadPage(
     apiBase: getApiBaseUrl(),
     cookie: await authClient.getCookie(),
   };
+  if (tab === "lemmy") {
+    return fetchLemmyBookmarks(options, cursor);
+  }
   if (tab === "world") {
     const [world, hn] = await Promise.all([
       fetchSavedWorld(options),
@@ -157,7 +167,9 @@ export function BookmarksScreen() {
   const listRef = useRef<FlatList<BookmarkItem>>(null);
   const scrollOffsets = useRef(new Map<BookmarkTab, number>());
   const pendingPages = useRef(new Set<string>());
-  const key = user ? `${getApiBaseUrl()}:${user.id}:${tab}` : null;
+  const lemmyViewer = useLemmyViewer();
+  const scope = tab === "lemmy" ? `:${lemmyViewer.scope}` : "";
+  const key = user ? `${getApiBaseUrl()}:${user.id}:${tab}${scope}` : null;
   const loadingMore = key !== null && loadingMoreKeys.has(key);
   const loader = useCallback(() => loadPage(tab), [tab]);
   const resource = useCachedResource(cache, key, loader);
@@ -169,12 +181,17 @@ export function BookmarksScreen() {
   const counts =
     snapshot && snapshot.viewer === userId ? snapshot.counts : null;
   const total = counts
-    ? counts.postCount + counts.gustCount + counts.hnCount
+    ? counts.postCount + counts.gustCount + counts.hnCount + counts.lemmyCount
     : null;
   // Live tab badges (web useBookmarkCount): re-read on entry, on every tab
   // switch, and whenever a row leaves a list, so an unbookmark is reflected.
   const [countsRevision, setCountsRevision] = useState(0);
   const { reload } = resource;
+  useEffect(() => {
+    if (tab === "lemmy" && key) {
+      return () => cache.markStale(key);
+    }
+  }, [key, tab]);
   const remote = useExternalFollowRevision(
     (state) => state.remote[userId ?? "guest"] ?? 0
   );
@@ -190,16 +207,30 @@ export function BookmarksScreen() {
 
   useEffect(
     () =>
-      onBookmarkChange(({ viewer }) => {
+      onBookmarkChange(({ viewer, postId, saved, bookmarkId }) => {
         if (userId !== viewer) {
           return;
         }
         setCountsRevision((value) => value + 1);
+        if (postId.startsWith("lemmy:")) {
+          if (key && tab === "lemmy") {
+            const page = cache.read(key).data;
+            if (!saved && page) {
+              cache.setData(key, {
+                ...page,
+                items: page.items.filter((item) => item.id !== bookmarkId),
+              });
+            } else {
+              void reload();
+            }
+          }
+          return;
+        }
         if (tab === "posts" || tab === "gusts") {
           void reload();
         }
       }),
-    [userId, reload, tab]
+    [userId, reload, tab, key]
   );
   useEffect(() => {
     if (!userId) {
@@ -256,7 +287,11 @@ export function BookmarksScreen() {
           cache.setData(cacheKey, {
             ...page,
             items: page.items.flatMap((item) => {
-              if (isWorldStory(item) || item.id !== id) {
+              if (
+                "matureCommunity" in item ||
+                isWorldStory(item) ||
+                item.id !== id
+              ) {
                 return [item];
               }
               return changes ? [{ ...item, ...changes }] : [];
@@ -309,8 +344,10 @@ export function BookmarksScreen() {
       });
     }
   };
+  // Recheck saved federated posts before showing a previously cached page.
+  const visiblePage = tab === "lemmy" && resource.stale ? null : resource.data;
   const loadMore = async () => {
-    const cursor = resource.data?.nextCursor;
+    const cursor = visiblePage?.nextCursor;
     if (!key || !cursor || pendingPages.current.has(key)) {
       return;
     }
@@ -343,7 +380,7 @@ export function BookmarksScreen() {
     );
   };
   let empty: React.ReactNode;
-  if (isPending || (resource.data === null && resource.status !== "error")) {
+  if (isPending || (visiblePage === null && !resource.error)) {
     empty = tab === "world" ? <HnFeedSkeleton /> : <FeedSkeleton />;
   } else if (resource.error) {
     empty = (
@@ -387,6 +424,30 @@ export function BookmarksScreen() {
   }
   const renderRow = ({ item }: { item: BookmarkItem }) => {
     let content: React.ReactNode;
+    if ("matureCommunity" in item) {
+      const mature = Boolean(item.matureCommunity || item.post?.nsfw);
+      if (!item.post || (mature && !lemmyViewer.explicit)) {
+        return (
+          <View className="flex-row items-center gap-3 p-4">
+            <Text
+              className="font-sofiaProSoft flex-1 text-sm"
+              style={{ color: theme.dividerText }}
+            >
+              This Lemmy post is unavailable.
+            </Text>
+            <LemmyBookmarkButton unavailableId={item.id} />
+          </View>
+        );
+      }
+      return (
+        <LemmyMatureNotice key={lemmyViewer.scope} mature={mature}>
+          <LemmyPostCard
+            post={item.post}
+            matureCommunity={item.matureCommunity}
+          />
+        </LemmyMatureNotice>
+      );
+    }
     if (isWorldStory(item)) {
       return (
         <WorldCard
@@ -501,6 +562,7 @@ export function BookmarksScreen() {
                 size={40}
                 iconSize={20}
                 icon={PanelRight}
+                inset
                 onPress={() => setSidebarOpen(true)}
               />
             </View>
@@ -563,7 +625,7 @@ export function BookmarksScreen() {
               }
               scrollEventThrottle={16}
               {...LIST_VIRTUALIZATION_PROPS}
-              data={resource.data?.items ?? []}
+              data={visiblePage?.items ?? []}
               keyExtractor={(item) =>
                 `${isWorldStory(item) ? "hn" : "post"}-${item.id}`
               }
@@ -655,6 +717,9 @@ const styles = StyleSheet.create({
 });
 
 onBookmarkChange(({ viewer, postId, saved }) => {
+  if (postId.startsWith("lemmy:")) {
+    return;
+  }
   if (postId.startsWith("world:")) {
     cache.markStale(`${getApiBaseUrl()}:${viewer}:world`);
     return;

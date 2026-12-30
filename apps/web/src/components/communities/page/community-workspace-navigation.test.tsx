@@ -34,7 +34,9 @@ test("the collapsed rail links Posts and the current chat without mounting chann
   );
   expect(html).toContain('href="/a/table"');
   expect(html).toContain('href="/a/table/chat/general"');
-  expect(html).toContain('aria-label="Expand community sidebar"');
+  expect(html).toMatch(
+    /aria-label="Expand community sidebar"[^>]*icon-btn-inset/
+  );
   expect(html).toContain('aria-label="Show community channels"');
   expect(html).toContain("transition-[width]");
   expect(html).toContain("motion-reduce:transition-none");
@@ -63,7 +65,9 @@ test("expanded navigation presents feed views and channels without duplicating s
         triggerRef={createRef()}
       />
     );
-    expect(html).toContain('aria-label="Collapse community sidebar"');
+    expect(html).toMatch(
+      /aria-label="Collapse community sidebar"[^>]*icon-btn-inset/
+    );
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('aria-label="The Open Table feed views"');
     expect(html).toContain("All posts");
@@ -97,7 +101,8 @@ test("chat header keeps thread back navigation, the sidebar toggle and the detai
   );
   expect(html).toContain('aria-label="Back to channel"');
   expect(html).toContain("line-clamp-2");
-  expect(html.match(/icon-btn-3d/g)).toHaveLength(3);
+  expect(html.match(/icon-btn-inset/g)).toHaveLength(2);
+  expect(html.match(/icon-btn-3d/g)).toHaveLength(1);
   expect(html).toContain('href="/a/table/chat/general"');
   expect(html).toContain('aria-label="Toggle community sidebar"');
   expect(html).toContain('aria-controls="community-workspace-navigation"');
@@ -145,6 +150,10 @@ test("Posts exposes its drawer without duplicating Dens", () => {
     />
   );
   expect(html).toContain('aria-label="Open community sidebar"');
+  expect(html).toContain("icon-btn-inset");
+  expect(html).toContain("size-9");
+  expect(html).toContain("top-3");
+  expect(html).toMatch(/<svg[^>]*class="[^"]*size-4/);
   expect(html).not.toContain('href="/a/table/chat"');
   expect(html).not.toContain('href="/a/table"');
   expect(html).not.toContain('aria-label="Open community Dens"');
@@ -156,6 +165,7 @@ test("compact Posts identity shares its section bar with the sidebar trigger", (
     <CommunitySectionNav
       accentColor="forest"
       slug="table"
+      compact
       identity={<span aria-hidden="true">The Open Table · a/table</span>}
       navigationOpen
       onOpenNavigation={() => {}}
@@ -163,6 +173,8 @@ test("compact Posts identity shares its section bar with the sidebar trigger", (
     />
   );
   expect(html).toContain("The Open Table · a/table");
+  expect(html).toContain("icon-btn-inset");
+  expect(html).toContain("bottom-1.5");
   expect(html).toContain('aria-expanded="true"');
   expect(html).toContain('aria-controls="community-workspace-navigation"');
   expect(html).not.toContain('href="/a/table"');

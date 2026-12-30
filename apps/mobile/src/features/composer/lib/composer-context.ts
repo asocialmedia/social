@@ -1,4 +1,4 @@
-import { containsLemmyShare } from "@asm/ui/lib/lemmy-share";
+import type { LemmyShare } from "@asm/ui/lib/lemmy-share";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 import type {
@@ -10,7 +10,7 @@ import type {
 export type ComposerContext =
   | { kind: "global" | "reply" }
   | { kind: "world"; story: WorldStory }
-  | { kind: "lemmy"; url: string }
+  | { kind: "lemmy"; source: LemmyShare }
   | { kind: "hn"; story: HnShareDraft }
   | { kind: "community"; community: { id: string; slug: string } }
   | { kind: "share"; source: NonNullable<ComposerDraft["communityShare"]> };
@@ -49,16 +49,11 @@ export function draftWithContext(
     communitySlug: undefined,
     hnStory: undefined,
     worldStory: undefined,
+    lemmyShare: undefined,
   };
   switch (context.kind) {
     case "lemmy": {
-      const text = cleared.text.trimEnd();
-      return {
-        ...cleared,
-        text: containsLemmyShare(text, context.url)
-          ? text
-          : [text, context.url].filter(Boolean).join("\n"),
-      };
+      return { ...cleared, lemmyShare: context.source };
     }
     case "world": {
       return {
@@ -112,6 +107,7 @@ export function hasFleetContent(
     mediaCount > 0 ||
     draft.hnStory ||
     draft.worldStory ||
+    draft.lemmyShare ||
     draft.communitySharePostId
   );
 }
@@ -125,7 +121,9 @@ export function draftForComposerOpen(
     return draftWithContext(draft, { kind: replying ? "reply" : "global" });
   }
   let context: ComposerContext = { kind: "global" };
-  if (draft.worldStory) {
+  if (draft.lemmyShare) {
+    context = { kind: "lemmy", source: draft.lemmyShare };
+  } else if (draft.worldStory) {
     context = { kind: "world", story: draft.worldStory };
   } else if (draft.hnStory) {
     context = { kind: "hn", story: draft.hnStory };

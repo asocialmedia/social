@@ -759,7 +759,8 @@ function diversifyExternal(
   return result;
 }
 
-// Rank within each source, then cap runs when both have recent, eligible posts.
+// Preserve the order inside each source. A repeated source pays a growing
+// cost against a nearby alternative, discounted when that alternative is older.
 // Do not promote demoted rows or backfill old inventory ahead of fresh results.
 export function diversifyDiscoverySources(
   ranked: ExternalPost[],
@@ -788,12 +789,19 @@ export function diversifyDiscoverySources(
     }
     const first = bluesky[primary];
     const second = mastodon[federated];
-    const preferPrimary =
-      first &&
-      (!second ||
-        (consecutive < 3 &&
-          (consecutive <= -3 ||
-            (positions.get(first) ?? 0) < (positions.get(second) ?? 0))));
+    let preferPrimary = Boolean(first);
+    if (first && second) {
+      const gap = (positions.get(second) ?? 0) - (positions.get(first) ?? 0);
+      const age = (candidate: ExternalPost) =>
+        1 +
+        Math.max(0, now - Date.parse(candidate.createdAt)) / (6 * 3_600_000);
+      const cost = Math.sign(gap) * Math.log1p(Math.abs(gap));
+      const pressure =
+        consecutive > 0
+          ? consecutive * Math.sqrt(age(first) / age(second))
+          : consecutive * Math.sqrt(age(second) / age(first));
+      preferPrimary = cost > pressure;
+    }
     if (preferPrimary) {
       primary += 1;
       consecutive = Math.max(0, consecutive) + 1;

@@ -6,10 +6,12 @@ import { Suspense } from "react";
 import BookmarksSkeleton from "@/components/layouts/skeletons/bookmarks-skeleton";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { getBookmarkCounts } from "@/lib/posts/bookmark-counts";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 import Bookmarks from "./bookmarks";
 
 export const metadata: Metadata = {
+  ...socialPreview("bookmarks"),
   robots: { follow: false, index: false },
   title: "Bookmarks",
 };
@@ -41,6 +43,7 @@ async function BookmarksContent() {
   return (
     <Bookmarks
       gustBookmarkCount={counts.gustCount}
+      lemmyBookmarkCount={counts.lemmyCount}
       hnBookmarkCount={counts.hnCount}
       postBookmarkCount={counts.postCount}
       viewerId={session.user.id}

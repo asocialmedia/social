@@ -102,12 +102,12 @@ test("footer credits and search metadata describe the About page and its custom 
   expect(metadata).toMatchObject({
     alternates: { canonical: "/about" },
     openGraph: {
-      images: [{ height: 630, url: "/about/share.png", width: 1200 }],
+      images: [{ height: 630, url: "/og/about.jpg", width: 1200 }],
       url: "https://asocialmedia.cc/about",
     },
     twitter: {
       card: "summary_large_image",
-      images: [{ url: "/about/share.png" }],
+      images: [{ url: "/og/about.jpg" }],
     },
   });
   const schemas = [
@@ -119,9 +119,9 @@ test("footer credits and search metadata describe the About page and its custom 
     "BreadcrumbList",
   ]);
   const share = await sharp(
-    path.resolve(import.meta.dir, "../../../public/about/share.png")
+    path.resolve(import.meta.dir, "../../../public/og/about.jpg")
   ).metadata();
-  expect(share).toMatchObject({ format: "png", height: 630, width: 1200 });
+  expect(share).toMatchObject({ format: "jpeg", height: 630, width: 1200 });
   for (const image of Object.values(aboutPhotos)) {
     expect(image.src).toMatch(/^\/about\/artwork\/.*\.webp$/);
   }

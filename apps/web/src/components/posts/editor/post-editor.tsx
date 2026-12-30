@@ -3,7 +3,7 @@
 import type { PostData, UserData } from "@asm/db";
 import { MAX_POST_ATTACHMENTS } from "@asm/media";
 import { blueskyThread } from "@asm/protocols/contracts";
-import { containsLemmyShare } from "@asm/ui/lib/lemmy-share";
+import { lemmyShareContent } from "@asm/ui/lib/lemmy-share";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -94,6 +94,7 @@ import {
   mergeUniqueIds,
 } from "./inline-nodes";
 import { InlineSuggestions } from "./inline-suggestions";
+import { LemmyShareCard } from "./lemmy-share-card";
 import LinkEmbedComposer from "./link-embed-composer";
 import useMediaUpload from "./use-media-upload";
 import type { Attachment } from "./use-media-upload";
@@ -364,10 +365,11 @@ export default function PostEditor({
   const worldStory = useComposerStore((state) => state.worldStory);
   const clearWorldStory = useComposerStore((state) => state.clearWorldStory);
   const isWorldSharing = Boolean(worldStory) && variant === "modal";
-  const lemmyUrl = useComposerStore((state) =>
-    variant === "modal" ? state.lemmyUrl : null
+  const lemmyShare = useComposerStore((state) =>
+    variant === "modal" ? state.lemmyShare : null
   );
-  const isHnSharing = hnShareStore.isSharing && !isWorldSharing && !lemmyUrl;
+  const clearLemmyShare = useComposerStore((state) => state.clearLemmyShare);
+  const isHnSharing = hnShareStore.isSharing && !isWorldSharing && !lemmyShare;
 
   const composerMode = useComposerStore((state) => state.mode);
   const replyTo = useComposerStore((state) => state.replyTo);
@@ -470,9 +472,14 @@ export default function PostEditor({
   // A single video may still switch between fleet and gust freely; a group,
   // audio post, or GIF post cannot (a gust is one video).
   const modeSwitchLocked =
-    isGroupMedia || hasAudioAttachment || hasGifAttachment;
+    Boolean(lemmyShare) ||
+    isGroupMedia ||
+    hasAudioAttachment ||
+    hasGifAttachment;
   let modeSwitchReason: string | undefined;
-  if (hasAudioAttachment) {
+  if (lemmyShare) {
+    modeSwitchReason = "Remove the Lemmy post to switch post type";
+  } else if (hasAudioAttachment) {
     modeSwitchReason = "Audio is attached - remove it to switch post type";
   } else if (hasGifAttachment) {
     modeSwitchReason = "A GIF is attached - remove it to switch post type";
@@ -811,6 +818,7 @@ export default function PostEditor({
     !isResponse &&
     !communityTarget &&
     !communityShareTarget &&
+    !lemmyShare &&
     !isWorldSharing &&
     !isHnSharing
   );
@@ -887,17 +895,7 @@ export default function PostEditor({
   );
 
   useEffect(() => {
-    if (lemmyUrl && editor) {
-      if (!containsLemmyShare(editor.getText(), lemmyUrl)) {
-        editor.commands.insertContentAt(editor.state.doc.content.size, {
-          type: "paragraph",
-          content: [{ type: "text", text: lemmyUrl }],
-        });
-      }
-      editor.commands.focus("end");
-      return;
-    }
-    if (isWorldSharing && editor) {
+    if ((lemmyShare || isWorldSharing) && editor) {
       editor.commands.focus("end");
       return;
     }
@@ -908,7 +906,7 @@ export default function PostEditor({
         editor.commands.selectAll();
       }, 100);
     }
-  }, [isHnSharing, isWorldSharing, sharedHnStory, editor, lemmyUrl]);
+  }, [isHnSharing, isWorldSharing, sharedHnStory, editor, lemmyShare]);
 
   // oxlint-disable react/preserve-manual-memoization -- onSubmit closes over the composer's whole mutable surface; the compiler infers every setter it can reach, far beyond the declared deps
   const onSubmit = useCallback(() => {
@@ -932,7 +930,13 @@ export default function PostEditor({
     // Caption OR attachment - media-only posts are valid fleets.
     if (
       !isGust &&
-      !(input.trim() || isHnSharing || isWorldSharing || hasPublishableMedia)
+      !(
+        input.trim() ||
+        lemmyShare ||
+        isHnSharing ||
+        isWorldSharing ||
+        hasPublishableMedia
+      )
     ) {
       return;
     }
@@ -949,7 +953,7 @@ export default function PostEditor({
       : { parentPostId: replyTo?.id };
     const payload = {
       blueskyDid,
-      content: input.trim(),
+      content: lemmyShareContent(input, lemmyShare),
       dismissedEmbedUrls,
       isGust,
       mediaIds: gustMediaIds,
@@ -1048,6 +1052,9 @@ export default function PostEditor({
         if (isHnSharing) {
           hnShareStore.clearState();
         }
+        if (lemmyShare) {
+          clearLemmyShare();
+        }
         if (isWorldSharing) {
           clearWorldStory();
         }
@@ -1107,6 +1114,8 @@ export default function PostEditor({
     isWorldSharing,
     worldStory,
     clearWorldStory,
+    lemmyShare,
+    clearLemmyShare,
     sharedHnStory,
     hnShareStore,
     isGust,
@@ -1212,6 +1221,7 @@ export default function PostEditor({
             ? !hasGustVideo
             : !(
                 input.trim() ||
+                lemmyShare ||
                 isHnSharing ||
                 isWorldSharing ||
                 hasPublishableMedia
@@ -1288,6 +1298,9 @@ export default function PostEditor({
       ) : null}
       {/* Community reshare banner: the post will be republished onto the
           global feed with attribution back to the source community post. */}
+      {lemmyShare ? (
+        <LemmyShareCard share={lemmyShare} onRemove={clearLemmyShare} />
+      ) : null}
       {communityShareTarget && !replyTo ? (
         <div className="border-border/60 bg-card flex items-center gap-2 rounded-xl border px-3 py-2">
           <span
@@ -1485,7 +1498,7 @@ export default function PostEditor({
                 ) : null}
                 {/* Live link previews: resolve as the author types, dismiss
                     to keep a link plain text in the published post. */}
-                {isHnSharing || isWorldSharing ? null : (
+                {isHnSharing || isWorldSharing || lemmyShare ? null : (
                   <LinkEmbedComposer
                     content={input}
                     dismissedUrls={new Set<string>(dismissedEmbedUrls)}

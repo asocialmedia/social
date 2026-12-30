@@ -12,6 +12,27 @@ export function shouldMountHome(
   return focused && (presented || resumePath === null || resumePath === "/");
 }
 
+// Keep unrelated snapshots off the critical path. The common stores are
+// warmed after presentation for the reader's next navigation.
+export function launchCaches(path: string) {
+  if (path === "/") {
+    return ["home"] as const;
+  }
+  if (path.startsWith("/posts/")) {
+    return ["feed", "post"] as const;
+  }
+  if (path.startsWith("/users/")) {
+    return ["profile"] as const;
+  }
+  if (path === "/discover") {
+    return ["explore"] as const;
+  }
+  if (path === "/hackernews") {
+    return ["hn"] as const;
+  }
+  return [] as const;
+}
+
 // Launch waits for local state only. A broken storage bridge must not hold
 // the splash indefinitely, and a late read must never navigate over the user.
 export async function prepareStartup(

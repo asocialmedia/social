@@ -29,6 +29,7 @@ import { withViewTransition } from "@/lib/view-transition";
 
 interface ClientPostProps {
   ancestors?: PostData[];
+  children?: React.ReactNode;
   initialMediaIndex?: number;
   post: PostData;
   userData: UserData | null;
@@ -82,6 +83,7 @@ function getHeaderTitles(
 const ClientPost: React.FC<ClientPostProps> = ({
   post: initialPost,
   ancestors: initialAncestors = EMPTY_ANCESTORS,
+  children,
   // userData was only consumed by LeftSidebar, which now lives in the shared
   // layout; it is kept on the props contract so page parents can keep passing
   // it and reuse it for auth guards.
@@ -367,6 +369,7 @@ const ClientPost: React.FC<ClientPostProps> = ({
                   </>
                 );
               })()}
+              {children}
             </div>
             <div>
               <div className="flex items-center justify-between px-4 py-2">

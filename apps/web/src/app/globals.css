@@ -931,14 +931,6 @@
     0 2px 4px rgba(0, 0, 0, 0.08);
 }
 
-.icon-btn-3d-active {
-  color: hsl(var(--primary));
-}
-
-.dark .icon-btn-3d-active {
-  color: hsl(var(--primary));
-}
-
 .dark .icon-btn-3d-danger:hover {
   color: #ff8a80;
   background: linear-gradient(to bottom, #6b2b2b, #4d1f1f);

@@ -39,13 +39,13 @@ export default function CommunitySectionNav({
           aria-controls={COMMUNITY_NAVIGATION_ID}
           aria-expanded={navigationOpen}
           aria-haspopup="dialog"
-          className={`icon-btn-3d pointer-events-auto absolute left-3 size-11 rounded-full xl:hidden ${compact ? "bottom-0.5" : "top-2"}`}
+          className={`icon-btn-inset pointer-events-auto absolute left-3 size-9 rounded-full after:absolute after:-inset-1.5 after:rounded-full xl:hidden ${compact ? "bottom-1.5" : "top-3"}`}
           variant="ghost"
           size="icon"
           onClick={onOpenNavigation}
           ref={navigationTriggerRef}
         >
-          <PanelLeft />
+          <PanelLeft aria-hidden="true" className="size-4" />
         </Button>
       ) : null}
       {identity}

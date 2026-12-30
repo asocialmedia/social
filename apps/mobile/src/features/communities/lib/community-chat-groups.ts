@@ -19,19 +19,11 @@ export function chatGroup(message: Entry, older?: Entry) {
   return { startsDay, grouped };
 }
 
-export function chatDayLabel(iso: string, now = new Date()) {
-  const date = new Date(iso);
-  if (date.toDateString() === now.toDateString()) {
-    return "Today";
-  }
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) {
-    return "Yesterday";
-  }
-  return date.toLocaleDateString(undefined, {
-    month: "short",
+export function chatDayLabel(iso: string) {
+  return new Date(iso).toLocaleDateString([], {
     day: "numeric",
-    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+    month: "long",
+    weekday: "long",
+    year: "numeric",
   });
 }

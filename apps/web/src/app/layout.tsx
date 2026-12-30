@@ -1,7 +1,7 @@
 import { DesignSystemProvider, SofiaProSoft } from "@asm/ui";
+import { colors } from "@asm/ui/meta/colors";
 
 import "./globals.css";
-import { colors } from "@asm/ui/meta/colors";
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 
 import { VideoCaptionsHydration } from "@/components/media/video-captions-hydration";
 import JsonLd from "@/components/seo/json-ld";
+import { socialImage } from "@/lib/seo/social-preview";
 
 export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
@@ -59,14 +60,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
   openGraph: {
     description: siteConfig.description,
-    images: [
-      {
-        alt: `${siteConfig.name} — ${siteConfig.brandLine}`,
-        height: 630,
-        url: siteConfig.ogImage,
-        width: 1200,
-      },
-    ],
+    images: [socialImage("home")],
     locale: siteConfig.locale,
     siteName: siteConfig.name,
     title: siteConfig.brandLine,
@@ -93,7 +87,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     creator: siteConfig.twitterCreator,
     description: siteConfig.description,
-    images: [siteConfig.ogImage],
+    images: [socialImage("home")],
     title: siteConfig.brandLine,
   },
   verification: {

@@ -17,7 +17,19 @@ export interface LemmyCommunity {
   nsfw: boolean;
 }
 
+export interface LemmyBookmark {
+  id: string;
+  post: LemmyPost | null;
+  matureCommunity: boolean;
+}
+
+export interface LemmyBookmarkPage {
+  items: LemmyBookmark[];
+  nextCursor: string | null;
+}
+
 export interface LemmyPost {
+  bookmarkId?: string | null;
   id: string;
   ref: string;
   title: string;

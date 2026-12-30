@@ -18,6 +18,8 @@ import { mastodonCandidates } from "./mastodon-inventory";
 import { normalizeMastodonStatus } from "./mastodon-status";
 import {
   federatedPlan,
+  observeSubjectProof,
+  statusProof,
   subjectDirectory,
   subjectNominations,
   targetOrigins,
@@ -74,6 +76,11 @@ test("an exact canonical status requires independent corroboration of a public o
     report(second, { ...row, in_reply_to_id: "1" }),
     report(second, { ...row, sensitive: true }),
     report(second, { ...row, tags: [] }),
+    report(second, {
+      ...row,
+      tags: Array.from({ length: 9 }, () => ({ name: "software" })),
+    }),
+    report(second, { ...row, media_attachments: [{ type: "audio" }] }),
     report(second, { ...row, account: { ...row.account, indexable: false } }),
     report(second, {
       ...row,
@@ -129,6 +136,7 @@ test("federated selection cannot be requested through the interactive read API",
 
 test("exact hosts receive only a single batch and can supply only the latest verified original", async () => {
   const reads: string[] = [];
+  const outcomes: unknown[] = [];
   const read = async (values: unknown[]) => {
     reads.length = 0;
     const result = await mastodonCandidates(
@@ -141,7 +149,7 @@ test("exact hosts receive only a single batch and can supply only the latest ver
       "5",
       true,
       [],
-      undefined,
+      (stats) => outcomes.push(stats),
       {
         peerPosition: 8,
         exactOnly: true,
@@ -179,6 +187,10 @@ test("exact hosts receive only a single batch and can supply only the latest ver
     // oxlint-disable-next-line no-await-in-loop -- each case asserts its own fixed request budget
     expect(await read(values)).toEqual([]);
   }
+  expect(outcomes[0]).toMatchObject({ confirmed: 1, nominationRejected: 0 });
+  expect(outcomes[1]).toMatchObject({ confirmed: 0, nominationMissing: 1 });
+  expect(outcomes[2]).toMatchObject({ confirmed: 0, nominationRejected: 1 });
+  expect(outcomes[4]).toMatchObject({ confirmed: 0, nominationUnanswered: 1 });
 });
 
 test("peer media requires origin control, a canonical ID and matching preview while keeping existing pins", () => {
@@ -256,4 +268,39 @@ test("editorial coverage does not require a matching stream burst and both cohor
   expect(
     federatedPlan(["bad+path"], ["#term", "@someone", "nsfw"], now)
   ).toEqual([]);
+});
+
+test("repeatedly unverified proofs yield a full roster slot but new originals, recovery and expiry restore priority", () => {
+  const [target] = targets;
+  if (!target) {
+    throw new Error("Expected a corroborated target");
+  }
+  const roster = Array.from(
+    { length: mastodonSubjectLimit + 1 },
+    (_, index) => ({
+      ...target,
+      origin: `candidate${index}.example.org`,
+      proof: statusProof(`fixture-${index}`),
+    })
+  );
+  const [lead] = roster;
+  if (!lead) {
+    throw new Error("Expected a full roster");
+  }
+  const select = (at: number) => targetOrigins(roster, [], at);
+  observeSubjectProof(lead.proof, false, now);
+  expect(select(now)[0]).toBe(lead.origin);
+  observeSubjectProof(lead.proof, false, now + 60_000);
+  expect(select(now + 61_000)).not.toContain(lead.origin);
+  expect(targetOrigins([lead], [], now + 61_000)).toEqual([lead.origin]);
+  expect(
+    targetOrigins(
+      [{ ...lead, proof: statusProof("new") }, ...roster],
+      [],
+      now + 61_000
+    )[0]
+  ).toBe(lead.origin);
+  expect(select(now + 361_000)[0]).toBe(lead.origin);
+  observeSubjectProof(lead.proof, true, now + 62_000);
+  expect(select(now + 63_000)[0]).toBe(lead.origin);
 });

@@ -42,6 +42,7 @@ test("a lost acknowledgement survives reload and never follows an account switch
     await hide();
     expect(sent).toEqual(
       Array.from({ length: 2 }, () => ({
+        client: "web",
         postIds: ["post"],
         viewerId: "reader",
       }))

@@ -12,6 +12,7 @@ import JsonLd from "@/components/seo/json-ld";
 import { getSessionFromApi } from "@/lib/auth/session";
 import { getFirstPublicHashtagPage } from "@/lib/posts/hashtag-posts";
 import { absoluteUrl, getPostUrl } from "@/lib/seo/seo";
+import { socialImage } from "@/lib/seo/social-preview";
 
 interface PageProps {
   params: Promise<{ tag: string }>;
@@ -63,14 +64,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     ],
     openGraph: {
       description,
-      images: [
-        {
-          alt: title,
-          height: 630,
-          url: siteConfig.ogImage,
-          width: 1200,
-        },
-      ],
+      images: [socialImage("hashtag")],
       locale: siteConfig.locale,
       siteName: siteConfig.name,
       title,
@@ -80,6 +74,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     robots: { follow: true, index: tag.posts.length > 0 || tag.hasMore },
     title,
     twitter: {
+      images: [socialImage("hashtag")],
       card: "summary_large_image",
       description,
       title,

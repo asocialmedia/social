@@ -14,7 +14,15 @@ On the unfiltered **All** and **Lemmy** views, **Popular on Lemmy** ranks by sub
 
 Both clients keep the Lemmy directory in memory for up to five minutes after leaving it. A matching viewer and preference scope can reuse it immediately. After 30 seconds, returning can trigger a background refresh. Threads and previews remain short lived. Signed-in readers get up to five recent shortcuts from the last twelve eligible community or post visits in session memory. Opening a shortcut repeats the normal access checks. The sidebar reports Lemmy subscriber and activity figures separately from native community stats.
 
-**Share to Home** opens the native composer with a verified public Lemmy discussion URL. The reader can edit or cancel before publishing. The resulting link post belongs to ASM. No write goes to Lemmy.
+**Share** opens the regular sharing dialog for the public discussion URL. **Post on asocialmedia** opens a global ASM draft with a removable Lemmy card showing the source, title and author. On submission the composer adds the verified discussion URL once to the caption. The resulting link post belongs to ASM. No write goes to Lemmy.
+
+### Private bookmarks
+
+The neutral up arrow shows the upstream score and stays disabled. Signed-in readers can save a post from its card or discussion and find it under **Bookmarks → Lemmy** on either client. The bookmark changes only the reader’s ASM account. It sends no vote, bookmark or credentials to a Lemmy server.
+
+The [bookmark route](../../apps/web/src/app/api/protocols/lemmy/bookmarks/route.ts) verifies the signed post reference through the viewer’s source adapter on save. PostgreSQL stores the canonical post ID and signed reference under a unique user and post pair. Feed and discussion responses include this viewer’s bookmark ID. Each page of six saves resolves the references again under current visibility rules and uses the normal media proxy. Removed, filtered or unreachable posts show an unavailable row. The owner can delete that row by its bookmark ID even when the reference has expired. Account deletion cascades to bookmarks.
+
+### Reading posts
 
 Both readers track canonical post IDs across pages so a rank change cannot repeat a previously displayed post on a later page. Revisiting a page only excludes IDs from earlier pages. If the next cursor changes, the reader discards the old continuation. On mobile, returning to a community or discussion, resuming the app, reconnecting while the screen is visible or pulling to refresh reloads the current page.
 
@@ -47,8 +55,8 @@ Web substitutes `/api/media/lemmy` paths for icons, banners and post previews. T
 
 ## Rollout and checks
 
-Deploy the existing Media worker and Protocols coordinator before Web, then update mobile. No schema migration, extra service, new DNS record or Lemmy credential is needed. Set `ASM_LEMMY_READS=0` on Web to disable federated reads and images, or on the coordinator to disable upstream API reads. Native reads stay independent.
+Apply the Lemmy bookmark migration before deploying Web. Deploy the existing Media worker and Protocols coordinator before Web, then update mobile. The reader needs no extra service, new DNS record or Lemmy credential. Set `ASM_LEMMY_READS=0` on Web to disable federated reads and images, or on the coordinator to disable upstream API reads. Native reads stay independent.
 
 Check the directory as a guest and with explicit content disabled. Open a federated community, change sort, advance a page and open a discussion. Confirm that a tampered reference fails and that an unavailable image leaves the text readable. Check the gateway event for `/api/protocols/lemmy` and compare partial responses with coordinator errors. The directory is a snapshot of what the seeds know. Federation lag and local server policy can affect counts, availability and reply completeness.
 
-Local follows, bookmarks, amplifications, comments and global search remain future work. Linking a Lemmy account and writing upstream would require a separate account flow for Lemmy JWTs.
+Local follows, amplifications, comments and global search remain future work. Linking a Lemmy account and writing upstream would require a separate account flow for Lemmy JWTs.

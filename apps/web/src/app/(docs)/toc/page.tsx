@@ -1,6 +1,8 @@
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata } from "next";
 
+import { socialImage } from "@/lib/seo/social-preview";
+
 import TermsPage from "./client-toc";
 
 import "@/components/about/about.css";
@@ -13,14 +15,7 @@ export const metadata: Metadata = {
   openGraph: {
     description:
       "Your rights, content ownership, acceptable use, and the open source licence asocialmedia ships under.",
-    images: [
-      {
-        alt: "asocialmedia — The internet, a little closer",
-        height: 630,
-        url: "/about/share.png",
-        width: 1200,
-      },
-    ],
+    images: [socialImage("terms")],
     siteName: siteConfig.name,
     title: `Terms and Conditions — ${siteConfig.name}`,
     type: "website",
@@ -31,7 +26,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     description:
       "Your rights, content ownership, and the ground rules for sharing this space.",
-    images: ["/about/share.png"],
+    images: [socialImage("terms")],
     title: "Terms of Service | asocialmedia",
   },
 };

@@ -168,7 +168,8 @@ export async function transcodeClip(bytes: Buffer, directory: string) {
       "-pix_fmt",
       "yuv420p",
       "-vf",
-      "scale=720:720:force_original_aspect_ratio=decrease:force_divisible_by=2",
+      // Keep the original pixels of smaller clips instead of encoding interpolated frames.
+      "scale='min(iw,720)':'min(ih,720)':force_original_aspect_ratio=decrease:force_divisible_by=2",
       "-maxrate",
       "800k",
       "-bufsize",

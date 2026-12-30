@@ -192,7 +192,7 @@ test("home puts feed tuning and the desktop cards in a mobile drawer and restore
     )
   );
   const trigger = app.querySelector('button[aria-label="Home sidebar"]');
-  expect(trigger).toBeTruthy();
+  expect(trigger?.classList.contains("icon-btn-inset")).toBe(true);
   expect(app.querySelector('button[aria-label^="Feed settings"]')).toBeNull();
   await act(() => trigger?.click());
   expect(
@@ -271,6 +271,7 @@ test("Bookmarks opens a category from the drawer and keeps search in the page he
           postBookmarkCount={9}
           gustBookmarkCount={2}
           hnBookmarkCount={1}
+          lemmyBookmarkCount={3}
           onSelect={select}
         />
       </QueryClientProvider>
@@ -279,10 +280,11 @@ test("Bookmarks opens a category from the drawer and keeps search in the page he
   const trigger = app.querySelector(
     'button[aria-label="Bookmark stats and history"]'
   );
+  expect(trigger?.classList.contains("icon-btn-inset")).toBe(true);
   await act(() => trigger?.click());
   const drawer = host.querySelector('[data-sidebar-drawer="right"]');
   expect(drawer?.textContent).toMatch(
-    /Your Bookmarks.*12 saved.*Fleets.*Gusts.*World.*Recents.*Privacy/
+    /Your Bookmarks.*15 saved.*Fleets.*Gusts.*Lemmy.*3.*World.*Recents.*Privacy/
   );
   expect(
     drawer?.querySelector('[aria-label="Search on asocialmedia"]')

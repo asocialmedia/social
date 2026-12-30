@@ -69,7 +69,11 @@ export async function POST(request: Request) {
       return Response.json({ results: {}, success: true });
     }
 
-    const result = await recordPostViews(postIds, userId);
+    const client =
+      "client" in body && (body.client === "web" || body.client === "native")
+        ? body.client
+        : "legacy";
+    const result = await recordPostViews(postIds, userId, client);
     if (!result.allowed) {
       return Response.json(
         {
@@ -89,7 +93,13 @@ export async function POST(request: Request) {
     const results = Object.fromEntries(
       Array.from(result.counts, ([postId, count]) => [postId, count.viewCount])
     );
-    return Response.json({ results, success: true });
+    return Response.json({
+      results,
+      success: true,
+      ...(client === "legacy"
+        ? {}
+        : { unavailableIds: postIds.filter((id) => !result.counts.has(id)) }),
+    });
   } catch {
     logger.error(
       { event: "post.views.failed", batchSize: postIds.length },

@@ -16,6 +16,7 @@ import { AboutNavigation } from "@/components/about/about-navigation";
 import { AboutJoin, AboutNetworks } from "@/components/about/about-networks";
 import { AboutOpening } from "@/components/about/about-opening";
 import JsonLd from "@/components/seo/json-ld";
+import { socialImage } from "@/lib/seo/social-preview";
 
 import "@/components/about/about.css";
 
@@ -23,12 +24,7 @@ const description =
   "A place for your people, your interests and the wider open social web. Meet asocialmedia: a social network built in the open, without ads or data sales.";
 const title = "About asocialmedia — The open social web, closer";
 const aboutUrl = `${siteConfig.url}/about`;
-const shareImage = {
-  alt: "Friends sharing a cozy living room — asocialmedia, the internet a little closer",
-  height: 630,
-  url: "/about/share.png",
-  width: 1200,
-};
+const shareImage = socialImage("about");
 
 export const metadata: Metadata = {
   alternates: { canonical: "/about" },

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import JsonLd from "@/components/seo/json-ld";
+import { socialImage, socialPreview } from "@/lib/seo/social-preview";
 
 import ClientComm from "./client-communities";
 
@@ -19,12 +20,15 @@ export const metadata: Metadata = {
     "find a community",
     "community social network",
   ],
+  twitter: socialPreview("communities").twitter,
   openGraph: {
+    images: [socialImage("communities")],
     description:
       "Discover ASM communities and read federated discussions through Lemmy.",
     siteName: siteConfig.name,
     title: `Communities — ${siteConfig.name}`,
     type: "website",
+    url: `${siteConfig.url}/communities`,
   },
   title: "Communities",
 };

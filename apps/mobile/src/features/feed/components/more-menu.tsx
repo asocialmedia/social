@@ -1,23 +1,4 @@
-// Post overflow menu: 1:1 native port of web's PostMoreButton dropdown
-// (posts/actions/post-more-button.tsx on the shadcn DropdownMenu). A
-// panel-3d popover anchored under the `...` trigger, aligned to its right
-// edge with a 4px offset, flipping above when there is no room below. It
-// opens with the Radix/tw-animate entrance (fade, zoom from 95%, 8px slide
-// from the trigger side) and closes with the fade + zoom out. Items use the
-// `pill-3d-hover` treatment while pressed.
-//
-// Entries follow web's rules: Not interested (signed in, not the author),
-// Show/Hide alt (only when an attachment is described), Show/Hide captions
-// (posts with video, not moderated), then Share to feed, Moderation, Edit
-// tags and Delete for a viewer who may moderate the post.
-//
-// Those last four used to be omitted here because web drove them through
-// Next server actions with no REST equivalent. The web app now exposes
-// DELETE /api/posts/:id, PATCH /api/posts/:id and POST .../tags, so the
-// native menu offers the same entries web does rather than leaving a menu
-// that could only hide a post. Share to feed is not one of those routes: it
-// opens the composer pre-filled, and the publish carries
-// communitySharePostId.
+// The post menu follows the web dropdown. Only the active row is raised.
 import { canFollowPostAuthor } from "@asm/protocols/discovery";
 import {
   Captions,
@@ -25,7 +6,10 @@ import {
   Ban,
   EyeOff,
   Pencil,
-  Repeat2,
+  Share2,
+  UserRoundX,
+  Hash,
+  Subtitles,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -38,22 +22,18 @@ import {
   Modal,
   Pressable,
   StyleSheet,
-  Text,
+  ScrollView,
   useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { btnGray } from "@/components/surface/recipes";
+import { panel3d } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
 import { blueskyConnectionSchema } from "@/features/network/lib/bluesky-connection";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
-import {
-  APPLE_PANEL_SHADOWS,
-  APPLE_PANEL_SHADOWS_DARK,
-  useAppTheme,
-} from "@/theme";
+import { useAppTheme } from "@/theme";
 
 import type { FeedPost } from "../lib/feed-types";
 import { buildMoreEntries as buildEntryList } from "../lib/more-entries";
@@ -62,6 +42,7 @@ import type {
   MoreMenuEntry as MoreMenuEntryData,
 } from "../lib/more-entries";
 import { PostAuthorFollow } from "./post-author-follow";
+import { PostMenuRow } from "./post-menu-row";
 
 export type { MoreAction } from "../lib/more-entries";
 
@@ -96,16 +77,16 @@ export const ACTION_ICONS: Record<
 > = {
   delete: Trash2,
   controls: Pencil,
-  "edit-tags": Pencil,
+  "edit-tags": Hash,
   follow: UserPlus,
   report: Flag,
-  account: Flag,
+  account: UserRoundX,
   block: Ban,
   hide: EyeOff,
   moderate: ShieldCheck,
-  "share-to-feed": Repeat2,
+  "share-to-feed": Share2,
   "toggle-alt": Captions,
-  "toggle-captions": Captions,
+  "toggle-captions": Subtitles,
   "toggle-transcript": Captions,
 };
 
@@ -136,73 +117,12 @@ export function buildMoreEntries(options: {
   return entries;
 }
 
-// `.panel-3d` on hsl(var(--background-alt)).
-const PANEL_LIGHT = {
-  background: "#f3f4f6",
-  border: "rgba(0, 0, 0, 0.12)",
-  shadows: APPLE_PANEL_SHADOWS,
-} as const;
-const PANEL_DARK = {
-  background: "#171717",
-  border: "rgba(255, 255, 255, 0.12)",
-  shadows: APPLE_PANEL_SHADOWS_DARK,
-} as const;
-
-// --popover-foreground, light + dark.
-const ITEM_TEXT_LIGHT = "#202020";
-const ITEM_TEXT_DARK = "#eeeeee";
-
-// Geometry: sideOffset 4, content p-1.5 inside a 1px border, items py-2
-// around a 20px text-sm line. Height is computed up front so the side flip
-// needs no measuring pass.
 const SIDE_OFFSET = 4;
-const PANEL_PADDING = 9;
+const PANEL_PADDING = 8;
 const PANEL_BORDER = 1;
-const ITEM_HEIGHT = 44;
 const EDGE_MARGIN = 8;
-// tw-animate-css defaults: 150ms, `ease`.
 const ANIM_MS = 150;
 const CSS_EASE = Easing.bezier(0.25, 0.1, 0.25, 1);
-
-function MenuItem<Action>({
-  entry,
-  isDark,
-  onSelect,
-}: {
-  entry: MoreMenuEntry<Action>;
-  isDark: boolean;
-  onSelect: () => void;
-}) {
-  const [hovered, setHovered] = useState(false);
-  if (entry.followPost) {
-    return (
-      <PostAuthorFollow post={entry.followPost} menu onSelected={onSelect} />
-    );
-  }
-
-  const restingText: string = isDark ? ITEM_TEXT_DARK : ITEM_TEXT_LIGHT;
-  const Icon = entry.icon;
-  return (
-    <Pressable
-      accessibilityLabel={entry.label}
-      accessibilityRole="menuitem"
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
-      onPress={onSelect}
-    >
-      {({ pressed }) => {
-        const highlighted = pressed || hovered;
-        const color = highlighted ? "#ffffff" : restingText;
-        return (
-          <View style={[styles.item, highlighted && styles.highlighted]}>
-            <Icon color={color} size={16} />
-            <Text style={[styles.itemLabel, { color }]}>{entry.label}</Text>
-          </View>
-        );
-      }}
-    </Pressable>
-  );
-}
 
 export function MoreMenu<Action extends { type: string } = MoreAction>({
   align = "end",
@@ -291,23 +211,20 @@ export function MoreMenu<Action extends { type: string } = MoreAction>({
     return null;
   }
 
-  const row = btnGray(isDark).resting;
-  const panel = isDark ? PANEL_DARK : PANEL_LIGHT;
+  const panel = panel3d(isDark);
+  const itemHeight = window.width >= 640 ? 36 : 44;
   const panelHeight =
-    entries.length * ITEM_HEIGHT +
-    Math.max(0, entries.length - 1) * 6 +
-    PANEL_PADDING * 2 +
-    PANEL_BORDER * 2;
+    entries.length * itemHeight + (PANEL_PADDING + PANEL_BORDER) * 2;
   const below = anchor.y + anchor.height + SIDE_OFFSET;
   const roomBelow = window.height - insets.bottom - EDGE_MARGIN - below;
-  const side = roomBelow >= panelHeight ? "bottom" : "top";
-  const top =
-    side === "bottom"
-      ? below
-      : Math.max(
-          insets.top + EDGE_MARGIN,
-          anchor.y - SIDE_OFFSET - panelHeight
-        );
+  const roomAbove = anchor.y - SIDE_OFFSET - insets.top - EDGE_MARGIN;
+  const side =
+    roomBelow >= panelHeight || roomBelow >= roomAbove ? "bottom" : "top";
+  const height = Math.min(
+    panelHeight,
+    side === "bottom" ? roomBelow : roomAbove
+  );
+  const top = side === "bottom" ? below : anchor.y - SIDE_OFFSET - height;
   const horizontalPosition =
     align === "start"
       ? {
@@ -349,6 +266,7 @@ export function MoreMenu<Action extends { type: string } = MoreAction>({
             borderColor: panel.border,
             boxShadow: panel.shadows,
             minWidth,
+            height,
             opacity: progress,
             ...horizontalPosition,
             top,
@@ -372,57 +290,33 @@ export function MoreMenu<Action extends { type: string } = MoreAction>({
           },
         ]}
       >
-        {entries.map((entry) => (
-          <View
-            key={entry.action.type}
-            style={{
-              height: ITEM_HEIGHT,
-              justifyContent: "center",
-              borderRadius: 11,
-              backgroundColor: row.colors[0],
-              boxShadow: row.shadows,
-            }}
-          >
-            <MenuItem
-              entry={entry}
-              isDark={isDark}
-              onSelect={() => {
-                // Web runs the item's handler on click while the menu animates
-                // out; here the action lands once the exit finishes so the
-                // list update never re-renders under a half-closed panel.
-                dismiss(() => {
-                  if (!entry.followPost) {
-                    onAction(entry.action);
-                  }
-                });
-              }}
-            />
-          </View>
-        ))}
+        <ScrollView bounces={false} scrollEnabled={height < panelHeight}>
+          {entries.map((entry) => (
+            <View key={entry.action.type} style={{ height: itemHeight }}>
+              {entry.followPost ? (
+                <PostAuthorFollow
+                  post={entry.followPost}
+                  menu
+                  onSelected={() => dismiss()}
+                />
+              ) : (
+                <PostMenuRow
+                  icon={entry.icon}
+                  label={entry.label}
+                  onPress={() => dismiss(() => onAction(entry.action))}
+                />
+              )}
+            </View>
+          ))}
+        </ScrollView>
       </Animated.View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  highlighted: { backgroundColor: "#525252" },
-  item: {
-    alignItems: "center",
-    borderRadius: 11,
-    flexDirection: "row",
-    gap: 12,
-    height: ITEM_HEIGHT,
-    paddingHorizontal: 8,
-  },
-  itemLabel: {
-    fontFamily: "SofiaProMed",
-    fontSize: 14,
-    fontWeight: "normal",
-    lineHeight: 20,
-  },
   panel: {
-    borderRadius: 18,
-    gap: 6,
+    borderRadius: 16,
     borderWidth: PANEL_BORDER,
     minWidth: 128,
     padding: PANEL_PADDING,

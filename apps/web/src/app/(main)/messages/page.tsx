@@ -7,10 +7,12 @@ import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-botto
 import { MessageIdentityProvider } from "@/components/messages/message-identity-provider";
 import { MessagesSkeleton } from "@/components/messages/messages-skeleton";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 import ClientMessages from "./client-messages";
 
 export const metadata: Metadata = {
+  ...socialPreview("messages"),
   robots: { follow: false, index: false },
   title: "Messages",
 };

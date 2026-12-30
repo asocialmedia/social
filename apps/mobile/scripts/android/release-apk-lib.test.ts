@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { expo } from "../../package.json";
 import {
   ANDROID_SPLIT_ABIS,
   SHIPPING_ABI,
@@ -9,6 +10,7 @@ import {
   describeMissingReleaseApk,
   publishesLatestAlias,
   releaseApkArtifactName,
+  releaseGradleArgs,
   resolveReleaseApk,
 } from "./release-apk-lib";
 
@@ -136,5 +138,39 @@ describe("describeApkTarget", () => {
 
   it("marks the shipping ABI as the published download", () => {
     expect(describeApkTarget(SHIPPING_ABI)).toContain("published download");
+  });
+});
+
+describe("releaseGradleArgs", () => {
+  it("compresses each standalone APK and keeps the requested architecture", () => {
+    for (const abi of ANDROID_SPLIT_ABIS) {
+      const args = releaseGradleArgs({ format: "apk", abi });
+      expect(args[0]).toBe("assembleRelease");
+      expect(args).toContain(`-PreactNativeArchitectures=${abi}`);
+      expect(args).toContain("-Pexpo.useLegacyPackaging=true");
+      expect(args).toContain("-Pandroid.enableBundleCompression=true");
+    }
+  });
+
+  it("leaves device splits and compression to Play", () => {
+    const args = releaseGradleArgs({ format: "bundle" });
+    expect(args[0]).toBe("bundleRelease");
+    expect(args.join(" ")).not.toMatch(
+      /reactNativeArchitectures|useLegacyPackaging|enableBundleCompression/
+    );
+  });
+
+  it("builds Expo Camera from source so the scanner flags take effect", () => {
+    expect(expo.autolinking.android.buildFromSource).toContain("expo-camera");
+  });
+
+  it("excludes optional ML Kit scanners from both release formats", () => {
+    for (const args of [
+      releaseGradleArgs({ format: "apk", abi: SHIPPING_ABI }),
+      releaseGradleArgs({ format: "bundle" }),
+    ]) {
+      expect(args).toContain("-Pexpo.camera.barcode-scanner-enabled=false");
+      expect(args).toContain("-Pexpo.camera.document-scanner-enabled=false");
+    }
   });
 });

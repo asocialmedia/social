@@ -34,26 +34,18 @@ export function StartupGate({
       return;
     }
     let cancelled = false;
-    let nextFrame = 0;
     const frame = requestAnimationFrame(() => {
-      nextFrame = requestAnimationFrame(() => {
-        void (async () => {
-          try {
-            await SplashScreen.hideAsync();
-          } catch {
-            // Fast Refresh may already have dismissed the platform splash.
-          }
-          if (!cancelled) {
-            presented.current = true;
-            onPresented();
-          }
-        })();
-      });
+      void (async () => {
+        await dismissSplash();
+        if (!cancelled) {
+          presented.current = true;
+          onPresented();
+        }
+      })();
     });
     return () => {
       cancelled = true;
       cancelAnimationFrame(frame);
-      cancelAnimationFrame(nextFrame);
     };
   }, [onPresented, ready]);
   return null;

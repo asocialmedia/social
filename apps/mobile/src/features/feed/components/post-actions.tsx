@@ -631,11 +631,17 @@ export function ViewCount({
   );
 }
 
-export function ShareButton({ onPress }: { onPress: () => void }) {
+export function ShareButton({
+  label = "Share",
+  onPress,
+}: {
+  label?: string;
+  onPress: () => void;
+}) {
   const { theme } = useAppTheme();
   return (
     <Pressable
-      accessibilityLabel="Share"
+      accessibilityLabel={label}
       accessibilityRole="button"
       hitSlop={6}
       onPress={onPress}

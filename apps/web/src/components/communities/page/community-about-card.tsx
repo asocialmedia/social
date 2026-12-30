@@ -1,11 +1,11 @@
 "use client";
 
 import type { CommunityData, CommunityStats } from "@asm/db";
-import { formatDate } from "date-fns";
 import { Flame } from "lucide-react";
 
 import RowBannerWash from "@/components/layouts/shell/row-banner-wash";
 import { getAuraFlameClass } from "@/lib/aura/aura";
+import { calendarLabel } from "@/lib/calendar-label";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { cn, formatNumber } from "@/lib/utils";
 
@@ -94,7 +94,7 @@ export default function CommunityAboutCard({
         </dl>
 
         <p className="text-muted-foreground mt-4 text-xs">
-          Created {formatDate(new Date(community.createdAt), "MMMM d, yyyy")}
+          Created {calendarLabel(new Date(community.createdAt), "MMMM d, yyyy")}
         </p>
       </div>
     </section>

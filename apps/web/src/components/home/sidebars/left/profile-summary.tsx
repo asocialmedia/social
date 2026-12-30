@@ -1,7 +1,6 @@
 "use client";
 
 import type { UserData } from "@asm/db";
-import { formatDate } from "date-fns";
 import {
   CalendarDays,
   FileText,
@@ -25,6 +24,7 @@ import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
 import { getAuraFlameClass } from "@/lib/aura/aura";
+import { calendarLabel } from "@/lib/calendar-label";
 import { getUserCount, getUserPostCount } from "@/lib/types";
 import { cn, formatNumber } from "@/lib/utils";
 import { getSecureImageUrl } from "@/lib/utils/image-url";
@@ -178,7 +178,7 @@ export function ProfileSummary({ userData }: { userData: UserData }) {
           <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 pl-2 text-xs">
             <CalendarDays className="size-3.5 shrink-0" />
             <span>
-              Joined {formatDate(new Date(userData.createdAt), "MMMM yyyy")}
+              Joined {calendarLabel(new Date(userData.createdAt), "MMMM yyyy")}
             </span>
           </span>
         </div>

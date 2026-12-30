@@ -1,20 +1,32 @@
 import { afterAll, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 
-import { redis, cacheRedis, mediaSafetyInput } from "@asm/db";
+import {
+  closePrisma,
+  prisma,
+  redis,
+  cacheRedis,
+  mediaSafetyInput,
+} from "@asm/db";
 import type {
+  LemmyBookmarkPage,
   LemmyDirectory,
   LemmyDiscussion,
   LemmyFeed,
 } from "@asm/protocols/contracts";
 import sharp from "sharp";
 
+import { disposableUsers } from "@/lib/test-support/disposable-users";
+
 if (process.env.ASM_TEST_CONTAINERS !== "1") {
   throw new Error("Use the isolated integration database and Redis.");
 }
 
+const users = disposableUsers("Lemmy saves");
+let viewer: string | null = null;
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => Promise.resolve(null),
+  getSessionFromApi: () =>
+    Promise.resolve(viewer ? { user: { id: viewer } } : null),
 }));
 const image = await sharp({
   create: { width: 40, height: 32, channels: 3, background: "#ac132b" },
@@ -153,7 +165,9 @@ const server = Bun.serve({
 });
 process.env.PROTOCOLS_SERVICE_URL = server.url.origin;
 process.env.PROTOCOLS_INTERNAL_TOKEN = token;
-afterAll(() => {
+afterAll(async () => {
+  await users.clean();
+  await closePrisma();
   server.stop(true);
   if (originalService === undefined) {
     delete process.env.PROTOCOLS_SERVICE_URL;
@@ -183,6 +197,132 @@ async function status(query: string) {
   const response = await get(query);
   return response.status;
 }
+
+const bookmarks = await import("./bookmarks/route");
+
+function savedRequest(
+  method: "GET" | "POST" | "DELETE",
+  body?: object,
+  search = "",
+  origin = "http://localhost"
+) {
+  return bookmarks[method](
+    new Request(`http://localhost/api/protocols/lemmy/bookmarks${search}`, {
+      method,
+      headers: { "content-type": "application/json", origin },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+  );
+}
+
+test("Lemmy saves verify the signed target, stay private and recheck availability", async () => {
+  expect(await savedRequest("GET")).toHaveProperty("status", 401);
+  expect(await savedRequest("POST", { ref: "post" })).toHaveProperty(
+    "status",
+    401
+  );
+  expect(await savedRequest("DELETE", { id })).toHaveProperty("status", 401);
+  const owner = await users.create();
+  viewer = owner;
+  try {
+    const directory: LemmyDirectory = await payload("");
+    const path = `?community=${directory.communities[0]?.ref}`;
+    const feed: LemmyFeed = await payload(path);
+    const ref = feed.posts[0]?.ref;
+    expect(ref).toBeTruthy();
+    expect(feed.posts[0]?.bookmarkId).toBeNull();
+    expect(
+      await savedRequest("POST", { ref }, "", "https://other.example")
+    ).toHaveProperty("status", 403);
+    expect(
+      await savedRequest("POST", { ref, postId: post.ap_id })
+    ).toHaveProperty("status", 400);
+    expect(await savedRequest("POST", { ref: `${ref}x` })).toHaveProperty(
+      "status",
+      404
+    );
+    const created = await savedRequest("POST", { ref });
+    expect(created.status).toBe(200);
+    const saved: { id: string } = await created.json();
+    expect(saved.id).toBeString();
+    const second = await savedRequest("POST", { ref });
+    expect(await second.json()).toEqual(saved);
+    expect(await payload(path)).toMatchObject({
+      posts: [{ bookmarkId: saved.id }],
+    });
+    expect(await payload(`?post=${ref}`)).toMatchObject({
+      post: { bookmarkId: saved.id },
+    });
+    const list = await savedRequest("GET");
+    expect(list.headers.get("cache-control")).toBe("private, no-store");
+    const page: LemmyBookmarkPage = await list.json();
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]?.post?.id).toBe(post.ap_id);
+    expect(page.items[0]?.post?.image).toStartWith("/api/media/lemmy?");
+    viewer = await users.create();
+    const empty = await savedRequest("GET");
+    expect(await empty.json()).toEqual({ items: [], nextCursor: null });
+    expect(await savedRequest("DELETE", saved)).toHaveProperty("status", 204);
+    expect(await payload(path)).toMatchObject({
+      posts: [{ bookmarkId: null }],
+    });
+    viewer = owner;
+    post.nsfw = true;
+    const filtered = await savedRequest("GET");
+    expect(await filtered.json()).toEqual({
+      items: [{ ...saved, post: null, matureCommunity: false }],
+      nextCursor: null,
+    });
+    expect(await savedRequest("DELETE", saved)).toHaveProperty("status", 204);
+    expect(await savedRequest("DELETE", saved)).toHaveProperty("status", 204);
+    const cleared = await savedRequest("GET");
+    expect(await cleared.json()).toEqual({ items: [], nextCursor: null });
+  } finally {
+    post.nsfw = false;
+    viewer = null;
+    await redis.del(
+      `asm:protocols:lemmy:restriction:${createHash("sha256").update(post.ap_id).digest("base64url")}`
+    );
+  }
+}, 20_000);
+
+test("withdrawn bookmark pages remain traversable after the cursor row is removed", async () => {
+  viewer = await users.create();
+  try {
+    const userId = viewer;
+    await Promise.all(
+      Array.from({ length: 7 }, (_, index) =>
+        prisma.orm.public.LemmyBookmark.create({
+          userId,
+          postId: `https://example.org/post/${index}`,
+          postRef: "expired",
+        })
+      )
+    );
+    const first = await savedRequest("GET");
+    const page: LemmyBookmarkPage = await first.json();
+    expect(page.items).toHaveLength(6);
+    expect(page.nextCursor).toBeString();
+    expect(
+      await savedRequest("DELETE", { id: page.items.at(-1)?.id })
+    ).toHaveProperty("status", 204);
+    const next = await savedRequest(
+      "GET",
+      undefined,
+      `?cursor=${encodeURIComponent(page.nextCursor ?? "")}`
+    );
+    const rest: LemmyBookmarkPage = await next.json();
+    expect(rest.items).toHaveLength(1);
+    expect(rest.nextCursor).toBeNull();
+    expect(page.items.map((row) => row.id)).not.toContain(rest.items[0]?.id);
+    expect(await savedRequest("GET", undefined, "?cursor=bad")).toHaveProperty(
+      "status",
+      400
+    );
+  } finally {
+    viewer = null;
+  }
+});
 
 test("private directory, signed navigation, partial discussion and withdrawal through the guest gateway", async () => {
   const response = await get();

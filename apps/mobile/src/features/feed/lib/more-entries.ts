@@ -37,8 +37,6 @@ export interface MoreMenuEntry {
   label: string;
 }
 
-// Web's entry list for a post, in web's order: Share to feed, Not interested,
-// Moderation, alt, captions, Edit tags & mentions, Delete.
 export function buildMoreEntries(options: {
   post: FeedPost;
   showCaptions: boolean;
@@ -52,12 +50,6 @@ export function buildMoreEntries(options: {
   const mayModerate = Boolean(viewerId && (isOwner || viewerRole === "admin"));
   const attachments = post.attachments ?? [];
   const entries: MoreMenuEntry[] = [];
-  if (viewerId && post.community && !post.moderated) {
-    entries.push({
-      action: { type: "share-to-feed" },
-      label: "Share to feed",
-    });
-  }
   if (viewerId && !isOwner) {
     if (post.external) {
       entries.push(
@@ -74,6 +66,14 @@ export function buildMoreEntries(options: {
         { action: { type: "block" }, label: "Block account" }
       );
     }
+  }
+  if (viewerId && post.community && !post.moderated) {
+    entries.push({
+      action: { type: "share-to-feed" },
+      label: "Share to feed",
+    });
+  }
+  if (viewerId && !isOwner) {
     entries.push({
       action: { type: "hide" },
       label: "Not interested",

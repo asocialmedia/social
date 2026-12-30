@@ -1,5 +1,7 @@
+import type { LemmyPost } from "@asm/protocols/contracts";
 import { useEffect, useRef } from "react";
 
+import { onBookmarkChange } from "@/features/bookmarks/lib/bookmark-changes";
 import { useScreenForeground } from "@/lib/lifecycle/use-screen-foreground";
 import { useReconnect } from "@/lib/offline/use-reconnect";
 
@@ -12,7 +14,29 @@ export function useLemmyReader(
   request: Extract<LemmyRequest, { kind: "discussion" | "feed" }>
 ) {
   const result = useScopedLemmy(viewer, request);
-  const { refetch } = result;
+  const { refetch, patchData } = result;
+  const userId = viewer.user?.id;
+  useEffect(
+    () =>
+      onBookmarkChange((change) => {
+        if (userId !== change.viewer || !change.postId.startsWith("lemmy:")) {
+          return;
+        }
+        const patch = (post: LemmyPost) =>
+          change.postId === `lemmy:${post.id}`
+            ? { ...post, bookmarkId: change.saved ? change.bookmarkId : null }
+            : post;
+        patchData((data) => {
+          if (!data || !("community" in data)) {
+            return data;
+          }
+          return "post" in data
+            ? { ...data, post: patch(data.post) }
+            : { ...data, posts: data.posts.map(patch) };
+        });
+      }),
+    [userId, patchData]
+  );
   const focused = useScreenForeground();
   const wasFocused = useRef(focused);
   // The resource already loads on mount and whenever the request key changes.

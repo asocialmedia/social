@@ -1,27 +1,34 @@
-// External protocol records keep ISO timestamps; native presentation rows use Dates.
+// Only visit the newly allocated JSON tree. Protocol dates are wire strings
+// throughout the record, including nested authors and quoted posts.
 export function parseApiJson(text: string): unknown {
-  return reviveApiDates(JSON.parse(text));
+  const parsed: unknown = JSON.parse(text);
+  reviveDates(parsed);
+  return parsed;
 }
 
-export function reviveApiDates(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(reviveApiDates);
+function reviveDates(value: unknown): void {
+  if (!value || typeof value !== "object") {
+    return;
   }
-  if (!value || typeof value !== "object" || value instanceof Date) {
-    return value;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      reviveDates(item);
+    }
+    return;
   }
   const record = value as Record<string, unknown>;
-  if (record.source === "bluesky") {
-    return value;
+  if (record.source === "bluesky" || record.source === "mastodon") {
+    return;
   }
-  return Object.fromEntries(
-    Object.entries(record).map(([key, item]) => [
-      key,
-      key.endsWith("At") &&
-      typeof item === "string" &&
-      Number.isFinite(Date.parse(item))
-        ? new Date(item)
-        : reviveApiDates(item),
-    ])
-  );
+  for (const key of Object.keys(record)) {
+    const item = record[key];
+    if (typeof item === "string" && key.endsWith("At")) {
+      const timestamp = Date.parse(item);
+      if (Number.isFinite(timestamp)) {
+        record[key] = new Date(timestamp);
+      }
+    } else if (item && typeof item === "object") {
+      reviveDates(item);
+    }
+  }
 }

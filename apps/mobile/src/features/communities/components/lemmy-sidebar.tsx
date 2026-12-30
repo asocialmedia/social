@@ -1,25 +1,22 @@
 import type { LemmyCommunity } from "@asm/protocols/contracts";
-import { splitLemmySidebar } from "@asm/protocols/contracts";
-import { PanelRight, X } from "lucide-react-native";
+import { lemmyMarkdown, splitLemmySidebar } from "@asm/protocols/contracts";
+import { LinearGradient } from "expo-linear-gradient";
+import { BookOpen, ChevronDown, PanelRight } from "lucide-react-native";
 import { useState } from "react";
-import type { ReactNode } from "react";
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { IconButton3D } from "@/components/surface/icon-button-3d";
-import { MotionModal } from "@/components/surface/motion-modal";
 import { SettingsCard } from "@/features/settings/components/settings-ui";
 import { formatNumber } from "@/lib/format/format-number";
 import { useAppTheme } from "@/theme";
 
-import { LemmyText } from "./lemmy-content";
+import { LemmyAvatar, LemmyImage, LemmyText } from "./lemmy-content";
 
 export function useLemmySidebar() {
   const { width, fontScale } = useWindowDimensions();
@@ -34,7 +31,7 @@ export function LemmyStats({ community }: { community: LemmyCommunity }) {
         [
           ["Subscribers", community.subscribers],
           ["Posts", community.posts],
-          ["Monthly active", community.activeMonthly],
+          ["Active this month", community.activeMonthly],
         ] as const
       ).map(([label, value]) => (
         <View className="min-w-0 flex-1 items-center gap-0.5" key={label}>
@@ -45,7 +42,7 @@ export function LemmyStats({ community }: { community: LemmyCommunity }) {
             {formatNumber(value)}
           </Text>
           <Text
-            className="font-sofiaProSoft text-center text-xs"
+            className="font-sofiaProSoft text-center text-[11px] leading-[14px]"
             style={{ color: theme.dividerText }}
           >
             {label}
@@ -56,17 +53,111 @@ export function LemmyStats({ community }: { community: LemmyCommunity }) {
   );
 }
 
+function AboutText({ text }: { text: string }) {
+  const { theme } = useAppTheme();
+  const [expanded, setExpanded] = useState(false);
+  const long = text.length > 320 || text.split("\n").length > 8;
+  return (
+    <View>
+      {long && !expanded ? (
+        <Text
+          numberOfLines={6}
+          className="font-sofiaProSoft text-sm leading-5"
+          style={{ color: theme.dividerText }}
+        >
+          {lemmyMarkdown(text)
+            .map((span) => span.text)
+            .join("")}
+        </Text>
+      ) : (
+        <LemmyText text={text} />
+      )}
+      {long ? (
+        <Pressable
+          hitSlop={6}
+          className="mt-1 flex-row items-center gap-1 self-start py-1"
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)}
+        >
+          <Text className="font-sofiaProSoftBold text-xs text-orange-500">
+            {expanded ? "Show less" : "Show more"}
+          </Text>
+          <ChevronDown
+            size={14}
+            color="#f97316"
+            style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }}
+          />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function Rule({ text }: { text: string }) {
+  const { theme } = useAppTheme();
+  const [expanded, setExpanded] = useState(false);
+  const [title = "", ...lines] = text.split("\n");
+  const details = lines.join("\n").trim();
+  const spans = lemmyMarkdown(title);
+  if (!details || spans.some((span) => span.href)) {
+    return <LemmyText text={text} />;
+  }
+  return (
+    <View className="gap-2">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        hitSlop={8}
+        className="flex-row items-start gap-2"
+        onPress={() => setExpanded(!expanded)}
+      >
+        <Text
+          className="font-sofiaProSoftMed flex-1 text-sm leading-5"
+          style={{ color: theme.inputText }}
+        >
+          {spans.map((span) => span.text).join("")}
+        </Text>
+        <ChevronDown
+          color={theme.dividerText}
+          size={16}
+          style={{
+            marginTop: 2,
+            transform: [{ rotate: expanded ? "180deg" : "0deg" }],
+          }}
+        />
+      </Pressable>
+      {expanded ? <LemmyText text={details} /> : null}
+    </View>
+  );
+}
+
 export function LemmySidebarCards({
   community,
+  onCommunity,
 }: {
   community: LemmyCommunity;
+  onCommunity?: () => void;
 }) {
   const { theme } = useAppTheme();
   const { about, rules } = splitLemmySidebar(community.description);
   return (
-    <View className="gap-3 p-4">
-      <SettingsCard>
-        <View className="gap-3">
+    <View className="gap-3">
+      <SettingsCard padded={false} style={{ overflow: "hidden" }}>
+        {community.banner ? (
+          <View pointerEvents="none" className="absolute inset-x-0 top-0 h-28">
+            <LemmyImage
+              path={community.banner}
+              explicit={community.nsfw}
+              style={{ position: "absolute", inset: 0, opacity: 0.28 }}
+            />
+            <LinearGradient
+              colors={["transparent", theme.cardBg]}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+        ) : null}
+        <View className="gap-3 p-4">
           <Text
             accessibilityRole="header"
             className="font-sofiaProSoftBold text-base"
@@ -74,13 +165,31 @@ export function LemmySidebarCards({
           >
             About
           </Text>
-          <Text
-            className="font-sofiaProSoftMed text-sm"
-            style={{ color: theme.dividerText }}
+          <Pressable
+            className="flex-row items-center gap-3 active:opacity-70"
+            accessibilityRole={onCommunity ? "link" : undefined}
+            disabled={!onCommunity}
+            onPress={onCommunity}
           >
-            {community.handle}
-          </Text>
-          {about ? <LemmyText text={about} /> : null}
+            <LemmyAvatar community={community} size={44} />
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text
+                numberOfLines={1}
+                className="font-sofiaProSoftBold text-sm"
+                style={{ color: theme.inputText }}
+              >
+                {community.title}
+              </Text>
+              <Text
+                numberOfLines={1}
+                className="font-sofiaProSoft text-xs"
+                style={{ color: theme.dividerText }}
+              >
+                {community.handle}
+              </Text>
+            </View>
+          </Pressable>
+          {about ? <AboutText key={community.id} text={about} /> : null}
           <View
             className="border-t pt-3"
             style={{ borderTopColor: theme.cardBorder }}
@@ -89,134 +198,58 @@ export function LemmySidebarCards({
           </View>
         </View>
       </SettingsCard>
-      {rules.length > 0 ? (
-        <SettingsCard>
-          <Text
-            accessibilityRole="header"
-            className="font-sofiaProSoftBold text-base"
-            style={{ color: theme.inputText }}
-          >
-            Rules
-          </Text>
-          {rules.map((rule, index) => (
-            <View
-              key={index}
-              className="mt-3 flex-row gap-2 border-t pt-3"
-              style={{ borderTopColor: theme.cardBorder }}
-            >
+      {rules.length ? (
+        <SettingsCard padded={false}>
+          <View className="px-4 pt-4 pb-1">
+            <View className="mb-1 flex-row items-center gap-2">
+              <BookOpen size={16} color="#f97316" />
+              <Text
+                accessibilityRole="header"
+                className="font-sofiaProSoftBold text-base"
+                style={{ color: theme.inputText }}
+              >
+                Rules
+              </Text>
+            </View>
+            {rules.map((rule, index) => (
               <View
-                className="size-6 items-center justify-center rounded-lg"
-                style={{ backgroundColor: theme.containerBg }}
+                key={`${community.id}-${index}`}
+                className="flex-row gap-1.5 py-3"
+                style={{
+                  borderTopColor: theme.cardBorder,
+                  borderTopWidth: index ? StyleSheet.hairlineWidth : 0,
+                }}
               >
                 <Text
-                  className="font-sofiaProSoftBold text-xs"
-                  style={{ color: theme.inputText }}
+                  className="font-sofiaProSoftBold min-w-5 text-sm leading-5 tabular-nums"
+                  style={{ color: theme.dividerText }}
                 >
-                  {index + 1}
+                  {index + 1}.
                 </Text>
+                <View className="min-w-0 flex-1">
+                  <Rule text={rule} />
+                </View>
               </View>
-              <View className="flex-1">
-                <LemmyText text={rule} />
-              </View>
-            </View>
-          ))}
+            ))}
+          </View>
         </SettingsCard>
       ) : null}
     </View>
   );
 }
 
-export function LemmySidebarButton({
-  community,
-}: {
-  community: LemmyCommunity;
-}) {
+export function LemmySidebarButton({ onOpen }: { onOpen: () => void }) {
   const wide = useLemmySidebar();
-  if (wide) {
-    return null;
-  }
-  return (
-    <CommunitySidebarButton title={community.title} label="About and rules">
-      {() => <LemmySidebarCards community={community} />}
-    </CommunitySidebarButton>
-  );
-}
-
-export function CommunitySidebarButton({
-  title,
-  label,
-  onOpenChange,
-  children,
-}: {
-  title: string;
-  label: string;
-  onOpenChange?: (open: boolean) => void;
-  children: (close: () => void) => ReactNode;
-}) {
-  const { theme } = useAppTheme();
-  const [open, setOpen] = useState(false);
-  const changeOpen = (value: boolean) => {
-    setOpen(value);
-    onOpenChange?.(value);
-  };
-  const close = () => changeOpen(false);
-  return (
-    <>
+  return wide ? null : (
+    <View className="mr-[8px] ml-[4px]">
       <IconButton3D
         icon={PanelRight}
-        size={32}
+        inset
+        size={36}
         iconSize={16}
-        accessibilityLabel={label}
-        onPress={() => changeOpen(true)}
+        accessibilityLabel="About and rules"
+        onPress={onOpen}
       />
-      {open ? (
-        <MotionModal
-          transparent
-          animationType="fade"
-          visible
-          onRequestClose={close}
-          statusBarTranslucent
-          navigationBarTranslucent
-        >
-          <View className="flex-1 items-end bg-black/40">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss sidebar"
-              onPress={close}
-              style={StyleSheet.absoluteFill}
-            />
-            <SafeAreaView
-              accessibilityViewIsModal
-              style={{
-                width: "90%",
-                maxWidth: 380,
-                flex: 1,
-                backgroundColor: theme.containerBg,
-              }}
-            >
-              <View className="flex-row items-center justify-between gap-3 px-4 pt-3">
-                <Text
-                  className="font-sofiaProSoftBold shrink text-lg"
-                  numberOfLines={1}
-                  style={{ color: theme.inputText }}
-                >
-                  {title}
-                </Text>
-                <IconButton3D
-                  icon={X}
-                  size={36}
-                  iconSize={18}
-                  accessibilityLabel="Close sidebar"
-                  onPress={close}
-                />
-              </View>
-              <ScrollView showsVerticalScrollIndicator={false}>
-                {children(close)}
-              </ScrollView>
-            </SafeAreaView>
-          </View>
-        </MotionModal>
-      ) : null}
-    </>
+    </View>
   );
 }

@@ -99,17 +99,18 @@ test("native drawer totals saved categories and closes on category or history na
   const html = renderToStaticMarkup(
     <BookmarksSidebar
       activeTab="posts"
-      counts={{ postCount: 9, gustCount: 0, hnCount: 3 }}
+      counts={{ postCount: 9, gustCount: 0, hnCount: 3, lemmyCount: 4 }}
       onSelect={select}
       onClose={close}
     />
   );
   expect(html).toMatch(
-    /Your Bookmarks.*12 saved.*Fleets.*Gusts.*World.*Recents.*A recent post.*Privacy/
+    /Your Bookmarks.*16 saved.*Fleets.*Gusts.*Lemmy.*World.*Recents.*A recent post.*Privacy/
   );
   for (const label of [
     "Fleets",
     "Gusts",
+    "Lemmy",
     "World",
     "Open post history",
     "A recent post",
@@ -118,11 +119,16 @@ test("native drawer totals saved categories and closes on category or history na
     expect(action).toBeDefined();
     action?.[1]();
   }
-  expect(select.mock.calls).toEqual([["posts"], ["gusts"], ["world"]]);
+  expect(select.mock.calls).toEqual([
+    ["posts"],
+    ["gusts"],
+    ["lemmy"],
+    ["world"],
+  ]);
   expect(push).toHaveBeenCalledWith("/history");
   expect(push).toHaveBeenCalledWith({
     pathname: "/posts/[postId]",
     params: { postId: "recent1" },
   });
-  expect(close).toHaveBeenCalledTimes(5);
+  expect(close).toHaveBeenCalledTimes(6);
 });

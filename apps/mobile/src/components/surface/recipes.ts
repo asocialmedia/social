@@ -112,6 +112,23 @@ export function iconButton(isDark: boolean) {
       };
 }
 
+// A translucent well lets the banner show through the recessed control.
+export function insetIconButton(isDark: boolean) {
+  return isDark
+    ? {
+        background: "rgba(28, 28, 28, 0.76)",
+        color: "#eeeeee",
+        shadows:
+          "inset 0 2px 4px rgba(0, 0, 0, 0.48), inset 0 0 0 1px rgba(0, 0, 0, 0.32), 0 1px 0 rgba(255, 255, 255, 0.22)",
+      }
+    : {
+        background: "rgba(249, 249, 249, 0.68)",
+        color: "#404040",
+        shadows:
+          "inset 0 2px 4px rgba(0, 0, 0, 0.2), inset 0 0 0 1px rgba(0, 0, 0, 0.14), 0 1px 0 rgba(255, 255, 255, 0.8)",
+      };
+}
+
 // `.pill-3d-hover:hover` / `.icon-btn-3d:hover`, shown while pressed.
 export function pressedPill(isDark: boolean) {
   return isDark

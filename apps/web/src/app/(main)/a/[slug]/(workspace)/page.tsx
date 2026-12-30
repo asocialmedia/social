@@ -9,6 +9,7 @@ import JsonLd from "@/components/seo/json-ld";
 import { getCommunityWorkspaceAccess } from "@/lib/communities/workspace-access";
 import { getCommunityPostsForCrawl } from "@/lib/posts/server-feed";
 import { absoluteUrl, excerpt, getPostPath } from "@/lib/seo/seo";
+import { socialImage, socialPreview } from "@/lib/seo/social-preview";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -25,6 +26,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   // and mark the page noindex; the page body enforces membership access.
   if (community.mature || community.type === "PRIVATE") {
     return {
+      ...socialPreview("community"),
       description: "A private community on Asocial.",
       robots: { follow: false, index: false },
       title: "Private community",
@@ -61,7 +63,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     ],
     openGraph: {
       description,
-      images: image ? [{ alt: title, url: image }] : [],
+      images: image ? [{ alt: title, url: image }] : [socialImage("community")],
       locale: siteConfig.locale,
       siteName: siteConfig.name,
       title,
@@ -74,9 +76,9 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     twitter: {
       // `summary` holds for both the square avatar and an arbitrary banner; a
       // large card would letterbox a non-1200x630 upload.
-      card: "summary",
+      card: image ? "summary" : "summary_large_image",
       description,
-      images: image ? [image] : [],
+      images: image ? [image] : [socialImage("community")],
       title,
     },
   };

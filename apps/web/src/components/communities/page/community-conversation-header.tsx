@@ -63,7 +63,7 @@ export default function CommunityConversationHeader({
         aria-expanded={props.channelsOpen}
         aria-controls={COMMUNITY_NAVIGATION_ID}
         aria-label="Toggle community sidebar"
-        className="icon-btn-3d size-9 shrink-0 rounded-full xl:hidden"
+        className="icon-btn-inset size-9 shrink-0 rounded-full xl:hidden"
         size="icon"
         variant="ghost"
         onClick={props.onBrowse}
@@ -114,7 +114,7 @@ export default function CommunityConversationHeader({
         aria-expanded={props.toolsOpen}
         aria-controls="community-chat-details"
         onClick={props.onTools}
-        className="icon-btn-3d size-11 shrink-0 rounded-full max-xl:size-9"
+        className="icon-btn-inset size-11 shrink-0 rounded-full max-xl:size-9"
         size="icon"
         type="button"
         variant="ghost"

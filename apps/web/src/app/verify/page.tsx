@@ -7,9 +7,12 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 
+import { socialPreview } from "@/lib/seo/social-preview";
+
 import { MediaVerifier } from "./media-verifier";
 
 export const metadata: Metadata = {
+  ...socialPreview("verify"),
   title: "Verify media",
   description:
     "Check a file’s embedded C2PA signature against the Asocialmedia signing authority in your browser.",

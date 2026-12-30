@@ -32,7 +32,7 @@ export function RightSidebarDrawer({
         <button
           type="button"
           aria-label={title}
-          className="icon-btn-3d flex size-9 items-center justify-center xl:hidden"
+          className="icon-btn-inset flex size-9 items-center justify-center xl:hidden"
         >
           <PanelRight className="size-4" aria-hidden />
         </button>

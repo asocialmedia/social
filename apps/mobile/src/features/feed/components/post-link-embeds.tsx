@@ -7,6 +7,7 @@ import { useMappingHelper, useRecyclingState } from "@shopify/flash-list";
 // instead of swapping in a youtube-nocookie player.
 import { Image } from "expo-image";
 import { ArrowUpRight, Play } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { openExternalUrl } from "@/lib/interaction/open-url";
@@ -154,7 +155,8 @@ function EmbedBadge({
   return <SiteIcon url={url} />;
 }
 
-function OgCard({
+export function LinkEmbedCard({
+  hero,
   apiBase,
   compact = false,
   embed,
@@ -164,6 +166,7 @@ function OgCard({
   apiBase: string;
   compact?: boolean;
   embed: LinkEmbed;
+  hero?: ReactNode;
   largeMedia?: boolean;
   siteIconUrl?: string | null;
 }) {
@@ -179,7 +182,7 @@ function OgCard({
     host && host.toLowerCase() !== siteLabel.toLowerCase()
   );
 
-  if (largeMedia && showThumb && !compact) {
+  if ((hero || (largeMedia && showThumb)) && !compact) {
     return (
       <Pressable
         accessibilityLabel={`Open link: ${embed.title}`}
@@ -187,29 +190,31 @@ function OgCard({
         onPress={() => openEmbedUrl(embed.url)}
         style={[styles.panel, panelStyle(isDark, theme.cardBg)]}
       >
-        <View
-          style={[
-            styles.ogHeroWrap,
-            {
-              backgroundColor: isDark
-                ? "rgba(255,255,255,0.04)"
-                : "rgba(0,0,0,0.04)",
-              borderBottomColor: isDark
-                ? "rgba(255,255,255,0.1)"
-                : "rgba(0,0,0,0.08)",
-            },
-          ]}
-        >
-          <Image
-            accessibilityLabel=""
-            cachePolicy="memory-disk"
-            recyclingKey={embed.url}
-            contentFit="cover"
-            onError={() => setThumbFailed(true)}
-            source={{ uri: embedImageUrl(apiBase, embed.imageUrl ?? "") }}
-            style={styles.ogHero}
-          />
-        </View>
+        {hero ?? (
+          <View
+            style={[
+              styles.ogHeroWrap,
+              {
+                backgroundColor: isDark
+                  ? "rgba(255,255,255,0.04)"
+                  : "rgba(0,0,0,0.04)",
+                borderBottomColor: isDark
+                  ? "rgba(255,255,255,0.1)"
+                  : "rgba(0,0,0,0.08)",
+              },
+            ]}
+          >
+            <Image
+              accessibilityLabel=""
+              cachePolicy="memory-disk"
+              recyclingKey={embed.url}
+              contentFit="cover"
+              onError={() => setThumbFailed(true)}
+              source={{ uri: embedImageUrl(apiBase, embed.imageUrl ?? "") }}
+              style={styles.ogHero}
+            />
+          </View>
+        )}
         <View style={styles.ogHeroBody}>
           <View style={styles.ogHead}>
             <EmbedBadge siteIconUrl={siteIconUrl} url={embed.url} />
@@ -322,7 +327,7 @@ export function PostLinkEmbeds({
               key={getMappingKey(embed.url, index)}
             />
           ) : (
-            <OgCard
+            <LinkEmbedCard
               apiBase={apiBase}
               compact={compact}
               embed={embed}

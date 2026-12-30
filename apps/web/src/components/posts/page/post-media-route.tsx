@@ -17,6 +17,7 @@ import {
   postTitle,
   siteConfig,
 } from "@/lib/seo/seo";
+import { socialImage } from "@/lib/seo/social-preview";
 
 import {
   getMetadataPost,
@@ -184,6 +185,7 @@ export async function generatePostMediaMetadata({
           url: ogImageUrl,
           width: 1200,
         },
+        socialImage("media"),
       ],
       siteName: siteConfig.name,
       title,

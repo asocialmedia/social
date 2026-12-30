@@ -48,6 +48,7 @@ import PostMoreButton from "@/components/posts/actions/post-more-button";
 import ExplicitContentGate from "@/components/posts/content/explicit-content-gate";
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
+import { usePostViewCount } from "@/components/posts/effects/view-counter";
 import {
   ExternalBookmarkButton,
   ExternalShareButton,
@@ -229,6 +230,10 @@ const MediaViewer = ({
 }: MediaViewerProps) => {
   const { toast } = useToast();
   const { user: sessionUser } = useSession();
+  const views = usePostViewCount(
+    post?.external ? null : (post?.id ?? null),
+    post?.viewCount ?? 0
+  );
   const router = useRouter();
   // defaultValue: false + initializeWithValue: false keep the server render
   // and the first client render identical (the media query is only evaluated
@@ -734,7 +739,7 @@ const MediaViewer = ({
         </div>
         {post.external ? null : (
           <span className="text-muted-foreground pr-2 text-sm lg:hidden">
-            {formatNumber(post.viewCount)} views
+            {formatNumber(views)} views
           </span>
         )}
       </div>

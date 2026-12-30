@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { lemmyShareContent } from "@asm/ui/lib/lemmy-share";
+
 import type { ComposerDraft } from "../state/composer-store";
 import {
   composerPublishContext,
@@ -152,22 +154,30 @@ test("World shares attach structured story metadata, leave caption text untouche
   });
 });
 
-test("Lemmy links preserve the caption, clear old destinations and never duplicate the URL", () => {
+test("Lemmy cards keep the caption editable and are valid without text", () => {
   const url = "https://example.org/post/4";
+  const source = {
+    url,
+    title: "Title",
+    author: "@reader",
+    community: "!news@example.org",
+  };
   const next = draftWithContext(
     { ...draft, text: "Worth a read", communityId: "old", hnStory: story },
-    { kind: "lemmy", url }
+    { kind: "lemmy", source }
   );
-  expect(next.text).toBe(`Worth a read\n${url}`);
+  expect(next.text).toBe("Worth a read");
+  expect(next.lemmyShare).toEqual(source);
   expect(next.communityId).toBeUndefined();
   expect(next.hnStory).toBeUndefined();
-  expect(draftWithContext(next, { kind: "lemmy", url })).toEqual(next);
-  const longer = `${url}2`;
-  expect(
-    draftWithContext({ ...draft, text: longer }, { kind: "lemmy", url }).text
-  ).toBe([longer, url].join("\n"));
-  expect(
-    draftWithContext({ ...draft, text: `(${url}).` }, { kind: "lemmy", url })
-      .text
-  ).toBe(`(${url}).`);
+  expect(lemmyShareContent(next.text, next.lemmyShare)).toBe(
+    `Worth a read\n${url}`
+  );
+  expect(hasFleetContent({ ...next, text: "" }, 0)).toBe(true);
+  expect(draftForComposerOpen(next, "post", false)).toEqual(next);
+  expect(draftForComposerOpen(next, "gust", false).lemmyShare).toBeUndefined();
+  expect(draftForComposerOpen(next, "post", true).lemmyShare).toBeUndefined();
+  const removed = draftWithContext(next, { kind: "global" });
+  expect(removed.lemmyShare).toBeUndefined();
+  expect(removed.text).toBe("Worth a read");
 });

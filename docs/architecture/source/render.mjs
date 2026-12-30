@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Rank up to 40 candidates. Three independent authors can support a related topic. Explicit rejections exclude.",
+      "Rank up to 40 candidates. Exclude rejected posts. Weigh repeated sources against rank distance and freshness.",
     ],
     [
       "purple",
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Check scope, visibility and RSS age"],
+      ["feed", "Page assembly", "Mix ranked sources by rank and age"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -638,17 +638,17 @@ flow(
     [
       "green",
       "Media safety",
-      "Delay galleries until all downloads fit. Keep unreviewed media hidden. PostgreSQL deduplicates view claims.",
+      "Reserve gallery capacity. Hide unreviewed media. Clients retry views. PostgreSQL deduplicates claims.",
     ],
     [
       "blue",
       "Active feeds",
-      "Native Home shows saved ASM and Bluesky posts while loading, or placeholders on a miss. Credit each tab and recheck rising trends.",
+      "Native Home opens with saved ASM and Bluesky posts or a spinner on a cache miss. Credit each tab and recheck rising trends.",
     ],
     [
       "orange",
       "Local checks",
-      "Prefer fast routes. Retry deep tags at standard depth. Recheck media, topics, viewer policy and withdrawals.",
+      "Pause failing reads. Prefer fresh proofs after repeated misses. Recheck media, policy and withdrawals.",
     ],
   ]
 );
@@ -668,8 +668,8 @@ draw(
       197,
       "PostgreSQL",
       "blue",
-      "Native directory",
-      "Membership, Aura and roles",
+      "ASM storage",
+      "Membership and private bookmarks",
     ],
     [
       185,
@@ -725,6 +725,7 @@ draw(
     ["212,197 533,197", "green"],
     ["185,265 185,353", "green"],
     ["533,380 212,380", "blue"],
+    ["560,353 560,265", "blue"],
     ["907,380 587,380", "purple"],
     ["934,265 934,353", "purple"],
     ["185,449 185,544", "green"],
@@ -736,6 +737,7 @@ draw(
   [
     [371, 187, "ASM request", "green"],
     [370, 370, "Visible cards", "blue"],
+    [560, 313, "Verified saves", "blue"],
     [747, 370, "Public records", "purple"],
     [934, 313, "Lists and details", "purple"],
     [185, 496, "Deduplicate posts", "green"],
@@ -748,7 +750,7 @@ draw(
     [
       "green",
       "Source isolation",
-      "The directory is viewer scoped. Sharing opens the ASM composer with a public link. Lemmy stays read-only.",
+      "ASM rechecks private saves. Readers can share a link or draft an ASM post. Lemmy stays read-only.",
     ],
     [
       "blue",

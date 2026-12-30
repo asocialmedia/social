@@ -115,7 +115,7 @@ describe("ConversationList collapsible sidebar", () => {
 
     // Header has "Messages" title and collapse trigger
     expect(html).toContain("Messages");
-    expect(html).toContain('aria-label="Collapse sidebar"');
+    expect(html).toMatch(/aria-label="Collapse sidebar"[^>]*icon-btn-inset/);
 
     // Search bar is full with input placeholder
     expect(html).toContain('placeholder="Search…"');
@@ -144,7 +144,7 @@ describe("ConversationList collapsible sidebar", () => {
     const html = renderList({ isCollapsed: true, layout: "rail" });
 
     // Header has expand trigger, no visible Messages title
-    expect(html).toContain('aria-label="Expand sidebar"');
+    expect(html).toMatch(/aria-label="Expand sidebar"[^>]*icon-btn-inset/);
     expect(html).not.toContain('aria-label="Collapse sidebar"');
 
     // Search bar is collapsed into an icon button

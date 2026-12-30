@@ -17,6 +17,9 @@ let nearViewport = false;
 mock.module("react-intersection-observer", () => ({
   useInView: () => ({ inView: nearViewport, ref: () => {} }),
 }));
+mock.module("@/components/home/feedview/share-dialog", () => ({
+  default: ({ shareUrl }: { shareUrl: string }) => <output>{shareUrl}</output>,
+}));
 let viewer = "viewer";
 mock.module("@/lib/auth/session-context", () => ({
   useSession: () => ({ user: { id: viewer } }),
@@ -263,7 +266,7 @@ test("sorting clears page state, pagination deduplicates canonical posts and eve
   const openAbout = dom.document.querySelector<HTMLButtonElement>(
     "button[aria-label='About and rules']"
   );
-  expect(openAbout).toBeTruthy();
+  expect(openAbout?.classList.contains("icon-btn-inset")).toBe(true);
   await act(() => openAbout?.click());
   await settle();
   const drawer = dom.document.querySelector('[role="dialog"]');
@@ -676,14 +679,34 @@ test("returning to the directory reuses the correct viewer's data immediately", 
   expect(requests).toHaveLength(2);
 });
 
-test("sharing a discussion opens the global composer with the canonical URL without posting", async () => {
+test("a separate ASM action opens a removable Lemmy card without posting", async () => {
   const { useComposerStore } = await import("@/store/composer-store");
   await render("post=ref1", () =>
     Response.json({ community, post, comments: [], partial: false })
   );
-  await click("Share to feed");
+  const link = dom.document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Share"]'
+  );
+  expect(link).toBeTruthy();
+  await act(() => link?.click());
+  await settle();
+  expect(dom.document.querySelector("output")?.textContent).toBe(post.id);
+  expect(useComposerStore.getState().isOpen).toBe(false);
+  const share = dom.document.querySelector(
+    'button[title="Post on asocialmedia"]'
+  );
+  expect(share?.querySelector(".sr-only")?.textContent).toBe(
+    "Post on asocialmedia"
+  );
+  expect(share?.querySelector("svg")).toBeTruthy();
+  await click("Post on asocialmedia");
   expect(useComposerStore.getState()).toMatchObject({
-    lemmyUrl: post.id,
+    lemmyShare: {
+      url: post.id,
+      author: post.author,
+      title: post.title,
+      community: community.handle,
+    },
     isOpen: true,
     mode: "post",
     community: null,
@@ -691,6 +714,75 @@ test("sharing a discussion opens the global composer with the canonical URL with
     replyTo: null,
   });
   expect(requests).toEqual(["GET /api/protocols/lemmy?post=ref1"]);
+  const { LemmyShareCard } =
+    await import("@/components/posts/editor/lemmy-share-card");
+  const target = useComposerStore.getState().lemmyShare;
+  if (!target) {
+    throw new Error("Missing Lemmy draft");
+  }
+  await act(() =>
+    root?.render(
+      <LemmyShareCard
+        share={target}
+        onRemove={() => useComposerStore.getState().clearLemmyShare()}
+      />
+    )
+  );
+  const text = dom.document.body.textContent;
+  expect(text).toContain(post.title);
+  expect(text).toContain(community.handle);
+  expect(text).toContain(post.author);
+  expect(text).not.toContain(post.id);
+  await act(() =>
+    dom.document
+      .querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove Lemmy post"]'
+      )
+      ?.click()
+  );
+  expect(useComposerStore.getState().lemmyShare).toBeNull();
+  expect(useComposerStore.getState().isOpen).toBe(true);
   useComposerStore.getState().closeComposer();
-  expect(useComposerStore.getState().lemmyUrl).toBeNull();
+});
+
+test("the Lemmy control saves and removes a discussion without casting a vote", async () => {
+  await render("post=ref1", () =>
+    Response.json({ community, post, comments: [], partial: false })
+  );
+  const score = dom.document.querySelector<HTMLButtonElement>(
+    'button[aria-label^="Lemmy score"]'
+  );
+  expect(score?.disabled).toBe(true);
+  const writes: unknown[] = [];
+  globalThis.fetch = mock(
+    (input: string | URL | Request, init?: RequestInit) => {
+      writes.push([
+        String(input),
+        init?.method,
+        JSON.parse(String(init?.body)),
+      ]);
+      return Promise.resolve(
+        init?.method === "POST"
+          ? Response.json({ id: "saved" })
+          : new Response(null, { status: 204 })
+      );
+    }
+  ) as typeof fetch;
+  const toggle = async (name: string) => {
+    const button = dom.document.querySelector<HTMLButtonElement>(
+      `article header button[aria-label="${name}"]`
+    );
+    expect(button).toBeTruthy();
+    await act(() => button?.click());
+    await settle();
+  };
+  await toggle("Bookmark post");
+  await toggle("Remove bookmark");
+  expect(writes).toEqual([
+    ["/api/protocols/lemmy/bookmarks", "POST", { ref: post.ref }],
+    ["/api/protocols/lemmy/bookmarks", "DELETE", { id: "saved" }],
+  ]);
+  expect(
+    dom.document.querySelector('button[aria-label="Bookmark post"]')
+  ).toBeTruthy();
 });

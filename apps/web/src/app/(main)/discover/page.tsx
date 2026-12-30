@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import ExploreClient from "@/components/discover/explore-client";
 import ExplorePageSkeleton from "@/components/layouts/skeletons/explore-page-skeleton";
+import { socialImage, socialPreview } from "@/lib/seo/social-preview";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/discover" },
@@ -17,7 +18,9 @@ export const metadata: Metadata = {
     "social media discovery",
     "asocialmedia explore",
   ],
+  twitter: socialPreview("discover").twitter,
   openGraph: {
+    images: [socialImage("discover")],
     description:
       "People, gusts, trending fleets and tags, tuned from what you read. Open to guests.",
     siteName: siteConfig.name,

@@ -128,7 +128,7 @@ export default function CommunityHeader({
               {community.type !== "PUBLIC" &&
               isActiveMember &&
               (isOwner || membership.role === "MODERATOR") ? (
-                <CommunityJoinRequests slug={community.slug} />
+                <CommunityJoinRequests compactOnMobile slug={community.slug} />
               ) : null}
               {isActiveMember &&
               (isOwner || membership.role === "MODERATOR") ? (

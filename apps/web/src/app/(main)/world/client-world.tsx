@@ -458,7 +458,7 @@ export default function ClientWorld() {
                   <button
                     aria-label="World sidebar"
                     type="button"
-                    className="icon-btn-3d mr-3 ml-2 grid size-9 shrink-0 place-items-center md:ml-0 xl:hidden"
+                    className="icon-btn-inset mr-3 ml-2 grid size-9 shrink-0 place-items-center md:ml-0 xl:hidden"
                   >
                     <PanelRight className="size-4" />
                   </button>

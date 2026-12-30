@@ -24,6 +24,7 @@ import {
   getRecentPostDataForCrawl,
 } from "@/lib/posts/server-feed";
 import { absoluteUrl, excerpt } from "@/lib/seo/seo";
+import { socialImage } from "@/lib/seo/social-preview";
 import { profilePath } from "@/lib/users/profile-path";
 
 import ClientProfile from "./client-profile";
@@ -136,6 +137,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
           width: 1200,
         },
         ...(avatar ? [{ alt: title, url: avatar }] : []),
+        socialImage("profile"),
       ],
       locale: siteConfig.locale,
       siteName: siteConfig.name,

@@ -56,6 +56,11 @@ export function ExternalVisitButton({
           minHeight: 42,
           paddingHorizontal: 12,
           paddingVertical: 9,
+          ...(provider === "Lemmy" && {
+            minHeight: 36,
+            gap: 6,
+            paddingVertical: 6,
+          }),
         }}
       >
         {icon}

@@ -175,7 +175,7 @@ export function LemmySidebarButton({
       <SheetTrigger asChild>
         <button
           aria-label="About and rules"
-          className="icon-btn-3d flex size-9 shrink-0 items-center justify-center lg:hidden"
+          className="icon-btn-inset flex size-9 shrink-0 items-center justify-center lg:hidden"
           type="button"
         >
           <PanelRight className="size-4" aria-hidden />

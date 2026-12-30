@@ -41,3 +41,15 @@ export function communityHeaderProgress(
   }
   return progress;
 }
+
+// The compact identity takes the last 48dp of the expanded header, over the sort bar.
+export function lemmyHeaderMode(
+  height: number,
+  offset: number,
+  hidingSorts: boolean
+) {
+  if (height <= 48 || offset < height - 48) {
+    return "expanded";
+  }
+  return hidingSorts ? "identity" : "sorts";
+}

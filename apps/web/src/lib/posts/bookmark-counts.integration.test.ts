@@ -20,6 +20,7 @@ test("counts only the viewer's saves and keeps Gusts out of the navigation badge
   expect(await getBookmarkCounts(viewer)).toEqual({
     gustCount: 0,
     postCount: 0,
+    lemmyCount: 0,
     hnCount: 0,
     totalCount: 0,
   });
@@ -32,6 +33,11 @@ test("counts only the viewer's saves and keeps Gusts out of the navigation badge
   await tables.Bookmarks.create({ postId: post.id, userId: viewer });
   await tables.Bookmarks.create({ postId: post.id, userId: other });
   await tables.Bookmarks.create({ postId: gust.id, userId: viewer });
+  await tables.LemmyBookmark.create({
+    userId: viewer,
+    postId: "https://example.org/post/2",
+    postRef: "signed-ref",
+  });
   await tables.HNBookmark.create({ storyId: 42, userId: viewer });
   await tables.WorldBookmark.create({
     snapshot: "{}",
@@ -42,11 +48,13 @@ test("counts only the viewer's saves and keeps Gusts out of the navigation badge
     gustCount: 1,
     postCount: 1,
     hnCount: 2,
-    totalCount: 3,
+    lemmyCount: 1,
+    totalCount: 4,
   });
   expect(await getBookmarkCounts(other)).toEqual({
     gustCount: 0,
     postCount: 1,
+    lemmyCount: 0,
     hnCount: 0,
     totalCount: 1,
   });

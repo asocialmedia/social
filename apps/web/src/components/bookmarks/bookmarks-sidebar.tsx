@@ -11,7 +11,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useSidebarSwipe } from "@/hooks/use-sidebar-swipe";
 import { formatNumber } from "@/lib/utils";
 
-type BookmarkCategory = "posts" | "gusts" | "world";
+type BookmarkCategory = "posts" | "gusts" | "world" | "lemmy";
 
 interface CategoryNavigation {
   activeTab: string;
@@ -21,6 +21,7 @@ interface CategoryNavigation {
 interface BookmarksSidebarProps {
   gustBookmarkCount: number;
   hnBookmarkCount: number;
+  lemmyBookmarkCount: number;
   postBookmarkCount: number;
 }
 
@@ -60,11 +61,15 @@ function BookmarkHeading({
 function BookmarkCards({
   gustBookmarkCount,
   hnBookmarkCount,
+  lemmyBookmarkCount,
   postBookmarkCount,
   navigation,
 }: BookmarksSidebarProps & { navigation?: CategoryNavigation }) {
   const totalBookmarks =
-    postBookmarkCount + gustBookmarkCount + hnBookmarkCount;
+    postBookmarkCount +
+    gustBookmarkCount +
+    hnBookmarkCount +
+    lemmyBookmarkCount;
 
   const categories = [
     {
@@ -82,6 +87,14 @@ function BookmarkCards({
       icon: Clapperboard,
       color: "text-sky-500",
       bar: "segment-3d-bluesky",
+    },
+    {
+      label: "Lemmy",
+      tab: "lemmy",
+      value: lemmyBookmarkCount,
+      icon: Bookmark,
+      color: "text-violet-500",
+      bar: "segment-3d bg-violet-500",
     },
     {
       label: "World",
@@ -176,7 +189,8 @@ export function BookmarksDrawer({
   const total =
     counts.postBookmarkCount +
     counts.gustBookmarkCount +
-    counts.hnBookmarkCount;
+    counts.hnBookmarkCount +
+    counts.lemmyBookmarkCount;
   return (
     <RightSidebarDrawer
       host={host}

@@ -720,7 +720,7 @@ export function ConversationList({
                 <button
                   aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
                   className={cn(
-                    "icon-btn-3d text-muted-foreground hover:text-foreground h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors",
+                    "icon-btn-inset h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors",
                     collapsed ? "flex" : "hidden md:flex"
                   )}
                   onClick={onToggleCollapse}
