@@ -176,8 +176,9 @@ export function hydrateMessageCache(
     }
   })();
   void (async () => {
-    await hydration;
-    if (revision !== generation) {
+    const pending = hydration;
+    await pending;
+    if (hydration !== pending) {
       return;
     }
     subscriptions = [
@@ -199,12 +200,13 @@ export async function purgeCachedConversation(
   transcriptStore.clear(conversationId);
   conversationListStore.clearSearchCache();
   conversationListStore.clearPreview(conversationId);
-  if (!scope) {
+  const owner = scope;
+  if (!owner) {
     return;
   }
   const { File, Paths } = await import("expo-file-system");
   const { snapshotFileName } = await import("@/lib/cache/persistent-cache");
-  const file = new File(Paths.cache, snapshotFileName(cacheName(scope)));
+  const file = new File(Paths.cache, snapshotFileName(cacheName(owner)));
   if (file.exists) {
     file.delete();
   }

@@ -5,15 +5,17 @@ import {
   clearMessageCacheSession,
   hydrateMessageCache,
   messageCacheScope,
+  purgeCachedConversation,
 } from "./message-cache";
 import { transcriptStore } from "./transcript-store";
 
 const readSnapshot = mock((): Promise<unknown> =>
   Promise.resolve({ entries: {} })
 );
+const writeSnapshot = mock(() => Promise.resolve());
 mock.module("@/lib/cache/persistent-file", () => ({
   readSnapshot,
-  writeSnapshot: () => Promise.resolve(),
+  writeSnapshot,
 }));
 const api = "https://example.test";
 function list(id: string) {
@@ -94,3 +96,43 @@ test("stalled disk IO times out and a late result is ignored", async () => {
   await Promise.resolve();
   expect(conversationListStore.getSnapshot().rows).toEqual([]);
 }, 3000);
+
+const deletedFiles: string[] = [];
+mock.module("expo-file-system", () => ({
+  Paths: { cache: "test" },
+  File: class {
+    exists = true;
+    name: string;
+    constructor(_directory: string, name: string) {
+      this.name = name;
+    }
+    delete() {
+      deletedFiles.push(this.name);
+    }
+  },
+}));
+
+test("an account switch during a purge never deletes the new owner's file", async () => {
+  await hydrateMessageCache(api, "me", "identity");
+  await purgeCachedConversation("chat");
+  const original = deletedFiles.at(-1);
+  expect(original).toBeTruthy();
+  const purge = purgeCachedConversation("chat");
+  await hydrateMessageCache(api, "other", "identity");
+  await purge;
+  expect(deletedFiles.at(-1)).toBe(original);
+});
+
+test("purging during hydration ignores old rows but keeps future writes enabled", async () => {
+  writeSnapshot.mockClear();
+  const deferred = Promise.withResolvers<unknown>();
+  readSnapshot.mockImplementationOnce(() => deferred.promise);
+  const hydration = hydrateMessageCache(api, "me", "identity");
+  await purgeCachedConversation("chat");
+  deferred.resolve(storedList());
+  await hydration;
+  expect(conversationListStore.getSnapshot().rows).toEqual([]);
+  conversationListStore.replaceAll(list("live"), "me");
+  await Bun.sleep(600);
+  expect(writeSnapshot).toHaveBeenCalledTimes(1);
+});
