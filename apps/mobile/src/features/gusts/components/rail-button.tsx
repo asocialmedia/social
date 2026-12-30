@@ -16,6 +16,7 @@ export type RailTone = keyof typeof RAIL_ACTIVE;
 export function RailButton({
   accessibilityLabel,
   active = false,
+  busy,
   children,
   disabled = false,
   onPress,
@@ -25,6 +26,7 @@ export function RailButton({
 }: {
   accessibilityLabel: string;
   active?: boolean;
+  busy?: boolean;
   children: ReactNode;
   disabled?: boolean;
   onPress?: () => void;
@@ -47,7 +49,7 @@ export function RailButton({
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      accessibilityState={{ disabled, selected: active }}
+      accessibilityState={{ busy, disabled, selected: active }}
       disabled={disabled}
       hitSlop={4}
       onPress={onPress}

@@ -10,13 +10,12 @@
 // The pulse wrapper owns flex:1, not just opacity. Without it the stage's
 // flex:1 resolves inside an auto-height parent and collapses to zero, which
 // bunched the header and the action bar at the top over a black void.
-import { X } from "lucide-react-native";
 import { useEffect, useMemo } from "react";
 import { Animated, StyleSheet, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { MediaBackButton } from "./media-back-button";
 
 const STRONG = "rgba(255, 255, 255, 0.15)";
 const FAINT = "rgba(255, 255, 255, 0.1)";
@@ -77,7 +76,7 @@ export function MediaRouteSkeleton({ onClose }: { onClose: () => void }) {
       <Pulse>
         {/* Mobile header: clears the status bar like the viewer chrome */}
         <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-          <View style={{ width: 36, height: 36 }} />
+          <View style={{ width: 40, height: 40 }} />
           <View style={styles.headerUser}>
             <Block borderRadius={9999} color={STRONG} height={40} width={40} />
             <View style={styles.headerTitles}>
@@ -109,15 +108,7 @@ export function MediaRouteSkeleton({ onClose }: { onClose: () => void }) {
           </View>
         </View>
       </Pulse>
-      <View style={{ position: "absolute", left: 12, top: insets.top + 12 }}>
-        <IconButton3D
-          icon={X}
-          size={36}
-          iconSize={18}
-          accessibilityLabel="Close viewer"
-          onPress={onClose}
-        />
-      </View>
+      <MediaBackButton onClose={onClose} />
     </View>
   );
 }

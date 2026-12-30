@@ -16,7 +16,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Href } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import type { VideoView as VideoViewType } from "expo-video";
-import { MessageSquare, X, Share2, Download } from "lucide-react-native";
+import { MessageSquare, Share2, Download } from "lucide-react-native";
 import {
   useCallback,
   useEffect,
@@ -50,7 +50,6 @@ import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
-  DARK_CHIP_GRADIENT,
   ORANGE_BUTTON_SHADOWS as ACCENT_CHIP_SHADOWS,
   ORANGE_GRADIENT,
 } from "@/components/surface/recipes";
@@ -111,6 +110,10 @@ import {
 import { useVideoMuteStore } from "@/features/feed/state/video-mute-store";
 import { GustEddiesSheet } from "@/features/gusts/components/gust-eddies-sheet";
 import { ClockedTranscriptDrawer } from "@/features/gusts/components/gust-playback-views";
+import {
+  RailButton,
+  RAIL_ICON_COLOR,
+} from "@/features/gusts/components/rail-button";
 import { createPlaybackClock } from "@/features/gusts/lib/playback-clock";
 import type { PlaybackClock } from "@/features/gusts/lib/playback-clock";
 import { BioContent } from "@/features/home/components/bio-content";
@@ -128,27 +131,11 @@ import { useAppTheme } from "@/theme";
 import { fetchPostDetail } from "../lib/post-api";
 import { postDetailCache, postDetailKey } from "../lib/post-cache";
 import { resolvePostMediaIndex } from "../lib/post-path";
+import { MediaBackButton } from "./media-back-button";
 import { MediaDescription, mediaDescription } from "./media-description";
 import { MediaFilmstrip } from "./media-filmstrip";
 import { MediaPlaybackDock } from "./media-playback-dock";
 import { MediaRouteSkeleton } from "./media-route-skeleton";
-
-// Every chrome surface below is web's dark slate `MOBILE_CHIP_3D`, imported from
-// recipes.ts so the media viewer, the feed video pills and web's viewer stay the
-// same recipe.
-//
-// They ride a Gradient3D rather than a View wrapping a LinearGradient: React
-// Native paints inset shadows on the view's own background, so a gradient child
-// covering the surface hides the bright inner lip and the dual border collapses
-// to a single ring.
-//
-// Web's chip lip is only rgba(255,255,255,0.15), and this screen's media stage
-// is pure black - the worst possible ground for a 15% white edge, which leaves
-// the controls reading flat. The viewer's own chrome therefore keeps web's
-// colours and geometry but lifts the lip and adds a faint outer ring. Scoped to
-// this file on purpose: every other surface keeps web's exact value.
-const VIEWER_CHIP_SHADOWS =
-  "inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1px 2px rgba(255, 255, 255, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.12), 0 2px 6px rgba(0, 0, 0, 0.45)";
 
 const MEDIA_ICON_SIZE = 36;
 const MEDIA_ACTION_GLYPH = 18;
@@ -1019,35 +1006,16 @@ export function PostMediaScreen({
       />
       {uiVisible ? (
         <>
-          <Pressable
-            accessibilityLabel="Close viewer"
-            accessibilityRole="button"
-            onPress={handleClose}
-            style={({ pressed }) => [
-              styles.closeBtn,
-              { top: insets.top + 12 },
-              pressed && styles.circleBtnPressed,
-            ]}
-          >
-            <Gradient3D
-              colors={DARK_CHIP_GRADIENT}
-              radius={9999}
-              shadows={VIEWER_CHIP_SHADOWS}
-              style={styles.chromeBtn}
-            >
-              <X color="#ffffff" size={20} />
-            </Gradient3D>
-          </Pressable>
+          <MediaBackButton onClose={handleClose} />
           <View style={[styles.mediaActions, { top: insets.top + 12 }]}>
             {user &&
             !post.moderated &&
             (currentMedia.type === "IMAGE" || currentMedia.type === "VIDEO") ? (
-              <Pressable
+              <RailButton
                 accessibilityLabel="Save media"
-                accessibilityRole="button"
+                busy={saving}
                 disabled={saving}
-                accessibilityState={{ busy: saving }}
-                style={{ opacity: saving ? 0.55 : 1 }}
+                size={40}
                 onPress={async () => {
                   setSaving(true);
                   try {
@@ -1065,19 +1033,12 @@ export function PostMediaScreen({
                   setSaving(false);
                 }}
               >
-                <Gradient3D
-                  colors={DARK_CHIP_GRADIENT}
-                  radius={9999}
-                  shadows={VIEWER_CHIP_SHADOWS}
-                  style={styles.chromeBtn}
-                >
-                  <Download color="#fff" size={18} />
-                </Gradient3D>
-              </Pressable>
+                <Download color={RAIL_ICON_COLOR} size={20} />
+              </RailButton>
             ) : null}
-            <Pressable
+            <RailButton
               accessibilityLabel="Share this media"
-              accessibilityRole="button"
+              size={40}
               onPress={() => {
                 if (post.external) {
                   void Share.share({
@@ -1087,17 +1048,9 @@ export function PostMediaScreen({
                   setShareOpen(true);
                 }
               }}
-              style={({ pressed }) => [pressed && styles.circleBtnPressed]}
             >
-              <Gradient3D
-                colors={DARK_CHIP_GRADIENT}
-                radius={9999}
-                shadows={VIEWER_CHIP_SHADOWS}
-                style={styles.chromeBtn}
-              >
-                <Share2 color="#ffffff" size={18} />
-              </Gradient3D>
-            </Pressable>
+              <Share2 color={RAIL_ICON_COLOR} size={20} />
+            </RailButton>
           </View>
         </>
       ) : null}
@@ -1305,6 +1258,7 @@ export function PostMediaScreen({
           <ClockedTranscriptDrawer
             cues={transcriptCues}
             clock={videoSnap.clock}
+            duration={videoSnap.duration}
             loading={false}
             onClose={() => setShowTranscript(false)}
             onSeek={(seconds) => {
@@ -1451,20 +1405,9 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     textAlign: "center",
   },
-  chromeBtn: {
-    height: 40,
-    width: 40,
-  },
   circleBtnPressed: {
     opacity: 0.9,
     transform: [{ scale: 0.97 }],
-  },
-  closeBtn: {
-    borderRadius: 9999,
-    left: 12,
-    position: "absolute",
-    top: 12,
-    zIndex: 30,
   },
   contentWrap: {
     marginTop: 10,

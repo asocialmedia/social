@@ -1175,6 +1175,7 @@ function GustPlayer({
           <ClockedTranscriptDrawer
             clock={clock}
             cues={cues}
+            duration={duration}
             loading={cuesLoading && fetchedCues === null}
             onClose={onCloseTranscript}
             onSeek={(seconds) => {
