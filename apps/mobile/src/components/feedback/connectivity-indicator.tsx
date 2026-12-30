@@ -9,76 +9,83 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { watchFeedConnectivity } from "@/features/feed/lib/feed-connectivity";
+import { RAIL_BUTTON } from "@/components/surface/recipes";
 import {
   updateConnectivity,
   useConnectivity,
 } from "@/lib/network/connectivity";
-import { useAppTheme } from "@/theme";
+import { foregroundConnectivity } from "@/lib/network/foreground-connectivity";
 
 export function ConnectivityIndicator() {
-  const { offline, restores } = useConnectivity();
-  const [dismissed, setDismissed] = useState(0);
+  const offline = useConnectivity((state) => state.offline);
+  const [notice, setNotice] = useState<"online" | "offline" | null>(null);
   const reduced = useReducedMotion();
-  const { theme } = useAppTheme();
   const { top } = useSafeAreaInsets();
   useEffect(() => {
-    const watcher = watchFeedConnectivity(updateConnectivity);
-    let revision = 0;
-    const check = () => {
-      revision += 1;
-      const request = revision;
-      void Network.getNetworkStateAsync()
-        .then((state) => request === revision && watcher.event(state))
-        .catch(() => {
-          // The next network event can still update the indicator.
-        });
-    };
-    const listener = Network.addNetworkStateListener((state) => {
-      revision += 1;
-      watcher.event(state);
+    const watcher = foregroundConnectivity({
+      initiallyOffline: useConnectivity.getState().offline,
+      read: Network.getNetworkStateAsync,
+      onChange(online, announce) {
+        updateConnectivity(online);
+        const message = online ? "online" : "offline";
+        setNotice(announce ? message : null);
+      },
     });
+    const listener = Network.addNetworkStateListener(watcher.event);
     const focus = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        check();
+      watcher.setActive(state === "active");
+      if (state !== "active") {
+        setNotice(null);
       }
     });
-    check();
+    watcher.setActive(AppState.currentState === "active");
     return () => {
-      revision += 1;
+      watcher.setActive(false);
       listener.remove();
       focus.remove();
     };
   }, []);
   useEffect(() => {
-    if (offline || !restores) {
+    if (!notice) {
       return;
     }
-    const timer = setTimeout(() => setDismissed(restores), 2400);
+    const timer = setTimeout(
+      () => setNotice(null),
+      notice === "offline" ? 4000 : 2400
+    );
     return () => clearTimeout(timer);
-  }, [offline, restores]);
-  if (!offline && dismissed === restores) {
+  }, [notice]);
+  if (!offline && !notice) {
     return null;
+  }
+  // The navigator must keep the same bounds through a disconnect and recovery.
+  // Leave a thin status line while offline without obscuring the header controls.
+  if (offline && !notice) {
+    return (
+      <View
+        accessibilityLabel="Offline"
+        accessible
+        pointerEvents="none"
+        className="absolute inset-x-0 h-0.5 bg-orange-500"
+        style={{ top, zIndex: 500 }}
+      />
+    );
   }
   const Icon = offline ? WifiOff : Wifi;
   return (
     <View
       pointerEvents="none"
-      style={{ backgroundColor: theme.containerBg, zIndex: 500, height: 32 }}
+      className="absolute inset-x-0 items-center"
+      style={{ top: top + 8, zIndex: 500 }}
     >
       <Animated.View
         key={offline ? "offline" : "online"}
         pointerEvents="none"
         entering={reduced ? undefined : FadeInUp.duration(220)}
         exiting={reduced ? undefined : FadeOutUp.duration(180)}
-        className="absolute flex-row items-center justify-center gap-2"
+        className="h-8 flex-row items-center justify-center gap-2 rounded-full px-4"
         style={{
-          top,
-          left: 0,
-          right: 0,
-          height: 32,
-          zIndex: 500,
-
+          boxShadow: RAIL_BUTTON.shadows,
           backgroundColor: offline ? "#343640" : "#12734a",
         }}
       >
