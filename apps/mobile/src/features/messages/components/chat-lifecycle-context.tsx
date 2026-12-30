@@ -17,16 +17,19 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import {
+  NativeChatControlError,
   nativeChatRequest,
   nativeLifecycle,
 } from "@/features/messages/lib/lifecycle-client";
 import { readMessageStream } from "@/features/messages/lib/realtime";
 import { purgeCachedConversation } from "@/features/messages/state/message-cache";
 import { useMessagesForeground } from "@/features/messages/state/use-messages-foreground";
+import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { acknowledgeNativeIncognitoIntroduction } from "../lib/incognito-introduction";
+import { boundedChatRead, chatPoller } from "../lib/lifecycle-recovery";
 import { ChatLifecycleContext } from "./chat-lifecycle-state";
 import { ThreadSkeleton } from "./messages-skeleton";
 
@@ -49,7 +52,9 @@ export function NativeChatLifecycleBoundary({
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [contentRevision, setContentRevision] = useState(0);
-  const [connected, setConnected] = useState(false);
+  const connected = useRef(false);
+  const poll = useRef<ReturnType<typeof chatPoller> | null>(null);
+  const [cookieRetry, setCookieRetry] = useState(0);
   const [clock, setClock] = useState(Date.now);
   const [fetchedAt, setFetchedAt] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -60,88 +65,141 @@ export function NativeChatLifecycleBoundary({
     cursor: string | null;
   } | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    void observeChatTask(authClient.getCookie(), (cookie) => {
-      if (!cancelled) {
-        setOptions({
-          apiBase: getApiBaseUrl(),
-          baseFetch: fetch,
-          cookie: cookie ?? undefined,
-        });
+    if (!userId || !foreground) {
+      return;
+    }
+    const controller = new AbortController();
+    const start = Date.now();
+    void observeChatTask(
+      boundedChatRead(() => authClient.getCookie(), controller.signal),
+      (cookie) => {
+        if (!cookie) {
+          throw new Error("Missing session");
+        }
+        if (!controller.signal.aborted) {
+          setOptions((current) =>
+            current?.cookie === cookie
+              ? current
+              : { apiBase: getApiBaseUrl(), baseFetch: fetch, cookie }
+          );
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) {
+          logWarn("Chat opening failed", {
+            step: "cookie",
+            durationMs: Date.now() - start,
+          });
+          setOptions(null);
+          snapshotRef.current = null;
+          setSnapshot(null);
+          setLifecycleError("Couldn't load your session. Retry.");
+        }
       }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id]);
-  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+    );
+    return () => controller.abort();
+  }, [userId, foreground, cookieRetry]);
+  const refresh = useCallback(() => {
+    setRevision((value) => value + 1);
+    if (poll.current) {
+      poll.current.refresh();
+    } else {
+      setLifecycleError(null);
+      setCookieRetry((value) => value + 1);
+    }
+  }, []);
   useEffect(() => {
     if (!options || !foreground) {
       return;
     }
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = async () =>
-      await runChatTask(
-        async () => {
-          try {
-            const next = await nativeLifecycle(
-              conversationId,
-              options,
+    const loader = chatPoller(
+      async () => {
+        const previous = snapshotRef.current;
+        const start = Date.now();
+        let step = "lifecycle";
+        try {
+          const next = await nativeLifecycle(
+            conversationId,
+            options,
+            controller.signal
+          );
+          if (controller.signal.aborted || previous !== snapshotRef.current) {
+            return;
+          }
+          if (next.clearedAt && next.clearedAt !== clearAt.current) {
+            step = "purge";
+            noticeHistory.current = null;
+            setSnapshot(null);
+            await boundedChatRead(
+              () => purgeCachedConversation(conversationId),
               controller.signal
             );
-            if (next.clearedAt && next.clearedAt !== clearAt.current) {
-              await purgeCachedConversation(conversationId);
-              clearAt.current = next.clearedAt;
+            if (controller.signal.aborted || previous !== snapshotRef.current) {
+              return;
             }
-            if (!controller.signal.aborted) {
-              const history = noticeHistory.current;
-              const merged = history
-                ? {
-                    ...next,
-                    nextNoticeCursor: history.cursor,
-                    notices: [...next.notices, ...history.notices].filter(
-                      (notice, index, notices) =>
-                        notices.findIndex((item) => item.id === notice.id) ===
-                        index
-                    ),
-                  }
-                : next;
-              snapshotRef.current = merged;
-              setSnapshot(merged);
-              setLifecycleError(null);
-              setFetchedAt(Date.now());
-              setOffset(Date.parse(next.serverNow) - Date.now());
-            }
-          } catch (error) {
-            if (!controller.signal.aborted) {
-              setLifecycleError(
-                error instanceof Error
-                  ? error.message
-                  : "Chat controls are unavailable. Retry."
-              );
-            }
+            clearAt.current = next.clearedAt;
           }
-        },
-        () => {
           if (!controller.signal.aborted) {
-            timer = setTimeout(
-              () => {
-                void load();
-              },
-              connected && !snapshotRef.current?.activeSession ? 30_000 : 5000
+            const history = noticeHistory.current;
+            const merged = history
+              ? {
+                  ...next,
+                  nextNoticeCursor: history.cursor,
+                  notices: [...next.notices, ...history.notices].filter(
+                    (notice, index, notices) =>
+                      notices.findIndex((item) => item.id === notice.id) ===
+                      index
+                  ),
+                }
+              : next;
+            snapshotRef.current = merged;
+            setSnapshot(merged);
+            setLifecycleError(null);
+            setFetchedAt(Date.now());
+            setOffset(Date.parse(next.serverNow) - Date.now());
+          }
+        } catch (error) {
+          if (!controller.signal.aborted && previous === snapshotRef.current) {
+            const status =
+              error instanceof NativeChatControlError ? error.status : 0;
+            logWarn("Chat opening failed", {
+              step,
+              durationMs: Date.now() - start,
+              status,
+            });
+            if (
+              step === "purge" ||
+              status === 401 ||
+              status === 403 ||
+              status === 404
+            ) {
+              snapshotRef.current = null;
+              noticeHistory.current = null;
+              setSnapshot(null);
+            }
+            if (status === 401) {
+              setOptions(null);
+            }
+            setLifecycleError(
+              error instanceof Error
+                ? error.message
+                : "Chat controls are unavailable. Retry."
             );
           }
         }
-      );
-    void load();
+      },
+      () =>
+        connected.current && !snapshotRef.current?.activeSession ? 30_000 : 5000
+    );
+    poll.current = loader;
+    loader.refresh();
     return () => {
+      poll.current = null;
+      loader.stop();
       controller.abort();
-      if (timer) {
-        clearTimeout(timer);
-      }
     };
-  }, [conversationId, options, foreground, revision, connected]);
+  }, [conversationId, options, foreground]);
   useEffect(() => {
     if (!options || !foreground) {
       return;
@@ -152,8 +210,7 @@ export function NativeChatLifecycleBoundary({
         baseFetch: streamingFetch,
         cookie: options.cookie,
         onConnect: () => {
-          setConnected(true);
-          refresh();
+          connected.current = true;
         },
         onEvent: (event) => {
           if (event.kind === "keys.rotated") {
@@ -164,7 +221,7 @@ export function NativeChatLifecycleBoundary({
         },
         onStatusChange: (status) => {
           if (status !== "live") {
-            setConnected(false);
+            connected.current = false;
           }
         },
         signal: controller.signal,
@@ -175,11 +232,12 @@ export function NativeChatLifecycleBoundary({
       },
       () => {
         if (!controller.signal.aborted) {
-          setConnected(false);
+          connected.current = false;
         }
       }
     );
     return () => {
+      connected.current = false;
       controller.abort();
     };
   }, [options, conversationId, foreground, refresh]);
@@ -211,7 +269,12 @@ export function NativeChatLifecycleBoundary({
               { body: JSON.stringify(body), method: "POST" }
             );
             if (next.clearedAt && next.clearedAt !== clearAt.current) {
-              await purgeCachedConversation(conversationId);
+              snapshotRef.current = null;
+              noticeHistory.current = null;
+              setSnapshot(null);
+              await boundedChatRead(() =>
+                purgeCachedConversation(conversationId)
+              );
               clearAt.current = next.clearedAt;
             }
             snapshotRef.current = next;
@@ -255,6 +318,9 @@ export function NativeChatLifecycleBoundary({
             undefined,
             current.nextNoticeCursor ?? undefined
           );
+          if (snapshotRef.current !== current) {
+            return;
+          }
           const next = {
             ...current,
             nextNoticeCursor: page.nextNoticeCursor,

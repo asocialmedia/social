@@ -205,9 +205,10 @@ export function MessageThreadScreen(props: {
   onBack: () => void;
   requestedMessageId?: string;
 }) {
+  const { user } = useSessionContext();
   return (
     <NativeChatLifecycleBoundary
-      key={props.conversationId}
+      key={JSON.stringify([user?.id, props.conversationId])}
       conversationId={props.conversationId}
       onBack={props.onBack}
     >
@@ -1617,7 +1618,7 @@ function NormalMessageThreadScreen({
           />
         ) : null}
         {status === "error" ||
-        (detailError && !peer && !cachedPeer) ||
+        detailError ||
         (transcript.snapshot.error && !transcript.snapshot.initialLoaded) ? (
           <Pressable
             accessibilityRole="button"
@@ -1685,7 +1686,11 @@ function NormalMessageThreadScreen({
                       },
                     ]}
                     ListEmptyComponent={
-                      searchOpen ? undefined : (
+                      searchOpen ||
+                      !transcript.snapshot.initialLoaded ||
+                      transcript.snapshot.error ||
+                      detailError ||
+                      status !== "ready" ? undefined : (
                         <View style={{ transform: [{ scaleY: -1 }] }}>
                           <ConversationGreeting
                             isDen={isDen}

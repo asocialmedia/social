@@ -4,6 +4,8 @@ import type { ChatLifecycleSnapshot, IncognitoMessage } from "@asm/messages";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
+import { boundedChatRead } from "./lifecycle-recovery";
+
 export class NativeChatControlError extends Error {
   readonly status: number;
   readonly expectedIndex?: number;
@@ -50,13 +52,19 @@ export function nativeLifecycle(
   conversationId: string,
   options: ApiCallOptions,
   signal?: AbortSignal,
-  before?: string
+  before?: string,
+  timeoutMs?: number
 ) {
-  return nativeChatRequest<ChatLifecycleSnapshot>(
-    conversationId,
-    `lifecycle${before ? `?before=${before}` : ""}`,
-    options,
-    { signal }
+  return boundedChatRead(
+    (requestSignal) =>
+      nativeChatRequest<ChatLifecycleSnapshot>(
+        conversationId,
+        `lifecycle${before ? `?before=${before}` : ""}`,
+        options,
+        { signal: requestSignal }
+      ),
+    signal,
+    timeoutMs
   );
 }
 export function nativeIncognitoPage(
