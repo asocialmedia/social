@@ -33,7 +33,11 @@ import {
   normalizeMastodonStatus,
   mastodonAttachmentSources,
 } from "./mastodon-status";
-import { statusProof } from "./mastodon-subject-directory";
+import {
+  observeSubjectProof,
+  statusProof,
+  subjectPriority,
+} from "./mastodon-subject-directory";
 import type { SubjectNomination } from "./mastodon-subject-directory";
 import type { OriginSampling } from "./origin-sampling";
 import { crossNetworkSubjects } from "./public-sampling";
@@ -539,9 +543,13 @@ export async function mastodonCandidates(
   const targets = (plan?.targets ?? []).filter(
     (target) => target.origin === instance
   );
-  // Recheck previous successes too, but let unseen nominations compete first when the window is full.
+  // Give fresh proofs priority over repeatedly rejected nominations.
+  const proofPriority = (proof: string) =>
+    plan?.exactOnly ? subjectPriority(proof, now) : 0;
   for (const target of targets.toSorted(
-    (a, b) => Number(priorIds.has(a.id)) - Number(priorIds.has(b.id))
+    (a, b) =>
+      proofPriority(a.proof) - proofPriority(b.proof) ||
+      Number(priorIds.has(a.id)) - Number(priorIds.has(b.id))
   )) {
     if (slots.size >= (plan?.exactOnly ? 20 : 10)) {
       break;
@@ -638,6 +646,10 @@ export async function mastodonCandidates(
   };
   for (const id of nominated) {
     const post = verified.get(id);
+    const proof = slots.get(id);
+    if (plan?.exactOnly && proof && answered.has(id) && !signal.aborted) {
+      observeSubjectProof(proof, Boolean(post), now);
+    }
     if (!answered.has(id)) {
       outcomes.nominationUnanswered += 1;
     } else if (!returned.has(id)) {

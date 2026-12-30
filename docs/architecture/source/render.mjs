@@ -648,7 +648,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Pause failing peer or clip reads. Verify new nominations first. Recheck media, policy and withdrawals.",
+      "Pause failing reads. Prefer fresh proofs after repeated misses. Recheck media, policy and withdrawals.",
     ],
   ]
 );

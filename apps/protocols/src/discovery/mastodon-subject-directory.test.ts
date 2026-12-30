@@ -18,6 +18,8 @@ import { mastodonCandidates } from "./mastodon-inventory";
 import { normalizeMastodonStatus } from "./mastodon-status";
 import {
   federatedPlan,
+  observeSubjectProof,
+  statusProof,
   subjectDirectory,
   subjectNominations,
   targetOrigins,
@@ -266,4 +268,39 @@ test("editorial coverage does not require a matching stream burst and both cohor
   expect(
     federatedPlan(["bad+path"], ["#term", "@someone", "nsfw"], now)
   ).toEqual([]);
+});
+
+test("repeatedly unverified proofs yield a full roster slot but new originals, recovery and expiry restore priority", () => {
+  const [target] = targets;
+  if (!target) {
+    throw new Error("Expected a corroborated target");
+  }
+  const roster = Array.from(
+    { length: mastodonSubjectLimit + 1 },
+    (_, index) => ({
+      ...target,
+      origin: `candidate${index}.example.org`,
+      proof: statusProof(`fixture-${index}`),
+    })
+  );
+  const [lead] = roster;
+  if (!lead) {
+    throw new Error("Expected a full roster");
+  }
+  const select = (at: number) => targetOrigins(roster, [], at);
+  observeSubjectProof(lead.proof, false, now);
+  expect(select(now)[0]).toBe(lead.origin);
+  observeSubjectProof(lead.proof, false, now + 60_000);
+  expect(select(now + 61_000)).not.toContain(lead.origin);
+  expect(targetOrigins([lead], [], now + 61_000)).toEqual([lead.origin]);
+  expect(
+    targetOrigins(
+      [{ ...lead, proof: statusProof("new") }, ...roster],
+      [],
+      now + 61_000
+    )[0]
+  ).toBe(lead.origin);
+  expect(select(now + 361_000)[0]).toBe(lead.origin);
+  observeSubjectProof(lead.proof, true, now + 62_000);
+  expect(select(now + 63_000)[0]).toBe(lead.origin);
 });
