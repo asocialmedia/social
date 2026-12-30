@@ -32,9 +32,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
-  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -237,7 +235,6 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
   const router = useRouter();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
   const progress = useSharedValue(0);
   const [presented, setPresented] = useState(true);
   const [videoReady, setVideoReady] = useState(false);
@@ -267,29 +264,7 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
     request.bounds,
     sheetTop
   );
-  const stage = mediaPreviewLayout(
-    window,
-    knownDimensions ?? request.media,
-    insets.top,
-    request.bounds,
-    window.height
-  );
-  const previewTarget = useSharedValue(target);
-  const {
-    height: targetHeight,
-    width: targetWidth,
-    x: targetX,
-    y: targetY,
-  } = target;
-  useEffect(() => {
-    previewTarget.set(
-      withTiming(
-        { height: targetHeight, width: targetWidth, x: targetX, y: targetY },
-        { duration: 180, reduceMotion: ReduceMotion.System }
-      )
-    );
-  }, [previewTarget, targetHeight, targetWidth, targetX, targetY]);
-  const { bounds, media, post } = request;
+  const { media, post } = request;
   const nativeEngagement = usePostEngagement({
     aura: post.aura ?? 0,
     initialBookmarked: isBookmarkedByUser(post, user?.id),
@@ -350,7 +325,7 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
       progress.set(
         withTiming(
           0,
-          { duration: 220, reduceMotion: ReduceMotion.System },
+          { duration: 160, reduceMotion: ReduceMotion.System },
           (finished) => {
             if (finished) {
               scheduleOnRN(finishClose);
@@ -363,13 +338,9 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
   );
   useEffect(() => {
     progress.set(
-      withSpring(
+      withTiming(
         1,
-        {
-          dampingRatio: 0.92,
-          duration: 300,
-          reduceMotion: ReduceMotion.System,
-        },
+        { duration: 180, reduceMotion: ReduceMotion.System },
         (finished) => {
           if (finished) {
             scheduleOnRN(setVideoReady, true);
@@ -384,33 +355,7 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
       }
     };
   }, [progress]);
-  const previewStyle = useAnimatedStyle(() => {
-    const value = progress.get();
-    const destination = previewTarget.get();
-    const position = reducedMotion ? 1 : value;
-    const width = bounds.width + (destination.width - bounds.width) * position;
-    const height =
-      bounds.height + (destination.height - bounds.height) * position;
-    const centerX =
-      bounds.x +
-      bounds.width / 2 +
-      (destination.x + destination.width / 2 - bounds.x - bounds.width / 2) *
-        position;
-    const centerY =
-      bounds.y +
-      bounds.height / 2 +
-      (destination.y + destination.height / 2 - bounds.y - bounds.height / 2) *
-        position;
-    return {
-      opacity: reducedMotion ? value : 1,
-      transform: [
-        { translateX: centerX - stage.width / 2 },
-        { translateY: centerY - stage.height / 2 },
-        { scaleX: width / stage.width },
-        { scaleY: height / stage.height },
-      ],
-    };
-  });
+  const previewStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: progress.get() * 0.78,
   }));
@@ -651,12 +596,12 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
               borderColor: "rgba(255,255,255,0.22)",
               borderRadius: 18,
               borderWidth: 1,
-              height: stage.height,
-              left: 0,
+              height: target.height,
+              left: target.x,
               overflow: "hidden",
               position: "absolute",
-              top: 0,
-              width: stage.width,
+              top: target.y,
+              width: target.width,
             },
             previewStyle,
           ]}

@@ -29,3 +29,15 @@ export function postEnterAnimation(
   }
   return platform === "android" ? "fade" : "default";
 }
+
+// A direct gallery link can enter the posts stack before its detail screen.
+export const postMediaRoute = "[postId]/media/[index]";
+
+export function mediaTransition(presented: boolean, reducedMotion: boolean) {
+  return {
+    animation: presented && !reducedMotion ? "fade" : "none",
+    animationDuration: 180,
+    animationMatchesGesture: true,
+    contentStyle: { backgroundColor: "#000000" },
+  } satisfies NativeStackNavigationOptions;
+}

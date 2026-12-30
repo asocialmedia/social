@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { pageTransition, postEnterAnimation } from "./navigation-motion";
+import {
+  mediaTransition,
+  pageTransition,
+  postEnterAnimation,
+} from "./navigation-motion";
 
 describe("stable post navigation transitions", () => {
   test("cold restored routes stay still", () => {
@@ -36,5 +40,19 @@ describe("page switches", () => {
       animation: "fade_from_bottom",
       animationDuration: 240,
     });
+  });
+});
+
+describe("media viewers", () => {
+  test("media fades without moving the image, including interactive dismissals", () => {
+    expect(mediaTransition(true, false)).toMatchObject({
+      animation: "fade",
+      animationMatchesGesture: true,
+      contentStyle: { backgroundColor: "#000000" },
+    });
+  });
+  test("restored galleries and reduced motion never animate", () => {
+    expect(mediaTransition(false, false).animation).toBe("none");
+    expect(mediaTransition(true, true).animation).toBe("none");
   });
 });

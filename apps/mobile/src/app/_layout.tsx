@@ -2,6 +2,7 @@ import { useFonts } from "expo-font";
 import { NavigationBar } from "expo-navigation-bar";
 
 import "../global.css";
+import type { NavigationState } from "expo-router";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -29,7 +30,9 @@ import { PushRegistrar } from "@/features/notifications/components/push-registra
 import { loadInstallToken } from "@/lib/installation/install-credentials";
 import { installFetchInterceptor } from "@/lib/installation/install-fetch";
 import {
+  mediaTransition,
   pageTransition,
+  postMediaRoute,
   postEnterAnimation,
 } from "@/lib/interaction/navigation-motion";
 import { runAfterIdle } from "@/lib/lifecycle/after-idle";
@@ -109,6 +112,7 @@ export default function RootLayout() {
   const [fontFallback, setFontFallback] = useState(false);
   const [routeReady, setRouteReady] = useState(false);
   const [presented, setPresented] = useState(false);
+  const mediaOptions = mediaTransition(presented, reducedMotion);
   const postAnimation = postEnterAnimation(
     presented,
     Platform.OS,
@@ -216,7 +220,27 @@ export default function RootLayout() {
                     />
                     <Stack.Screen
                       name="posts"
-                      options={{ animation: postAnimation }}
+                      options={({ navigation, route }) => {
+                        const state: NavigationState = navigation.getState();
+                        const child = state.routes.find(
+                          (entry) => entry.key === route.key
+                        )?.state;
+                        const screen =
+                          child?.routes[child.index ?? child.routes.length - 1]
+                            ?.name;
+                        return screen === postMediaRoute ||
+                          route.path?.includes("/media/")
+                          ? mediaOptions
+                          : { animation: postAnimation };
+                      }}
+                    />
+                    <Stack.Screen
+                      name="external-media"
+                      options={mediaOptions}
+                    />
+                    <Stack.Screen
+                      name="a/[slug]/posts/[postId]/media/[index]"
+                      options={mediaOptions}
                     />
                     <Stack.Screen
                       name="external-post"

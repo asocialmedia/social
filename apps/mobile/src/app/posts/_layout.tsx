@@ -3,7 +3,8 @@ import { Platform } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
 import {
-  pageTransition,
+  mediaTransition,
+  postMediaRoute,
   postEnterAnimation,
 } from "@/lib/interaction/navigation-motion";
 import { useStartupPresented } from "@/lib/lifecycle/startup-context";
@@ -26,12 +27,8 @@ export default function PostsLayout() {
         }}
       />
       <Stack.Screen
-        name="[postId]/media/[index]"
-        options={{
-          ...pageTransition(presented, Platform.OS, reducedMotion),
-          contentStyle: { backgroundColor: "#000000" },
-          presentation: "card",
-        }}
+        name={postMediaRoute}
+        options={mediaTransition(presented, reducedMotion)}
       />
     </Stack>
   );

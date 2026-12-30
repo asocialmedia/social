@@ -35,6 +35,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ViewStyle } from "react-native";
 import {
   FlatList,
+  ScrollView,
   Share,
   Pressable,
   StyleSheet,
@@ -52,8 +53,6 @@ import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
-  ALT_BADGE_GRADIENT,
-  ALT_BADGE_SHADOWS,
   DARK_CHIP_GRADIENT,
   ORANGE_BUTTON_SHADOWS as ACCENT_CHIP_SHADOWS,
   ORANGE_GRADIENT,
@@ -128,6 +127,7 @@ import { useAppTheme } from "@/theme";
 import { fetchPostDetail } from "../lib/post-api";
 import { postDetailCache, postDetailKey } from "../lib/post-cache";
 import { resolvePostMediaIndex } from "../lib/post-path";
+import { MediaDescription, mediaDescription } from "./media-description";
 import { MediaRouteSkeleton } from "./media-route-skeleton";
 
 // Every chrome surface below is web's dark slate `MOBILE_CHIP_3D`, imported from
@@ -171,21 +171,6 @@ function formatPlaybackTime(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
   const secs = Math.floor(totalSeconds % 60);
   return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
-
-function AltBadge({ text }: { text: string }) {
-  const repost = text.startsWith("originally from @");
-  return (
-    <Gradient3D
-      colors={ALT_BADGE_GRADIENT}
-      radius={9999}
-      shadows={ALT_BADGE_SHADOWS}
-      style={styles.altBadge}
-    >
-      <Text style={styles.altKind}>{repost ? "REPOST" : "ALT"}</Text>
-      <Text style={styles.altText}>{text}</Text>
-    </Gradient3D>
-  );
 }
 
 function ChipButton({
@@ -684,10 +669,10 @@ export function PostMediaScreen({
   const { user } = useSessionContext();
   const [saving, setSaving] = useState(false);
   const viewerId = user?.id;
-  const { width } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
 
   const cacheKey = postDetailKey(postId, viewerId, getApiBaseUrl());
-  if (!postDetailCache.read(cacheKey)) {
+  if (!initialPost && !postDetailCache.read(cacheKey)) {
     const preview = findCachedFeedPost(postId, viewerId);
     if (preview) {
       postDetailCache.seed(cacheKey, preview);
@@ -925,7 +910,7 @@ export function PostMediaScreen({
   }, [currentMedia]);
 
   if (status === "loading") {
-    return <MediaRouteSkeleton />;
+    return <MediaRouteSkeleton onClose={handleClose} />;
   }
 
   if (!post || !currentMedia || status !== "ready") {
@@ -1069,7 +1054,9 @@ export function PostMediaScreen({
           offset: width * index,
         })}
         horizontal
+        initialNumToRender={1}
         initialScrollIndex={Math.min(currentIndex, media.length - 1)}
+        windowSize={3}
         keyExtractor={(item) => item.id}
         onMomentumScrollEnd={(event) => {
           const next = Math.round(event.nativeEvent.contentOffset.x / width);
@@ -1220,17 +1207,19 @@ export function PostMediaScreen({
       ) : null}
 
       {uiVisible ? (
-        <View style={styles.panel}>
+        <View pointerEvents="box-none" style={styles.panel}>
           <LinearGradient
+            pointerEvents="none"
             colors={[
               "rgba(0, 0, 0, 0)",
-              "rgba(0, 0, 0, 0.7)",
-              "rgba(0, 0, 0, 0.95)",
+              "rgba(0, 0, 0, 0.82)",
+              "rgba(0, 0, 0, 0.96)",
             ]}
-            locations={[0, 0.4, 1]}
+            locations={[0, 0.22, 1]}
             style={styles.scrim}
           />
           <View
+            pointerEvents="box-none"
             style={[
               styles.panelBody,
               { paddingBottom: Math.max(12, insets.bottom) },
@@ -1266,11 +1255,25 @@ export function PostMediaScreen({
                   @{username}
                 </Text>
               </View>
+              {showAiBadge ? (
+                <AiGeneratedBadge inline media={currentMedia} />
+              ) : null}
+              <MediaDescription
+                key={currentMedia.id}
+                media={currentMedia}
+                username={username}
+              />
             </View>
 
             {post.content ? (
-              <View style={styles.contentWrap}>
+              <ScrollView
+                style={[
+                  styles.contentWrap,
+                  { maxHeight: Math.min(136, height * 0.16) },
+                ]}
+              >
                 <BioContent
+                  clampLines={2}
                   compactBlankLines
                   sourceProvider={post.external?.source}
                   sourceSegments={post.external?.segments}
@@ -1278,25 +1281,7 @@ export function PostMediaScreen({
                   bio={post.content}
                   textColor="rgba(255, 255, 255, 0.9)"
                 />
-              </View>
-            ) : null}
-
-            {showAiBadge ||
-            (currentMedia.altText ?? currentMedia.generatedAltText) ? (
-              <View style={styles.badges}>
-                {showAiBadge ? (
-                  <AiGeneratedBadge inline media={currentMedia} />
-                ) : null}
-                {(currentMedia.altText ?? currentMedia.generatedAltText) ? (
-                  <AltBadge
-                    text={
-                      currentMedia.altText ??
-                      currentMedia.generatedAltText ??
-                      ""
-                    }
-                  />
-                ) : null}
-              </View>
+              </ScrollView>
             ) : null}
 
             <View style={styles.actions}>
@@ -1460,6 +1445,7 @@ function GalleryImage({
   index: number;
   apiBase: string;
 }) {
+  const reducedMotion = useReducedMotion();
   const full = mediaImageUrl(apiBase, item);
   const preview = mediaGridImageUrl(apiBase, item);
   const [failure, setFailure] = useState<{ url: string; restores: number }>();
@@ -1495,11 +1481,14 @@ function GalleryImage({
   return (
     <Image
       key={`${url}:${retry.attempt}`}
-      accessibilityLabel={item.altText ?? `Media item ${index + 1}`}
+      accessibilityLabel={mediaDescription(item) || `Media item ${index + 1}`}
       cachePolicy={imageCachePolicy(url, isGifMedia(item))}
       contentFit="contain"
       source={{ uri: url }}
       style={styles.media}
+      transition={
+        reducedMotion ? null : { duration: 150, skipOnCacheHit: "all" }
+      }
       onLoad={retry.handleLoad}
       onError={
         active && !offline
@@ -1530,30 +1519,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
   },
-  altBadge: {
-    alignItems: "center",
-    flex: 1,
-    flexDirection: "row",
-    gap: 6,
-    minHeight: 24,
-    minWidth: 0,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  altKind: {
-    color: "#ffffff",
-    fontFamily: "SofiaProBold",
-    fontSize: 10,
-    fontWeight: "normal",
-  },
-  altText: {
-    color: "#ffffff",
-    flex: 1,
-    fontFamily: "SofiaProMed",
-    fontSize: 10,
-    fontWeight: "normal",
-    minWidth: 0,
-  },
   audioWrap: {
     paddingHorizontal: 16,
     width: "100%",
@@ -1562,13 +1527,6 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
     height: 40,
     width: 40,
-  },
-  badges: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginTop: 10,
   },
   buffering: {
     alignItems: "center",
@@ -1758,7 +1716,7 @@ const styles = StyleSheet.create({
   },
   panelBody: {
     paddingHorizontal: 12,
-    paddingTop: 64,
+    paddingTop: 52,
   },
   playBtn: {
     height: 48,

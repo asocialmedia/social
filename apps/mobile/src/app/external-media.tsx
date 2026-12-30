@@ -6,7 +6,6 @@ import { Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import errorImage from "@/assets/images/error.png";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { useSessionContext } from "@/features/auth/state/session";
 import { BlueskyWarning } from "@/features/feed/components/bluesky-warning";
@@ -18,6 +17,7 @@ import { readExternalDetail } from "@/features/feed/lib/external-interactions";
 import { getExternalPostView } from "@/features/feed/lib/external-post-view";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { useExternalRevalidation } from "@/features/feed/state/use-external-revalidation";
+import { MediaRouteSkeleton } from "@/features/post/components/media-route-skeleton";
 import { PostMediaScreen } from "@/features/post/components/post-media-screen";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useConnectivity } from "@/lib/network/connectivity";
@@ -143,6 +143,13 @@ function ExternalMedia({
       </BlueskyWarning>
     );
   }
+  const close = () =>
+    router.canGoBack()
+      ? router.back()
+      : router.replace({ pathname: "/external-post", params: { uri } });
+  if (!offline && !failure) {
+    return <MediaRouteSkeleton onClose={close} />;
+  }
   let title = "Media didn’t load";
   let description = "Check your connection and try again.";
   if (missing) {
@@ -167,41 +174,31 @@ function ExternalMedia({
           size={40}
           iconSize={20}
           accessibilityLabel="Go back"
-          onPress={() =>
-            router.canGoBack()
-              ? router.back()
-              : router.replace({ pathname: "/external-post", params: { uri } })
-          }
+          onPress={close}
         />
       </View>
       <View className="flex-1 items-center justify-center gap-3 px-8">
-        {offline || failure ? (
-          <>
-            <Image
-              source={errorImage}
-              contentFit="contain"
-              style={{ width: 112, height: 112 }}
-            />
-            <Text
-              accessibilityRole="header"
-              className="text-center text-xl"
-              style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}
-            >
-              {title}
-            </Text>
-            <Text
-              className="mb-2 max-w-xs text-center text-sm"
-              style={{ color: theme.dividerText, fontFamily: "SofiaProReg" }}
-            >
-              {description}
-            </Text>
-            {!offline && failure !== "missing" ? (
-              <SettingsButton label="Try again" onPress={onRetry} />
-            ) : null}
-          </>
-        ) : (
-          <Spinner3D size={28} />
-        )}
+        <Image
+          source={errorImage}
+          contentFit="contain"
+          style={{ width: 112, height: 112 }}
+        />
+        <Text
+          accessibilityRole="header"
+          className="text-center text-xl"
+          style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}
+        >
+          {title}
+        </Text>
+        <Text
+          className="mb-2 max-w-xs text-center text-sm"
+          style={{ color: theme.dividerText, fontFamily: "SofiaProReg" }}
+        >
+          {description}
+        </Text>
+        {!offline && failure !== "missing" ? (
+          <SettingsButton label="Try again" onPress={onRetry} />
+        ) : null}
       </View>
     </View>
   );
