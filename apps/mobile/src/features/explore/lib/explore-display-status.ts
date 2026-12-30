@@ -32,3 +32,13 @@ export function peopleDiscoveryStatus(
   }
   return error ? "error" : "success";
 }
+
+// Accept background updates only at rest at the top. Pulling below zero
+// belongs to refresh and scrolling through the grid must never move a card.
+export function canApplyExploreUpdates(
+  active: boolean,
+  refreshing: boolean,
+  offset: number
+) {
+  return active && !refreshing && offset === 0;
+}

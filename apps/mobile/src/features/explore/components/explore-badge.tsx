@@ -7,33 +7,29 @@ import { useAppTheme } from "@/theme";
 
 export function ExploreBadge({
   kind,
-  source,
+  source = "asm",
   style,
 }: {
   kind: "gust" | "recommended";
-  source?: "mastodon" | "bluesky";
+  source?: "asm" | "mastodon" | "bluesky";
   style?: StyleProp<ViewStyle>;
 }) {
   const { isDark } = useAppTheme();
   const recommended = kind === "recommended";
-  let color = "#ffffff";
-  let backgroundColor = "#262626";
-  let borderColor = "#575757";
-  if (source && !isDark) {
-    color = "#171717";
-    backgroundColor = "#fafafa";
-    borderColor = "#ddd";
-  }
+  let color = isDark ? "#ffffff" : "#171717";
+  let backgroundColor = isDark ? "#262626" : "#f3f4f6";
+  let borderColor = isDark ? "#575757" : "#d4d4d4";
   if (recommended) {
     color = isDark ? "#fdba74" : "#9a3412";
     backgroundColor = isDark ? "#3a1a0c" : "#ffedd5";
     borderColor = isDark ? "#9a4d20" : "#d5a67b";
   }
-  const gustMark = source ? (
-    <ExternalSourceIcon size={14} source={source} />
-  ) : (
-    <Clapperboard color="#ff9500" size={11} />
-  );
+  let icon = <Clapperboard color="#ff9500" size={12} />;
+  if (recommended) {
+    icon = <Sparkles color={color} fill={color} size={11} />;
+  } else if (source !== "asm") {
+    icon = <ExternalSourceIcon source={source} size={12} />;
+  }
   return (
     <View
       className="flex-row items-center gap-1 rounded-full border px-2 py-1"
@@ -47,11 +43,7 @@ export function ExploreBadge({
         style,
       ]}
     >
-      {recommended ? (
-        <Sparkles color={color} fill={color} size={11} />
-      ) : (
-        gustMark
-      )}
+      {icon}
       <Text
         numberOfLines={1}
         style={{ color, fontFamily: "SofiaProBold", fontSize: 10 }}

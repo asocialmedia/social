@@ -199,7 +199,11 @@ export function ExplorePostCard({
                 visual
               )}
               {post.isGust ? (
-                <ExploreBadge kind="gust" style={styles.gustBadge} />
+                <ExploreBadge
+                  kind="gust"
+                  source={post.external?.source}
+                  style={styles.gustBadge}
+                />
               ) : null}
               {!media && embed && !embedTextRow ? (
                 <View style={styles.siteChip}>

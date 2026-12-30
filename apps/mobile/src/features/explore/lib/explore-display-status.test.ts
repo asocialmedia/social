@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { ExploreData } from "./explore-cache";
 import {
   exploreDisplayStatus,
+  canApplyExploreUpdates,
   peopleDiscoveryStatus,
 } from "./explore-display-status";
 
@@ -70,4 +71,13 @@ test("people discovery follows the suggestions query, not the explore cache", ()
   expect(peopleDiscoveryStatus(false, true, null)).toBe("loading");
   expect(peopleDiscoveryStatus(false, false, "Couldn't load")).toBe("error");
   expect(peopleDiscoveryStatus(false, false, null)).toBe("success");
+});
+
+test("Explore only admits incoming posts at the top outside a refresh", () => {
+  expect(canApplyExploreUpdates(true, false, 0)).toBe(true);
+  expect(canApplyExploreUpdates(false, false, 0)).toBe(false);
+  expect(canApplyExploreUpdates(true, true, 0)).toBe(false);
+  for (const offset of [-24, 1, 16, 2400]) {
+    expect(canApplyExploreUpdates(true, false, offset)).toBe(false);
+  }
 });

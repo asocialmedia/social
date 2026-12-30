@@ -4,10 +4,9 @@ import {
   explorePostVisible,
 } from "@asm/protocols/discovery";
 import type { RecommendedAccount } from "@asm/protocols/discovery";
-import { FlashList, useRecyclingState } from "@shopify/flash-list";
+import { FlashList } from "@shopify/flash-list";
 import type { FlashListRef, ViewToken } from "@shopify/flash-list";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import type { NativeStackNavigationProp } from "expo-router";
 import {
   useIsFocused,
@@ -19,10 +18,6 @@ import {
   ChevronRight,
   Clapperboard,
   Compass,
-  Eye,
-  Flame,
-  Heart,
-  Play,
   Plus,
   RefreshCw,
 } from "lucide-react-native";
@@ -41,6 +36,7 @@ import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
   useWindowDimensions,
   Animated,
+  FlatList,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -59,7 +55,6 @@ import { scheduleOnRN } from "react-native-worklets";
 
 import noFollowImage from "@/assets/images/nofollow.png";
 import noMediaImage from "@/assets/images/nomedia.png";
-import { UserAvatar } from "@/components/avatar/user-avatar";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { HorizontalScroll } from "@/components/surface/horizontal-scroll";
@@ -67,13 +62,9 @@ import { iconButton } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
-import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
-import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { FeedPager } from "@/features/feed/components/feed-pager";
-import { NewContentPill } from "@/features/feed/components/new-content-pill";
-import type { PillAuthor } from "@/features/feed/components/new-content-pill";
 import { FeedMediaScope } from "@/features/feed/components/post-media";
-import { externalPostView } from "@/features/feed/lib/external-post-view";
+import { getExternalPostView } from "@/features/feed/lib/external-post-view";
 import { subscribeFeedReads } from "@/features/feed/lib/feed-events";
 import { findUnseenRankedItems } from "@/features/feed/lib/feed-types";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
@@ -84,8 +75,6 @@ import {
   resetHeaderScroll,
   setHeaderHidden,
 } from "@/features/feed/lib/header-visibility";
-import { mediaGridImageUrl } from "@/features/feed/lib/media-url";
-import { pillAuthors } from "@/features/feed/lib/pill-authors";
 import {
   setAutoplayPostId,
   setFeedMediaActive,
@@ -95,6 +84,7 @@ import { useExternalExclusions } from "@/features/feed/state/feed-source-store";
 import {
   EXPLORE_TABS,
   resolveExploreTab,
+  resolveExploreDiscoveryTab,
 } from "@/features/feed/state/tab-store";
 import type { ExploreTab } from "@/features/feed/state/tab-store";
 import {
@@ -108,8 +98,6 @@ import {
   headerSlide,
   MobileHeader,
 } from "@/features/home/components/mobile-header";
-import { getAuraFlameStyle } from "@/features/home/components/profile-utils";
-import { UserBadge } from "@/features/home/components/user-badge";
 import {
   EMPTY_EXPOSURES,
   useFeedExposures,
@@ -121,7 +109,6 @@ import {
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useNetworkSearch } from "@/features/search/state/use-network-search";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
-import { formatNumber } from "@/lib/format/format-number";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
@@ -147,19 +134,23 @@ import { exploreCache, exploreCacheKey } from "../lib/explore-cache";
 import type { ExploreData } from "../lib/explore-cache";
 import { hydrateExploreCache } from "../lib/explore-cache-native";
 import {
+  canApplyExploreUpdates,
   exploreDisplayStatus,
   peopleDiscoveryStatus,
 } from "../lib/explore-display-status";
-import { interleaveExploreStream } from "../lib/explore-interleave";
 import {
-  EXPLORE_PAGES,
+  interleaveExploreStream,
+  keepExploreOrder,
+} from "../lib/explore-interleave";
+import {
+  explorePages,
   exploreColumns,
-  explorePageIndex,
+  exploreDrawDistance,
 } from "../lib/explore-navigation";
 import { gustRailWidth } from "../lib/explore-skeleton-layout";
-import { ExploreBadge } from "./explore-badge";
 import { ExploreFeedControls } from "./explore-feed-controls";
 import { ExploreGuestSearch } from "./explore-guest-search";
+import { ExploreGustTile } from "./explore-gust-tile";
 import { ExploreNetworkAccount } from "./explore-network-account";
 import { ExplorePostCard } from "./explore-post-card";
 import { ExploreCommunities, ExploreSearchField } from "./explore-search-parts";
@@ -180,8 +171,13 @@ const VIDEO_VIEWABILITY = {
   minimumViewTime: 300,
 };
 
-function itemType(item: ExploreItem): ExploreItem["kind"] {
-  return item.kind;
+function itemType(item: ExploreItem) {
+  if (item.kind !== "post") {
+    return item.kind;
+  }
+  return (
+    item.post.attachments?.[0]?.type ?? (item.post.embeds ? "embed" : "text")
+  );
 }
 
 function itemKey(item: ExploreItem): string {
@@ -239,6 +235,7 @@ export function ExploreScreen() {
   const showGuestBar = !isPending && !user;
   const pagerReady = useExplorePagerReady(isFocused);
   const memoryReady = useHomeTabMemoryReady();
+  const storedDiscovery = useTabStore((state) => state.exploreDiscovery);
   const storedExplore = useTabStore((state) => state.explore);
   const setExploreTab = useTabStore((state) => state.setExploreTab);
   const tabParam = Array.isArray(params.tab) ? params.tab[0] : params.tab;
@@ -258,26 +255,33 @@ export function ExploreScreen() {
     inputRange: [0, 1],
     outputRange: [0, -HEADER_BAR_HEIGHT],
   });
+  const discovery = resolveExploreDiscoveryTab(
+    activeTab,
+    Boolean(user),
+    storedDiscovery,
+    memoryReady
+  );
   const selectTab = useCallback(
     (next: ExploreTab) => {
       if (!EXPLORE_TABS.has(next)) {
         return;
       }
       resetHeaderScroll();
-      setExploreTab(next);
+      setExploreTab(next, discovery);
       router.setParams({ tab: next });
     },
-    [router, setExploreTab]
+    [discovery, router, setExploreTab]
   );
-  const activeIndex = explorePageIndex(activeTab);
+  const pages = useMemo(() => explorePages(discovery), [discovery]);
+  const activeIndex = pages.findIndex((page) => page.value === activeTab);
   const changeIndex = useCallback(
     (index: number) => {
-      const tab = EXPLORE_PAGES[index];
+      const tab = pages[index];
       if (tab) {
         selectTab(tab.value);
       }
     },
-    [selectTab]
+    [pages, selectTab]
   );
   return (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
@@ -289,7 +293,11 @@ export function ExploreScreen() {
           transform: [{ translateY: followUp }],
         }}
       >
-        <ExploreFeedControls active={activeTab} onChange={selectTab} />
+        <ExploreFeedControls
+          pages={pages}
+          active={activeTab}
+          onChange={selectTab}
+        />
         {showGuestBar && activeTab !== "people" ? <ExploreGuestSearch /> : null}
         {memoryReady && pagerReady ? (
           <FeedPager
@@ -297,7 +305,7 @@ export function ExploreScreen() {
             onIndexChange={changeIndex}
             publishOnSettle
           >
-            {EXPLORE_PAGES.map((tab, index) => {
+            {pages.map((tab, index) => {
               if (tab.value === "people") {
                 return (
                   <ExplorePeopleScreen
@@ -384,6 +392,63 @@ const EMPTY_DATA: ExploreData = {
   users: [],
 };
 
+const GustCard = memo(({ post, grid }: { post: FeedPost; grid?: boolean }) => {
+  const router = useRouter();
+  return (
+    <ExploreGustTile
+      post={post}
+      isGrid={grid}
+      onPress={() =>
+        router.push({ params: { id: post.id }, pathname: "/gusts" })
+      }
+    />
+  );
+});
+
+GustCard.displayName = "GustCard";
+
+function renderRailGust({ item }: { item: FeedPost }) {
+  return <GustCard post={item} />;
+}
+
+// FlatList injects its cells and ref into the returned element. Forward both
+// to the scroll view so the gesture detector always has exactly one child.
+function GustRailScroll(
+  props: ScrollViewProps & { ref?: Ref<ScrollViewInstance> }
+) {
+  return (
+    <HorizontalScroll>
+      <ScrollView {...props} />
+    </HorizontalScroll>
+  );
+}
+
+function renderRailScroll(props: ScrollViewProps) {
+  return <GustRailScroll {...props} />;
+}
+
+const PostCard = memo(
+  ({ post, viewerId }: { post: FeedPost; viewerId?: string }) => {
+    const router = useRouter();
+    return (
+      <ExplorePostCard
+        post={post}
+        viewerId={viewerId ?? null}
+        onRequireLogin={() => router.push("/(auth)/login")}
+        onPress={() =>
+          router.push(
+            post.external
+              ? { params: { uri: post.id }, pathname: "/external-post" }
+              : { params: { postId: post.id }, pathname: "/posts/[postId]" }
+          )
+        }
+      />
+    );
+  }
+);
+
+PostCard.displayName = "PostCard";
+
 const ExploreTabContent = memo(
   ({
     activeTab,
@@ -401,7 +466,7 @@ const ExploreTabContent = memo(
     const router = useRouter();
     const { isPending, user } = useSessionContext();
     const viewerId = user?.id;
-    const { width } = useWindowDimensions();
+    const { width, height } = useWindowDimensions();
     const columns = exploreColumns(width, activeTab);
     const { runWithInstallToken } = useInstall();
     const { isDark, theme } = useAppTheme();
@@ -514,36 +579,36 @@ const ExploreTabContent = memo(
       [network.ready, network.settings, exposures, deferredSearch]
     );
     const excluded = useExternalExclusions(viewerId ?? "guest");
-    const externalPosts = (
-      deferredSearch ? remoteSearch.bluesky.posts : remote.posts
-    )
-      .filter(
+    const sourcePosts = deferredSearch
+      ? remoteSearch.bluesky.posts
+      : remote.posts;
+    const posts = useMemo(() => {
+      const externalPosts = sourcePosts
+        .filter(
+          (post) =>
+            !excluded.has(`post:${post.id}`) &&
+            !excluded.has(`author:${post.author.id}`)
+        )
+        .map(getExternalPostView);
+      return mixExplorePosts(asmPosts, externalPosts).filter(
         (post) =>
-          !excluded.has(`post:${post.id}`) &&
-          !excluded.has(`author:${post.author.id}`)
-      )
-      .map(externalPostView)
-      .map((post) =>
-        activeTab === "gusts" ? { ...post, isGust: true } : post
+          eligible(post) &&
+          (activeTab !== "gusts" ||
+            post.attachments?.some((media) => media.type === "VIDEO"))
       );
-    const posts = mixExplorePosts(asmPosts, externalPosts)
-      .filter(eligible)
-      .filter(
-        (post) =>
-          activeTab !== "gusts" ||
-          post.attachments?.some((media) => media.type === "VIDEO")
-      );
-    // Web's ExploreGustsRail: moderated clips never show, and the rail stops
-    // at 32 tiles.
-    const gusts = mixExplorePosts(
-      asmGusts,
-      remoteClips.posts.map((post) => ({
-        ...externalPostView(post),
-        isGust: true,
-      }))
-    )
-      .filter((post) => eligible(post) && !post.moderated)
-      .slice(0, 32);
+    }, [activeTab, asmPosts, eligible, excluded, sourcePosts]);
+    const gusts = useMemo(
+      () =>
+        mixExplorePosts(asmGusts, remoteClips.posts.map(getExternalPostView))
+          .filter(
+            (post) =>
+              eligible(post) &&
+              !post.moderated &&
+              post.attachments?.some((media) => media.type === "VIDEO")
+          )
+          .slice(0, 32),
+      [asmGusts, remoteClips.posts, eligible]
+    );
     const loadingGusts =
       remoteClips.status === "loading" ||
       (!resource.data && !!resource.pending);
@@ -610,8 +675,11 @@ const ExploreTabContent = memo(
     // A suggestions refetch reads like a refresh when cards are on screen.
     const refreshing = peopleDiscovery
       ? suggestionQuery.loading && accounts.length > 0
-      : resource.pending === "refresh";
-    const loadingMore = resource.pending === "append";
+      : resource.pending === "refresh" ||
+        remote.refreshing ||
+        remoteClips.refreshing;
+    const loadingMore = resource.pending === "append" || remote.loadingMore;
+    const [retainedOrder, setRetainedOrder] = useState<string[]>([]);
     const [newItems, setNewItems] = useState<FeedPost[]>([]);
     const scrollViewRef = useRef<FlashListRef<ExploreItem>>(null);
     const restoredKey = useRef<string | null>(null);
@@ -710,8 +778,7 @@ const ExploreTabContent = memo(
       [apiBase, router, runWithInstallToken, viewerId]
     );
 
-    // Feed events offer new posts behind a pill without replacing the visible grid. The probe diffs the head against what is already on screen and
-    // never rewrites the list on its own; tapping the pill prepends and scrolls to top.
+    // Buffer incoming posts while reading. Explore merges them silently at the top.
     const knownIdsRef = useRef<Set<string>>(new Set());
     const probeKeyRef = useRef("");
     const probeTab = activeTab;
@@ -724,6 +791,7 @@ const ExploreTabContent = memo(
     useEffect(() => {
       if (
         !isActive ||
+        refreshing ||
         (!viewerId && probeTab === "for-you") ||
         status !== "success" ||
         probeTab === "gusts" ||
@@ -778,6 +846,7 @@ const ExploreTabContent = memo(
       isActive,
       probeTab,
       probeSearch,
+      refreshing,
       status,
       viewerId,
       network.request,
@@ -788,33 +857,28 @@ const ExploreTabContent = memo(
     if (headKey !== cacheKey) {
       setHeadKey(cacheKey);
       setNewItems([]);
+      setRetainedOrder([]);
     }
-    const showNewItems = useCallback(() => {
-      remote.acceptNew();
-      if (newItems.length > 0) {
-        logInfo("explore.new_shown", {
-          count: newItems.length,
-          tab: activeTab,
-        });
-        exploreCache.prepend(cacheKey, newItems.filter(eligible));
-        setNewItems([]);
-      }
-      scrollViewRef.current?.scrollToOffset({ animated: true, offset: 0 });
-    }, [activeTab, cacheKey, newItems, remote, eligible]);
-
-    const newItemAuthors: PillAuthor[] = pillAuthors(newItems);
 
     const refresh = useCallback(() => {
+      setNewItems([]);
+      setRetainedOrder([]);
       if (peopleDiscovery) {
-        // Web's Refresh pill asks the suggestions endpoint for a new set.
         void suggestionQuery.refetch();
         return;
       }
       void load(null, false, true);
-      void remote.refresh();
-      void remoteClips.refresh();
-      remoteSearch.retry();
+      if (deferredSearch) {
+        remoteSearch.retry();
+      } else {
+        void remote.refresh();
+        if (activeTab !== "gusts") {
+          void remoteClips.refresh();
+        }
+      }
     }, [
+      activeTab,
+      deferredSearch,
       load,
       peopleDiscovery,
       remote,
@@ -831,32 +895,7 @@ const ExploreTabContent = memo(
       );
     };
 
-    const fetchMore = useCallback(() => {
-      if (isActive && !deferredSearch) {
-        void remote.fetchNext();
-      }
-      if (
-        !isActive ||
-        resource.pending ||
-        resource.error ||
-        !nextCursor ||
-        activeTab === "people"
-      ) {
-        return;
-      }
-      void load(nextCursor, true);
-    }, [
-      activeTab,
-      isActive,
-      load,
-      nextCursor,
-      resource.error,
-      resource.pending,
-      deferredSearch,
-      remote,
-    ]);
-
-    const items = useMemo<ExploreItem[]>(() => {
+    const mixedItems = useMemo<ExploreItem[]>(() => {
       if (activeTab === "people") {
         if (deferredSearch) {
           // Web's People search order: Bluesky accounts first, then people.
@@ -885,13 +924,48 @@ const ExploreTabContent = memo(
       );
     }, [accounts, activeTab, blueskyPeople, posts, deferredSearch, users]);
 
-    // The same 3D pull loader the feed uses, not the stock RefreshControl, so a
-    // refresh here reads identically to a refresh there. Placed before the
-    // loading early-return below, since a hook after one is conditional.
+    const items = useMemo(
+      () => keepExploreOrder(retainedOrder, mixedItems, itemKey),
+      [mixedItems, retainedOrder]
+    );
+    const fetchMore = useCallback(() => {
+      if (!isActive || refreshing || deferredSearch || activeTab === "people") {
+        return;
+      }
+      const loadRemote =
+        remote.hasMore &&
+        !remote.error &&
+        !remote.loadingMore &&
+        !remote.sourceStatus;
+      const loadLocal = nextCursor && !resource.pending && !resource.error;
+      if (loadLocal || loadRemote) {
+        setRetainedOrder(items.map(itemKey));
+      }
+      if (loadRemote) {
+        void remote.fetchNext();
+      }
+      if (loadLocal) {
+        void load(nextCursor, true);
+      }
+    }, [
+      activeTab,
+      deferredSearch,
+      isActive,
+      items,
+      load,
+      nextCursor,
+      refreshing,
+      remote,
+      resource.pending,
+      resource.error,
+    ]);
+
+    const scrollOffset = useSharedValue(initialOffset);
     const pull = usePullToRefresh({
-      failed: Boolean(resource.error),
+      failed: Boolean(resource.error || remote.error || remoteClips.error),
       onRefresh: refresh,
       refreshing,
+      scrollOffset,
       updatedMessage: "Explore updated",
     });
 
@@ -903,14 +977,14 @@ const ExploreTabContent = memo(
             showsVerticalScrollIndicator={false}
             showsHorizontalScrollIndicator={false}
             {...props}
+            removeClippedSubviews={false}
           />
         </GestureDetector>
       ),
       [nativeScrollGesture]
     );
 
-    const [isScrolledDown, setIsScrolledDown] = useState(initialOffset > 16);
-    const scrollOffset = useSharedValue(initialOffset);
+    const [atTop, setAtTop] = useState(initialOffset === 0);
     const visibility = useSharedValue({
       baseline: initialOffset,
       hidden: false,
@@ -925,7 +999,6 @@ const ExploreTabContent = memo(
         setHeaderHidden(hidden);
       }
     }, []);
-    const scrolledDown = useSharedValue(initialOffset > 16);
     const reportPullOffset = pull.onScrollOffset;
     const endPull = pull.onScrollEndDrag;
     const saveOffset = useCallback(
@@ -956,10 +1029,8 @@ const ExploreTabContent = memo(
             scheduleOnRN(publishHeader, state.hidden);
           }
         }
-        const scrolled = offset > 16;
-        if (scrolled !== scrolledDown.get()) {
-          scrolledDown.set(scrolled);
-          scheduleOnRN(setIsScrolledDown, scrolled);
+        if ((offset === 0) !== (previous === 0)) {
+          scheduleOnRN(setAtTop, offset === 0);
         }
         if (offset <= 0 || previous <= 0) {
           scheduleOnRN(reportPullOffset, offset);
@@ -982,45 +1053,11 @@ const ExploreTabContent = memo(
         if (item.kind === "account") {
           return <ExploreNetworkAccount account={item.account} />;
         }
-        if (activeTab === "gusts") {
-          if (item.kind !== "post") {
-            return null;
-          }
-          return (
-            <ExploreGustTile
-              isGrid
-              onPress={() =>
-                // Web opens the reel positioned at this gust rather than the
-                // post page, so the tap lands on the video it came from.
-                router.push({
-                  params: { id: item.post.id },
-                  pathname: "/gusts",
-                })
-              }
-              post={item.post}
-            />
-          );
-        }
         if (item.kind === "post") {
-          return (
-            <ExplorePostCard
-              onPress={() =>
-                router.push(
-                  item.post.external
-                    ? {
-                        params: { uri: item.post.id },
-                        pathname: "/external-post",
-                      }
-                    : {
-                        params: { postId: item.post.id },
-                        pathname: "/posts/[postId]",
-                      }
-                )
-              }
-              onRequireLogin={() => router.push("/(auth)/login")}
-              post={item.post}
-              viewerId={viewerId ?? null}
-            />
+          return activeTab === "gusts" ? (
+            <GustCard grid post={item.post} />
+          ) : (
+            <PostCard post={item.post} viewerId={viewerId} />
           );
         }
         return (
@@ -1032,7 +1069,7 @@ const ExploreTabContent = memo(
           />
         );
       },
-      [activeTab, handleFollow, openUser, router, viewerId]
+      [activeTab, handleFollow, openUser, viewerId]
     );
     // The list's cell renderer, stable across renders so FlashList can reuse
     // cells; an inline closure here re-created every visible cell each render.
@@ -1050,23 +1087,45 @@ const ExploreTabContent = memo(
       [columns, renderItem]
     );
 
-    const showPill =
-      newItems.length + remote.newItems.length > 0 &&
-      activeTab !== "gusts" &&
-      activeTab !== "people" &&
-      !deferredSearch;
-
+    const acceptRemote = remote.acceptNew;
+    const hasUpdates = newItems.length > 0 || remote.newItems.length > 0;
     useEffect(() => {
-      if (showPill && isActive && !isScrolledDown) {
-        const frame = requestAnimationFrame(() => {
-          const offset = scrollOffset.get();
-          if (offset >= 0 && offset <= 16) {
-            showNewItems();
-          }
-        });
-        return () => cancelAnimationFrame(frame);
+      if (
+        !hasUpdates ||
+        !atTop ||
+        !isActive ||
+        refreshing ||
+        deferredSearch ||
+        activeTab === "gusts" ||
+        activeTab === "people"
+      ) {
+        return;
       }
-    }, [isActive, isScrolledDown, scrollOffset, showNewItems, showPill]);
+      const frame = requestAnimationFrame(() => {
+        if (!canApplyExploreUpdates(isActive, refreshing, scrollOffset.get())) {
+          return;
+        }
+        setRetainedOrder([]);
+        acceptRemote();
+        if (newItems.length) {
+          exploreCache.prepend(cacheKey, newItems.filter(eligible));
+          setNewItems([]);
+        }
+      });
+      return () => cancelAnimationFrame(frame);
+    }, [
+      acceptRemote,
+      activeTab,
+      atTop,
+      cacheKey,
+      deferredSearch,
+      eligible,
+      hasUpdates,
+      isActive,
+      newItems,
+      refreshing,
+      scrollOffset,
+    ]);
 
     const submitSearchLearning = useCallback(() => {
       // Web learns the query when the reader submits the people search.
@@ -1177,31 +1236,28 @@ const ExploreTabContent = memo(
                 </View>
               </Pressable>
             </View>
-            <HorizontalScroll>
-              <ScrollView
-                contentContainerStyle={styles.gustRow}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-              >
-                {gusts.map((post) => (
-                  <ExploreGustTile
-                    key={post.id}
-                    onPress={() =>
-                      router.push({
-                        params: { id: post.id },
-                        pathname: "/gusts",
-                      })
-                    }
-                    post={post}
-                  />
-                ))}
-                {loadingGusts &&
-                  ["a", "b", "c", "d"]
-                    .slice(gusts.length)
-                    .map((key) => <LoadingGustTile key={key} />)}
-              </ScrollView>
-            </HorizontalScroll>
+            <FlatList
+              horizontal
+              contentContainerStyle={styles.gustRow}
+              data={gusts}
+              initialNumToRender={Math.ceil(width / gustRailWidth(width)) + 1}
+              keyExtractor={(gust) => gust.id}
+              maxToRenderPerBatch={4}
+              renderItem={renderRailGust}
+              renderScrollComponent={renderRailScroll}
+              showsHorizontalScrollIndicator={false}
+              style={{ height: (gustRailWidth(width) * 16) / 9 }}
+              windowSize={5}
+              ListFooterComponent={
+                loadingGusts && gusts.length < 4 ? (
+                  <View className="flex-row gap-3">
+                    {["a", "b", "c", "d"].slice(gusts.length).map((key) => (
+                      <LoadingGustTile key={key} />
+                    ))}
+                  </View>
+                ) : undefined
+              }
+            />
           </View>
         ) : null}
         {deferredSearch && communities.length > 0 && activeTab !== "people" ? (
@@ -1330,9 +1386,10 @@ const ExploreTabContent = memo(
                 ref={scrollViewRef}
                 renderScrollComponent={renderScrollComponent}
                 data={empty ? [] : items}
+                drawDistance={exploreDrawDistance(height, isActive)}
                 masonry
                 numColumns={columns}
-                optimizeItemArrangement={false}
+                optimizeItemArrangement
                 getItemType={itemType}
                 keyExtractor={itemKey}
                 contentContainerStyle={{
@@ -1343,7 +1400,7 @@ const ExploreTabContent = memo(
                 keyboardShouldPersistTaps="handled"
                 maintainVisibleContentPosition={MAINTAIN_POSITION}
                 onLoad={() => {
-                  if (restoredKey.current === cacheKey) {
+                  if (!items.length || restoredKey.current === cacheKey) {
                     return;
                   }
                   restoredKey.current = cacheKey;
@@ -1358,7 +1415,7 @@ const ExploreTabContent = memo(
                 onViewableItemsChanged={handleViewableItemsChanged}
                 viewabilityConfig={VIDEO_VIEWABILITY}
                 onEndReached={fetchMore}
-                onEndReachedThreshold={0.5}
+                onEndReachedThreshold={2}
                 onScroll={handleContentScroll}
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
@@ -1369,19 +1426,6 @@ const ExploreTabContent = memo(
               />
             </Animated.View>
             {pull.loader}
-            {showPill && isScrolledDown ? (
-              <View
-                pointerEvents="box-none"
-                style={[styles.floatingPillWrap, { top: 8 }]}
-              >
-                <NewContentPill
-                  authors={newItemAuthors}
-                  count={newItems.length + remote.newItems.length}
-                  floating={false}
-                  onPress={showNewItems}
-                />
-              </View>
-            ) : null}
           </View>
         </GestureDetector>
       </FeedMediaScope.Provider>
@@ -1390,159 +1434,6 @@ const ExploreTabContent = memo(
 );
 
 ExploreTabContent.displayName = "ExploreTabContent";
-
-function ExploreGustTile({
-  isGrid,
-  onPress,
-  post,
-}: {
-  isGrid?: boolean;
-  onPress: () => void;
-  post: FeedPost;
-}) {
-  const { width } = useWindowDimensions();
-  const [posterReady, setPosterReady] = useRecyclingState(false, [
-    post.id,
-    post.external?.revision,
-  ]);
-  const media = post.attachments?.find(
-    (attachment) => attachment.type === "VIDEO"
-  );
-  // Web's grid and rail both drop a moderated gust entirely.
-  if (!media || post.moderated) {
-    return null;
-  }
-  const imageUrl = mediaGridImageUrl(getApiBaseUrl(), media);
-  const aura = post.aura ?? 0;
-  const { external } = post;
-  const flame = getAuraFlameStyle(aura);
-  return (
-    <Pressable
-      accessibilityLabel={`Open Gust by ${post.user?.displayName ?? post.user?.username ?? "user"}`}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.gustTile,
-        isGrid ? styles.gustTileGrid : { width: gustRailWidth(width) },
-        {
-          backgroundColor: "#171717",
-          opacity: pressed ? 0.88 : 1,
-        },
-      ]}
-    >
-      {post.explicitContent ? (
-        <ConcealedMediaCover
-          accessibilityLabel="Blurred explicit media preview"
-          apiBase={getApiBaseUrl()}
-          media={media}
-        />
-      ) : (
-        <>
-          {!posterReady && <LoadingGustTile overlay />}
-          <Image
-            cachePolicy={
-              post.external?.source === "mastodon" ? "none" : "memory-disk"
-            }
-            contentFit="cover"
-            source={{ uri: imageUrl }}
-            style={styles.gustImage}
-            onLoadEnd={() => setPosterReady(true)}
-          />
-        </>
-      )}
-      <ExploreBadge
-        kind="gust"
-        source={external?.source}
-        style={styles.gustBadge}
-      />
-      {external ? (
-        <View
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-          className="items-center justify-center"
-        >
-          <View
-            style={{ filter: [{ dropShadow: "0 1px 3px rgba(0,0,0,0.5)" }] }}
-          >
-            <Play size={32} color="#fff" fill="#fff" />
-          </View>
-        </View>
-      ) : null}
-      <LinearGradient
-        colors={[
-          "transparent",
-          external ? "rgba(0,0,0,0.5)" : "rgba(0,0,0,0.4)",
-          "rgba(0,0,0,0.9)",
-        ]}
-        style={[styles.gustOverlay, { paddingTop: external ? 32 : 24 }]}
-      >
-        <AiGeneratedBadge inline media={media} />
-        <View style={styles.gustAuthorRow}>
-          <UserAvatar size={24} url={post.user?.avatarUrl} />
-          <View style={styles.gustAuthorCopy}>
-            <Text numberOfLines={1} style={styles.gustAuthorName}>
-              {post.user?.displayName || post.user?.username || "Anonymous"}
-            </Text>
-            {!external && (
-              <Text numberOfLines={1} style={styles.gustUsername}>
-                @{post.user?.username ?? "unknown"}
-              </Text>
-            )}
-          </View>
-        </View>
-        {external ? (
-          <Text
-            numberOfLines={1}
-            style={[styles.gustUsername, { marginTop: 4 }]}
-          >
-            @{external.author.handle}
-          </Text>
-        ) : (
-          <UserBadge
-            badge={post.user?.badge}
-            badges={post.user?.badges}
-            communityRoles={post.user?.communityMemberships}
-          />
-        )}
-        {post.content ? (
-          <Text
-            numberOfLines={isGrid && !external ? 2 : 1}
-            style={styles.gustContent}
-          >
-            {post.content}
-          </Text>
-        ) : null}
-        <View style={styles.gustMetrics}>
-          {external ? (
-            <View style={styles.gustMetric}>
-              <Heart color="rgba(255,255,255,0.7)" size={12} />
-              <Text style={styles.gustMetricText}>
-                {formatNumber(external.upstreamCounts.likes ?? 0)}
-              </Text>
-            </View>
-          ) : (
-            <>
-              <View style={styles.gustMetric}>
-                <Eye color="rgba(255,255,255,0.7)" size={12} />
-                <Text style={styles.gustMetricText}>
-                  {formatNumber(post.viewCount ?? 0)}
-                </Text>
-              </View>
-              <View style={styles.gustMetric}>
-                <Flame
-                  color={flame.color}
-                  fill={flame.filled ? flame.color : "transparent"}
-                  size={12}
-                />
-                <Text style={styles.gustMetricText}>{formatNumber(aura)}</Text>
-              </View>
-            </>
-          )}
-        </View>
-      </LinearGradient>
-    </Pressable>
-  );
-}
 
 function ExploreAuthPrompt({ onLogin }: { onLogin: () => void }) {
   const { isDark, theme } = useAppTheme();
@@ -1783,69 +1674,13 @@ const styles = StyleSheet.create({
   emptyTitle: { fontFamily: "SofiaProMed", fontSize: 15, textAlign: "center" },
   errorState: { paddingHorizontal: 16, paddingVertical: 32 },
   errorText: { fontFamily: "SofiaProReg", fontSize: 14, textAlign: "center" },
-  floatingPillWrap: {
-    alignItems: "center",
-    left: 0,
-    position: "absolute",
-    right: 0,
-    zIndex: 40,
-  },
   gridCell: { paddingHorizontal: 8 },
-  gustAuthorCopy: { flex: 1, minWidth: 0 },
-  gustAuthorName: {
-    color: "#ffffff",
-    fontFamily: "SofiaProMed",
-    fontSize: 12,
-  },
-  gustAuthorRow: { alignItems: "center", flexDirection: "row", gap: 6 },
-  gustBadge: { left: 8, position: "absolute", top: 8 },
-  gustContent: {
-    color: "rgba(255,255,255,0.8)",
-    fontFamily: "SofiaProReg",
-    fontSize: 11,
-    marginTop: 4,
-  },
-  gustImage: { height: "100%", position: "absolute", width: "100%" },
-  gustMetric: { alignItems: "center", flexDirection: "row", gap: 3 },
-  gustMetricText: {
-    color: "rgba(255,255,255,0.7)",
-    fontFamily: "SofiaProReg",
-    fontSize: 10,
-  },
-  gustMetrics: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: 6,
-  },
-  gustOverlay: {
-    bottom: 0,
-    left: 0,
-    padding: 10,
-    position: "absolute",
-    right: 0,
-  },
   gustRail: {
     gap: 12,
     marginBottom: 24,
     marginTop: 16,
   },
   gustRow: { gap: 12, paddingHorizontal: 16 },
-  gustTile: {
-    aspectRatio: 9 / 16,
-    borderRadius: 16,
-    overflow: "hidden",
-    position: "relative",
-  },
-  gustTileGrid: {
-    marginBottom: 16,
-    width: "100%",
-  },
-  gustUsername: {
-    color: "rgba(255,255,255,0.7)",
-    fontFamily: "SofiaProReg",
-    fontSize: 10,
-    marginTop: 1,
-  },
   keyPressed: {
     transform: [{ translateY: 1 }],
   },

@@ -95,7 +95,7 @@ interface TabMemoryState extends TabMemorySnapshot {
   clearResumeTabs: (userId: string) => void;
   pruneExpired: () => void;
   resetTabMemory: () => void;
-  setExploreTab: (tab: ExploreTab) => void;
+  setExploreTab: (tab: ExploreTab, discovery?: ExploreDiscoveryTab) => void;
   setGustTab: (userId: string, tab: GustResumeTab) => void;
   setHomeTab: (tab: HomeTab, userId?: string) => void;
   setProfileTab: (userId: string, tab: ProfileTab) => void;
@@ -293,14 +293,17 @@ export function createTabMemoryStore(
 
         resetTabMemory: () => set({ ...EMPTY_SNAPSHOT }),
 
-        setExploreTab: (tab) =>
+        setExploreTab: (tab, discovery) => {
+          const selected =
+            tab === "for-you" || tab === "trending" ? tab : discovery;
+          const updatedAt = Date.now();
           set((state) => ({
-            explore: { updatedAt: Date.now(), value: tab },
-            exploreDiscovery:
-              tab === "for-you" || tab === "trending"
-                ? { updatedAt: Date.now(), value: tab }
-                : state.exploreDiscovery,
-          })),
+            explore: { updatedAt, value: tab },
+            exploreDiscovery: selected
+              ? { updatedAt, value: selected }
+              : state.exploreDiscovery,
+          }));
+        },
 
         setGustTab: (userId, tab) =>
           set((state) => ({

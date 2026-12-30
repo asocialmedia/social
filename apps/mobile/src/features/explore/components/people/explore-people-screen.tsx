@@ -41,7 +41,10 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { ExploreApiError, mutateExploreFollow } from "../../lib/explore-api";
-import { exploreColumns } from "../../lib/explore-navigation";
+import {
+  exploreColumns,
+  exploreDrawDistance,
+} from "../../lib/explore-navigation";
 import {
   applyPendingFollows,
   reconcilePeoplePage,
@@ -112,7 +115,7 @@ export const ExplorePeopleScreen = memo(
     const { runWithInstallToken } = useInstall();
     const { isDark, theme } = useAppTheme();
 
-    const { width } = useWindowDimensions();
+    const { width, height } = useWindowDimensions();
     const columns = exploreColumns(width, "people");
     const [previewKey, setPreviewKey] = useState<string | null>(null);
     const [search, setSearch] = useState("");
@@ -503,6 +506,7 @@ export const ExplorePeopleScreen = memo(
             showsHorizontalScrollIndicator={false}
             showsVerticalScrollIndicator={false}
             {...props}
+            removeClippedSubviews={false}
           />
         </GestureDetector>
       ),
@@ -701,6 +705,7 @@ export const ExplorePeopleScreen = memo(
                 paddingTop: 16,
               }}
               data={empty ? [] : items}
+              drawDistance={exploreDrawDistance(height, isActive)}
               getItemType={itemType}
               keyboardShouldPersistTaps="handled"
               keyExtractor={itemKey}
@@ -715,7 +720,7 @@ export const ExplorePeopleScreen = memo(
               masonry
               numColumns={columns}
               onEndReached={handleLoadMore}
-              onEndReachedThreshold={0.5}
+              onEndReachedThreshold={2}
               onScroll={(event) => {
                 handleScroll(event);
                 if (isActive) {
@@ -723,7 +728,7 @@ export const ExplorePeopleScreen = memo(
                 }
               }}
               onScrollEndDrag={handleScrollEndDrag}
-              optimizeItemArrangement={false}
+              optimizeItemArrangement
               renderItem={renderItem}
               renderScrollComponent={renderScrollComponent}
               scrollEventThrottle={16}
