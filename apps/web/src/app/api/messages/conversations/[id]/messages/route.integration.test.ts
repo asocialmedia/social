@@ -67,6 +67,15 @@ mock.module("@/lib/auth/session", () => ({
     result: viewer ? { user: { id: viewer } } : null,
   }),
 }));
+let pendingPush: Promise<unknown>[] | undefined;
+mock.module("next/server", () => ({
+  after(task: Promise<unknown>) {
+    if (!pendingPush) {
+      throw new Error("Outside request scope");
+    }
+    pendingPush.push(task);
+  },
+}));
 const { GET, POST } = await import("./route");
 
 function send(body: Record<string, unknown>, id = conversationId) {
@@ -203,6 +212,53 @@ test("persists a DM send and exposes it on the transcript", async () => {
   expect(page.status).toBe(200);
   const pageBody = (await page.json()) as { messages: { id: string }[] };
   expect(pageBody.messages.map((m) => m.id)).toContain(createdBody.message.id);
+});
+
+test("a pending push job cannot block realtime or acknowledgement after commit", async () => {
+  const queue = getQueue(NOTIFICATIONS_QUEUE);
+  const lookup = queue.getJob.bind(queue);
+  const stalled = Promise.withResolvers<boolean>();
+  const gate = spyOn(queue, "getJob").mockImplementationOnce(async (id) => {
+    await stalled.promise;
+    return lookup(id);
+  });
+  const subscriber = redis.duplicate();
+  const event = Promise.withResolvers<string>();
+  const tasks: Promise<unknown>[] = [];
+  pendingPush = tasks;
+  let responseTask: Promise<Response> | undefined;
+  try {
+    subscriber.on("message", (_channel, payload: string) =>
+      event.resolve(payload)
+    );
+    await subscriber.subscribe(messageChannel(conversationId));
+    responseTask = validSend();
+    const [response, published] = await Promise.race([
+      Promise.all([responseTask, event.promise.then(parseMessageEvent)]),
+      Bun.sleep(2000).then(() => [null, null] as const),
+    ]);
+    expect(response?.status).toBe(201);
+    const body = await response?.json();
+    expect(published).toMatchObject({
+      kind: "message.created",
+      message: { id: body.message.id },
+    });
+    expect(await unreadMessageCache.get(peer)).toBe(1);
+    expect(gate).toHaveBeenCalledTimes(1);
+    expect(tasks).toHaveLength(1);
+    stalled.resolve(true);
+    await Promise.all(tasks);
+    expect(
+      await lookup(`message-push-${body.message.id}-${peer}`)
+    ).toBeDefined();
+  } finally {
+    stalled.resolve(true);
+    await responseTask;
+    await Promise.all(tasks);
+    pendingPush = undefined;
+    gate.mockRestore();
+    subscriber.disconnect();
+  }
 });
 
 test("rejects a stale ratchet index with the expected value", async () => {

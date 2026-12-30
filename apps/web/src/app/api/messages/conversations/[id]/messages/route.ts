@@ -22,6 +22,7 @@ import {
 } from "@asm/db";
 import type { PrismaTransaction } from "@asm/db";
 import { isUuid } from "@asm/messages";
+import { after } from "next/server";
 
 import { readViewer } from "@/lib/auth/read-viewer";
 import { blockedSendPeer } from "@/lib/messages/blocks";
@@ -967,20 +968,23 @@ export async function POST(
   } catch {
     console.error("Failed to increment unread message count");
   }
-  // Best-effort like the counter above: a queue hiccup costs a push, never the
-  // send the caller already committed. The recipients are exactly the members
-  // the counter just moved, so a muted or departed reader gets no push either.
+  // Register the running enqueue with the request so a slow push does not
+  // delay live delivery. Direct route callers have no Next request scope.
   const pushMessageId = createdMessageId;
-  if (pushMessageId) {
-    try {
-      await Promise.all(
-        unreadRecipientIds.map((recipientId) =>
-          enqueueMessagePush(pushMessageId, recipientId)
-        )
-      );
-    } catch {
-      console.error("Failed to queue message push");
-    }
+  const pushes = Promise.all(
+    unreadRecipientIds.map(async (recipientId) => {
+      try {
+        await enqueueMessagePush(pushMessageId, recipientId);
+      } catch {
+        console.error("Failed to queue message push");
+      }
+    })
+  );
+  let waitForPush = false;
+  try {
+    after(pushes);
+  } catch {
+    waitForPush = true;
   }
   try {
     // The message is guaranteed present after a committed transaction.
@@ -1008,6 +1012,10 @@ export async function POST(
     );
   } catch {
     console.error("Failed to publish message activity");
+  }
+
+  if (waitForPush) {
+    await pushes;
   }
 
   // `membershipSeq` is a sibling of `message`, not a field on it: it describes the
