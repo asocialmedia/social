@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  setSystemTime,
+  test,
+} from "bun:test";
 
 import {
   closePrisma,
@@ -28,8 +36,8 @@ const tables = prisma.orm.public;
 let viewer: string | null;
 let conversationId: string;
 const bucket = "message-shared-references";
-const rateKey = (id: string) => {
-  const window = Math.floor(Date.now() / 1000 / 60);
+const rateKey = (id: string, now = Date.now()) => {
+  const window = Math.floor(now / 1000 / 60);
   return `ratelimit:${bucket}:${id}:${window}`;
 };
 const flags = {
@@ -130,27 +138,31 @@ test("returns a 200 with an empty page on an empty index", async () => {
 
 test("429s a saturated account from real Redis", async () => {
   const id = viewer as string;
-  const member = await tables.MessageConversationMembers.where({
-    conversationId,
-    userId: id,
-  }).first();
-  if (!member) {
-    await tables.MessageConversationMembers.create({
-      conversationId,
-      userId: id,
-    });
+  // Keep the real Redis writes and the request in the same fixed window,
+  // even if the runner crosses a minute boundary during the fill.
+  const start = Math.floor(Date.now() / 60_000) * 60_000;
+  setSystemTime(new Date(start + 59_999));
+  const key = rateKey(id);
+  try {
+    for (let i = 0; i < 120; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- fill the account budget in order
+      await consumeRateLimit({
+        bucket,
+        identifier: id,
+        limit: 120,
+        windowSeconds: 60,
+      });
+    }
+    const response = await call();
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("1");
+    setSystemTime(new Date(start + 60_000));
+    const next = await call();
+    expect(next.status).toBe(200);
+  } finally {
+    setSystemTime();
+    await redis.del(key, rateKey(id, start + 60_000));
   }
-  for (let i = 0; i < 120; i += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- sequential fills keep the fixed-window count exact
-    await consumeRateLimit({
-      bucket,
-      identifier: id,
-      limit: 120,
-      windowSeconds: 60,
-    });
-  }
-  const response = await call();
-  expect(response.status).toBe(429);
 });
 
 async function seedReferences(count: number) {
