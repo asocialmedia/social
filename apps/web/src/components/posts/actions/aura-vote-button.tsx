@@ -3,7 +3,7 @@ import type { VoteInfo } from "@asm/db";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import { HTTPError } from "ky";
-import { ArrowBigDown, ArrowBigUp, Flame } from "lucide-react";
+import { ArrowBigDown, ArrowBigUp } from "lucide-react";
 import { useCallback } from "react";
 import type { ReactNode } from "react";
 
@@ -192,29 +192,21 @@ export default function AuraVoteButton({
       if (serverResponse.userVote === 1) {
         toast({
           description: `Amplified ${authorName}'s ${noun}, nice boost!`,
-          icon: <Flame fill="#ff7a00" color="#ff7a00" />,
-          styles: { badge: "flame-only" },
           title: "+1 Aura",
         });
       } else if (serverResponse.userVote === -1) {
         toast({
           description: `You muted ${authorName}'s ${noun}, we'll show you fewer like this`,
-          icon: <ArrowBigDown fill="#7c5cff" color="#7c5cff" />,
-          styles: { badge: "mute-only" },
           title: "Muted",
         });
       } else if (serverResponse.userVote === 0 && previousVote === 1) {
         toast({
           description: "You can always amplify it again later",
-          icon: <Flame fill="#ff7a00" color="#ff7a00" />,
-          styles: { badge: "flame-only" },
           title: "Amplification Removed",
         });
       } else if (serverResponse.userVote === 0 && previousVote === -1) {
         toast({
           description: "It'll show up normally again",
-          icon: <ArrowBigUp fill="#7c5cff" color="#7c5cff" />,
-          styles: { badge: "mute-only" },
           title: "Mute Removed",
         });
       }

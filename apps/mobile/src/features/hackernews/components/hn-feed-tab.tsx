@@ -120,6 +120,7 @@ export const HnFeedTab = memo(
               description: next
                 ? "Saved to your bookmarks"
                 : "Removed from bookmarks",
+              symbol: next ? "BookmarkCheck" : "BookmarkX",
               title: next ? "Saved" : "Removed",
             });
             return;

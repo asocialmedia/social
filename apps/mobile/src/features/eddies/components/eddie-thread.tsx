@@ -7,7 +7,7 @@ import {
 } from "@asm/ui/lib/eddie-outbox";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { CornerDownRight, MessageCircleX } from "lucide-react-native";
+import { CornerDownRight } from "lucide-react-native";
 import {
   useCallback,
   useEffect,
@@ -781,7 +781,6 @@ function EddieThreadContent({
       // Web's useDeleteCommentMutation success toast.
       toast({
         description: "Your eddie is gone",
-        icon: <MessageCircleX color={theme.inputText} />,
         title: "Eddie Deleted",
       });
     } catch (error) {

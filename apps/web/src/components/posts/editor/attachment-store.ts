@@ -1,8 +1,6 @@
 import { clientLog } from "@asm/config/debug";
 import { MAX_POST_ATTACHMENTS } from "@asm/media";
 import { toast } from "@asm/ui/lib/gooey-toast";
-import { Upload } from "lucide-react";
-import { createElement } from "react";
 import { create } from "zustand";
 
 import {
@@ -682,7 +680,6 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>()((
       if (isUploading) {
         toast({
           description: "One upload at a time, hang tight!",
-          icon: createElement(Upload),
           title: "Upload in Progress",
         });
         return;

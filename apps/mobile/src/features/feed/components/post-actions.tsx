@@ -10,8 +10,6 @@ import {
   ArrowBigDown,
   ArrowBigUp,
   Bookmark,
-  BookmarkCheck,
-  BookmarkX,
   CornerDownRight,
   Eye,
   Flame,
@@ -176,25 +174,21 @@ export function VoteCluster({
       if (info.userVote === 1) {
         toast({
           description: `Amplified ${authorName}'s ${noun}, nice boost!`,
-          icon: <Flame color="#ff7a00" fill="#ff7a00" />,
           title: "+1 Aura",
         });
       } else if (info.userVote === -1) {
         toast({
           description: `You muted ${authorName}'s ${noun}, we'll show you fewer like this`,
-          icon: <ArrowBigDown color="#7c5cff" fill="#7c5cff" />,
           title: "Muted",
         });
       } else if (previousVote === 1) {
         toast({
           description: "You can always amplify it again later",
-          icon: <Flame color="#ff7a00" fill="#ff7a00" />,
           title: "Amplification Removed",
         });
       } else if (previousVote === -1) {
         toast({
           description: "It'll show up normally again",
-          icon: <ArrowBigUp color="#7c5cff" fill="#7c5cff" />,
           title: "Mute Removed",
         });
       }
@@ -394,11 +388,6 @@ export function BookmarkToggle({
       description: bookmarked
         ? "Removed from your bookmarks"
         : "Post saved, find it anytime in your bookmarks",
-      icon: bookmarked ? (
-        <BookmarkX color="#fbbf24" fill="#fbbf24" />
-      ) : (
-        <BookmarkCheck color="#fbbf24" fill="#fbbf24" />
-      ),
       title: bookmarked ? "Bookmark Removed" : "Bookmarked",
     });
     try {
@@ -582,7 +571,11 @@ export function RespondButton({
                 return;
               }
               if (restriction) {
-                toast({ description: restriction });
+                toast({
+                  description: restriction,
+                  symbol: "LockKeyhole",
+                  title: "Replies restricted",
+                });
                 return;
               }
               openComposer("post", replyTargetFromPost(post));
