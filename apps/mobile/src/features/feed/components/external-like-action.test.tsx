@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 let user: { id: string } | null = null;
 let canLike = false;
 let liked = false;
+let mastodonConnected: boolean | undefined;
+let mastodonError = false;
 
 mock.module("react-native", () => ({
   Pressable: ({
@@ -40,11 +42,22 @@ mock.module("@/features/network/lib/network-api", () => ({
 }));
 mock.module("@/features/network/state/use-protocol-resource", () => ({
   invalidateProtocolResources: mock(),
-  useProtocolResource: (key: string) => ({
-    data: key.startsWith("bluesky-connection:")
-      ? { canLike }
-      : { liked, likes: 13 },
-  }),
+  useProtocolResource: (key: string) => {
+    if (key.startsWith("mastodon-connection:")) {
+      return {
+        data:
+          mastodonConnected === undefined
+            ? undefined
+            : { connected: mastodonConnected, handle: "alice@example.org" },
+        error: mastodonError ? "Unavailable" : null,
+      };
+    }
+    return {
+      data: key.startsWith("bluesky-connection:")
+        ? { canLike }
+        : { liked, likes: 13 },
+    };
+  },
 }));
 mock.module("./mastodon-actions", () => ({ MastodonActions: () => null }));
 mock.module("./post-actions", () => ({
@@ -103,8 +116,29 @@ test("a connected Bluesky heart stays at full opacity before and after liking", 
   expect(html).toContain("<span>13</span>");
 });
 
-test("Mastodon favourites keep their normal contrast", () => {
-  user = null;
-  canLike = false;
-  expect(renderLike("mastodon")).toContain('<svg fill="none" opacity="1">');
+test("Mastodon actions require a signed-in viewer and confirmed connection", () => {
+  const viewer = { id: "viewer" };
+  for (const [session, connected, failed] of [
+    [null, true, false],
+    [viewer, false, false],
+    [viewer, undefined, false],
+    [viewer, true, true],
+  ] as const) {
+    user = session;
+    mastodonConnected = connected;
+    mastodonError = failed;
+    const html = renderLike("mastodon");
+    expect(html).toContain("disabled");
+    expect(html).toContain('<svg fill="none" opacity="0.5">');
+    expect(html).toContain("<span>12</span>");
+  }
+});
+
+test("a linked Mastodon account can open the actions menu", () => {
+  user = { id: "viewer" };
+  mastodonConnected = true;
+  mastodonError = false;
+  const html = renderLike("mastodon");
+  expect(html).not.toContain("disabled");
+  expect(html).toContain('<svg fill="none" opacity="1">');
 });

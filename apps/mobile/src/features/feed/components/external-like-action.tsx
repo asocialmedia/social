@@ -10,6 +10,7 @@ import { toast } from "@/components/feedback/toast";
 import { useSessionContext } from "@/features/auth/state/session";
 import { blueskyConnectionSchema } from "@/features/network/lib/bluesky-connection";
 import { networkRequest } from "@/features/network/lib/network-api";
+import { useMastodonConnection } from "@/features/network/state/use-mastodon-connection";
 import {
   invalidateProtocolResources,
   useProtocolResource,
@@ -37,6 +38,26 @@ interface LikeProps {
   labelStyle?: StyleProp<TextStyle>;
 }
 function MastodonLikeAction(props: LikeProps) {
+  const { user } = useSessionContext();
+  const account = useMastodonConnection(user?.id);
+  const connected = Boolean(user && account.data?.connected && !account.error);
+  return (
+    <MastodonFavourite
+      key={JSON.stringify([
+        props.post.id,
+        user?.id,
+        connected,
+        account.data?.handle,
+      ])}
+      {...props}
+      connected={connected}
+    />
+  );
+}
+function MastodonFavourite({
+  connected,
+  ...props
+}: LikeProps & { connected: boolean }) {
   const [open, setOpen] = useState(false);
   const [liked, setLiked] = useState(false);
   const count = props.post.upstreamCounts.likes ?? null;
@@ -44,8 +65,10 @@ function MastodonLikeAction(props: LikeProps) {
     <>
       <LikeButton
         {...props}
-        label={`Mastodon actions, ${count ?? "unknown"} favourites`}
+        label={`${connected ? "Mastodon actions" : "Mastodon actions unavailable"}, ${count ?? "unknown"} favourites`}
         count={count}
+        disabled={!connected}
+        dimHeart={!connected}
         liked={liked}
         onPress={() => setOpen(true)}
       />
@@ -153,7 +176,7 @@ function BlueskyLikeAction(props: LikeProps) {
       dimHeart={!canLike}
       label={label}
       liked={liked}
-      pending={pending}
+      disabled={pending}
       onPress={() => {
         void toggle();
       }}
@@ -165,7 +188,7 @@ function LikeButton({
   dimHeart = false,
   label,
   liked = false,
-  pending = false,
+  disabled = false,
   size = 16,
   color,
   labelStyle,
@@ -175,7 +198,7 @@ function LikeButton({
   dimHeart?: boolean;
   label: string;
   liked?: boolean;
-  pending?: boolean;
+  disabled?: boolean;
   onPress: () => void;
 }) {
   const { theme } = useAppTheme();
@@ -184,17 +207,20 @@ function LikeButton({
       accessibilityRole="button"
       accessibilityState={{
         checked: liked,
-        disabled: pending,
+        disabled,
       }}
       accessibilityLabel={label}
-      disabled={pending}
+      disabled={disabled}
       onPress={(event) => {
         event.stopPropagation();
         onPress();
       }}
       hitSlop={6}
     >
-      <View className="flex-row items-center gap-1">
+      <View
+        className="flex-row items-center gap-1"
+        onStartShouldSetResponder={disabled ? () => true : undefined}
+      >
         <Heart
           color={liked ? "#f43f5e" : (color ?? theme.dividerText)}
           fill={liked ? "#f43f5e" : "none"}
