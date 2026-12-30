@@ -3,8 +3,6 @@
 import { MessageSquare } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
-
 export const MOBILE_MEDIA_ICON =
   "relative size-8! text-white after:absolute after:-inset-1.5 after:content-[''] [&_svg]:size-4.5! [&_svg]:shrink-0";
 
@@ -23,19 +21,17 @@ export function MobileMediaActions({
 }) {
   return (
     <div
-      className="pointer-events-auto mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-3"
+      className="pointer-events-auto mt-2 flex items-center justify-between gap-2"
       data-mobile-media-actions
     >
       <div className="flex min-w-0 items-center gap-2">
         <button
           aria-label="View eddies"
-          className="media-viewer-chip flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 transition-all active:translate-y-px"
+          className="flex h-9 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-1.5 text-white hover:bg-white/10 active:translate-y-px"
           onClick={onOpenEddies}
           type="button"
         >
-          <MessageSquare
-            className={cn("size-4.5", comments > 0 && "fill-current")}
-          />
+          <MessageSquare className="size-4.5" />
           <span className="text-sm leading-[18px] font-semibold tabular-nums">
             {comments}
           </span>

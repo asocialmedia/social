@@ -46,11 +46,10 @@ export default function MediaPage({ initialMediaIndex, post }: MediaPageProps) {
 
   const authorUsername = post.user?.username;
   const externalActor = post.external?.author.id;
-  // Mobile swipes: a right-to-left slide opens the author's profile. The hook
-  // only binds below md, so desktop keyboard/button navigation is untouched.
+  // Galleries own horizontal swipes. Single attachments retain the profile shortcut.
   const handleSwipeNavigate = useCallback(
     (direction: -1 | 1) => {
-      if (direction !== 1) {
+      if (direction !== 1 || post.attachments.length > 1) {
         return;
       }
       if (externalActor) {
@@ -59,9 +58,12 @@ export default function MediaPage({ initialMediaIndex, post }: MediaPageProps) {
         router.push(profilePath(authorUsername));
       }
     },
-    [authorUsername, externalActor, router]
+    [authorUsername, externalActor, post.attachments.length, router]
   );
-  useFeedSwipeNavigation(containerRef, handleSwipeNavigate);
+  useFeedSwipeNavigation(containerRef, handleSwipeNavigate, {
+    ignoreSelector:
+      "[data-media-gallery], [data-media-controls], [aria-label=Transcript], [role=slider]",
+  });
 
   return (
     <div

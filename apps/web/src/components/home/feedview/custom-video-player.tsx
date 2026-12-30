@@ -619,15 +619,15 @@ export const CustomVideoPlayer = ({
       ArrowRight: skipRight,
       ArrowUp: handleVolumeUp,
       C: toggleCaptions,
-      T: toggleTranscript,
       c: toggleCaptions,
       k: handlePlayPause,
       m: toggleMute,
-      t: toggleTranscript,
     };
 
     if (!hideControls) {
       keyboardControls.f = toggleFullscreen;
+      keyboardControls.t = toggleTranscript;
+      keyboardControls.T = toggleTranscript;
     }
 
     const handleKeyPress = (e: KeyboardEvent) => {
@@ -637,7 +637,9 @@ export const CustomVideoPlayer = ({
         e.altKey ||
         e.ctrlKey ||
         e.metaKey ||
-        isEditableTarget(e.target)
+        isEditableTarget(e.target) ||
+        (e.target instanceof window.Element &&
+          e.target.closest('button, [role="slider"], [role="menu"]'))
       ) {
         return;
       }
@@ -1260,6 +1262,7 @@ export const CustomVideoPlayer = ({
 
       {mediaId ? (
         <VideoTranscriptDrawer
+          duration={duration}
           currentTime={currentTime}
           isOpen={showTranscript}
           mediaId={mediaId}

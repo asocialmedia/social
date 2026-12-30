@@ -32,10 +32,6 @@ export default function MediaRouteSkeleton() {
             <Skeleton className="h-full max-h-[82vh] w-full animate-pulse rounded-xl bg-white/10" />
           </div>
 
-          {/* Prev / next placeholder buttons */}
-          <Skeleton className="absolute top-1/2 left-3 z-50 hidden h-11 w-11 -translate-y-1/2 rounded-full bg-white/10 lg:block" />
-          <Skeleton className="absolute top-1/2 right-3 z-50 hidden h-11 w-11 -translate-y-1/2 rounded-full bg-white/10 lg:block" />
-
           {/* Desktop close button */}
           <Skeleton className="absolute top-4 left-3 z-50 hidden h-11 w-11 rounded-full bg-white/10 lg:block" />
         </div>

@@ -3,24 +3,16 @@
 
 import { useMastodonPhotoRetry } from "@asm/ui/hooks/use-mastodon-photo-retry";
 import { Button } from "@asm/ui/shadui/button";
-import { Dialog, DialogContent, DialogTitle } from "@asm/ui/shadui/dialog";
-import { Drawer, DrawerContent, DrawerTitle } from "@asm/ui/shadui/drawer";
-import { Slider } from "@asm/ui/shadui/slider";
-import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Maximize,
-  MessageSquare,
-  Pause,
-  Play,
-  Speech,
-  Subtitles,
-  Volume2,
-  VolumeX,
-  X,
-} from "lucide-react";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@asm/ui/shadui/dialog";
+import { Drawer, DrawerContent, DrawerTitle } from "@asm/ui/shadui/drawer";
+import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
+import { AlignLeft, ChevronLeft, Download, MessageSquare } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
@@ -36,6 +28,8 @@ import UserAvatar from "@/components/layouts/user/user-avatar";
 import UserBadge from "@/components/layouts/user/user-badge";
 import { AiGeneratedBadge } from "@/components/media/ai-generated-badge";
 import { downloadAttachment } from "@/components/media/download-attachment";
+import { MediaFilmstrip } from "@/components/media/media-filmstrip";
+import { MediaPlaybackDock } from "@/components/media/media-playback-dock";
 import {
   MobileMediaActions,
   MOBILE_MEDIA_ICON,
@@ -70,7 +64,7 @@ import { useExplicitRevealed } from "@/lib/stores/explicit-reveal-store";
 import { useVideoCaptionsStore } from "@/lib/stores/video-captions-store";
 import type { Media } from "@/lib/types";
 import { profilePath } from "@/lib/users/profile-path";
-import { cn, formatNumber } from "@/lib/utils";
+import { cn, formatNumber, isEditableTarget } from "@/lib/utils";
 import {
   getMediaImageUrl,
   getMediaProxyUrl,
@@ -186,20 +180,6 @@ interface MediaViewerProps {
   standalone?: boolean;
 }
 
-// 3D dual-border chip used by the desktop media controls.
-const MOBILE_CHIP_3D =
-  "bg-linear-to-b from-[#3a3f4a] to-[#23262e] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15),inset_0_1px_2px_rgba(255,255,255,0.18),0_2px_6px_rgba(0,0,0,0.35)]";
-
-// m:ss clock for the media page video controls.
-function formatPlaybackTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    return "0:00";
-  }
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
-
 function getShareThumbnail(
   post: PostData | null | undefined,
   currentMedia: Media | undefined
@@ -254,6 +234,10 @@ const MediaViewer = ({
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   const currentMedia = media[currentIndex];
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const description =
+    currentMedia?.altText?.trim() || currentMedia?.generatedAltText?.trim();
+  const repost = description?.startsWith("originally from @");
   let moreContentHref = "/";
   if (post?.external) {
     moreContentHref = post.external.author.id
@@ -293,7 +277,12 @@ const MediaViewer = ({
     if (!video) {
       return;
     }
-    video.muted = !video.muted;
+    if (video.volume === 0) {
+      video.volume = 1;
+      video.muted = false;
+    } else {
+      video.muted = !video.muted;
+    }
   }, []);
   // Speed cycles 1x -> 1.25x -> 1.5x -> 2x -> back to 1x.
   const handleVideoCycleSpeed = useCallback(() => {
@@ -305,7 +294,7 @@ const MediaViewer = ({
     const nextIndex = (speeds.indexOf(video.playbackRate) + 1) % speeds.length;
     video.playbackRate = speeds[nextIndex] ?? 1;
   }, []);
-  // Desktop seek slider: scrub the element directly and mirror the time in
+  // Seek slider: scrub the element directly and mirror the time in
   // state so the slider tracks instantly (timeupdate keeps it in sync anyway).
   const handleVideoSeek = useCallback((value: number[]) => {
     const [newTime] = value;
@@ -331,6 +320,14 @@ const MediaViewer = ({
 
   const handleVideoToggleTranscript = useCallback(() => {
     setShowTranscript((prev) => !prev);
+  }, []);
+
+  const handleTranscriptSeek = useCallback((seconds: number) => {
+    const video = videoRef.current;
+    if (video) {
+      video.currentTime = seconds;
+      void video.play();
+    }
   }, []);
 
   const handleVideoFullscreen = useCallback(async () => {
@@ -378,8 +375,13 @@ const MediaViewer = ({
   const [isLoading, setIsLoading] = useState(Boolean(sourceId));
   const [mediaError, setMediaError] = useState(false);
   const explicitRevealed = useExplicitRevealed(post?.id);
+  const revealed =
+    !post?.moderated && (!post?.explicitContent || explicitRevealed);
+  const gallery = media.length > 1 && revealed;
+  const playable = currentMedia?.type === "VIDEO" && revealed;
   if (previousSource !== sourceId) {
     setPreviousSource(sourceId);
+    setShowTranscript(false);
     setIsLoading(Boolean(sourceId));
     setMediaError(false);
   }
@@ -529,15 +531,42 @@ const MediaViewer = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen) {
+      if (!isOpen || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) {
+        return;
+      }
+      if (
+        playable &&
+        !post?.external &&
+        !showMobileEddies &&
+        e.key.toLowerCase() === "t" &&
+        !isEditableTarget(e.target)
+      ) {
+        e.preventDefault();
+        handleVideoToggleTranscript();
+        return;
+      }
+      if (showTranscript && e.key === "Escape") {
+        e.preventDefault();
+        setShowTranscript(false);
+        return;
+      }
+      if (
+        isEditableTarget(e.target) ||
+        showTranscript ||
+        showMobileEddies ||
+        (e.target instanceof window.Element &&
+          e.target.closest(
+            '[role="slider"], [role="menu"], [data-media-description]'
+          ))
+      ) {
         return;
       }
 
-      if (e.key === "ArrowLeft") {
+      if (gallery && e.key === "ArrowLeft") {
         e.preventDefault();
         handlePrevious();
       }
-      if (e.key === "ArrowRight") {
+      if (gallery && e.key === "ArrowRight") {
         e.preventDefault();
         handleNext();
       }
@@ -551,7 +580,19 @@ const MediaViewer = ({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, handlePrevious, handleNext, standalone, onClose]);
+  }, [
+    isOpen,
+    handlePrevious,
+    handleNext,
+    standalone,
+    onClose,
+    gallery,
+    playable,
+    post?.external,
+    handleVideoToggleTranscript,
+    showTranscript,
+    showMobileEddies,
+  ]);
 
   const renderImageMedia = (item: Media) => {
     if (item.mimeType === "image/svg+xml") {
@@ -670,26 +711,16 @@ const MediaViewer = ({
     if (!post) {
       return null;
     }
-    // Mirrors the mobile panel's actions row: the 3D eddies chip + aura on
-    // the left, share + bookmark on the right.
     return (
       <div className="flex items-center justify-between gap-2 px-4 py-3">
         <div className="flex items-center gap-2">
           <button
             aria-label="View eddies"
-            className={cn(
-              "flex h-11 items-center gap-1.5 rounded-full px-3.5 transition-all duration-200 hover:brightness-110 active:translate-y-px",
-              MOBILE_CHIP_3D
-            )}
+            className="flex h-10 min-w-11 items-center gap-1.5 rounded-full px-1.5 text-white hover:bg-white/10 active:translate-y-px"
             onClick={() => router.push(getPostPath(post))}
             type="button"
           >
-            <MessageSquare
-              className={cn(
-                "size-4.5",
-                post._count.comments > 0 && "fill-current"
-              )}
-            />
+            <MessageSquare className="size-4.5" />
             <span className="text-sm font-semibold tabular-nums">
               {post._count.comments}
             </span>
@@ -758,9 +789,49 @@ const MediaViewer = ({
             // Media centers on the full screen; the mobile panel and the
             // desktop chrome float over it with their scrim, exactly like the
             // mobile layout.
-            "relative flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden"
+            "relative flex h-full min-h-0 flex-1 items-center justify-center overflow-hidden",
+            gallery && "touch-pan-y touch-pinch-zoom"
           )}
           onClick={handleMediaAreaClick}
+          data-media-gallery={gallery || undefined}
+          onTouchStart={(event) => {
+            const touch = event.touches.item(0);
+            touchStart.current =
+              gallery &&
+              touch &&
+              event.touches.length === 1 &&
+              !(event.target as Element).closest(
+                "button, a, input, [role=slider]"
+              )
+                ? { x: touch.clientX, y: touch.clientY }
+                : null;
+          }}
+          onTouchCancel={() => {
+            touchStart.current = null;
+          }}
+          onTouchEnd={(event) => {
+            const start = touchStart.current;
+            touchStart.current = null;
+            const touch = event.changedTouches.item(0);
+            if (!gallery || !start || !touch) {
+              return;
+            }
+            const dx = touch.clientX - start.x;
+            if (
+              Math.abs(dx) >
+              Math.max(44, Math.abs(touch.clientY - start.y) * 1.25)
+            ) {
+              if (event.cancelable) {
+                event.preventDefault();
+              }
+              handleSelectThumb(
+                Math.max(
+                  0,
+                  Math.min(media.length - 1, currentIndex + (dx < 0 ? 1 : -1))
+                )
+              );
+            }
+          }}
         >
           {/* Dialog galleries keep the overlay badge; the standalone page
               shows it in the attribution row below the media instead. */}
@@ -825,14 +896,13 @@ const MediaViewer = ({
           <button
             aria-label="Close viewer"
             className={cn(
-              "absolute top-3 left-3 z-50 flex h-10 w-10 items-center justify-center rounded-full p-0 text-white transition-[opacity,visibility] duration-300 hover:brightness-110 active:translate-y-px",
-              MOBILE_CHIP_3D,
+              "rail-3d-btn absolute top-3 left-3 z-50 grid size-10 place-items-center active:scale-95",
               !uiVisible && "pointer-events-none invisible opacity-0"
             )}
             onClick={onClose}
             type="button"
           >
-            <X className="h-5 w-5" />
+            <ChevronLeft className="size-5" />
           </button>
 
           <div
@@ -852,10 +922,7 @@ const MediaViewer = ({
                 title="Download media"
                 disabled={isDownloading}
                 onClick={handleDownload}
-                className={cn(
-                  "flex size-10 items-center justify-center rounded-full transition-opacity disabled:opacity-50",
-                  MOBILE_CHIP_3D
-                )}
+                className="rail-3d-btn grid size-10 place-items-center active:scale-95 disabled:opacity-50"
               >
                 <Download className="size-5" />
               </button>
@@ -864,63 +931,29 @@ const MediaViewer = ({
               <PostMoreButton
                 className="shrink-0 lg:hidden"
                 post={post}
+                iconClassName="size-5!"
                 variant="media-page"
               />
             ) : null}
           </div>
-
-          {media.length > 1 && (
-            <>
-              <button
-                aria-label="Previous media"
-                className={cn(
-                  "absolute top-1/2 left-3 z-50 -translate-y-1/2 rounded-full p-2.5 text-white transition-[scale,filter] duration-150 hover:brightness-110 active:scale-95 motion-reduce:transition-none",
-                  MOBILE_CHIP_3D,
-                  !uiVisible && "pointer-events-none invisible opacity-0"
-                )}
-                onClick={handlePrevious}
-                type="button"
-              >
-                <ChevronLeft className="h-6 w-6" />
-              </button>
-              <button
-                aria-label="Next media"
-                className={cn(
-                  "absolute top-1/2 right-3 z-50 -translate-y-1/2 rounded-full p-2.5 text-white transition-[scale,filter] duration-150 hover:brightness-110 active:scale-95 motion-reduce:transition-none",
-                  MOBILE_CHIP_3D,
-                  !uiVisible && "pointer-events-none invisible opacity-0"
-                )}
-                onClick={handleNext}
-                type="button"
-              >
-                <ChevronRight className="h-6 w-6" />
-              </button>
-
-              <div
-                className={cn(
-                  "absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-black/40 px-3 py-1 backdrop-blur-md transition-[opacity,visibility] duration-300",
-                  !uiVisible && "invisible opacity-0"
-                )}
-              >
-                <span className="text-sm text-white">
-                  {currentIndex + 1} / {media.length}
-                </span>
-              </div>
-            </>
-          )}
         </div>
         {/* oxlint-enable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
 
-        {/* Mobile bottom panel: stacked user → text → provenance → actions →
-            video controls, so the media page reads as one composed screen on
-            phones. Desktop keeps the floating bottom chrome below. */}
         <div
+          data-media-controls
           className={cn(
-            "pointer-events-none absolute inset-x-0 bottom-0 z-30 max-h-[85dvh] overflow-y-auto overscroll-contain transition-[opacity,visibility] duration-300 lg:hidden",
+            "pointer-events-none absolute inset-x-0 bottom-0 z-30 max-h-[85dvh] overflow-y-auto overscroll-contain bg-linear-to-t from-black via-black/80 to-transparent px-3 pt-12 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-[opacity,visibility] duration-200 motion-reduce:transition-none",
             !uiVisible && "invisible opacity-0"
           )}
         >
-          <div className="bg-linear-to-t from-black/95 via-black/70 to-transparent px-3 pt-16 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {gallery ? (
+            <MediaFilmstrip
+              media={media}
+              currentIndex={currentIndex}
+              onSelect={handleSelectThumb}
+            />
+          ) : null}
+          <div className="lg:hidden">
             {post ? (
               <div className="pointer-events-auto flex items-center gap-3">
                 <Link
@@ -985,7 +1018,7 @@ const MediaViewer = ({
             ) : null}
 
             {post?.content ? (
-              <div className="pointer-events-auto mt-2.5">
+              <div className="pointer-events-auto mt-2.5 max-h-[min(14dvh,6.5rem)] overflow-y-auto overscroll-contain">
                 <PostLinkedContent
                   source={post.external?.source}
                   sourceSegments={post.external?.segments}
@@ -994,33 +1027,40 @@ const MediaViewer = ({
                 />
               </div>
             ) : null}
-
-            {standalone &&
-            currentMedia &&
-            (currentMedia.aiGenerated ||
-              currentMedia.altText ||
-              currentMedia.generatedAltText) ? (
-              <div className="pointer-events-auto mt-2.5 flex flex-wrap items-start gap-2">
-                <AiGeneratedBadge media={currentMedia} />
-                {(currentMedia.altText ?? currentMedia.generatedAltText) ? (
-                  <div className="flex min-h-6 max-w-full min-w-0 items-center gap-1.5 rounded-full bg-linear-to-b from-zinc-500 to-zinc-700 px-2.5 py-1 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(35,35,40,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.25)]">
-                    <span className="text-[10px] leading-none font-bold whitespace-nowrap">
-                      {(
-                        currentMedia.altText ??
-                        currentMedia.generatedAltText ??
-                        ""
-                      ).startsWith("originally from @")
-                        ? "REPOST"
-                        : "ALT"}
-                    </span>
-                    <span className="min-w-0 text-[10px] leading-snug font-medium break-words">
-                      {currentMedia.altText ?? currentMedia.generatedAltText}
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
+          </div>
+          {standalone &&
+          revealed &&
+          currentMedia &&
+          (currentMedia.aiGenerated || description) ? (
+            <div className="pointer-events-auto mt-2 flex items-center gap-2">
+              <AiGeneratedBadge media={currentMedia} />
+              {description ? (
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <button
+                      type="button"
+                      className="rail-3d-btn flex h-8 items-center gap-1.5 px-3 text-xs font-semibold"
+                      aria-label={
+                        repost ? "View repost credit" : "View media description"
+                      }
+                    >
+                      <AlignLeft className="size-3.5" />
+                      {repost ? "REPOST" : "ALT"}
+                    </button>
+                  </DialogTrigger>
+                  <DialogContent data-media-description>
+                    <DialogTitle>
+                      {repost ? "Repost credit" : "Media description"}
+                    </DialogTitle>
+                    <DialogDescription className="max-h-[55dvh] overflow-y-auto break-words whitespace-pre-wrap">
+                      {description}
+                    </DialogDescription>
+                  </DialogContent>
+                </Dialog>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="lg:hidden">
             {post ? (
               <MobileMediaActions
                 comments={post._count?.comments ?? 0}
@@ -1079,330 +1119,38 @@ const MediaViewer = ({
                 }
               />
             ) : null}
-
-            {currentMedia?.type === "VIDEO" ? (
-              <div className="pointer-events-auto mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-                <div className="flex shrink-0 items-center gap-3">
-                  <button
-                    aria-label={
-                      videoState.isPlaying ? "Pause video" : "Play video"
-                    }
-                    className="flex h-12 w-12 items-center justify-center rounded-full bg-linear-to-b from-[#ff9500] to-[#e65500] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)] transition-all hover:from-[#ff9f0a] hover:to-[#ea5b00] active:translate-y-px"
-                    onClick={handleVideoPlayPause}
-                    type="button"
-                  >
-                    {videoState.isPlaying ? (
-                      <Pause className="size-5 fill-current" />
-                    ) : (
-                      <Play className="ml-0.5 size-5 fill-current" />
-                    )}
-                  </button>
-                  <span className="text-sm font-medium whitespace-nowrap text-white tabular-nums">
-                    {formatPlaybackTime(videoState.currentTime)} /{" "}
-                    {formatPlaybackTime(videoState.duration)}
-                  </span>
-                </div>
-                <div className="ml-auto flex shrink-0 items-center gap-2">
-                  <button
-                    aria-label={
-                      videoState.isMuted ? "Unmute video" : "Mute video"
-                    }
-                    className={cn(
-                      "flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 hover:brightness-110 active:translate-y-px",
-                      "media-viewer-chip"
-                    )}
-                    onClick={handleVideoToggleMute}
-                    type="button"
-                  >
-                    {videoState.isMuted || videoState.volume === 0 ? (
-                      <VolumeX className="size-5" />
-                    ) : (
-                      <Volume2 className="size-5" />
-                    )}
-                  </button>
-                  <button
-                    aria-label="Playback speed"
-                    className={cn(
-                      "flex h-11 min-w-11 items-center justify-center rounded-full px-3 text-sm font-semibold transition-all duration-200 hover:brightness-110 active:translate-y-px",
-                      "media-viewer-chip"
-                    )}
-                    onClick={handleVideoCycleSpeed}
-                    type="button"
-                  >
-                    {videoState.playbackRate}x
-                  </button>
-                  {post?.external ? null : (
-                    <button
-                      aria-pressed={captionsEnabled}
-                      aria-label={
-                        captionsEnabled ? "Disable captions" : "Enable captions"
-                      }
-                      className={cn(
-                        "flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 hover:brightness-110 active:translate-y-px",
-                        "media-viewer-chip"
-                      )}
-                      onClick={handleVideoToggleCaptions}
-                      type="button"
-                    >
-                      <Subtitles className="size-5" />
-                    </button>
-                  )}
-                  {post?.external ? null : (
-                    <button
-                      aria-pressed={showTranscript}
-                      aria-label="Transcript"
-                      className={cn(
-                        "flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 hover:brightness-110 active:translate-y-px",
-                        "media-viewer-chip"
-                      )}
-                      onClick={handleVideoToggleTranscript}
-                      type="button"
-                    >
-                      <Speech className="size-5" />
-                    </button>
-                  )}
-                  <button
-                    aria-label="Fullscreen"
-                    className={cn(
-                      "flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 hover:brightness-110 active:translate-y-px",
-                      "media-viewer-chip"
-                    )}
-                    onClick={handleVideoFullscreen}
-                    type="button"
-                  >
-                    <Maximize className="size-5" />
-                  </button>
-                </div>
-              </div>
-            ) : null}
           </div>
-        </div>
-
-        {/* Bottom chrome overlays the media (with a scrim) instead of taking
-            layout space, so the media area spans the full viewport height and
-            the image centers dead-on vertically. The thumbnail strip stays in
-            dialog galleries only; the standalone media page drops it. Desktop
-            only - mobile uses the stacked bottom panel above. */}
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-x-0 bottom-0 z-30 hidden flex-col bg-linear-to-t from-black/95 via-black/60 to-transparent pt-24 pb-1 transition-[opacity,visibility] duration-300 lg:flex",
-            !uiVisible && "invisible opacity-0"
-          )}
-        >
-          {!standalone &&
-          media.length > 1 &&
-          !post?.moderated &&
-          !(post?.explicitContent && !explicitRevealed) ? (
-            <div className="pointer-events-auto flex justify-center border-t border-white/10 px-3 py-2.5">
-              <div
-                className="flex max-w-full [scrollbar-width:none] items-center gap-1 overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden"
-                role="tablist"
-                aria-label="Media thumbnails"
-              >
-                {media.map((item, index) => {
-                  const isActive = index === currentIndex;
-                  const isVideo = item.type === "VIDEO";
-                  return (
-                    <button
-                      key={item.id}
-                      aria-current={isActive}
-                      aria-label={`Go to media ${index + 1} of ${media.length}`}
-                      className={cn(
-                        "relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-md bg-zinc-900 p-0.5 transition-all sm:h-14 sm:w-14",
-                        isActive
-                          ? "border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.9)]"
-                          : "opacity-60 hover:border hover:border-white/30 hover:opacity-100"
-                      )}
-                      onClick={() => handleSelectThumb(index)}
-                      role="tab"
-                      type="button"
-                    >
-                      <span className="flex h-full w-full overflow-hidden rounded-[4px]">
-                        {/* eslint-disable-next-line @next/next/no-img-element -- tiny 320px thumb-webp, no optimization needed */}
-                        <img
-                          alt=""
-                          className="h-full w-full object-cover"
-                          decoding="async"
-                          loading="lazy"
-                          sizes="56px"
-                          src={
-                            isVideo
-                              ? getMediaProxyUrl(item)
-                              : getMediaImageUrl(item, "thumb-webp.webp")
-                          }
-                        />
-                      </span>
-                      {isVideo ? (
-                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
-                          <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-white/90 pl-px">
-                            <span className="block h-0 w-0 border-y-[2.5px] border-l-[4px] border-y-transparent border-l-zinc-900" />
-                          </span>
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          {/* Attribution row, standalone page only - never on feed cards or
-              dialog-mode galleries: AI-generated marker first, then the
-              uploader's alt text in its own badge. */}
-          {standalone &&
-          currentMedia &&
-          (currentMedia.aiGenerated || currentMedia.altText) ? (
-            <div className="pointer-events-auto flex flex-wrap items-start gap-2 border-t border-white/10 px-4 py-3">
-              <AiGeneratedBadge media={currentMedia} />
-              {currentMedia.altText ? (
-                <div className="flex min-h-6 max-w-full min-w-0 items-center gap-1.5 rounded-full bg-linear-to-b from-zinc-500 to-zinc-700 px-2.5 py-1 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(35,35,40,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.25)]">
-                  <span className="text-[10px] leading-none font-bold whitespace-nowrap">
-                    ALT
-                  </span>
-                  <span className="min-w-0 text-[10px] leading-snug font-medium break-words">
-                    {currentMedia.altText}
-                  </span>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
           {post ? (
-            <div className="pointer-events-auto">{renderActionBar()}</div>
-          ) : null}
-
-          {/* Desktop video controls: the same arrangement as the mobile
-              panel's control row (play + time left, mute/speed/fullscreen
-              right) with a seek slider above it, sitting in the bottom chrome
-              below the actions. The mobile panel's own row is lg:hidden. */}
-          {currentMedia?.type === "VIDEO" && post ? (
-            <div className="pointer-events-auto hidden flex-col gap-3 px-4 pt-3 pb-3 lg:flex">
-              <Slider
-                aria-label="Seek video"
-                className="h-1.5 [&_[role=slider]]:opacity-0 [&>span:first-child]:bg-white/20 [&>span:first-child>span]:bg-linear-to-r [&>span:first-child>span]:from-[#ff9500] [&>span:first-child>span]:to-[#e65500]"
-                max={videoState.duration || 0}
-                min={0}
-                onValueChange={handleVideoSeek}
-                step={0.1}
-                value={[videoState.currentTime]}
-              />
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <button
-                    aria-label={
-                      videoState.isPlaying ? "Pause video" : "Play video"
-                    }
-                    className="flex h-12 w-12 items-center justify-center rounded-full bg-linear-to-b from-[#ff9500] to-[#e65500] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)] transition-all hover:from-[#ff9f0a] hover:to-[#ea5b00] active:translate-y-px"
-                    onClick={handleVideoPlayPause}
-                    type="button"
-                  >
-                    {videoState.isPlaying ? (
-                      <Pause className="size-5 fill-current" />
-                    ) : (
-                      <Play className="ml-0.5 size-5 fill-current" />
-                    )}
-                  </button>
-                  <span className="text-sm font-medium text-white tabular-nums">
-                    {formatPlaybackTime(videoState.currentTime)} /{" "}
-                    {formatPlaybackTime(videoState.duration)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    aria-label={
-                      videoState.isMuted ? "Unmute video" : "Mute video"
-                    }
-                    className={cn(
-                      "flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 hover:brightness-110 active:translate-y-px",
-                      MOBILE_CHIP_3D
-                    )}
-                    onClick={handleVideoToggleMute}
-                    type="button"
-                  >
-                    {videoState.isMuted || videoState.volume === 0 ? (
-                      <VolumeX className="size-5" />
-                    ) : (
-                      <Volume2 className="size-5" />
-                    )}
-                  </button>
-                  <button
-                    aria-label="Playback speed"
-                    className={cn(
-                      "flex h-11 min-w-11 items-center justify-center rounded-full px-3 text-sm font-semibold transition-all duration-200 hover:brightness-110 active:translate-y-px",
-                      MOBILE_CHIP_3D
-                    )}
-                    onClick={handleVideoCycleSpeed}
-                    type="button"
-                  >
-                    {videoState.playbackRate}x
-                  </button>
-                  {post?.external ? null : (
-                    <button
-                      aria-label={
-                        captionsEnabled ? "Disable captions" : "Enable captions"
-                      }
-                      className={cn(
-                        "flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 hover:brightness-110 active:translate-y-px",
-                        MOBILE_CHIP_3D,
-                        captionsEnabled &&
-                          "border-orange-500/60 text-orange-400"
-                      )}
-                      onClick={handleVideoToggleCaptions}
-                      type="button"
-                    >
-                      <Subtitles className="size-5" />
-                    </button>
-                  )}
-                  {post?.external ? null : (
-                    <button
-                      aria-label="Transcript"
-                      className={cn(
-                        "flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 hover:brightness-110 active:translate-y-px lg:hidden",
-                        MOBILE_CHIP_3D,
-                        showTranscript && "border-orange-500/60 text-orange-400"
-                      )}
-                      onClick={handleVideoToggleTranscript}
-                      type="button"
-                    >
-                      <Speech className="size-5" />
-                    </button>
-                  )}
-                  <button
-                    aria-label="Fullscreen"
-                    className={cn(
-                      "flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 hover:brightness-110 active:translate-y-px",
-                      MOBILE_CHIP_3D
-                    )}
-                    onClick={handleVideoFullscreen}
-                    type="button"
-                  >
-                    <Maximize className="size-5" />
-                  </button>
-                </div>
-              </div>
+            <div className="pointer-events-auto hidden lg:block">
+              {renderActionBar()}
             </div>
+          ) : null}
+          {playable ? (
+            <MediaPlaybackDock
+              captions={captionsEnabled}
+              external={Boolean(post?.external)}
+              onCaptions={handleVideoToggleCaptions}
+              onFullscreen={handleVideoFullscreen}
+              onMute={handleVideoToggleMute}
+              onPlay={handleVideoPlayPause}
+              onSeek={handleVideoSeek}
+              onSpeed={handleVideoCycleSpeed}
+              onTranscript={handleVideoToggleTranscript}
+              state={videoState}
+              transcript={showTranscript}
+            />
           ) : null}
         </div>
 
         {/* Video Transcript Drawer (Mobile & Modal) */}
-        {currentMedia?.type === "VIDEO" && !post?.external ? (
+        {playable && !post?.external ? (
           <VideoTranscriptDrawer
+            duration={videoState.duration}
             currentTime={videoState.currentTime}
             isOpen={showTranscript}
             mediaId={currentMedia.id}
             onClose={() => setShowTranscript(false)}
-            onSeek={(seconds) => {
-              const video = videoRef.current;
-              if (video) {
-                video.currentTime = seconds;
-                void video.play();
-              }
-              setVideoState((prev) => ({
-                ...prev,
-                currentTime: seconds,
-                isPlaying: true,
-              }));
-            }}
+            onSeek={handleTranscriptSeek}
             rawTranscript={currentMedia.transcript}
           />
         ) : null}
@@ -1493,6 +1241,7 @@ const MediaViewer = ({
                 <PostMoreButton
                   className="shrink-0"
                   post={post}
+                  iconClassName="size-5!"
                   variant="media-page"
                 />
               </div>
@@ -1526,22 +1275,12 @@ const MediaViewer = ({
             </section>
 
             {/* Desktop Video Transcript Card */}
-            {currentMedia?.type === "VIDEO" && !post.external ? (
+            {playable && !post.external ? (
               <VideoTranscriptSidebar
+                duration={videoState.duration}
                 currentTime={videoState.currentTime}
                 mediaId={currentMedia.id}
-                onSeek={(seconds) => {
-                  const video = videoRef.current;
-                  if (video) {
-                    video.currentTime = seconds;
-                    void video.play();
-                  }
-                  setVideoState((prev) => ({
-                    ...prev,
-                    currentTime: seconds,
-                    isPlaying: true,
-                  }));
-                }}
+                onSeek={handleTranscriptSeek}
                 rawTranscript={currentMedia.transcript}
               />
             ) : null}
@@ -1594,6 +1333,12 @@ const MediaViewer = ({
       {/* The named view transition makes the post <-> media route swap a smooth
           crossfade into/out of the fullscreen viewer instead of an instant pop. */}
       <DialogContent
+        onEscapeKeyDown={(event) => {
+          if (showTranscript) {
+            event.preventDefault();
+            setShowTranscript(false);
+          }
+        }}
         className="h-dvh max-h-dvh w-screen max-w-none rounded-none! border-none bg-black p-0 [&>button:last-child]:hidden"
         style={{ viewTransitionName: "media-viewer" }}
       >
