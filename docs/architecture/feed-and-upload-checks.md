@@ -126,3 +126,7 @@ ASM_TEST_CONTAINERS=1 ASM_WORLD_OUTAGE=1 bun test --env-file=.env.test --isolate
 ```
 
 The opt-in run simulates a publisher returning 503 for ten wall-clock minutes. It samples 60 Latest pages, replaces the reader during the outage and checks item identity, original verification time, fill, uniqueness and recovery. A separate test evicts a section result and corrupts its replacement. Six cold readers must share one new request per incident and release the lease. The timings cover the reader and local page construction. One generated publisher and correlated samples cannot establish a fleet-wide availability target.
+
+### Delayed thumbnail decisions
+
+Run `apps/web/src/lib/world/thumbnails.integration.test.ts` in the disposable integration suite. The test expires the safe verdict for an existing image while keeping the bytes. Six simultaneous requests wait for a delayed explicit verdict and must all return empty. A later safe decision releases the same bytes without another download. A changed byte digest still blocks the image. The test supplies the verdicts in Redis and does not measure classifier accuracy or provider latency.

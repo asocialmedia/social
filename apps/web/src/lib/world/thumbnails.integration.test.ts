@@ -64,6 +64,22 @@ test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
       expect(await worldThumbnail(item)).toBeNull();
       await cacheRedis.set(input.key, "safe", "EX", 60);
       expect(await worldThumbnail(item)).toEqual(bytes);
+      expect(await cacheRedis.pexpire(input.key, 20)).toBe(1);
+      await Bun.sleep(60);
+      expect(await cacheRedis.exists(input.key)).toBe(0);
+      const pending = Promise.all(
+        Array.from({ length: 6 }, () => worldThumbnail(item))
+      );
+      await Bun.sleep(100);
+      await cacheRedis.set(input.key, "explicit", "EX", 60);
+      expect(await pending).toEqual(Array.from({ length: 6 }, () => null));
+      expect(fetchImage).toHaveBeenCalledTimes(1);
+      await cacheRedis.del(input.key);
+      const waiting = worldThumbnail(item);
+      await Bun.sleep(100);
+      await cacheRedis.set(input.key, "safe", "EX", 60);
+      expect(await waiting).toEqual(bytes);
+      expect(fetchImage).toHaveBeenCalledTimes(1);
       await cacheRedis.set(key, "modified", "EX", 60);
       expect(await worldThumbnail(item)).toBeNull();
     } finally {
