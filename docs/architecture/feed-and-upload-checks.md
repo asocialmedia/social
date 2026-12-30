@@ -134,3 +134,7 @@ Run `apps/web/src/lib/world/thumbnails.integration.test.ts` in the disposable in
 ### World preview status
 
 Run the World thumbnail integration test with disposable Redis and the safety queue. Check that a pending or expired verdict leaves the preview unknown, a denied verdict hides it and only a current safe verdict marks it ready. Repeat a story in one page, vary its text and tamper with the bytes. Verify ordering, a single acquisition and no unsafe response. Compare successful and withheld image requests by sort alongside page latency. A withheld image alone does not establish whether a publisher failed or review is pending.
+
+### First visible Home card
+
+During a cold navigation, pause the entrance animation at its first frame and inspect the first populated article. Its text and controls must remain legible even if the compositor has not advanced the animation. Resume and repeat with reduced motion. A populated DOM node by itself does not establish visible content. Check native, external and World cards separately and keep skeletons out of useful-content timings.
