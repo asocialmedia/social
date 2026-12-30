@@ -618,6 +618,39 @@ describe("root key store", () => {
     );
   });
 
+  test("the opener supplies fresh wraps without another detail request", async () => {
+    const alice = makeParty("alice");
+    const bob = makeParty("bob");
+    const root = generateRootKey();
+    const encryptedKey = await wrapRootKeyForPeer(
+      bob.privateKey,
+      alice.publicKeyBase64,
+      "shared",
+      root
+    );
+    let calls = 0;
+    const detail = {
+      conversation: conversationOf("shared", alice, bob),
+      keys: [{ encryptedKey, ownerUserId: "bob", version: 1 }],
+    };
+    const baseFetch = Object.assign(
+      () => {
+        calls += 1;
+        return Promise.resolve(Response.json(detail));
+      },
+      { preconnect: fetch.preconnect }
+    );
+    const source = createConversationKeySource(bob.privateKey, "bob", () =>
+      Promise.resolve({ apiBase: "https://keys.invalid", baseFetch })
+    );
+    expect(await source.getBaseKeys("shared", detail)).toEqual([root]);
+    expect(await source.getBaseKeys("shared")).toEqual([root]);
+    expect(calls).toBe(0);
+    source.invalidate("shared");
+    expect(await source.getBaseKeys("shared")).toEqual([root]);
+    expect(calls).toBe(1);
+  });
+
   test("the shared resolver deduplicates reads, caches roots and refreshes changed epochs", async () => {
     const alice = makeParty("alice");
     const bob = makeParty("bob");
@@ -1245,4 +1278,18 @@ test("a lost concurrent key write re-reads the winning epoch rather than returni
   expect(root).toEqual(winning);
   expect(reads).toBe(2);
   expect(writes).toBe(1);
+  const recovered = await ensureConversationKeys(
+    current,
+    alice.privateKey,
+    alice.userId,
+    {
+      postKeys: () => Promise.resolve({ applied: 0 }),
+      refreshAfterConflict: () => {
+        reads += 1;
+        return Promise.resolve(fresh);
+      },
+    }
+  );
+  expect(recovered).toEqual(winning);
+  expect(reads).toBe(3);
 });

@@ -247,7 +247,8 @@ async function request<T>(
     headers?: Record<string, string>;
     method?: string;
     signal?: AbortSignal;
-  }
+  },
+  fresh = false
 ): Promise<T> {
   const baseFetch = options.baseFetch ?? fetch;
   const url = `${options.apiBase}${path}`;
@@ -265,8 +266,12 @@ async function request<T>(
   // A cancellable history page owns its transport; aborting it must remain
   // independent of shared screen reads.
   const response =
-    (init?.method ?? "GET") === "GET" && !init?.signal
-      ? await getWithTimeout(url, requestInit, { baseFetch })
+    (init?.method ?? "GET") === "GET"
+      ? await getWithTimeout(url, requestInit, {
+          baseFetch,
+          readBody: true,
+          fresh: fresh || !!init?.signal,
+        })
       : await baseFetch(url, requestInit);
   if (!response.ok) {
     throw await parseError(response);
@@ -370,9 +375,15 @@ export function fetchConversationList(
 
 export function fetchConversationDetail(
   conversationId: string,
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  fresh = false
 ): Promise<ConversationDetailResponse> {
-  return request(`/api/messages/conversations/${conversationId}`, options);
+  return request(
+    `/api/messages/conversations/${conversationId}`,
+    options,
+    undefined,
+    fresh
+  );
 }
 
 // Writes the caller's own DM preferences. Only the keys present in `prefs` are
@@ -1042,6 +1053,8 @@ export async function ensureConversationKeys(
       keys: WrappedKeyPayload[]
     ) => Promise<void> | Promise<{ applied: number }>;
     refreshConversation?: () => Promise<MessageConversationData | null>;
+    // A caller holding a just-fetched roster needs another read only if a competing write won.
+    refreshAfterConflict?: () => Promise<MessageConversationData | null>;
   }
 ): Promise<Uint8Array | null> {
   const current = options.refreshConversation
@@ -1144,7 +1157,9 @@ export async function ensureConversationKeys(
   if (keys.length > 0) {
     const written = await options.postKeys(current.id, keys);
     if (written?.applied === 0) {
-      const fresh = await options.refreshConversation?.();
+      const fresh = await (
+        options.refreshAfterConflict ?? options.refreshConversation
+      )?.();
       return fresh
         ? ensureConversationKeys(fresh, privateKey, myUserId, {
             postKeys: options.postKeys,

@@ -53,7 +53,11 @@ async function deliver(user: string, item: Pending, active: () => boolean) {
     ) {
       return false;
     }
-    const detail = await fetchConversationDetail(item.conversationId, options);
+    const detail = await fetchConversationDetail(
+      item.conversationId,
+      options,
+      true
+    );
     if (!active()) {
       return false;
     }
@@ -63,7 +67,7 @@ async function deliver(user: string, item: Pending, active: () => boolean) {
       user,
       {
         postKeys: (target, keys) => postConversationKeys(target, keys, options),
-        refreshConversation: async () => {
+        refreshAfterConflict: async () => {
           const detailResponse = await fetchConversationDetail(
             item.conversationId,
             options

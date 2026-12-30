@@ -436,17 +436,21 @@ function NormalMessageThreadScreen({
         if (transcript.detailRevision < 0 || !privateKey) {
           return;
         }
+        let repaired = false;
         const readKey = await prepareThreadReadKey(
           detail.conversation,
           privateKey,
           userId,
           {
-            postKeys: (target, keys) =>
-              postConversationKeys(target, keys, options),
-            refreshConversation: async () => {
+            postKeys: (target, keys) => {
+              repaired = true;
+              return postConversationKeys(target, keys, options);
+            },
+            refreshAfterConflict: async () => {
               const fresh = await fetchConversationDetail(
                 conversationId,
-                options
+                options,
+                true
               );
               return fresh.conversation;
             },
@@ -461,7 +465,14 @@ function NormalMessageThreadScreen({
           detail.conversation.type === "DEN" ||
           peerMember?.user.username !== "~deleted"
         ) {
-          invalidateKeys(conversationId);
+          if (repaired) {
+            invalidateKeys(conversationId);
+          } else {
+            // Prime the identity-scoped resolver before the transcript requests its first row.
+            void getBaseKeys(conversationId, detail).catch(() => {
+              // Empty or superseded wraps fall back to the decryptor's recovery path.
+            });
+          }
           messageDecryptor.clearKeys(conversationId);
           messageDecryptor.clearErrors(conversationId);
         }
@@ -495,6 +506,7 @@ function NormalMessageThreadScreen({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- detailRevision explicitly retries a failed detail request
     detailRevision,
     transcript.detailRevision,
+    getBaseKeys,
     foreground,
     invalidateKeys,
     privateKey,
@@ -611,7 +623,11 @@ function NormalMessageThreadScreen({
         throw new Error("Message keys aren’t ready yet. Please retry shortly.");
       }
       const options = await apiOptions();
-      const detail = await fetchConversationDetail(conversationId, options);
+      const detail = await fetchConversationDetail(
+        conversationId,
+        options,
+        true
+      );
       const rootKey = await ensureConversationKeys(
         detail.conversation,
         privateKey,
@@ -619,10 +635,11 @@ function NormalMessageThreadScreen({
         {
           postKeys: (target, keys) =>
             postConversationKeys(target, keys, options),
-          refreshConversation: async () => {
+          refreshAfterConflict: async () => {
             const fresh = await fetchConversationDetail(
               conversationId,
-              options
+              options,
+              true
             );
             return fresh.conversation;
           },
@@ -1617,9 +1634,7 @@ function NormalMessageThreadScreen({
             page={search.page}
           />
         ) : null}
-        {status === "error" ||
-        detailError ||
-        (transcript.snapshot.error && !transcript.snapshot.initialLoaded) ? (
+        {status === "error" || detailError || transcript.snapshot.error ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Retry loading Messages"
