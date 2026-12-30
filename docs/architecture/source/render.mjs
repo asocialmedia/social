@@ -638,7 +638,7 @@ flow(
     [
       "green",
       "Media safety",
-      "Reserve gallery capacity. Hide unreviewed media. Clients retry views. PostgreSQL deduplicates claims.",
+      "Reserve gallery capacity. Hide unreviewed media. Retry unconfirmed views by ID. PostgreSQL deduplicates claims.",
     ],
     [
       "blue",

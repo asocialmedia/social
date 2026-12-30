@@ -7,6 +7,7 @@ import {
   fetchFeedPage,
   isRankedFeed,
   submitShareClick,
+  submitViewBatch,
   submitVote,
 } from "./feed-api";
 
@@ -300,4 +301,21 @@ test("a promotional page from an older server advances to the next readable post
   expect(
     await fetchFeedPage("latest", null, { ...OPTIONS, baseFetch })
   ).toMatchObject({ posts: [{ id: "normal" }], nextCursor: "after" });
+});
+
+test("view acknowledgements distinguish a zero count, unavailability and missing rows", async () => {
+  const { baseFetch } = recordingFetch({
+    results: { zero: 0, malformed: "3", negative: -1, extra: 17 },
+    unavailableIds: ["gone", "other"],
+  });
+  expect(
+    await submitViewBatch(
+      ["zero", "gone", "malformed", "negative", "pending"],
+      {
+        ...OPTIONS,
+        baseFetch,
+        viewerId: "reader",
+      }
+    )
+  ).toEqual({ zero: 0, gone: null });
 });
