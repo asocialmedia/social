@@ -38,6 +38,7 @@ import {
 } from "./replay-inventory";
 import type { InventoryRow } from "./replay-inventory";
 import { diversify, fuse, observation, retrieve } from "./replay-policies";
+import { relativeEvidence } from "./replay-relative";
 
 function materialize(row: InventoryRow, now: number): ExternalPost {
   const { source, id, revision, topic } = row;
@@ -92,7 +93,22 @@ export const policies = [
 ] as const;
 export type Policy = (typeof policies)[number];
 
-export async function replay(input: Fixture, policy: Policy = "control") {
+export interface ShadowStages {
+  fusion?: boolean;
+  intent?: boolean;
+  relative?: boolean;
+  composition?: boolean;
+}
+interface ShadowOptions {
+  stages: ShadowStages;
+  reference: Fixture;
+  check: () => void;
+}
+export async function replay(
+  input: Fixture,
+  policy: Policy = "control",
+  shadow?: ShadowOptions
+) {
   const f = fixtureSchema.parse(input);
   const { now, cohort, mode } = f;
   const latest = mode === "latest";
@@ -271,8 +287,15 @@ export async function replay(input: Fixture, policy: Policy = "control") {
       displaced: fused.filter(([key]) => !ablated.has(key)).length,
     };
   });
+  const experiment = mode === "personalized" ? shadow : undefined;
   const effective = latest || mode === "trending" ? "control" : policy;
-  if (history && (effective === "combined" || effective === "recent"))
+  experiment?.check();
+  if (
+    history &&
+    (effective === "combined" ||
+      effective === "recent" ||
+      experiment?.stages.intent)
+  )
     profile.sessionTagWeights.gardening = 2;
   if (effective === "recent") profile.tagWeights.astronomy = 0;
   let fallback = "local";
@@ -301,8 +324,8 @@ export async function replay(input: Fixture, policy: Policy = "control") {
     ? ranked
     : diversifyDiscoverySources(ranked, new Set(), now);
   const score = new Map(fused);
-  const order =
-    effective === "rrf"
+  let order =
+    effective === "rrf" || experiment?.stages.fusion
       ? controlOrder.toSorted(
           (a, b) =>
             (score.get(b.id + ":" + b.revision) ?? 0) -
@@ -314,6 +337,38 @@ export async function replay(input: Fixture, policy: Policy = "control") {
             0.3
           ).map((row) => materialize(row, now))
         : controlOrder;
+  if (experiment?.stages.relative) {
+    const { reference } = experiment;
+    order = order
+      .map((post, rank) => {
+        experiment.check();
+        const row = index.get(post.id)!;
+        const evidence = relativeEvidence(
+          reference.rows,
+          reference.now,
+          row,
+          now
+        );
+        return {
+          post,
+          adjusted:
+            rank -
+            (evidence?.count?.contribution ?? 0) -
+            (evidence?.momentum?.contribution ?? 0),
+        };
+      })
+      .toSorted((a, b) => a.adjusted - b.adjusted)
+      .map((entry) => entry.post);
+  }
+  if (experiment?.stages.composition) {
+    experiment.check();
+    const byId = new Map(order.map((post) => [post.id, post]));
+    order = diversify(
+      order.map((post) => index.get(post.id)!),
+      0.3
+    ).map((row) => byId.get(identity(row))!);
+  }
+  experiment?.check();
   const page = boundDiscoveryPage(
     order,
     primary,
@@ -354,7 +409,8 @@ export async function replay(input: Fixture, policy: Policy = "control") {
     cohort,
     mode,
     edition: f.edition,
-    effective,
+    effective: experiment ? "shadow" : effective,
+    ...(experiment ? { stagesEnabled: { ...experiment.stages } } : {}),
     fallback: latest ? "chronological" : fallback,
     losses,
     decisions,
