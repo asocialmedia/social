@@ -1,4 +1,5 @@
 import type { ConversationListResponse } from "../lib/client";
+import { boundedChatRead } from "../lib/lifecycle-recovery";
 import type { MessagePage } from "../lib/types";
 import { conversationListStore } from "./conversation-list-store";
 import { transcriptStore } from "./transcript-store";
@@ -91,15 +92,31 @@ export function hydrateMessageCache(
   if (scope === owner && hydration) {
     return hydration;
   }
+  // The authenticated inbox can finish before the first key bootstrap.
+  // A change of identity still invalidates every previous row.
+  const preserveInbox =
+    scope === null &&
+    conversationListStore
+      .getSnapshot()
+      .rows.every((row) => row.mineUserId === userId);
   clearMessageCacheSession();
-  conversationListStore.reset();
+  if (!preserveInbox) {
+    conversationListStore.reset();
+  }
   transcriptStore.clearAll();
   scope = owner;
   const revision = generation;
   hydration = (async () => {
     try {
-      const { readSnapshot } = await import("@/lib/cache/persistent-file");
-      const snapshot = await readSnapshot<CiphertextCache>(cacheName(owner));
+      // Race only the IO. A late snapshot must never re-enter the stores.
+      const snapshot = await boundedChatRead(
+        async () => {
+          const { readSnapshot } = await import("@/lib/cache/persistent-file");
+          return readSnapshot<CiphertextCache>(cacheName(owner));
+        },
+        undefined,
+        1500
+      );
       const entry = snapshot.entries.messages;
       const data = entry?.data;
       if (
@@ -111,6 +128,7 @@ export function hydrateMessageCache(
         return;
       }
       if (
+        conversationListStore.getUpdatedAt() === 0 &&
         Array.isArray(data.list?.items) &&
         data.list.items.every((item) =>
           Array.isArray(item.conversation?.members)
@@ -133,6 +151,7 @@ export function hydrateMessageCache(
       for (const [id, saved] of Object.entries(data.transcripts ?? {})) {
         const { page } = saved;
         if (
+          !transcriptStore.getSnapshot(id).initialLoaded &&
           Array.isArray(page.messages) &&
           page.messages.every(
             (message) =>

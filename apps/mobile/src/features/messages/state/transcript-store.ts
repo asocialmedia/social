@@ -26,6 +26,7 @@ import {
 } from "@/features/messages/lib/history-throttle";
 import { ConversationReceipts } from "@/features/messages/lib/message-receipts";
 import type { PeerWatermarks } from "@/features/messages/lib/message-receipts";
+import { shouldReplaceMessageRevision } from "@/features/messages/lib/message-revision";
 import type {
   MessageConversationData,
   MessageData,
@@ -199,17 +200,38 @@ export class TranscriptStore {
   setPages(
     conversationId: string,
     page: MessagePage,
-    fetchedAt = Date.now()
+    fetchedAt = Date.now(),
+    atRequest?: readonly MessageData[]
   ): void {
     const entry = this.#entries.get(conversationId);
-    const previous = entry?.snapshot.messages ?? [];
+    const previous = entry?.snapshot.initialLoaded
+      ? entry.snapshot.messages
+      : this.#flatten(conversationId);
     const byId = new Map(previous.map((message) => [message.id, message]));
+    const issued =
+      atRequest && atRequest !== previous
+        ? new Map(atRequest.map((row) => [row.id, row]))
+        : null;
     for (const message of page.messages) {
       const old = byId.get(message.id);
-      byId.set(
-        message.id,
-        old && JSON.stringify(old) === JSON.stringify(message) ? old : message
-      );
+      // Keep hides and deletes that happened after the read started. A fresh
+      // request can still undo a failed optimistic delete.
+      if (!old && issued?.has(message.id)) {
+        continue;
+      }
+      const changedDuringRead =
+        !atRequest || (issued && issued.get(message.id) !== old);
+      // Reactions can change without incrementing the ciphertext revision.
+      if (
+        old &&
+        ((changedDuringRead && old.deletedAt && !message.deletedAt) ||
+          (old.revision !== message.revision &&
+            !shouldReplaceMessageRevision(old, message)) ||
+          JSON.stringify(old) === JSON.stringify(message))
+      ) {
+        continue;
+      }
+      byId.set(message.id, message);
     }
     const messages = orderedCopy(
       [...byId.values()],
@@ -339,6 +361,12 @@ export class TranscriptStore {
     });
   }
 
+  #publishRows(conversationId: string, entry: TranscriptEntry) {
+    if (entry.snapshot.initialLoaded) {
+      this.#patch(conversationId, { messages: this.#flatten(conversationId) });
+    }
+  }
+
   // ---- realtime folding ------------------------------------------------------
 
   /**
@@ -346,9 +374,17 @@ export class TranscriptStore {
    * this must dedupe by id or the row appears twice.
    */
   appendMessage(conversationId: string, message: MessageData): void {
+    if (!this.#entries.has(conversationId)) {
+      this.setSnapshotLoading(conversationId, true);
+    }
     const entry = this.#entries.get(conversationId);
     if (!entry) {
       return;
+    }
+    // The stream may win the race with page one. Stage its rows in memory
+    // so edits and deletes apply, but don't publish or persist a partial page.
+    if (!entry.pages.length) {
+      entry.pages = [{ messages: [], previousCursor: null }];
     }
     const pages = appendMessageToLastPage(entry.pages, message);
     if (!pages) {
@@ -356,7 +392,7 @@ export class TranscriptStore {
     }
     this.getEntrances(conversationId).register(message.id);
     entry.pages = pages;
-    this.#patch(conversationId, { messages: this.#flatten(conversationId) });
+    this.#publishRows(conversationId, entry);
   }
 
   applyMessageEdit(conversationId: string, message: MessageData): void {
@@ -364,12 +400,20 @@ export class TranscriptStore {
     if (!entry) {
       return;
     }
+    const previous = (
+      entry.snapshot.initialLoaded
+        ? entry.snapshot.messages
+        : entry.pages[0]?.messages
+    )?.find((row) => row.id === message.id);
+    if (previous && !shouldReplaceMessageRevision(previous, message)) {
+      return;
+    }
     const pages = updateMessageInPages(entry.pages, message);
     if (!pages) {
       return;
     }
     entry.pages = pages;
-    this.#patch(conversationId, { messages: this.#flatten(conversationId) });
+    this.#publishRows(conversationId, entry);
   }
 
   applyMessageReactions(
@@ -395,7 +439,7 @@ export class TranscriptStore {
       return pageChanged ? { ...page, messages } : page;
     });
     if (changed) {
-      this.#patch(conversationId, { messages: this.#flatten(conversationId) });
+      this.#publishRows(conversationId, entry);
     }
   }
 
@@ -417,7 +461,7 @@ export class TranscriptStore {
       return;
     }
     entry.pages = pages;
-    this.#patch(conversationId, { messages: this.#flatten(conversationId) });
+    this.#publishRows(conversationId, entry);
   }
 
   /** "Delete for me": the rows leave the transcript entirely. */
@@ -431,7 +475,7 @@ export class TranscriptStore {
       return;
     }
     entry.pages = pages;
-    this.#patch(conversationId, { messages: this.#flatten(conversationId) });
+    this.#publishRows(conversationId, entry);
   }
 
   setPeerTyping(conversationId: string, typing: boolean): void {
@@ -471,6 +515,13 @@ export class TranscriptStore {
     ledger.reconcile(owner, conversation.members, conversation.membershipSeq);
     this.#receipts.set(conversation.id, ledger);
     this.setPeerWatermarks(conversation.id, ledger.snapshot());
+    const readAt = conversation.members.find(
+      (member) => member.userId === owner
+    )?.lastReadAt;
+    const current = this.getSnapshot(conversation.id).myLastReadAt;
+    if (readAt && (!current || Date.parse(readAt) > Date.parse(current))) {
+      this.setMyLastReadAt(conversation.id, readAt);
+    }
   }
 
   invalidateReceipts(conversationId: string): void {

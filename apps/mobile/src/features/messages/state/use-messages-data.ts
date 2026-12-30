@@ -39,7 +39,6 @@ import {
 import { changedMessageIds } from "@/features/messages/lib/changed-message-ids";
 import {
   ackMessageDelivered,
-  fetchConversationDetail,
   fetchConversationList,
   fetchMessageReactions,
   fetchConversationChangesPage,
@@ -49,6 +48,7 @@ import {
 import { messageDecryptor } from "@/features/messages/lib/decryptor";
 import type { DecryptItem } from "@/features/messages/lib/decryptor";
 import { DeliveryAcknowledger } from "@/features/messages/lib/delivery-acknowledger";
+import { boundedChatRead } from "@/features/messages/lib/lifecycle-recovery";
 import { messageReadRetryDelay } from "@/features/messages/lib/read-retry";
 import { readMessageStream } from "@/features/messages/lib/realtime";
 import type { MessageStreamEvent } from "@/features/messages/lib/realtime";
@@ -81,39 +81,62 @@ const LIST_POLL_MS = 30_000;
 export interface MessagesApiContext {
   apiBase: string;
   cookie: string | null;
+  cookieError: boolean;
+  invalidateCookie: (blocked?: boolean) => void;
 }
 
-function useMessagesApiContext(): MessagesApiContext {
-  const { user } = useSessionContext();
-  const [auth, setAuth] = useState<{ userId: string; cookie: string } | null>(
-    null
+function useMessagesApiContext(attempt: number): MessagesApiContext {
+  const { user, sessionId } = useSessionContext();
+  const userId = user?.id;
+  const [auth, setAuth] = useState<{
+    userId: string;
+    sessionId: string | null;
+    cookie: string | null;
+    attempt: number | "blocked";
+  } | null>(null);
+  const invalidateCookie = useCallback(
+    (pause = false) => {
+      setAuth(
+        pause && userId
+          ? { userId, sessionId, cookie: null, attempt: "blocked" }
+          : null
+      );
+    },
+    [userId, sessionId]
   );
+  const current =
+    auth?.userId === userId && auth?.sessionId === sessionId ? auth : null;
+  const blocked = current?.attempt === "blocked";
+  const cookie = current?.cookie ?? null;
   const apiBase = getApiBaseUrl();
 
-  // The session cookie lives in SecureStore, so it is read asynchronously and every
-  // caller below waits for it rather than firing unauthenticated requests.
   useEffect(() => {
-    if (!user?.id) {
-      // oxlint-disable-next-line react/set-state-in-effect -- signing out has to clear the credential the pollers below are holding
+    if (!userId) {
+      // oxlint-disable-next-line react/set-state-in-effect -- signing out must drop the previous credential
       setAuth(null);
       return;
     }
-    let cancelled = false;
+    if (cookie || blocked) {
+      return;
+    }
+    const controller = new AbortController();
     void (async () => {
-      const value = await authClient.getCookie();
-      if (!cancelled) {
-        // oxlint-disable-next-line react/set-state-in-effect -- reading a stored credential is an external system; its value cannot be derived during render
-        setAuth({ userId: user.id, cookie: value });
+      const value = await boundedChatRead(
+        () => authClient.getCookie(),
+        controller.signal
+      ).catch(() => null);
+      if (!controller.signal.aborted) {
+        setAuth({ userId, sessionId, cookie: value || null, attempt });
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id]);
+    return () => controller.abort();
+  }, [attempt, cookie, userId, sessionId, blocked]);
 
   return {
     apiBase,
-    cookie: auth && auth.userId === user?.id ? auth.cookie : null,
+    cookie,
+    cookieError: blocked || (current?.attempt === attempt && !cookie),
+    invalidateCookie,
   };
 }
 
@@ -127,12 +150,12 @@ export function useConversationList(): ConversationListSnapshot & {
   loadingMore: boolean;
 } {
   const { user } = useSessionContext();
-  const { apiBase, cookie } = useMessagesApiContext();
+  const [nonce, setNonce] = useState(0);
+  const { apiBase, cookie, cookieError } = useMessagesApiContext(nonce);
   const { identity } = useMessagesIdentity();
   const identityKey = identity?.publicKey ?? null;
   const foreground = useMessagesForeground();
   const offline = useConnectivity((s) => s.offline);
-  const [nonce, setNonce] = useState(0);
   const loadedNonce = useRef(0);
   const paging = useRef(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -275,6 +298,11 @@ export function useConversationList(): ConversationListSnapshot & {
   }, [foreground, userId, cookie, refresh]);
   return {
     ...snapshot,
+    ...(cookieError && {
+      error: "Couldn't connect to Messages.",
+      loading: false,
+      refreshing: false,
+    }),
     mediaAuth: userId && cookie ? { userId, cookie } : null,
     loadMore,
     loadingMore,
@@ -304,13 +332,14 @@ export function useTranscript(
 ): TranscriptBinding {
   const { invalidateKeys, identity } = useMessagesIdentity();
   const identityKey = identity?.publicKey ?? null;
-  const { user } = useSessionContext();
-  const { apiBase, cookie } = useMessagesApiContext();
+  const { user, sessionId, refresh: refreshSession } = useSessionContext();
+  const [nonce, setNonce] = useState(0);
+  const { apiBase, cookie, cookieError, invalidateCookie } =
+    useMessagesApiContext(nonce);
   const userId = user?.id ?? null;
   const appForeground = useMessagesForeground();
   const foreground = appForeground && enabled;
   const offline = useConnectivity((s) => s.offline);
-  const [nonce, setNonce] = useState(0);
   const [detailRevision, setDetailRevision] = useState(0);
   const [reload, setReload] = useState(0);
   const newestFetching = useRef(false);
@@ -320,7 +349,19 @@ export function useTranscript(
   const replaceNewest = useRef(false);
   const catchUpPending = useRef(false);
   const newestRetries = useRef(0);
-  const loadedRequest = useRef("");
+  const streamAuthRetries = useRef(0);
+  const loadedRequest = useRef("0:0");
+  useEffect(() => {
+    anchored.current = false;
+    anchorId.current = null;
+    replaceNewest.current = false;
+    newestRetries.current = 0;
+    streamAuthRetries.current = 0;
+    return () => {
+      windowGeneration.current += 1;
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Each thread and account owns its own pagination window.
+  }, [apiBase, conversationId, userId, sessionId, identityKey]);
 
   const snapshot = useSyncExternalStore(
     useCallback(
@@ -338,8 +379,16 @@ export function useTranscript(
   );
 
   const refresh = useCallback(() => {
+    if (cookieError) {
+      streamAuthRetries.current = 0;
+      invalidateCookie();
+    }
+    if (newestFetching.current) {
+      catchUpPending.current = true;
+      return;
+    }
     setNonce((value) => value + 1);
-  }, []);
+  }, [cookieError, invalidateCookie]);
 
   const loadNewest = useCallback(() => {
     windowGeneration.current += 1;
@@ -360,6 +409,7 @@ export function useTranscript(
     if (!oldest) {
       return;
     }
+    const generation = windowGeneration.current;
     transcriptStore.loadingOlder(conversationId);
     const fetchOlderPage = async () => {
       try {
@@ -369,6 +419,9 @@ export function useTranscript(
           { apiBase, baseFetch: fetch, cookie },
           MESSAGE_PAGE_SIZE
         );
+        if (generation !== windowGeneration.current) {
+          return;
+        }
         for (const id of changedMessageIds(
           transcriptStore.getSnapshot(conversationId).messages,
           page.messages
@@ -377,6 +430,9 @@ export function useTranscript(
         }
         transcriptStore.prependOlder(conversationId, page);
       } catch {
+        if (generation !== windowGeneration.current) {
+          return;
+        }
         // A failed page leaves what is loaded intact; the next pull retries the
         // same cursor.
         transcriptStore.setError(
@@ -424,14 +480,16 @@ export function useTranscript(
         }
         const request = `${nonce}:${reload}`;
         const currentUpdatedAt = transcriptStore.getUpdatedAt(conversationId);
+        const current = transcriptStore.getSnapshot(conversationId);
         if (
-          (loadedRequest.current === "" || loadedRequest.current === request) &&
+          loadedRequest.current === request &&
+          current.initialLoaded &&
+          !current.error &&
           Date.now() - currentUpdatedAt < 30_000
         ) {
           finishNewestRequest();
           return;
         }
-        loadedRequest.current = request;
         const page = await fetchMessages(
           conversationId,
           undefined,
@@ -451,30 +509,18 @@ export function useTranscript(
           finishNewestRequest();
           return;
         }
+        loadedRequest.current = request;
         if (replaceNewest.current) {
           transcriptStore.replaceWindow(conversationId, page);
           replaceNewest.current = false;
         } else {
-          transcriptStore.setPages(conversationId, page);
+          transcriptStore.setPages(
+            conversationId,
+            page,
+            Date.now(),
+            current.messages
+          );
         }
-        // Seed the read/delivered watermarks from the detail call, so a receipt
-        // drawn before the first stream event is still correct.
-        const detail = await fetchConversationDetail(conversationId, {
-          apiBase,
-          baseFetch: fetch,
-          cookie,
-        });
-        if (cancelled) {
-          return;
-        }
-        transcriptStore.reconcileReceipts(detail.conversation, userId);
-        const mine = detail.conversation.members.find(
-          (member) => member.userId === userId
-        );
-        transcriptStore.setMyLastReadAt(
-          conversationId,
-          mine?.lastReadAt ?? null
-        );
         newestRetries.current = 0;
       } catch (error: unknown) {
         if (cancelled) {
@@ -497,14 +543,12 @@ export function useTranscript(
     void fetchNewestPage();
     return () => {
       cancelled = true;
+      newestFetching.current = false;
+      catchUpPending.current = false;
       if (retryTimer !== null) {
         clearTimeout(retryTimer);
       }
     };
-    // `nonce` and `reload` are the reload channel, bumped by a stream reconnect or by
-    // a send that needs reconciling. The body never reads them, but the effect has to
-    // re-run when they change, which is the entire reason they exist.
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- see above
   }, [
     apiBase,
     conversationId,
@@ -600,6 +644,33 @@ export function useTranscript(
     }
     const controller = new AbortController();
     const reactionReads = new Map<string, number>();
+    let authTimer: ReturnType<typeof setTimeout> | undefined;
+    const revalidate = async () => {
+      const { signal } = controller;
+      const session = await boundedChatRead(refreshSession, signal).catch(
+        () => null
+      );
+      if (
+        signal.aborted ||
+        session?.status === "expired" ||
+        (session?.status === "valid" && session.sessionId !== sessionId)
+      ) {
+        return;
+      }
+      // A 401 closes this transport. Require a fresh cookie on the next
+      // handshake and limit repeated refusals until a live greeting.
+      if (streamAuthRetries.current >= 3) {
+        invalidateCookie(true);
+        return;
+      }
+      const delay = 1000 * 2 ** streamAuthRetries.current;
+      streamAuthRetries.current += 1;
+      authTimer = setTimeout(() => {
+        if (!signal.aborted) {
+          invalidateCookie();
+        }
+      }, delay);
+    };
 
     const handleEvent = (event: MessageStreamEvent) => {
       if (event.conversationId !== conversationId) {
@@ -869,30 +940,43 @@ export function useTranscript(
         baseFetch: streamingFetch,
         cookie,
         onMembershipEnded: () => {
+          if (controller.signal.aborted) {
+            return;
+          }
           setDetailRevision((value) => value + 1);
           unreadMessageStore.notifyActivity();
           void replayChanges().finally(() => setNonce((value) => value + 1));
         },
-        onConnect: () => {
+        onConnect: (isReconnect) => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          const renewed = streamAuthRetries.current > 0;
+          streamAuthRetries.current = 0;
+          if (isReconnect || renewed) {
+            // The screen refreshes receipts and key material independently.
+            setDetailRevision((value) => value + 1);
+          }
           // Edits, deletes, hides and reactions on older loaded rows during
           // the gap come from the durable change log, not the newest page.
           void replayChanges();
           // Subscribe before catch-up so a fresh cache cannot hide an arrival during background/blur.
           // An older in-flight read must settle before this post-subscription read begins.
-          if (newestFetching.current) {
-            catchUpPending.current = true;
-          } else {
-            setNonce((value) => value + 1);
-          }
+          refresh();
         },
         onEvent: (event) => {
+          if (controller.signal.aborted) {
+            return;
+          }
           if (event.kind === "den.membership.changed") {
             void replayChanges();
           }
           handleEvent(event);
         },
         onUnauthorized: () => {
-          void authClient.signOut();
+          if (!controller.signal.aborted) {
+            void revalidate();
+          }
         },
         signal: controller.signal,
         url: `${apiBase}/api/messages/conversations/${conversationId}/stream?capability=${LIFECYCLE_CAPABILITY}`,
@@ -900,11 +984,10 @@ export function useTranscript(
     })();
 
     // The correctness backstop behind the stream.
-    const poll = setInterval(() => {
-      setNonce((value) => value + 1);
-    }, TRANSCRIPT_POLL_MS);
+    const poll = setInterval(refresh, TRANSCRIPT_POLL_MS);
 
     return () => {
+      clearTimeout(authTimer);
       clearInterval(poll);
       controller.abort();
     };
@@ -915,7 +998,11 @@ export function useTranscript(
     foreground,
     identityKey,
     invalidateKeys,
+    invalidateCookie,
+    sessionId,
     readAround,
+    refresh,
+    refreshSession,
     userId,
   ]);
 
@@ -931,7 +1018,9 @@ export function useTranscript(
     loadNewest,
     loadOlder,
     refresh,
-    snapshot,
+    snapshot: cookieError
+      ? { ...snapshot, loading: false, error: "Couldn't connect to Messages." }
+      : snapshot,
   };
 }
 

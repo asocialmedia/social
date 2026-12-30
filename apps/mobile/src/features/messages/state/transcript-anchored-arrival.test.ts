@@ -46,3 +46,48 @@ test("an unknown conversation is left alone", () => {
   store.markNewerAvailable("missing");
   expect(store.getSnapshot("missing").hasMoreNewer).toBe(false);
 });
+
+test("a live arrival before the first page survives an empty response exactly once", () => {
+  const store = new TranscriptStore();
+  const row = message("live", 2);
+  store.appendMessage("chat", row);
+  store.appendMessage("chat", row);
+  expect(store.getSnapshot("chat").initialLoaded).toBe(false);
+  expect(store.exportCiphertextPages()).toEqual({});
+  store.setPages("chat", { messages: [], previousCursor: null });
+  expect(store.getSnapshot("chat").messages).toEqual([row]);
+});
+
+test("a stale page cannot undo a newer edit or deletion while loading", () => {
+  const store = new TranscriptStore();
+  const created = { ...message("edited", 2), revision: 1 };
+  const edited = { ...created, ciphertext: "changed", revision: 2 };
+  const removed = message("removed", 3);
+  store.setSnapshotLoading("chat", true);
+  store.appendMessage("chat", created);
+  store.applyMessageEdit("chat", edited);
+  store.appendMessage("chat", removed);
+  store.applyMessageDeleted("chat", removed.id, new Date(4000));
+  store.setPages("chat", {
+    messages: [created, removed],
+    previousCursor: "older",
+  });
+  expect(store.getSnapshot("chat").messages[0]).toEqual(edited);
+  expect(store.getSnapshot("chat").messages[1]?.deletedAt).toBeTruthy();
+  expect(store.getSnapshot("chat").hasMoreOlder).toBe(true);
+  store.setPages("chat", {
+    messages: [created, removed],
+    previousCursor: null,
+  });
+  expect(store.getSnapshot("chat").messages[0]).toEqual(edited);
+  expect(store.getSnapshot("chat").messages[1]?.deletedAt).toBeTruthy();
+});
+
+test("clearing a conversation discards any staged arrivals", () => {
+  const store = new TranscriptStore();
+  store.setSnapshotLoading("chat", true);
+  store.appendMessage("chat", message("live", 1));
+  store.clear("chat");
+  store.setPages("chat", { messages: [], previousCursor: null });
+  expect(store.getSnapshot("chat").messages).toEqual([]);
+});
