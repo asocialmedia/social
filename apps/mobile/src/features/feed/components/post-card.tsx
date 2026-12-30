@@ -28,6 +28,7 @@ import { usePostNavigation } from "@/features/feed/components/use-post-navigatio
 import { POST_PILL_GAP } from "@/features/home/lib/inline-content";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { postDetailCache, postDetailKey } from "@/features/post/lib/post-cache";
+import { postMediaHref } from "@/features/post/lib/post-path";
 import { usePrefetchProfile } from "@/features/profile";
 import { authorProfileRoute } from "@/features/profile/lib/author-profile-route";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
@@ -218,17 +219,10 @@ export const PostCard = memo(
       navigateOnce(() => {
         if (post.external) {
           rememberExternalPost(post.external, viewerId ?? "guest");
-          router.push({
-            pathname: "/external-media",
-            params: { uri: post.external.id, index: String(index) },
-          });
-          return;
+        } else {
+          postDetailCache.seed(postDetailKey(post.id, viewerId, apiBase), post);
         }
-        postDetailCache.seed(postDetailKey(post.id, viewerId, apiBase), post);
-        router.push({
-          pathname: "/posts/[postId]/media/[index]",
-          params: { postId: post.id, index: String(index) },
-        });
+        router.push(postMediaHref(post.id, index, post.external?.id));
       });
     };
     const openDetail = () =>

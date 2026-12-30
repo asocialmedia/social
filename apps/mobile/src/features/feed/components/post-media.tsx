@@ -3,10 +3,9 @@ import { useRecyclingState } from "@shopify/flash-list";
 import { useEventListener } from "expo";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 // Post media gallery: single / 2-grid / 3-5 bento / 6+ overflow layouts,
-// video tap-to-play, audio rows, the explicit-content gate and the moderated
+// video previews, audio rows, the explicit-content gate and the moderated
 // notice. Mirrors web's MediaPreviews + ExplicitContentGate arrangement.
-// The containing card owns preview navigation: feed previews open their post,
-// then detail previews open the fullscreen viewer. Playback pills stay inline.
+// The containing card owns preview navigation. Playback pills stay inline.
 import { Image } from "expo-image";
 import type { ImageProps } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -192,8 +191,7 @@ interface GalleryProps {
   active?: boolean;
   apiBase: string;
   attachments: FeedMedia[];
-  // The containing surface decides the next step for a preview tap. Feed
-  // cards open post detail; the detail card opens the selected media index.
+  // Feed and detail cards open the selected gallery attachment.
   onPressMedia?: (index: number) => void;
   postId: string;
   post?: FeedPost;
@@ -490,9 +488,8 @@ function useFade(on: boolean, duration: number, easing: (t: number) => number) {
 // dark 3D mute pill bottom-left, the orange play/pause toggle bottom-right
 // with the time pill above it, the AI badge above the mute pill, timed
 // captions, and the soft bottom scrim. Mute is the shared session
-// preference. Web's tile opens the post page on tap and plays on hover;
-// native has neither, so a lone video autoplays muted in the viewport (web's
-// autoPlay arrangement, all pills visible) and a tap toggles playback.
+// preference. Tapping the video opens its gallery on every network. A tile
+// without a navigation target falls back to inline playback.
 export function VideoTile({
   apiBase,
   autoPlayEnabled,
@@ -504,8 +501,7 @@ export function VideoTile({
   tile,
 }: {
   apiBase: string;
-  // Only a lone video autoplays in the viewport; grid tiles stay
-  // tap-to-play so a multi-video post does not blast them all at once.
+  // Only a lone video autoplays in the viewport.
   autoPlayEnabled?: boolean;
   // Explore releases the previous decoder as soon as another preview owns playback.
   exclusiveAutoplay?: boolean;
@@ -786,8 +782,7 @@ export function VideoTile({
   ];
 
   const playbackLabel = isPlaying ? "Pause video" : "Play video";
-  const openPreview = remoteHls ? undefined : onPressPreview;
-  const previewLabel = openPreview ? "Open video" : playbackLabel;
+  const previewLabel = onPressPreview ? "Open video" : playbackLabel;
   return wrapFrame(
     <MediaHold media={media} style={frameStyle}>
       {prepareVideo ? (
@@ -845,11 +840,11 @@ export function VideoTile({
         accessibilityLabel={
           media.altText ? `${previewLabel}, ${media.altText}` : previewLabel
         }
-        accessibilityRole={openPreview ? "link" : "button"}
+        accessibilityRole={onPressPreview ? "link" : "button"}
         onPress={(event) => {
           event.stopPropagation();
           if (!useMediaPreviewStore.getState().request) {
-            (openPreview ?? togglePlayback)();
+            (onPressPreview ?? togglePlayback)();
           }
         }}
         style={styles.fill}
