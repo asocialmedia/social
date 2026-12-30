@@ -266,7 +266,7 @@ test("sorting clears page state, pagination deduplicates canonical posts and eve
   const openAbout = dom.document.querySelector<HTMLButtonElement>(
     "button[aria-label='About and rules']"
   );
-  expect(openAbout).toBeTruthy();
+  expect(openAbout?.classList.contains("icon-btn-inset")).toBe(true);
   await act(() => openAbout?.click());
   await settle();
   const drawer = dom.document.querySelector('[role="dialog"]');

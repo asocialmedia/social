@@ -64,7 +64,7 @@ export function communityNavigationChatIconClassName(active: boolean) {
 }
 
 const sidebarIconButton =
-  "pill-3d-hover text-muted-foreground hover:text-foreground flex size-10 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
+  "icon-btn-inset flex size-10 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
 
 export const COMMUNITY_NAVIGATION_ID = "community-workspace-navigation";
 

@@ -6486,7 +6486,7 @@ function ThreadHeader({
             detailsRailCollapsed ? "Show chat details" : "Hide chat details"
           }
           aria-expanded={!detailsRailCollapsed}
-          className="icon-btn-3d hidden h-8 w-8 shrink-0 items-center justify-center rounded-full lg:flex"
+          className="icon-btn-inset hidden h-8 w-8 shrink-0 items-center justify-center rounded-full lg:flex"
           onClick={onToggleDetailsRail}
           title={
             detailsRailCollapsed ? "Show chat details" : "Hide chat details"
@@ -6499,7 +6499,7 @@ function ThreadHeader({
 
       <button
         aria-label="Online friends"
-        className="icon-btn-3d hidden h-8 w-8 shrink-0 items-center justify-center rounded-full md:flex lg:hidden"
+        className="icon-btn-inset hidden h-8 w-8 shrink-0 items-center justify-center rounded-full md:flex lg:hidden"
         onClick={onToggleRail}
         title="Online friends"
         type="button"

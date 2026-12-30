@@ -147,8 +147,13 @@ mock.module("@/components/surface/icon-button-3d", () => ({
   IconButton3D: (props: {
     accessibilityLabel: string;
     disabled?: boolean;
+    inset?: boolean;
     onPress: () => void;
-  }) => <Surface {...props}>{props.accessibilityLabel}</Surface>,
+  }) => (
+    <Surface {...props}>
+      <span data-inset={props.inset}>{props.accessibilityLabel}</span>
+    </Surface>
+  ),
 }));
 mock.module("@/features/network/components/network-panels/panel-ui", () => ({
   CountChip: ({ label }: { label: string }) => <span>{label}</span>,
@@ -430,6 +435,9 @@ test("Lemmy uses text-only sorts with About and rules after the tabs", () => {
   expect(html).toMatch(
     /Active.*aria-selected="true".*Hot.*New.*Top.*About and rules/u
   );
+  expect(html).toContain('data-inset="true">About and rules');
+  controls.get("About and rules")?.();
+  expect(openSidebar).toHaveBeenCalledTimes(1);
   controls.get("Top")?.();
   expect(onSort).toHaveBeenCalledWith("top");
 });

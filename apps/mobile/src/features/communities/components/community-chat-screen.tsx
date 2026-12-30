@@ -1513,7 +1513,8 @@ function CommunityChatTimelineScreen() {
             ) : null}
             <IconButton3D
               icon={PanelLeft}
-              size={30}
+              inset
+              size={36}
               iconSize={16}
               accessibilityLabel="Toggle community sidebar"
               expanded={channelsOpen}
@@ -1552,16 +1553,16 @@ function CommunityChatTimelineScreen() {
                 </Text>
               </View>
             </View>
-            <Pressable
-              className="size-[40px] items-center justify-center active:opacity-50"
-              accessibilityRole="button"
+            <IconButton3D
               accessibilityLabel="Conversation details and tools"
-              accessibilityState={{ expanded: showDetails }}
+              icon={MoreHorizontal}
+              inset
+              size={36}
+              iconSize={20}
+              expanded={showDetails}
               disabled={!detail || !room || Boolean(loadError)}
               onPress={() => setDetailsOpen((current) => !current)}
-            >
-              <MoreHorizontal size={20} color={theme.dividerText} />
-            </Pressable>
+            />
           </View>
           {actionError ? (
             <View

@@ -402,7 +402,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
               <TooltipTrigger asChild>
                 <button
                   aria-label="Expand sidebar"
-                  className="icon-btn-3d flex size-10 items-center justify-center rounded-full"
+                  className="icon-btn-inset flex size-10 items-center justify-center rounded-full"
                   onClick={toggleCollapsed}
                   type="button"
                 >
@@ -533,7 +533,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
         </Link>
         <button
           aria-label="Collapse sidebar"
-          className="icon-btn-3d flex size-9 items-center justify-center rounded-full"
+          className="icon-btn-inset flex size-9 items-center justify-center rounded-full"
           onClick={toggleCollapsed}
           type="button"
         >

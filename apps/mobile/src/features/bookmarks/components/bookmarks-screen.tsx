@@ -562,6 +562,7 @@ export function BookmarksScreen() {
                 size={40}
                 iconSize={20}
                 icon={PanelRight}
+                inset
                 onPress={() => setSidebarOpen(true)}
               />
             </View>

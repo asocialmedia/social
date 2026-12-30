@@ -256,6 +256,7 @@ export function HomeFeedControls({
       <View style={styles.side}>
         <IconButton3D
           icon={PanelRight}
+          inset
           accessibilityLabel="Home sidebar"
           size={36}
           iconSize={16}

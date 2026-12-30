@@ -244,6 +244,7 @@ export function LemmySidebarButton({ onOpen }: { onOpen: () => void }) {
     <View className="mr-[8px] ml-[4px]">
       <IconButton3D
         icon={PanelRight}
+        inset
         size={36}
         iconSize={16}
         accessibilityLabel="About and rules"

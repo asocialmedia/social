@@ -232,6 +232,7 @@ export function useCommunityDirectoryStats({
     button: (
       <IconButton3D
         icon={PanelRight}
+        inset
         size={36}
         iconSize={18}
         accessibilityLabel="Community stats and history"

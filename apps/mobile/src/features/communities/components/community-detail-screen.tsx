@@ -772,12 +772,12 @@ export function CommunityDetailScreen() {
       membership.membership.role === "MODERATOR");
   const chip = metaChip(isDark);
   const banner = communityMediaUrl(community.bannerUrl, apiBase);
-  const navigationButton = (compact = false) => (
+  const navigationButton = (
     <IconButton3D
       accessibilityLabel="Open community sidebar"
       icon={PanelLeft}
-      size={compact ? 26 : 32}
-      iconSize={compact ? 14 : 16}
+      inset
+      size={36}
       onPress={() => setNavigationOpen(true)}
     />
   );
@@ -878,8 +878,11 @@ export function CommunityDetailScreen() {
                     </Text>
                   </View>
                 </CommunityDetailHeader>
-                <Reanimated.View style={[styles.bannerButton, sortStyle]}>
-                  {navigationButton()}
+                <Reanimated.View
+                  className="absolute top-3 left-3"
+                  style={sortStyle}
+                >
+                  {navigationButton}
                 </Reanimated.View>
                 {user ? (
                   <Reanimated.View
@@ -982,7 +985,7 @@ export function CommunityDetailScreen() {
                   <Reanimated.View
                     style={[styles.compactIdentity, compactStyle]}
                   >
-                    {navigationButton(true)}
+                    {navigationButton}
                     <CommunityAvatar community={community} size={28} />
                     <Text
                       numberOfLines={1}
@@ -1176,7 +1179,6 @@ const styles = StyleSheet.create({
   headerLayer: { left: 0, position: "absolute", right: 0, top: 0, zIndex: 3 },
   listWrap: { flex: 1, overflow: "hidden", position: "relative" },
   metaText: { flexShrink: 1, fontFamily: "SofiaProReg", fontSize: 13 },
-  bannerButton: { position: "absolute", left: 12, top: 12 },
   sortBar: {
     position: "absolute",
     left: 0,

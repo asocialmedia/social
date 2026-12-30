@@ -1865,6 +1865,33 @@
     transform: translateY(1px);
   }
 
+  .icon-btn-inset {
+    border-radius: 9999px;
+    color: #404040;
+    background: rgba(249, 249, 249, 0.68);
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.2),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.14),
+      0 1px 0 rgba(255, 255, 255, 0.8);
+  }
+
+  .dark .icon-btn-inset {
+    color: #eee;
+    background: rgba(28, 28, 28, 0.76);
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.48),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.32),
+      0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+
+  .icon-btn-inset:hover {
+    color: hsl(var(--foreground));
+  }
+
+  .icon-btn-inset:active:not(:disabled) {
+    translate: 0 1px;
+  }
+
   .well-3d {
     background: hsl(var(--background));
     border: 1px solid rgba(0, 0, 0, 0.09);
@@ -2120,6 +2147,7 @@
     .switch-3d,
     .premium-slider-thumb,
     .icon-btn-3d,
+    .icon-btn-inset,
     .btn-3d,
     .btn-3d-gray,
     .btn-3d-surface,
@@ -2154,6 +2182,7 @@
       .btn-3d-mastodon,
       .btn-3d-white,
       .icon-btn-3d,
+      .icon-btn-inset,
       .premium-checkbox,
       .premium-radio,
       .premium-switch,
@@ -2209,6 +2238,7 @@
       .btn-3d-mastodon,
       .btn-3d-white,
       .icon-btn-3d,
+      .icon-btn-inset,
       .btn-social,
       .premium-select,
       .premium-input,
