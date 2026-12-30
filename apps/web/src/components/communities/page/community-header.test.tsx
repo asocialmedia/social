@@ -10,8 +10,11 @@ mock.module("@/app/(main)/session-provider", () => ({
 mock.module("./join-button", () => ({
   default: () => <button type="button">Join</button>,
 }));
-mock.module("./notify-button", () => ({
-  default: () => <button type="button">Community notifications</button>,
+mock.module("@/communities/mutations", () => ({
+  useCommunitySubscriptionMutation: () => ({ isPending: false }),
+}));
+mock.module("@/hooks/auth/use-require-auth", () => ({
+  useRequireAuth: () => ({ goToLogin: mock() }),
 }));
 mock.module("./community-join-requests", () => ({
   default: () => null,
@@ -48,13 +51,16 @@ test("keeps the community header visible to guests and shows membership controls
   const guest = renderToStaticMarkup(header);
   expect(guest).toContain("The Open Table");
   expect(guest).not.toContain(">Join</button>");
-  expect(guest).not.toContain("Community notifications");
+  expect(guest).not.toContain("Get notified about new posts in a/table");
 
   user = { id: "viewer" };
   try {
     const signedIn = renderToStaticMarkup(header);
     expect(signedIn).toContain(">Join</button>");
-    expect(signedIn).toContain("Community notifications");
+    expect(signedIn).toContain("Get notified about new posts in a/table");
+    expect(signedIn).toMatch(
+      /aria-pressed="false"[^>]*class="[^"]*icon-btn-3d/
+    );
     expect(signedIn).not.toContain("Create post");
 
     const owner = renderToStaticMarkup(
@@ -62,13 +68,16 @@ test("keeps the community header visible to guests and shows membership controls
         community={community}
         membership={{ role: "OWNER", status: "ACTIVE" }}
         members={1}
-        subscribed={false}
+        subscribed
       />
     );
     expect(owner).toContain("Owner");
     expect(owner).toContain("/a/table/settings");
     expect(owner).toContain("Create post");
-    expect(owner).toContain("Community notifications");
+    expect(owner).toContain("Turn off notifications for a/table");
+    expect(owner).toMatch(
+      /aria-pressed="true"[^>]*class="[^"]*pill-nav-active/
+    );
     expect(owner).not.toContain(">Join</button>");
 
     const activeMember = renderToStaticMarkup(
@@ -83,7 +92,7 @@ test("keeps the community header visible to guests and shows membership controls
     expect(activeMember).toContain("Create post");
     expect(activeMember).toContain("Report community");
     expect(activeMember).not.toContain("/a/table/settings");
-    expect(activeMember).toContain("Community notifications");
+    expect(activeMember).toContain("Get notified about new posts in a/table");
   } finally {
     user = null;
   }
