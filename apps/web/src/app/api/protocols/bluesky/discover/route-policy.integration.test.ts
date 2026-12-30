@@ -87,6 +87,21 @@ mock.module("@/lib/protocols/service", () => ({
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({ ...nextServer, after: () => {} }));
 
+const coverage: Record<string, unknown>[] = [];
+const telemetry = await import("@/lib/otel");
+mock.module("@/lib/otel", () => ({
+  ...telemetry,
+  getWebLogger: () => ({
+    info: (fields: Record<string, unknown>) => {
+      if (fields.event === "feed.discovery.coverage") {
+        coverage.push(fields);
+      }
+    },
+    warn: () => {},
+    error: () => {},
+    debug: () => {},
+  }),
+}));
 const { GET } = await import("./route");
 const { ProtocolGatewayError } = await import("@/lib/protocols/gateway");
 
@@ -2197,6 +2212,14 @@ test("Gusts only returns a reviewed Mastodon clip for a capable client and an ex
   await redis.set(mastodonInventoryKey, JSON.stringify([item]), "EX", 60);
   const unknown = await getMixedDiscovery(`${query}&clips=1`);
   expect(unknown.items).toEqual([]);
+  expect(coverage.at(-1)).toMatchObject({
+    mastodon_window_videos: 1,
+    mastodon_visible_videos: 1,
+    clip_engagement_loss: 0,
+    mastodon_matched: 1,
+    mastodon_review_input: 1,
+    mastodon_eligible: 0,
+  });
   await markSafe(item);
   const legacy = await getMixedDiscovery(query);
   expect(legacy.items).toEqual([]);
@@ -2260,7 +2283,20 @@ test("cold Gusts allows endorsed recent local clips only after review and never 
       .map((clip) => clip.id)
       .toSorted()
   );
+  coverage.length = 0;
   const trending = await getMixedDiscovery(`${flags}&mode=trending`);
+  expect(coverage.at(-1)).toMatchObject({
+    mastodon_window_videos: 5,
+    mastodon_visible_videos: 5,
+    clip_engagement_loss: 5,
+    clip_label_loss: 0,
+    clip_topic_loss: 0,
+    clip_preference_loss: 0,
+    clip_language_loss: 0,
+    clip_age_loss: 0,
+    mastodon_matched: 0,
+    serving_surface: "default",
+  });
   const explore = await getMixedDiscovery(
     `${flags}&mode=latest&surface=explore`
   );
