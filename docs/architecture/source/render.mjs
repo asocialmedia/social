@@ -348,7 +348,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "person",
           "blue",
           "Viewer feedback",
-          "Signed slots and per-row retries",
+          "Signed slots and session retries",
         ],
       ]
     : [
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Native Home opens with saved ASM and Bluesky posts or a spinner on a cache miss. Recheck trends. Clients check signed feedback rows.",
+      "Native Home opens saved ASM and Bluesky posts. Recheck trends. Android seals pending feedback for this session.",
     ],
     [
       "orange",

@@ -283,3 +283,26 @@ test("feedback identifies the reader who observed the post", async () => {
   });
   expect(body).toEqual({ events, viewerId: "owner" });
 });
+
+test("an incomplete or impossible success cannot retire the pending ASM batch", async () => {
+  await Promise.all(
+    [{}, { accepted: -1 }, { accepted: 2 }, { accepted: 0.5 }].map(
+      async (reply) => {
+        const response = Promise.resolve(Response.json(reply));
+        const baseFetch = Object.assign(() => response, {
+          preconnect: fetch.preconnect,
+        });
+        await expect(
+          submitRecommendationEvents(
+            [{ eventType: "IMPRESSION", postId: "p" }],
+            {
+              apiBase: "",
+              viewerId: "owner",
+              baseFetch,
+            }
+          )
+        ).rejects.toThrow("Unconfirmed");
+      }
+    )
+  );
+});
