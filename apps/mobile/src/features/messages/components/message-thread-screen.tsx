@@ -1,6 +1,11 @@
 import type { SafetyTarget } from "@asm/messages";
-import { nearbyMessageText, messageIsRetained } from "@asm/messages";
+import {
+  runChatTask,
+  nearbyMessageText,
+  messageIsRetained,
+} from "@asm/messages";
 import * as Clipboard from "expo-clipboard";
+import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import {
   ArrowLeft,
@@ -62,6 +67,7 @@ import {
   toggleMessageReaction,
   postConversationKeys,
   sendEncryptedMessage,
+  MessagesApiError,
   sendTypingIndicator,
 } from "@/features/messages/lib/client";
 import type { ConversationPrefs } from "@/features/messages/lib/client";
@@ -137,6 +143,7 @@ import { useConnectivity } from "@/lib/network/connectivity";
 import { enqueue, usePending } from "@/lib/offline/queue";
 import { AppThemeOverride, useAppTheme } from "@/theme";
 
+import { boundedChatRead } from "../lib/lifecycle-recovery";
 import { NativeChatLifecycleBoundary } from "./chat-lifecycle-context";
 import { useNativeChatLifecycle } from "./chat-lifecycle-state";
 import { ChatModeTransition } from "./chat-mode-transition";
@@ -230,6 +237,7 @@ function NormalMessageThreadScreen({
     snapshot: lifecycle,
     options: lifecycleOptions,
     fresh: incognitoFresh,
+    fetchedAt,
     revision: lifecycleRevision,
     contentRevision,
     serverOffset,
@@ -367,7 +375,7 @@ function NormalMessageThreadScreen({
   )?.user;
 
   const apiOptions = useCallback(async (): Promise<ApiCallOptions> => {
-    const cookie = await authClient.getCookie();
+    const cookie = await boundedChatRead(() => authClient.getCookie());
     return {
       apiBase: getApiBaseUrl(),
       baseFetch: fetch,
@@ -618,7 +626,7 @@ function NormalMessageThreadScreen({
   // ---- send ------------------------------------------------------------------
 
   const send = useCallback(
-    async (payload: MessagePayload) => {
+    async (payload: MessagePayload, messageId: string) => {
       if (!privateKey || !userId) {
         throw new Error("Message keys aren’t ready yet. Please retry shortly.");
       }
@@ -633,8 +641,10 @@ function NormalMessageThreadScreen({
         privateKey,
         userId,
         {
-          postKeys: (target, keys) =>
-            postConversationKeys(target, keys, options),
+          postKeys: (target, keys) => {
+            invalidateKeys(conversationId);
+            return postConversationKeys(target, keys, options);
+          },
           refreshAfterConflict: async () => {
             const fresh = await fetchConversationDetail(
               conversationId,
@@ -645,7 +655,6 @@ function NormalMessageThreadScreen({
           },
         }
       );
-      invalidateKeys(conversationId);
       if (!rootKey) {
         logWarn("send has no conversation key", { step: "send" });
         // Rethrow rather than toast-and-return. Every other failure in this function
@@ -655,33 +664,64 @@ function NormalMessageThreadScreen({
         // composer cleared the draft the user had typed for nothing.
         throw new Error("Message keys aren't ready yet");
       }
-      // The newest epoch is where new messages belong, and the ratchet index counts
-      // what this sender has already sent in it.
-      // The loaded rows are only a floor: the counter outside the window also
-      // knows sends made while the window sat in history, and reserving keeps
-      // two concurrent sends off the same index.
-      let windowFloor = 0;
-      for (const row of transcriptStore.getSnapshot(conversationId).messages) {
-        if (row.senderId === userId) {
-          windowFloor = Math.max(windowFloor, row.ratchetIndex + 1);
-        }
-      }
-      const sent = await sendEncryptedMessage(
+      const retentionVersion =
+        lifecycle &&
+        !lifecycleBusy &&
+        !lifecycleError &&
+        !lifecycle.activeSession &&
+        !lifecycle.privateDeliveryVersion &&
+        Date.now() - fetchedAt < 30_000
+          ? lifecycle.retentionVersion
+          : undefined;
+      const sent = await senderRatchet.send(
         conversationId,
-        rootKey,
-        userId,
-        senderRatchet.reserve(conversationId, windowFloor),
-        payload,
-        options
+        detail.mySentCount,
+        async (index) => {
+          try {
+            return await sendEncryptedMessage(
+              conversationId,
+              rootKey,
+              userId,
+              index,
+              payload,
+              options,
+              messageId,
+              retentionVersion
+            );
+          } catch (error) {
+            if (
+              error instanceof MessagesApiError &&
+              (error.status === 409 ||
+                error.code === "PRIVATE_DELIVERY_REQUIRED")
+            ) {
+              refreshLifecycle();
+            }
+            throw error;
+          }
+        }
       );
-      senderRatchet.observe(conversationId, sent.ratchetIndex);
       transcriptStore.appendMessage(conversationId, sent);
     },
-    [apiOptions, conversationId, invalidateKeys, privateKey, userId]
+    [
+      apiOptions,
+      conversationId,
+      invalidateKeys,
+      privateKey,
+      userId,
+      lifecycle,
+      lifecycleBusy,
+      lifecycleError,
+      fetchedAt,
+      refreshLifecycle,
+    ]
   );
 
+  const [sending, setSending] = useState<{
+    id: string;
+    summary: string;
+  } | null>(null);
   const handleSend = useCallback(
-    async (payload: MessagePayload) => {
+    async (payload: MessagePayload, messageId = randomUUID()) => {
       if (useConnectivity.getState().offline) {
         if (
           !activeIncognito &&
@@ -692,27 +732,38 @@ function NormalMessageThreadScreen({
           !payload.replyToId &&
           payload.content.trim()
         ) {
-          enqueue(userId, {
-            kind: "message",
-            conversationId,
-            publicKey: identity.publicKey,
-            content: payload.content,
-          });
+          enqueue(
+            userId,
+            {
+              kind: "message",
+              conversationId,
+              publicKey: identity.publicKey,
+              content: payload.content,
+            },
+            messageId
+          );
           toast({ title: "Queued for when you’re back online" });
           return;
         }
         throw new Error("Reconnect to send this message.");
       }
-      const acknowledged = await runWithInstallToken(
+      setSending({ id: messageId, summary: messageSummary(payload) });
+      await runChatTask(
         async () => {
-          await send(payload);
-          return true;
+          const acknowledged = await runWithInstallToken(
+            async () => {
+              await send(payload, messageId);
+              return true;
+            },
+            () => false
+          );
+          if (!acknowledged) {
+            throw new Error("Message wasn’t sent. Your draft has been kept.");
+          }
         },
-        () => false
+        () =>
+          setSending((current) => (current?.id === messageId ? null : current))
       );
-      if (!acknowledged) {
-        throw new Error("Message wasn’t sent. Your draft has been kept.");
-      }
     },
     [
       runWithInstallToken,
@@ -1776,6 +1827,28 @@ function NormalMessageThreadScreen({
           ) : null}
         </View>
         {transcript.snapshot.peerTyping ? <TypingDots /> : null}
+        {sending &&
+        !activeIncognito &&
+        !messages.some((row) => row.id === sending.id) ? (
+          <View
+            className="mx-4 my-1 max-w-[80%] self-end rounded-2xl px-3 py-2"
+            style={{ backgroundColor: theme.containerBg }}
+          >
+            <Text
+              numberOfLines={2}
+              style={{ color: theme.inputText, fontFamily: "SofiaProReg" }}
+            >
+              {sending.summary}
+            </Text>
+            <Text
+              accessibilityLiveRegion="polite"
+              className="text-right text-xs"
+              style={{ color: theme.dividerText }}
+            >
+              Sending…
+            </Text>
+          </View>
+        ) : null}
         {pendingCount > 0 ? (
           <Text
             accessibilityLiveRegion="polite"

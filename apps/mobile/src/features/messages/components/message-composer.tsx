@@ -4,17 +4,6 @@ import {
   messageAttachmentKind,
   messageAttachmentMimeType,
 } from "@asm/media";
-import {
-  FileText,
-  Film,
-  ArrowUp,
-  Check,
-  ImagePlus,
-  Plus,
-  Pencil,
-  Smile,
-  X,
-} from "lucide-react-native";
 // The message composer: text, reply and edit context, attachments, and send.
 //
 // Ported from apps/web/src/components/messages/message-composer.tsx, with the
@@ -30,6 +19,18 @@ import {
 // READY, so a message that went out early would hand the peer a broken image. It
 // also means one slow photo does not send the rest out of order, and the ratchet
 // chain stays in step with what the peer can actually read.
+import { randomUUID } from "expo-crypto";
+import {
+  FileText,
+  Film,
+  ArrowUp,
+  Check,
+  ImagePlus,
+  Plus,
+  Pencil,
+  Smile,
+  X,
+} from "lucide-react-native";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
 import {
@@ -83,6 +84,7 @@ import { useProfileMediaCropper } from "@/features/profile/components/profile-me
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { createDraftDelivery } from "../lib/draft-delivery";
 import { readDraft, saveDraft } from "../state/draft-storage";
 import { useMessageTextDraft } from "../state/message-text-draft";
 import { useSharedPostDraft } from "../state/shared-post-draft";
@@ -125,7 +127,7 @@ export const MessageComposer = memo(
     editing: ComposerTarget | null;
     onCancelEdit: () => void;
     onCancelReply: () => void;
-    onSend: (payload: MessagePayload) => Promise<void>;
+    onSend: (payload: MessagePayload, messageId?: string) => Promise<void>;
     onSaveEdit?: (text: string) => Promise<void>;
     onTyping: () => void;
     replyTo: ComposerTarget | null;
@@ -225,6 +227,8 @@ export const MessageComposer = memo(
     // Synchronous in-flight guard. State commits on the next render, so two rapid
     // taps would both read `idle` from the closure; the ref flips in the same
     // tick as the first tap and the second tap no-ops.
+    const delivery = useRef(createDraftDelivery(randomUUID));
+    const draftRevision = useRef(0);
     const sendFlight = useRef<string | null>(null);
     const viewOnceMode = attachments.some((attachment) => attachment.viewOnce);
     const typingSent = useRef(false);
@@ -342,6 +346,7 @@ export const MessageComposer = memo(
         const end = Math.min(Math.max(start, selection.end), fieldValue.length);
         const next = `${fieldValue.slice(0, start)}${emoji}${fieldValue.slice(end)}`;
         const caret = start + emoji.length;
+        draftRevision.current += 1;
         setDraft(next);
         setSelection({ end: caret, start: caret });
         if (!incognitoSessionId) {
@@ -698,6 +703,7 @@ export const MessageComposer = memo(
         })();
         return;
       }
+      const submittedRevision = draftRevision.current;
       void runSend({
         attachments,
         caption: fieldValue.trim(),
@@ -713,21 +719,28 @@ export const MessageComposer = memo(
             return;
           }
           sendFlight.current = null;
+          delivery.current.clear();
           setSendState(idleSendState());
           useSharedPostDraft.getState().clear(conversationId);
-          if (!incognitoSessionId) {
-            useMessageTextDraft.getState().clear(draftKey);
-            saveDraft(draftKey, "");
+          if (submittedRevision === draftRevision.current) {
+            if (!incognitoSessionId) {
+              useMessageTextDraft.getState().clear(draftKey);
+              saveDraft(draftKey, "");
+            }
+            setDraft("");
+            stopTyping();
           }
-          setDraft("");
-          setAttachments([]);
+          setAttachments((current) =>
+            current.filter(
+              (item) => !attachments.some((sent) => sent.id === item.id)
+            )
+          );
           onCancelEdit();
           onCancelReply();
-          stopTyping();
         },
         postId: sharedPostId,
         replyTo,
-        send: onSend,
+        send: (payload) => delivery.current.deliver(payload, onSend),
       });
     }, [
       conversationId,
@@ -1011,6 +1024,7 @@ export const MessageComposer = memo(
               underlineColorAndroid="transparent"
               selectionColor="#f66b15"
               onChangeText={(value) => {
+                draftRevision.current += 1;
                 setDraft(value);
                 if (!incognitoSessionId) {
                   if (value) {

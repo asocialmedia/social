@@ -35,3 +35,26 @@ describe("sender ratchet", () => {
     expect(ratchet.reserve("c", 0)).toBe(0);
   });
 });
+
+test("failed reservations do not cause recurring conflicts or erase concurrent acknowledgements", async () => {
+  const ratchet = createSenderRatchet();
+  const failure = Promise.withResolvers<{ ratchetIndex: number }>();
+  const first = ratchet.send("c", 0, () => failure.promise);
+  const second = ratchet.send("c", 0, (index) => {
+    expect(index).toBe(1);
+    return Promise.resolve({ ratchetIndex: 0 });
+  });
+  await second;
+  failure.reject(new Error("disconnected"));
+  await expect(first).rejects.toThrow("disconnected");
+  expect(ratchet.reserve("c", 0)).toBe(1);
+});
+
+test("the next attempt after a failed send starts at the acknowledged floor", async () => {
+  const ratchet = createSenderRatchet();
+  ratchet.observe("c", 4);
+  await expect(
+    ratchet.send("c", 0, () => Promise.reject(new Error("offline")))
+  ).rejects.toThrow("offline");
+  expect(ratchet.reserve("c", 0)).toBe(5);
+});

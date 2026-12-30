@@ -46,6 +46,7 @@ import type {
   GlobalMessageSearchPage,
 } from "./global-message-search";
 import { HistoryThrottledError, historyRetrySeconds } from "./history-throttle";
+import { boundedChatRead } from "./lifecycle-recovery";
 import type {
   MessageConversationData,
   MessageData,
@@ -546,7 +547,8 @@ export async function sendEncryptedMessage(
   ratchetIndex: number,
   payload: MessagePayload,
   options: ApiCallOptions,
-  clientMessageId?: string
+  clientMessageId?: string,
+  verifiedRetentionVersion?: number
 ): Promise<MessageData> {
   let index = ratchetIndex;
   for (let attempt = 0; ; attempt += 1) {
@@ -559,7 +561,8 @@ export async function sendEncryptedMessage(
         index,
         payload,
         options,
-        clientMessageId
+        clientMessageId,
+        verifiedRetentionVersion
       );
     } catch (error) {
       if (
@@ -584,7 +587,8 @@ async function sendEncryptedMessageAtIndex(
   ratchetIndex: number,
   payload: MessagePayload,
   options: ApiCallOptions,
-  clientMessageId?: string
+  clientMessageId?: string,
+  verifiedRetentionVersion?: number
 ): Promise<MessageData> {
   const encrypted = await encryptMessage(
     rootKey,
@@ -593,10 +597,13 @@ async function sendEncryptedMessageAtIndex(
     conversationId,
     payload
   );
-  const lifecycle = await request<{
-    retentionVersion: number;
-    activeSession: unknown;
-  }>(`/api/messages/conversations/${conversationId}/lifecycle`, options);
+  const lifecycle =
+    verifiedRetentionVersion === undefined
+      ? await request<{
+          retentionVersion: number;
+          activeSession: unknown;
+        }>(`/api/messages/conversations/${conversationId}/lifecycle`, options)
+      : { retentionVersion: verifiedRetentionVersion, activeSession: null };
   if (lifecycle.activeSession) {
     throw new MessagesApiError(
       "Incognito is active. Open it to send a message.",
@@ -612,21 +619,27 @@ async function sendEncryptedMessageAtIndex(
           attachment.kind === "view-once" ? [attachment.ref] : []
         )
       : [];
-  const body = await request<{ message: MessageData }>(
-    `/api/messages/conversations/${conversationId}/messages`,
-    options,
-    {
-      body: JSON.stringify({
-        clientMessageId,
-        ciphertext: encrypted.ciphertext,
-        iv: encrypted.iv,
-        mediaIds,
-        ratchetIndex: encrypted.ratchetIndex,
-        retentionVersion: lifecycle.retentionVersion,
-        viewOnceMediaIds,
-      }),
-      method: "POST",
-    }
+  const body = await boundedChatRead(
+    (signal) =>
+      request<{ message: MessageData }>(
+        `/api/messages/conversations/${conversationId}/messages`,
+        options,
+        {
+          body: JSON.stringify({
+            clientMessageId,
+            ciphertext: encrypted.ciphertext,
+            iv: encrypted.iv,
+            mediaIds,
+            ratchetIndex: encrypted.ratchetIndex,
+            retentionVersion: lifecycle.retentionVersion,
+            viewOnceMediaIds,
+          }),
+          method: "POST",
+          signal,
+        }
+      ),
+    undefined,
+    options.timeoutMs ?? 30_000
   );
   if (!body.message?.id) {
     throw new Error(

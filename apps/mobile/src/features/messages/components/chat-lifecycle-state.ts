@@ -11,6 +11,7 @@ interface NativeLifecycleContext {
   revision: number;
   contentRevision: number;
   fresh: boolean;
+  fetchedAt: number;
   serverOffset: number;
   options: ApiCallOptions | null;
   refresh: () => void;
