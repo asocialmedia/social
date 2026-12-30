@@ -116,3 +116,13 @@ bash scripts/testing/ranking-restart.sh
 ```
 
 The [drill](../../scripts/testing/ranking-restart.sh) starts an isolated Redis process, two schedulers and one worker on loopback. Only generated numeric rows and temporary credentials enter that network. It stops the ranker and checks that the scheduler returns the control permutation for a new live request while preparation reports 503. It restarts the ranker, pauses it during a separate preparation and stops the scheduler holding that lease. The other scheduler must respect the lease, serve fresh live work and recover preparation after expiry. Both schedulers then handle a burst of matching requests. The timings include polling and local process startup. They do not measure production availability or HTTP router failover.
+
+### Publisher recovery
+
+Run `bun test --env-file=.env.test apps/web/src/lib/world/feed.test.ts` for malformed cache entries, lost leases, delayed publication and the 24-hour serving limit. The [outage test](../../apps/web/src/lib/world/publisher-outage.integration.test.ts) also needs a disposable, empty Redis instance on IPv4 loopback. Use the test environment with REDIS_URL pointing to that instance. The tests write synthetic editions under normal reader keys. Never use a shared cache.
+
+```sh
+ASM_TEST_CONTAINERS=1 ASM_WORLD_OUTAGE=1 bun test --env-file=.env.test --isolate --parallel=1 apps/web/src/lib/world/publisher-outage.integration.test.ts
+```
+
+The opt-in run simulates a publisher returning 503 for ten wall-clock minutes. It samples 60 Latest pages, replaces the reader during the outage and checks item identity, original verification time, fill, uniqueness and recovery. A separate test evicts a section result and corrupts its replacement. Six cold readers must share one new request per incident and release the lease. The timings cover the reader and local page construction. One generated publisher and correlated samples cannot establish a fleet-wide availability target.

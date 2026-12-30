@@ -82,7 +82,7 @@ function description(source: Outlet, item: Entry, html: string, title: string) {
   return summary.replace(/\s*Read more$/i, "");
 }
 
-function webUrl(value?: string) {
+export function webUrl(value?: string) {
   if (!value || value.length > 4096 || !URL.canParse(value)) {
     return;
   }
