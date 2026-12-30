@@ -470,7 +470,7 @@ test("the leading native and network groups render immediately while the tail st
   await render(native, source);
   expect(feed.ids()).toContain(source.id);
   checkRows();
-  const head = { ...source, id: `${source.id  }-new` };
+  const head = { ...source, id: `${source.id}-new` };
   await feed.render([post("fresh"), ...native], key, false, {
     external: [head, source],
     source: "all",
