@@ -55,7 +55,7 @@ After installing the APK, run `ANDROID_SERIAL=emulator-5554 bun scripts/smoke/na
 
 ### Recommendation delivery
 
-Run `bun test src/features/gusts/lib/{recommendation-tracker,gusts-api}.test.ts src/features/feed/lib/{view-batcher,feed-api}.test.ts` here. In a disposable session verify a failed send followed by success, a pending request during navigation and a reader change. Home and Gusts send the original reader with ASM feedback. A 409 ends the attempt. Keep the [compatible Web handler](../../docs/architecture/recommendation-replay.md#web-feedback-delivery) installed. Public view snapshots survive ordinary restarts separately. The recommendation queue stays in memory.
+Run `bun test src/features/gusts/lib/{recommendation-tracker,gusts-api}.test.ts src/features/feed/lib/{view-batcher,feed-api}.test.ts` here. In a disposable session verify a failed send followed by success, a pending request during navigation and a reader change. Home and Gusts send the original reader with ASM feedback. A 409 ends the attempt. Keep the [compatible Web handler](../../docs/architecture/recommendation-replay.md#web-feedback-delivery) installed. Public view snapshots survive ordinary restarts separately. Home and Gusts share a session queue. Leaving either screen requests a flush and allows transient failures to retry.
 
 ### Verify a local APK
 
@@ -63,4 +63,4 @@ Use `ASM_ANDROID_ABI=x86_64` for the release script on an x86_64 emulator. For a
 
 ### Signed network acknowledgements
 
-Run `bun test src/features/network/lib/observation-queue.test.ts`. The queue sends the observing reader and requests ordered receipts from Web. Test a failed send without further scrolling, a partial result, an account switch and a delayed reply. Keep the feedback endpoint compatible with aggregate responses for older apps. This in-memory queue does not store signed tokens on disk.
+Run `bun test src/features/network/lib/observation-queue.test.ts`. The queue sends the observing reader and requests ordered receipts from Web. Test a failed send without further scrolling, a partial result, an account switch and a delayed reply. Keep the feedback endpoint compatible with aggregate responses for older apps. Run `bun test src/features/network/lib/feedback-recovery.test.ts` for an interrupted write, encrypted recovery and logout. Use only synthetic records. Confirm an ordinary process restart with the same session keeps pending rows while a new sign-in cannot replay them. Cache eviction or unavailable secure storage can lose pending work.

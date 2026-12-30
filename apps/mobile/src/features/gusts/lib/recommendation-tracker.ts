@@ -5,6 +5,8 @@
 // and flush after 2s or at 50 events, like web. Signed-in viewers only
 // (the route 401s guests). Framework-free: timers and the sender are
 // injected so the whole flow unit-tests without a clock.
+import type { FeedbackJournal } from "@/features/network/lib/feedback-journal";
+
 import type { RecommendationEvent, RecommendationEventType } from "./gusts-api";
 
 export const FLUSH_DELAY_MS = 2000;
@@ -27,6 +29,10 @@ export const systemClock: TrackerClock = {
 
 export class RecommendationQueue {
   private pending: { event: RecommendationEvent; at: number }[] = [];
+  private active: { event: RecommendationEvent; at: number }[] = [];
+  private storage?: FeedbackJournal;
+  private restoring?: Promise<void>;
+  private resumeAt = 0;
   private failures = 0;
   private sending = false;
   private closed = false;
@@ -38,10 +44,41 @@ export class RecommendationQueue {
 
   constructor(
     send: (events: RecommendationEvent[]) => Promise<void>,
-    clock: TrackerClock = systemClock
+    clock: TrackerClock = systemClock,
+    storage?: FeedbackJournal
   ) {
     this.send = send;
     this.clock = clock;
+    this.storage = storage;
+    if (storage) {
+      this.restoring = storage.read().then((saved) => {
+        if (this.closed) {
+          return;
+        }
+        this.restoring = undefined;
+        const restored =
+          saved?.rows.flatMap((row) => ("event" in row ? [row] : [])) ?? [];
+        const now = this.clock.now();
+        this.pending = [...restored, ...this.pending]
+          .filter(({ at }) => at <= now && now - at < 900_000)
+          .slice(-500);
+        if (this.pending.length && saved && saved.resumeAt > now) {
+          this.resumeAt = Math.min(now + 900_000, saved.resumeAt);
+        }
+        this.checkpoint();
+        return this.schedule();
+      });
+    }
+  }
+
+  ready() {
+    return this.restoring ?? Promise.resolve();
+  }
+
+  private checkpoint() {
+    if (!this.restoring && !this.closed) {
+      this.storage?.save([...this.active, ...this.pending], this.resumeAt);
+    }
   }
 
   // The third argument is either a dwell duration or a second event type
@@ -77,6 +114,7 @@ export class RecommendationQueue {
       enqueue({ eventType: durationMsOrSecondType, postId: secondPostId });
     }
     this.pending = this.pending.slice(-500);
+    this.checkpoint();
     if (this.pending.length >= MAX_QUEUE && !this.failures) {
       void this.flush();
     } else {
@@ -86,6 +124,7 @@ export class RecommendationQueue {
 
   private schedule() {
     if (
+      this.restoring ||
       this.timer !== null ||
       this.closed ||
       this.sending ||
@@ -98,7 +137,10 @@ export class RecommendationQueue {
         this.timer = null;
         void this.flush();
       },
-      FLUSH_DELAY_MS * 2 ** Math.min(5, this.failures)
+      Math.max(
+        this.resumeAt - this.clock.now(),
+        FLUSH_DELAY_MS * 2 ** Math.min(5, this.failures)
+      )
     );
   }
 
@@ -115,6 +157,8 @@ export class RecommendationQueue {
 
   close() {
     this.closed = true;
+    this.storage?.clear();
+    this.active = [];
     this.pending = [];
     if (this.timer !== null) {
       this.clock.clearTimeout(this.timer);
@@ -123,6 +167,9 @@ export class RecommendationQueue {
   }
 
   async flush(): Promise<void> {
+    if (this.restoring) {
+      await this.restoring;
+    }
     if (this.closed) {
       return;
     }
@@ -139,12 +186,18 @@ export class RecommendationQueue {
       ({ at }) => at <= now && now - at < 15 * 60_000
     );
     if (!this.pending.length) {
+      this.checkpoint();
       if (this.finishing) {
         this.close();
       }
       return;
     }
+    if (this.storage && now < this.resumeAt) {
+      this.schedule();
+      return;
+    }
     const batch = this.pending.splice(0, MAX_QUEUE);
+    this.active = batch;
     this.sending = true;
     try {
       await this.send(batch.map(({ event }) => event));
@@ -169,6 +222,11 @@ export class RecommendationQueue {
       }
     } finally {
       this.sending = false;
+      this.active = [];
+      this.resumeAt = this.failures
+        ? this.clock.now() + FLUSH_DELAY_MS * 2 ** Math.min(this.failures, 5)
+        : 0;
+      this.checkpoint();
       const drain = this.finishing || (this.requested && !this.failures);
       this.requested = false;
       if (drain) {

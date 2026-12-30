@@ -281,6 +281,18 @@ export async function submitRecommendationEvents(
       signal: controller.signal,
     });
     ensureOk(response, "Recommendation events");
+    const body = await readJson(response);
+    if (
+      !body ||
+      typeof body !== "object" ||
+      !("accepted" in body) ||
+      typeof body.accepted !== "number" ||
+      !Number.isInteger(body.accepted) ||
+      body.accepted < 0 ||
+      body.accepted > events.length
+    ) {
+      throw new Error("Unconfirmed recommendation batch");
+    }
   } finally {
     clearTimeout(timer);
   }

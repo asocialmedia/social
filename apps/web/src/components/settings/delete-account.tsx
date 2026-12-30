@@ -11,6 +11,7 @@ import { authClient } from "@/lib/auth/auth";
 import { clearOfflineSearch } from "@/lib/messages/clear-offline-search";
 import { forgetAccountMessages } from "@/lib/messages/secure/forget";
 import { clearSessionStorage } from "@/lib/messages/secure/session-storage";
+import { eraseBrowserFeedback } from "@/lib/recommendations/feedback-journal";
 import { passReceipt, validReceipt } from "@/lib/users/deletion-receipt";
 
 import { SettingsCard } from "./settings-section-card";
@@ -88,6 +89,7 @@ export function DeleteAccount({ username }: { username: string }) {
       client.clear();
       const cleanup = Promise.allSettled([
         clearSessionStorage(actor),
+        eraseBrowserFeedback(),
         forgetAccountMessages(actor),
         clearOfflineSearch(),
         authClient.signOut(),

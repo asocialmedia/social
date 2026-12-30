@@ -2,11 +2,11 @@ import { EngagementSession } from "@asm/media";
 import { useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 
-import { authClient } from "@/features/auth/lib/auth-client";
-import { submitRecommendationEvents } from "@/features/gusts/lib/gusts-api";
-import { RecommendationQueue } from "@/features/gusts/lib/recommendation-tracker";
-import { trackNetworkObservation } from "@/features/network/lib/network-learning";
-import { getApiBaseUrl } from "@/lib/network/api-env";
+import {
+  trackNativeObservation,
+  trackNetworkObservation,
+  flushNetworkObservations,
+} from "@/features/network/lib/network-learning";
 
 import type { FeedPost } from "../lib/feed-types";
 import { hasVideoAttachment } from "../lib/media-kind";
@@ -30,14 +30,6 @@ export function useFeedImpressions(
     if (!active || !viewerId) {
       return;
     }
-    const apiBase = getApiBaseUrl();
-    const queue = new RecommendationQueue(async (events) =>
-      submitRecommendationEvents(events, {
-        apiBase,
-        viewerId,
-        cookie: await authClient.getCookie(),
-      })
-    );
     const sessions = new Map<
       string,
       { session: EngagementSession; requestId?: string }
@@ -84,7 +76,8 @@ export function useFeedImpressions(
                   event.durationMs
                 );
                 if (!post.external) {
-                  queue.push(
+                  trackNativeObservation(
+                    viewerId,
                     event.eventType,
                     post.id,
                     event.durationMs,
@@ -111,7 +104,7 @@ export function useFeedImpressions(
       for (const item of sessions.values()) {
         item.session.stop(false);
       }
-      queue.finish();
+      void flushNetworkObservations();
     };
   }, [active, visible, viewerId]);
 }

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { FeedbackJournal } from "./feedback-journal";
+
 interface NetworkObservation {
   networkToken: string;
   eventType: string;
@@ -63,16 +65,28 @@ export function createObservationQueue(
   let pending: Pending[] = [];
   let cancel: (() => void) | undefined;
   let sending = false;
+  let loading: Promise<void> | undefined;
+  let active: Pending[] = [];
+  let storage: FeedbackJournal | undefined;
+  function checkpoint() {
+    if (!loading) {
+      storage?.save([...active, ...pending], resumeAt);
+    }
+  }
   let failures = 0;
   let resumeAt = 0;
   function stopTimer() {
     cancel?.();
     cancel = undefined;
   }
-  function setViewer(next: string) {
-    if (viewer === next) {
-      return;
+  function setViewer(next: string, journal?: FeedbackJournal) {
+    if (viewer === next && storage === journal) {
+      return loading;
     }
+    storage?.clear();
+    storage = journal;
+    active = [];
+    loading = undefined;
     generation += 1;
     viewer = next;
     stopTimer();
@@ -80,13 +94,34 @@ export function createObservationQueue(
     sending = false;
     failures = 0;
     resumeAt = 0;
+    if (journal && viewer !== "guest") {
+      const epoch = generation;
+      loading = journal.read().then((saved) => {
+        if (generation !== epoch) {
+          return;
+        }
+        loading = undefined;
+        const restored =
+          saved?.rows.flatMap((row) => ("observation" in row ? [row] : [])) ??
+          [];
+        pending = [...restored, ...pending].slice(-2 * capacity);
+        prune();
+        if (pending.length && saved && saved.resumeAt > clock.now()) {
+          resumeAt = Math.min(clock.now() + lifetime, saved.resumeAt);
+          failures = 1;
+        }
+        checkpoint();
+        return schedule();
+      });
+    }
+    return loading;
   }
   function prune() {
     const now = clock.now();
     pending = pending.filter(({ at }) => at <= now && now - at < lifetime);
   }
   function schedule() {
-    if (cancel || sending || !pending.length) {
+    if (loading || cancel || sending || !pending.length) {
       return;
     }
     const now = clock.now();
@@ -132,10 +167,15 @@ export function createObservationQueue(
     if (pending.length > capacity) {
       pending.shift();
     }
+    checkpoint();
     schedule();
   }
   async function flush() {
-    if (sending || viewer === "guest") {
+    const start = generation;
+    if (loading) {
+      await loading;
+    }
+    if (generation !== start || sending || viewer === "guest") {
       return;
     }
     stopTimer();
@@ -143,6 +183,7 @@ export function createObservationQueue(
     if (!pending.length) {
       failures = 0;
       resumeAt = 0;
+      checkpoint();
       return;
     }
     if (clock.now() < resumeAt) {
@@ -150,8 +191,8 @@ export function createObservationQueue(
       return;
     }
     const epoch = generation;
-    const batch = pending;
-    pending = [];
+    const batch = pending.splice(0, capacity);
+    active = batch;
     sending = true;
     let retry: Pending[] = [];
     let backoff = 0;
@@ -187,7 +228,8 @@ export function createObservationQueue(
     } finally {
       if (epoch === generation) {
         sending = false;
-        pending = [...retry, ...pending].slice(-capacity);
+        active = [];
+        pending = [...retry, ...pending].slice(-2 * capacity);
         prune();
         failures = retry.length && pending.length ? failures + 1 : 0;
         resumeAt = failures
@@ -197,6 +239,7 @@ export function createObservationQueue(
               Math.max(backoff, 2000 * 2 ** Math.min(failures, 5))
             )
           : 0;
+        checkpoint();
         schedule();
       }
     }

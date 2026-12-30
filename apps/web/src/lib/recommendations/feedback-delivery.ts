@@ -1,6 +1,8 @@
 import type { EngagementEventType } from "@asm/media";
 import { z } from "zod";
 
+import type { BrowserJournal } from "./feedback-journal";
+
 const receipt = z.object({
   accepted: z.number().int().nonnegative(),
   outcomes: z
@@ -57,22 +59,61 @@ export function createFeedbackDelivery(
   let network: Observation[] = [];
   let sending = false;
   let consecutiveFailures = 0;
-  function setViewer(next: string | undefined) {
-    if (viewer === next) {
-      return;
+  let storage: BrowserJournal | undefined;
+  let loading: Promise<void> | undefined;
+  let activeNative: Observation[] = [];
+  let activeNetwork: Observation[] = [];
+  const fresh = ({ event, at }: Observation) =>
+    allowed(event) && at <= Date.now() && Date.now() - at < lifetime;
+  function checkpoint() {
+    if (!loading) {
+      storage?.save({
+        native: [...activeNative, ...native],
+        network: [...activeNetwork, ...network],
+      });
     }
+  }
+  function prune() {
+    native = native.filter(fresh);
+    network = network.filter(fresh);
+    activeNative = activeNative.filter(fresh);
+    activeNetwork = activeNetwork.filter(fresh);
+    checkpoint();
+  }
+  const restore = (items: Observation[]) =>
+    items
+      .filter(fresh)
+      .toSorted((a, b) => a.at - b.at)
+      .slice(-500);
+  function setViewer(next: string | undefined, journal?: BrowserJournal) {
+    if (viewer === next && storage === journal) {
+      return loading;
+    }
+    void storage?.close(true);
+    storage = journal;
     consecutiveFailures = 0;
     viewer = next;
     generation += 1;
+    sending = false;
+    activeNative = [];
+    activeNetwork = [];
     native = [];
     network = [];
+    loading = undefined;
+    if (next && journal) {
+      const epoch = generation;
+      loading = journal.read().then((rows) => {
+        if (epoch !== generation) {
+          return;
+        }
+        loading = undefined;
+        native = restore([...rows.native, ...native]);
+        network = restore([...rows.network, ...network]);
+        return checkpoint();
+      });
+    }
+    return loading;
   }
-  const fresh = ({ event, at }: Observation) =>
-    allowed(event) && at <= Date.now() && Date.now() - at < lifetime;
-  const prune = () => {
-    native = native.filter(fresh);
-    network = network.filter(fresh);
-  };
   async function deliver(
     path: string,
     items: Observation[],
@@ -164,40 +205,47 @@ export function createFeedbackDelivery(
           network.shift();
         }
       }
+      checkpoint();
     },
     async flush() {
-      if (sending || !viewer) {
+      const start = generation;
+      if (loading) {
+        await loading;
+      }
+      if (start !== generation || sending || !viewer) {
         return;
       }
       prune();
       sending = true;
       const epoch = generation;
+      activeNative = native.splice(0, batchSize);
+      activeNetwork = network.splice(0, batchSize);
       try {
         const [retryNative, retryNetwork] = await Promise.all([
-          deliver(
-            "/api/recommendations/events",
-            native.splice(0, batchSize),
-            viewer,
-            epoch
-          ),
-          deliver(
-            "/api/network/events",
-            network.splice(0, batchSize),
-            viewer,
-            epoch
-          ),
+          deliver("/api/recommendations/events", activeNative, viewer, epoch),
+          deliver("/api/network/events", activeNetwork, viewer, epoch),
         ]);
         if (epoch === generation) {
           consecutiveFailures =
             retryNative.length || retryNetwork.length
               ? consecutiveFailures + 1
               : 0;
-          native = [...retryNative, ...native].slice(-500);
-          network = [...retryNetwork, ...network].slice(-500);
+          native = [
+            ...retryNative.filter((row) => activeNative.includes(row)),
+            ...native,
+          ].slice(-500);
+          network = [
+            ...retryNetwork.filter((row) => activeNetwork.includes(row)),
+            ...network,
+          ].slice(-500);
+          activeNative = [];
+          activeNetwork = [];
           prune();
         }
       } finally {
-        sending = false;
+        if (epoch === generation) {
+          sending = false;
+        }
       }
     },
   };

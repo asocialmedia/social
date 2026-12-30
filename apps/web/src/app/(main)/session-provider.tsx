@@ -18,10 +18,10 @@ export default function SessionProvider({
 }: React.PropsWithChildren<{ value: SessionContextValue | null }>) {
   useEddieSession(value?.user?.id);
   const viewerId = value?.user?.id;
+  const login = value?.session?.id;
   useLayoutEffect(() => {
-    selectFeedbackViewer(viewerId);
-    return () => selectFeedbackViewer();
-  }, [viewerId]);
+    selectFeedbackViewer(viewerId, login);
+  }, [viewerId, login]);
   return (
     <SessionContext.Provider value={value}>
       <FeedCacheProvider

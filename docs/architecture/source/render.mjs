@@ -348,7 +348,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "person",
           "blue",
           "Viewer feedback",
-          "Signed slots and per-row retries",
+          "Signed slots and local recovery",
         ],
       ]
     : [
@@ -636,12 +636,12 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Native Home shows cached ASM and Bluesky posts or skeletons. Credit each tab. Recheck trends and signed feedback rows.",
+      "Native Home shows cached posts or skeletons. Credit each tab. Web and Android seal passive feedback per login.",
     ],
     [
       "orange",
       "Local checks",
-      "Pause failing reads. Prefer fresh proofs after repeated misses. Recheck media, policy and withdrawals.",
+      "Pause failing reads. Check RSS snapshots and expiry. Recheck media, policy and withdrawals.",
     ],
   ]
 );

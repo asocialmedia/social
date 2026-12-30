@@ -64,7 +64,11 @@ import {
 import { useVideoCaptionsStore } from "@/features/feed/state/video-captions-store";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { networkRequest } from "@/features/network/lib/network-api";
-import { trackNetworkObservation } from "@/features/network/lib/network-learning";
+import {
+  trackNativeObservation,
+  trackNetworkObservation,
+  flushNetworkObservations,
+} from "@/features/network/lib/network-learning";
 import { externalShareUrl } from "@/features/network/lib/network-paths";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { SafetyDialog } from "@/features/settings/components/safety-dialog";
@@ -86,10 +90,8 @@ import {
   markPostVisited,
   parseGustTab,
   setNotInterested,
-  submitRecommendationEvents,
 } from "../lib/gusts-api";
 import type { GustTab } from "../lib/gusts-api";
-import { RecommendationQueue } from "../lib/recommendation-tracker";
 import {
   gustPullIntent,
   gustSwipeTarget,
@@ -412,33 +414,12 @@ export function GustsScreen() {
   }, [feed, posts.length, safeIndex]);
 
   // Signals for the active gust: views, history, recommendation dwell.
-  const queueRef = useRef<{
-    viewerId: string;
-    queue: RecommendationQueue;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!viewerId) {
-      return;
-    }
-    const queue = new RecommendationQueue(async (events) => {
-      try {
-        await submitRecommendationEvents(events, {
-          apiBase,
-          viewerId,
-          cookie: await authClient.getCookie(),
-        });
-      } catch (error) {
-        logWarn("gusts.signals_failed", { reason: reason(error) });
-        throw error;
-      }
-    });
-    queueRef.current = { viewerId, queue };
-    return () => {
-      queue.finish();
-      queueRef.current = null;
-    };
-  }, [apiBase, viewerId]);
+  useEffect(
+    () => () => {
+      void flushNetworkObservations();
+    },
+    []
+  );
 
   useEffect(() => {
     if (!viewerId || !activeId || activeId.startsWith("at://") || !focused) {
@@ -783,10 +764,11 @@ export function GustsScreen() {
         );
         return;
       }
-      if (queueRef.current?.viewerId !== viewerId) {
+      if (!viewerId) {
         return;
       }
-      queueRef.current.queue.push(
+      trackNativeObservation(
+        viewerId,
         event.eventType,
         post.id,
         event.durationMs,
