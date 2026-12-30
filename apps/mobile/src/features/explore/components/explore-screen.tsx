@@ -8,7 +8,13 @@ import { FlashList, useRecyclingState } from "@shopify/flash-list";
 import type { FlashListRef, ViewToken } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import type { NativeStackNavigationProp } from "expo-router";
+import {
+  useIsFocused,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import {
   ChevronRight,
   Clapperboard,
@@ -24,6 +30,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -44,6 +51,7 @@ import { GestureDetector } from "react-native-gesture-handler";
 import {
   createAnimatedComponent,
   useAnimatedScrollHandler,
+  useReducedMotion,
   useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -115,6 +123,7 @@ import { useNetworkSearch } from "@/features/search/state/use-network-search";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { formatNumber } from "@/lib/format/format-number";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
+import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
@@ -185,6 +194,37 @@ function itemKey(item: ExploreItem): string {
   return `${item.kind}-${item.user.id}`;
 }
 
+// Mounting the masonry list and adjacent tabs together can stall the native push.
+function useExplorePagerReady(focused: boolean) {
+  const presented = useStartupPresented();
+  const reduced = useReducedMotion();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
+  const [ready, setReady] = useState(!presented || reduced);
+  useLayoutEffect(() => {
+    if (ready || !focused) {
+      return;
+    }
+    const finish = () => {
+      if (navigation.isFocused()) {
+        setReady(true);
+      }
+    };
+    const unsubscribe = navigation.addListener("transitionEnd", (event) => {
+      if (!event.data.closing) {
+        finish();
+      }
+    });
+    // Replacements and interrupted pushes can skip the native completion event.
+    const fallback = setTimeout(finish, 450);
+    return () => {
+      clearTimeout(fallback);
+      unsubscribe();
+    };
+  }, [focused, navigation, ready]);
+  return ready;
+}
+
 export function ExploreScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string | string[] }>();
@@ -197,6 +237,7 @@ export function ExploreScreen() {
     ? { ...user, username: user.username ?? "unknown" }
     : null;
   const showGuestBar = !isPending && !user;
+  const pagerReady = useExplorePagerReady(isFocused);
   const memoryReady = useHomeTabMemoryReady();
   const storedExplore = useTabStore((state) => state.explore);
   const setExploreTab = useTabStore((state) => state.setExploreTab);
@@ -250,7 +291,7 @@ export function ExploreScreen() {
       >
         <ExploreFeedControls active={activeTab} onChange={selectTab} />
         {showGuestBar && activeTab !== "people" ? <ExploreGuestSearch /> : null}
-        {memoryReady ? (
+        {memoryReady && pagerReady ? (
           <FeedPager
             activeIndex={activeIndex}
             onIndexChange={changeIndex}
