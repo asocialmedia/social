@@ -112,7 +112,8 @@ export function CommunityNavigationDrawer({
   const track = surface3d(isDark);
   const chip = segmentKey(isDark, "neutral");
   const { color: accent } = navigationPill(isDark);
-  const [channels, setChannels] = useState(availableChannels ?? []);
+  const [loadedChannels, setLoadedChannels] = useState<CommunityChatRoom[]>([]);
+  const channels = availableChannels ?? loadedChannels;
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     availableChannels || !communityChatUiEnabled ? "ready" : "loading"
   );
@@ -129,7 +130,7 @@ export function CommunityNavigationDrawer({
           cookie: await authClient.getCookie(),
         });
         if (!cancelled) {
-          setChannels(result.channels);
+          setLoadedChannels(result.channels);
           setStatus("ready");
         }
       } catch {
@@ -390,7 +391,7 @@ export function CommunityNavigationDrawer({
               <CommunityChannelShortcuts
                 canManage={canManageChannels}
                 activeChannelId={threadId ? undefined : channelId}
-                channels={availableChannels ?? channels}
+                channels={channels}
                 error={status === "error"}
                 loading={status === "loading"}
                 onOpenChannel={(href) => navigate(href)}

@@ -2,6 +2,7 @@ import { afterAll, expect, mock, spyOn, test } from "bun:test";
 
 import { Window } from "happy-dom";
 import { act } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 const network = {
@@ -28,7 +29,39 @@ mock.module("@/lib/network/api-env", () => ({
 let focused = true;
 const appListeners = new Set<(state: string) => void>();
 mock.module("expo-router", () => ({ useIsFocused: () => focused }));
+function Box({ children }: { children: ReactNode }) {
+  return <div>{children}</div>;
+}
+const handleScroll = mock();
+const handleScrollEndDrag = mock();
+const list = mock((_props: Record<string, unknown>) => null);
+mock.module("react-native-gesture-handler", () => ({ GestureDetector: Box }));
+mock.module("@/components/feedback/use-pull-to-refresh", () => ({
+  usePullToRefresh: ({
+    onRefresh,
+    refreshing,
+    updatedMessage,
+  }: {
+    onRefresh: () => void;
+    refreshing: boolean;
+    updatedMessage: string;
+  }) => ({
+    onScroll: handleScroll,
+    onScrollEndDrag: handleScrollEndDrag,
+    loader: (
+      <button
+        type="button"
+        aria-label={updatedMessage}
+        aria-busy={refreshing}
+        onClick={onRefresh}
+      />
+    ),
+  }),
+}));
 mock.module("react-native", () => ({
+  Animated: { View: Box },
+  FlatList: list,
+  View: Box,
   AppState: {
     currentState: "active",
     addEventListener: (_event: string, listener: (state: string) => void) => {
@@ -39,6 +72,7 @@ mock.module("react-native", () => ({
 }));
 const { useLemmy, useLemmyViewer } = await import("./use-lemmy");
 const { useLemmyReader } = await import("./use-lemmy-reader");
+const { LemmyReaderList } = await import("../components/lemmy-reader-list");
 const { updateConnectivity } = await import("@/lib/network/connectivity");
 
 const dom = new Window();
@@ -230,14 +264,17 @@ function ReaderProbe({ discussion = false }: { discussion?: boolean }) {
   const post = data && "post" in data ? data.post : null;
   const feed = data && "posts" in data ? data.posts : [];
   return (
-    <button
-      type="button"
-      onClick={() => {
-        void refetch();
-      }}
-    >
-      {post?.title ?? feed[0]?.title ?? "Unavailable"}
-    </button>
+    <>
+      <LemmyReaderList
+        listRef={{ current: null }}
+        discussion={discussion}
+        failed={false}
+        data={[]}
+        renderItem={() => null}
+        refetch={refetch}
+      />
+      <span>{post?.title ?? feed[0]?.title ?? "Unavailable"}</span>
+    </>
   );
 }
 
@@ -249,7 +286,7 @@ test("visible readers revalidate on return, foreground, reconnect and pull, clea
         requests.push(String(url));
         const community = { nsfw: false };
         const post = { title: `Version ${requests.length}`, nsfw: false };
-        if (requests.length === 7) {
+        if (requests.length === 8) {
           return Promise.resolve(Response.json({}, { status: 404 }));
         }
         return Promise.resolve(
@@ -282,15 +319,35 @@ test("visible readers revalidate on return, foreground, reconnect and pull, clea
     expect(host.textContent).toBe("Version 3");
     await act(reconnect);
     expect(host.textContent).toBe("Version 4");
+    const props = list.mock.calls.at(-1)?.[0];
+    expect(props?.onScroll).toBe(handleScroll);
+    expect(props?.onScrollEndDrag).toBe(handleScrollEndDrag);
+    expect(props).not.toHaveProperty("onRefresh");
+    expect(props).not.toHaveProperty("refreshControl");
+    expect(props).not.toHaveProperty("refreshing");
+    await act(() =>
+      host
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Community updated"]'
+        )
+        ?.click()
+    );
+    expect(host.textContent).toBe("Version 5");
     expect(new Set(requests)).toEqual(
       new Set([
         "https://asm.test/api/protocols/lemmy?community=science&sort=hot&cursor=two",
       ])
     );
     await act(() => root.render(<ReaderProbe discussion />));
-    expect(host.textContent).toBe("Version 5");
-    await act(() => host.querySelector("button")?.click());
     expect(host.textContent).toBe("Version 6");
+    await act(() =>
+      host
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Discussion updated"]'
+        )
+        ?.click()
+    );
+    expect(host.textContent).toBe("Version 7");
     await act(reconnect);
     expect(requests.at(-1)).toBe(
       "https://asm.test/api/protocols/lemmy?post=thread"

@@ -26,43 +26,18 @@ import {
   CommunityToolbar,
 } from "./community-detail-header";
 import { CommunitySourceBadge } from "./community-source";
-import { LemmyImage, LemmyText } from "./lemmy-content";
+import { LemmyAvatar, LemmyImage, LemmyText } from "./lemmy-content";
 import { LemmySidebarButton, LemmyStats } from "./lemmy-sidebar";
-
-export function LemmyAvatar({
-  community,
-  size,
-  hide = false,
-}: {
-  community: LemmyCommunity;
-  size: number;
-  hide?: boolean;
-}) {
-  const { theme } = useAppTheme();
-  return (
-    <View
-      accessible
-      accessibilityLabel={`${community.title} community`}
-      className="items-center justify-center overflow-hidden rounded-xl"
-      style={{ backgroundColor: theme.cardBg, width: size, height: size }}
-    >
-      <LemmyIcon size={size / 2} />
-      <LemmyImage
-        path={hide ? null : community.icon}
-        explicit={community.nsfw}
-        style={StyleSheet.absoluteFill}
-      />
-    </View>
-  );
-}
 
 export function LemmyCommunityHeader({
   community,
   sort,
+  onOpenSidebar,
   onSort,
 }: {
   community: LemmyCommunity;
   sort: LemmySort;
+  onOpenSidebar: () => void;
   onSort: (value: LemmySort) => void;
 }) {
   const { theme } = useAppTheme();
@@ -125,7 +100,7 @@ export function LemmyCommunityHeader({
           <CommunitySourceBadge source="lemmy" />
         </View>
         <View className="absolute top-3 right-3">
-          <LemmySidebarButton community={community} />
+          <LemmySidebarButton onOpen={onOpenSidebar} />
         </View>
       </View>
       <CommunityToolbar>

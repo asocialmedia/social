@@ -65,9 +65,7 @@ function CommunityChatMessageRow({
   showThreadLink: boolean;
 }) {
   const { isDark } = useAppTheme();
-
   const chip = chip3d(isDark);
-
   const selectedTone = isDark ? "#49301f" : "#ffe0bc";
 
   const time = new Date(message.createdAt).toLocaleTimeString([], {
@@ -229,7 +227,7 @@ function CommunityChatMessageRow({
                 <Pressable
                   key={reaction.emoji}
                   accessibilityRole="button"
-                  accessibilityLabel={`${reaction.emoji}, ${reaction.count} reactions`}
+                  accessibilityLabel={`${reaction.emoji}, ${reaction.count} ${reaction.count === 1 ? "reaction" : "reactions"}`}
                   accessibilityState={{
                     selected: reaction.reacted,
                     disabled: !canReact,

@@ -1278,11 +1278,30 @@ function CommunityChatTimelineScreen() {
     const timer = setTimeout(() => setHighlighted(null), 1800);
     return () => clearTimeout(timer);
   }, [highlighted]);
-  const jumpToReply = useCallback(
+  const jumpToMessage = useCallback(
     (id: string) => {
       const index = messages.findIndex((message) => message.id === id);
       if (index === -1) {
-        router.setParams({ message: id });
+        if (threadId) {
+          router.push({
+            params: {
+              "channel-id": channelId,
+              message: id,
+              slug,
+              "thread-id": threadId,
+            },
+            pathname: "/a/[slug]/chat/[channel-id]/threads/[thread-id]",
+          });
+        } else {
+          router.push({
+            params: {
+              "channel-id": channelId,
+              message: id,
+              slug,
+            },
+            pathname: "/a/[slug]/chat/[channel-id]",
+          });
+        }
         return;
       }
       listRef.current?.scrollToIndex({
@@ -1292,7 +1311,7 @@ function CommunityChatTimelineScreen() {
       });
       setHighlighted(id);
     },
-    [messages, router]
+    [channelId, messages, router, slug, threadId]
   );
   const renderMessage = useCallback<
     NonNullable<FlatListProps<CommunityChatMessage>["renderItem"]>
@@ -1313,7 +1332,7 @@ function CommunityChatTimelineScreen() {
           dividerText={theme.dividerText}
           grouped={grouped}
           startsDay={startsDay}
-          onJump={jumpToReply}
+          onJump={jumpToMessage}
           hasThread={threadSourceIds.has(item.id)}
           inputText={theme.inputText}
           message={item}
@@ -1340,7 +1359,7 @@ function CommunityChatTimelineScreen() {
       threadId,
       threadSourceIds,
       highlighted,
-      jumpToReply,
+      jumpToMessage,
     ]
   );
   const channelName =
@@ -1844,27 +1863,7 @@ function CommunityChatTimelineScreen() {
                   key={message.id}
                   onPress={() => {
                     setPins(null);
-                    if (threadId) {
-                      router.push({
-                        params: {
-                          "channel-id": channelId,
-                          message: message.id,
-                          slug,
-                          "thread-id": threadId,
-                        },
-                        pathname:
-                          "/a/[slug]/chat/[channel-id]/threads/[thread-id]",
-                      });
-                    } else {
-                      router.push({
-                        params: {
-                          "channel-id": channelId,
-                          message: message.id,
-                          slug,
-                        },
-                        pathname: "/a/[slug]/chat/[channel-id]",
-                      });
-                    }
+                    jumpToMessage(message.id);
                   }}
                   style={styles.actionRow}
                 >

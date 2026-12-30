@@ -258,7 +258,7 @@ export function LemmyPostCard({
     </>
   );
   const counts = (
-    <View className="min-h-10 flex-row flex-wrap items-center gap-x-1.5">
+    <View className="min-h-10 flex-row flex-wrap content-center items-center gap-x-1.5">
       <ArrowUp size={15} color={theme.dividerText} />
       <Text className="font-sofiaProSoftMed text-xs tabular-nums" style={muted}>
         {post.score.toLocaleString()} {post.score === 1 ? "point" : "points"}

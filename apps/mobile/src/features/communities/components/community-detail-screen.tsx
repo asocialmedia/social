@@ -680,25 +680,38 @@ export function CommunityDetailScreen() {
     () => (loadingMore ? <FeedSkeletonCard /> : undefined),
     [loadingMore]
   );
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/communities");
+    }
+  };
+  const header = (
+    <MobileHeader
+      user={headerUser}
+      hideOnScroll={Boolean(detail) && !detailError}
+      onBack={handleBack}
+      backLabel="Go back"
+      unreadCount={unreadNotifications}
+    />
+  );
   if (detailError) {
     return (
-      <View
-        style={[
-          styles.root,
-          styles.state,
-          { backgroundColor: theme.containerBg },
-        ]}
-      >
-        <Text
-          style={{
-            color: theme.inputText,
-            fontFamily: "SofiaProBold",
-            fontSize: 18,
-          }}
-        >
-          Couldn't load this community
-        </Text>
-        <StatusActionButton label="Try again" onPress={handleRetry} />
+      <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
+        {header}
+        <View style={[styles.root, styles.state]}>
+          <Text
+            style={{
+              color: theme.inputText,
+              fontFamily: "SofiaProBold",
+              fontSize: 18,
+            }}
+          >
+            Couldn't load this community
+          </Text>
+          <StatusActionButton label="Try again" onPress={handleRetry} />
+        </View>
       </View>
     );
   }
@@ -706,7 +719,7 @@ export function CommunityDetailScreen() {
   if (!detail && privatePreview?.scope === landingScope) {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-        <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
+        {header}
         <Animated.View
           style={[
             styles.listWrap,
@@ -735,11 +748,7 @@ export function CommunityDetailScreen() {
   if (!detail) {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-        <MobileHeader
-          hideOnScroll={false}
-          user={headerUser}
-          unreadCount={unreadNotifications}
-        />
+        {header}
         {settingsOpen ? (
           <View
             accessibilityLabel="Loading community settings"
@@ -774,7 +783,7 @@ export function CommunityDetailScreen() {
   );
   const page = (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-      <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
+      {header}
       <GestureDetector gesture={pull.gesture}>
         <Animated.View
           style={[

@@ -190,10 +190,12 @@ export function CommunityRequestNotificationActions({
 export default function CommunityJoinRequests({
   slug,
   openOnLink = true,
+  compactOnMobile = false,
   trigger,
 }: {
   slug: string;
   openOnLink?: boolean;
+  compactOnMobile?: boolean;
   trigger?: ReactElement;
 }) {
   const { user } = useSession();
@@ -244,12 +246,14 @@ export default function CommunityJoinRequests({
       <DialogTrigger asChild>
         {trigger ?? (
           <Button
-            className="text-muted-foreground! hover:text-foreground! h-9 gap-1.5 rounded-full! px-3! py-0! text-xs! leading-4! font-medium! max-xl:min-w-9 max-xl:px-2!"
+            className={`text-muted-foreground! hover:text-foreground! h-9 gap-1.5 rounded-full! px-3! py-0! text-xs! leading-4! font-medium! ${compactOnMobile ? "max-xl:min-w-9 max-xl:px-2!" : ""}`}
             variant="premium-neutral"
             size="sm"
           >
             <Users aria-hidden className="size-3.5!" />
-            <span className="max-xl:sr-only">Join requests</span>
+            <span className={compactOnMobile ? "max-xl:sr-only" : undefined}>
+              Join requests
+            </span>
             {total ? (
               <span className="chip-3d-raised min-w-5 rounded-full px-1.5 text-xs tabular-nums">
                 {total}

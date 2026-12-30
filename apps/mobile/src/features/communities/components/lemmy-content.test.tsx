@@ -78,6 +78,8 @@ mock.module("lucide-react-native", () => ({
   ArrowUp: Surface,
   ChevronLeft: Surface,
   ChevronRight: Surface,
+  BookOpen: Surface,
+  ChevronDown: Surface,
   Clock: Surface,
   Flame: Surface,
   TrendingUp: Surface,
@@ -310,6 +312,7 @@ test("Lemmy uses the native community toolbar and keeps external counts and read
   const html = renderToStaticMarkup(
     <>
       <LemmyCommunityHeader
+        onOpenSidebar={mock()}
         community={community}
         sort="active"
         onSort={mock()}
@@ -447,6 +450,9 @@ test("the About and Rules cards keep community metadata separate and replace the
   expect(html).toContain('role="header">About');
   expect(html).toContain('role="header">Rules');
   expect(html).toContain("An art group");
+  expect(html).toContain(community.title);
+  expect(html).toContain(community.handle);
+  expect(html).toContain("Active this month");
   expect(html).toContain("Be kind");
   expect(html).toContain("Credit artists");
   expect(
@@ -454,12 +460,38 @@ test("the About and Rules cards keep community metadata separate and replace the
   ).not.toContain('role="header">Rules');
   viewportWidth = 900;
   try {
-    expect(
-      renderToStaticMarkup(<LemmySidebarButton community={community} />)
-    ).toBe("");
+    expect(renderToStaticMarkup(<LemmySidebarButton onOpen={mock()} />)).toBe(
+      ""
+    );
   } finally {
     viewportWidth = 400;
   }
+});
+
+test("the Lemmy drawer keeps long bios and multi-line rules compact and respects the age gate", () => {
+  const details = (
+    <LemmySidebarCards
+      community={{
+        ...community,
+        description: `${"Art and illustration. ".repeat(20)}\n## Rules\n1. Credit artists\nInclude the artist's name.\n2. Be kind`,
+      }}
+    />
+  );
+  const html = renderToStaticMarkup(details);
+  expect(html).toContain("Show more");
+  expect(html).toContain("Credit artists");
+  expect(html).toContain("Be kind");
+  expect(html).not.toContain("Include the artist");
+  expect(html).toContain("https://asm.test/api/media/lemmy?ref=banner");
+  expect(html).toContain("https://asm.test/api/media/lemmy?ref=icon");
+  const gated = renderToStaticMarkup(
+    <LemmyMatureNotice mature header="Go back">
+      {details}
+    </LemmyMatureNotice>
+  );
+  expect(gated).toContain("Go back");
+  expect(gated).toContain("Show content");
+  expect(gated).not.toMatch(/Credit artists|api\/media|@example.org/u);
 });
 
 const { LemmyPagination } = await import("./lemmy-pagination");
@@ -468,6 +500,7 @@ const { CommunityFeedSkeleton } = await import("./community-feed-skeleton");
 test("blocked destinations cannot create a visit control and the loading view uses skeletons", () => {
   const html = renderToStaticMarkup(
     <LemmyCommunityHeader
+      onOpenSidebar={mock()}
       community={{ ...community, id: "http://127.0.0.1/" }}
       sort="active"
       onSort={mock()}
