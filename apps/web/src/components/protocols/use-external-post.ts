@@ -18,6 +18,37 @@ import { readProtocolResource } from "@/lib/protocols/read-resource";
 
 import { refreshDiscussionHead } from "./discussion-head";
 
+export async function readExternalPost(
+  uri: string,
+  signal: AbortSignal,
+  {
+    includeDiscussion = false,
+    quotedBy,
+    preview = false,
+  }: { includeDiscussion?: boolean; quotedBy?: string; preview?: boolean } = {}
+): Promise<{ post: ExternalPost | null; comments?: unknown }> {
+  const params = new URLSearchParams({ uri });
+  if (!includeDiscussion) {
+    params.set("kind", "post");
+    params.set("detail", "1");
+    if (quotedBy) {
+      params.set("quotedBy", quotedBy);
+    }
+  }
+  return z
+    .object({
+      comments: z.unknown().optional(),
+      post: mixedExternalPostSchema.nullable(),
+    })
+    .parse(
+      await readProtocolResource(
+        `/api/protocols/${externalProvider(uri)}/interactions?${params}`,
+        signal,
+        { preview }
+      )
+    );
+}
+
 export function useExternalPost(
   uri: string,
   initialPost?: ExternalPost,
@@ -50,26 +81,11 @@ export function useExternalPost(
     },
     initialDataUpdatedAt: 0,
     queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({ uri });
-      if (!includeDiscussion) {
-        params.set("kind", "post");
-        params.set("detail", "1");
-        if (quotedBy) {
-          params.set("quotedBy", quotedBy);
-        }
-      }
-      const data = z
-        .object({
-          comments: z.unknown().optional(),
-          post: mixedExternalPostSchema.nullable(),
-        })
-        .parse(
-          await readProtocolResource(
-            `/api/protocols/${externalProvider(uri)}/interactions?${params}`,
-            signal,
-            { preview: previewVisible !== undefined }
-          )
-        );
+      const data = await readExternalPost(uri, signal, {
+        includeDiscussion,
+        quotedBy,
+        preview: previewVisible !== undefined,
+      });
       if (includeDiscussion) {
         const comments = externalCommentPageSchema.parse(data.comments);
         // Seed the first discussion page without replacing an already paginated thread.

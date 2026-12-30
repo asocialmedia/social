@@ -54,6 +54,7 @@ import {
   ExternalSourceIcon,
 } from "@/components/protocols/mastodon-icon";
 import { MastodonWarning } from "@/components/protocols/mastodon-warning";
+import { UnavailableQuote } from "@/components/protocols/unavailable-quote";
 import { ResponseParentRow } from "@/components/responses/response-parent-card";
 import { PostMeta } from "@/components/tags/post-meta";
 import { RssIndicator } from "@/components/world/rss-indicator";
@@ -776,9 +777,9 @@ const PostContent: React.FC<PostContentProps> = ({
                 />
               ) : null}
               {post.external?.unavailableQuote ? (
-                <p className="text-muted-foreground mt-3 text-sm">
-                  Quoted post unavailable
-                </p>
+                <div className="mt-3">
+                  <UnavailableQuote post={post.external} />
+                </div>
               ) : null}
               {post.tags?.length || post.mentions?.length ? (
                 <PostMeta
@@ -942,11 +943,17 @@ const PostContent: React.FC<PostContentProps> = ({
   );
 };
 
+const discussionEnter =
+  "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-200";
+
 const FeedComments: React.FC<{ post: ExtendedPostData }> = ({ post }) => {
-  const previewHref = post.world?.href ?? getPostPath(post);
+  const previewHref = getPostPath(post);
   return (
     <div
-      className="border-border/60 border-t px-4 pt-3.5 pb-4"
+      className={cn(
+        "border-border/60 border-t px-4 pt-3.5 pb-4",
+        discussionEnter
+      )}
       data-card-interactive
     >
       {post.external ? (
@@ -1152,7 +1159,10 @@ const PostCard: React.FC<PostCardProps> = ({
   if (showComments && post.world) {
     commentsSection = (
       <div
-        className="border-border/60 border-t px-4 pt-3.5 pb-4"
+        className={cn(
+          "border-border/60 border-t px-4 pt-3.5 pb-4",
+          !detail && discussionEnter
+        )}
         data-card-interactive
       >
         {post.world.discussion}
