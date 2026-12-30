@@ -138,3 +138,7 @@ Run the World thumbnail integration test with disposable Redis and the safety qu
 ### First visible Home card
 
 During a cold navigation, pause the entrance animation at its first frame and inspect the first populated article. Its text and controls must remain legible even if the compositor has not advanced the animation. Resume and repeat with reduced motion. A populated DOM node by itself does not establish visible content. Check native, external and World cards separately and keep skeletons out of useful-content timings.
+
+### World Trending policy reads
+
+Use disposable PostgreSQL and Redis. Set `ASM_WORLD_BENCH=1` for the World pages integration suite. Run the thumbnail and promotion policy integration tests in the same environment. Compare the first page and continuation under a fixed clock with 12,000 generated stories. Verify page order, a newly withheld story and its return after clearing the decision. Record cold and warm latency separately. Redis command counts measure work dispatched, not network round trips. Exercise slot conflicts, campaign dismissals, a changed publisher revision and a concurrent image warm-up with a delayed unsafe verdict. No interactive request may receive those bytes.

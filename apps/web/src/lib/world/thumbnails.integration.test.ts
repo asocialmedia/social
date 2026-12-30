@@ -97,3 +97,51 @@ test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
     }
   }
 );
+
+test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
+  "a visible thumbnail joins a pending background download and rechecks its own safety verdict",
+  async () => {
+    const item = {
+      key: "b".repeat(64),
+      source: "bbc" as const,
+      url: "https://example.org/simultaneous",
+      title: crypto.randomUUID(),
+      summary: "fixture",
+      tags: [],
+      published: Date.now(),
+      author: "Publisher",
+      image: "https://example.org/photo.png",
+    };
+    const bytes = await sharp(image).jpeg({ quality: 78 }).toBuffer();
+    const reference = `world:${createHash("sha256").update(bytes).digest("hex")}`;
+    const input = mediaSafetyInput(
+      [reference],
+      `${item.title}\n${item.summary}`
+    );
+    const started = Promise.withResolvers<null>();
+    const pending = Promise.withResolvers<{ body: Buffer }>();
+    fetchImage.mockClear();
+    fetchImage.mockImplementationOnce(() => {
+      started.resolve(null);
+      return pending.promise;
+    });
+    await cacheRedis.set(input.key, "safe", "EX", 60);
+    try {
+      const warm = worldThumbnail(item, false);
+      await started.promise;
+      const visible = worldThumbnail(item);
+      // Flush reads while the acquisition lock is held by the warmer.
+      await cacheRedis.ping();
+      await redis.ping();
+      pending.resolve({ body: image });
+      expect(await warm).toBeNull();
+      expect(await visible).toEqual(bytes);
+      expect(fetchImage).toHaveBeenCalledTimes(1);
+      await cacheRedis.set(input.key, "explicit", "EX", 60);
+      expect(await worldThumbnail(item)).toBeNull();
+    } finally {
+      pending.resolve({ body: image });
+      await cacheRedis.del(input.key, `asm:thumbnail:${reference}`);
+    }
+  }
+);

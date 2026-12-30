@@ -124,8 +124,13 @@ export function worldThumbnail(story: WorldStory, interactive = true) {
   if (waiting.size >= 8) {
     return null;
   }
+  // The warmer owns the download lock until the pointer is published. Wait for
+  // it locally, then check the current verdict and bytes on the visible path.
+  const warming = interactive && waiting.get(`${key}:false`);
   const task = abortable(
-    assess(story, key, interactive),
+    warming
+      ? warming.then(() => assess(story, key, true))
+      : assess(story, key, interactive),
     AbortSignal.timeout(10_000)
   )
     .catch(() => {

@@ -112,6 +112,32 @@ function identity(post: PromotionCandidate) {
   };
 }
 
+// World supplies frozen publisher revisions. Reuse only the derived features
+// and key material. Live decisions and viewer dismissals still come from Redis.
+const worldIdentities = new WeakMap<
+  PromotionCandidate,
+  ReturnType<typeof identity>
+>();
+function policyIdentity(post: PromotionCandidate) {
+  if (
+    !post.id.startsWith("world:") ||
+    !Object.isFrozen(post) ||
+    !Object.isFrozen(post.externalLink) ||
+    post.author ||
+    post.embeds ||
+    post.media ||
+    post.attachments
+  ) {
+    return identity(post);
+  }
+  let key = worldIdentities.get(post);
+  if (!key) {
+    key = identity(post);
+    worldIdentities.set(post, key);
+  }
+  return key;
+}
+
 export function promotionDecisionKey(post: PromotionCandidate) {
   const { id, revision } = identity(post);
   return `${decisions}${id}:${revision}`;
@@ -306,6 +332,63 @@ function decodeDecision(raw: unknown) {
   }
 }
 
+async function readDecisions(
+  posts: readonly PromotionCandidate[],
+  keys: ReturnType<typeof identity>[],
+  viewer?: string
+) {
+  // World revisions have no legacy score. Keep per-post reads for campaigns
+  // with dismissal checks and when the Redis endpoint requires same-slot keys.
+  let deadline: AbortSignal | undefined;
+  if (
+    posts.length > 1 &&
+    posts.length <= 512 &&
+    posts.every(
+      (post, index) =>
+        worldIdentities.has(post) && !(viewer && keys[index].campaign)
+    )
+  ) {
+    deadline = AbortSignal.timeout(100);
+    try {
+      const values = await abortable(
+        cacheRedis.mget(
+          ...keys.map((key) => `${decisions}${key.id}:${key.revision}`)
+        ),
+        deadline
+      );
+      return values.map((value) => [null, [value]] as const);
+    } catch (error) {
+      if (!(error instanceof Error && error.message.includes("CROSSSLOT"))) {
+        throw error;
+      }
+    }
+  }
+  const read = cacheRedis.pipeline();
+  for (const [i, key] of keys.entries()) {
+    const versions = decisionKeys(posts[i], key);
+    if (!posts[i].author && versions[1]) {
+      read.eval(
+        nativeDecision,
+        3,
+        versions[0],
+        versions[1],
+        `${versions[1]}:bound`,
+        key.revision
+      );
+    } else {
+      read.mget(...versions);
+    }
+    if (viewer && key.campaign) {
+      read.zcount(
+        `${prefix}dismiss:${digest(viewer)}:${key.campaign}`,
+        Date.now() - week * 1000,
+        "+inf"
+      );
+    }
+  }
+  return abortable(read.exec(), deadline ?? AbortSignal.timeout(100));
+}
+
 export async function promotionPolicy(
   posts: readonly PromotionCandidate[],
   viewer?: string
@@ -317,31 +400,8 @@ export async function promotionPolicy(
     return result;
   }
   try {
-    const keys = posts.map(identity);
-    const read = cacheRedis.pipeline();
-    for (const [i, key] of keys.entries()) {
-      const versions = decisionKeys(posts[i], key);
-      if (!posts[i].author && versions[1]) {
-        read.eval(
-          nativeDecision,
-          3,
-          versions[0],
-          versions[1],
-          `${versions[1]}:bound`,
-          key.revision
-        );
-      } else {
-        read.mget(...versions);
-      }
-      if (viewer && key.campaign) {
-        read.zcount(
-          `${prefix}dismiss:${digest(viewer)}:${key.campaign}`,
-          Date.now() - week * 1000,
-          "+inf"
-        );
-      }
-    }
-    const values = await abortable(read.exec(), AbortSignal.timeout(100));
+    const keys = posts.map(policyIdentity);
+    const values = await readDecisions(posts, keys, viewer);
     if (!values) {
       return result;
     }
