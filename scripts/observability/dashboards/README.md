@@ -8,6 +8,8 @@ OpenObserve substitutes `$__range_ms` with the panel duration in milliseconds. W
 
 Use [the offline replay guide](../../../docs/architecture/recommendation-replay.md) alongside the feed panels. Split `feed.discovery.coverage` by release, mode, content, refresh and expansion before comparing matched, review-input, eligible and delivered counts. Keep absent fields separate. Reconcile `post.views.batch` outcomes by client independently of recommendation events. No new metric labels or production streams are emitted by replay.
 
+The [inventory check](../../../docs/architecture/inventory-reconciliation.md) uses generated observations. Compare live candidate counts only against independent evidence from the same decision window. For World previews, group changes in `asm_world_thumbnails` by outcome and process start. Separate pending review, a withheld verdict, deferred acquisition and fetch failures. Counters include background work. They cannot be used as a count of failed visible images.
+
 ### Recommendation joins
 
 Choose one release and UTC window. Confirm the field types in the stream schema first.
@@ -24,5 +26,7 @@ These are ASM event attempts after missing posts and repeated impressions within
 Native Home and Gusts retries can increase the number of accepted attempts without increasing unique rows. Check the viewer mismatch test before interpreting a release comparison. The current aggregate cannot distinguish a process exit before sending from a reader who never met the visibility threshold.
 
 ### Network feedback
+
+Use the [receipt checks](../../../docs/architecture/feedback-reconciliation.md) before diagnosing delivery loss. Count unique committed signals separately from attempts and unchanged retries. An ignored impression can have valid attribution without updating a profile. A public count increment is a separate claim.
 
 Group `network.feedback` by deployment window and platform. Compare sums of `signedDecisions` and `verifiedNative` for signed snapshot coverage among verified ASM receipts. Report `signedHead` (slots 0–19), `signedImpressions`, `attempts`, `retries` and `accepted` separately. Attempts include unsupported and expired submissions. The signed counts refer to verified observations including retries, before client mixing. They cannot measure unique views or establish display order. Never join by subtracting another endpoint's counters. Keep an empty denominator unknown.

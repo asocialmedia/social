@@ -2,6 +2,8 @@
 
 The [social discovery route](../../apps/web/src/app/api/protocols/bluesky/discover/route.ts) still serves the control. The V2 tools below are local diagnostics. No runtime switch, enrollment, shadow request, schema change or cache writer is installed. Existing feed and ranking diagrams describe the online paths.
 
+Use the [seven-source inventory examples](inventory-reconciliation.md) to compare synthetic authority with candidate metadata before replay. Check [feedback receipts](feedback-reconciliation.md) separately with disposable services. A complete candidate set cannot establish that a reader saw a card or that its feedback arrived.
+
 ## Run from the repository root
 
 ```sh
@@ -11,6 +13,7 @@ bun scripts/testing/replay/replay-feed.ts --seed 7 --policy mmr --holdout
 bun scripts/testing/replay/replay-feed.ts --emit > /tmp/asm-generated-fixture.json
 bun scripts/testing/replay/replay-feed.ts --fixture /tmp/asm-generated-fixture.json --policy rrf
 bun scripts/testing/replay/replay-semantic.ts
+bun scripts/testing/replay/inventory-examples.ts
 bun scripts/testing/replay/replay-benchmark.ts
 bun scripts/testing/replay/replay-review.ts --holdout
 bun scripts/testing/site/feed-route-matrix.ts
