@@ -750,7 +750,7 @@ draw(
     [
       "green",
       "Source isolation",
-      "ASM stores private bookmarks and rechecks each saved post. Sharing opens the composer. Lemmy stays read-only.",
+      "ASM rechecks private saves. Readers can share a link or draft an ASM post. Lemmy stays read-only.",
     ],
     [
       "blue",

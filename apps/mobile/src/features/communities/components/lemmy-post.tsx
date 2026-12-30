@@ -4,8 +4,14 @@ import type {
   LemmyPost,
   LemmyReplyNode,
 } from "@asm/protocols/contracts";
+import { lemmyShareTarget } from "@asm/ui/lib/lemmy-share";
 import { useRouter } from "expo-router";
-import { ArrowBigUp, ExternalLink, MessageSquare } from "lucide-react-native";
+import {
+  ArrowBigUp,
+  ExternalLink,
+  MessageSquare,
+  Repeat2,
+} from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 
@@ -21,6 +27,7 @@ import {
   ShareButton,
 } from "@/features/feed/components/post-actions";
 import { LinkEmbedCard } from "@/features/feed/components/post-link-embeds";
+import { ArticleShareSheet } from "@/features/feed/components/share-sheet";
 import { formatRelativeDate } from "@/features/feed/lib/feed-types";
 import { formatNumber } from "@/lib/format/format-number";
 import { openExternalUrl } from "@/lib/interaction/open-url";
@@ -222,16 +229,19 @@ function CommentPreviews({
 
 function LemmyPostActions({
   post,
+  communityHandle,
   explicit,
   onDiscussion,
 }: {
   post: LemmyPost;
   explicit: boolean;
+  communityHandle?: string;
   onDiscussion?: () => void;
 }) {
   const { user } = useSessionContext();
   const { theme, isDark } = useAppTheme();
   const original = lemmyLink(post.id);
+  const [sharing, setSharing] = useState(false);
   const muted = theme.dividerText;
   const surface = btnSurface(isDark).resting;
   return (
@@ -274,15 +284,36 @@ function LemmyPostActions({
         ) : null}
       </View>
       <View className="flex-row items-center gap-[12px]">
-        {user && original && !explicit ? (
-          <ShareButton
-            label="Share to feed"
-            onPress={() =>
-              useComposerStore
-                .getState()
-                .openWithContext({ kind: "lemmy", url: original })
-            }
-          />
+        {original && !explicit ? (
+          <>
+            {user ? (
+              <Pressable
+                accessibilityLabel="Post on asocialmedia"
+                accessibilityRole="button"
+                className="size-[28px] items-center justify-center active:opacity-70"
+                hitSlop={6}
+                onPress={() =>
+                  useComposerStore.getState().openWithContext({
+                    kind: "lemmy",
+                    source: lemmyShareTarget(post, original, communityHandle),
+                  })
+                }
+              >
+                <Repeat2 color={muted} size={17} />
+              </Pressable>
+            ) : null}
+            <ShareButton label="Share" onPress={() => setSharing(true)} />
+            {sharing ? (
+              <ArticleShareSheet
+                article={{
+                  url: original,
+                  caption: post.title,
+                  publisher: "Lemmy",
+                }}
+                onClose={() => setSharing(false)}
+              />
+            ) : null}
+          </>
         ) : null}
         {original ? (
           <Pressable
@@ -304,11 +335,13 @@ function LemmyPostActions({
 
 export function LemmyPostCard({
   post,
+  communityHandle,
   matureCommunity,
   preview,
   detail = false,
 }: {
   post: LemmyPost;
+  communityHandle?: string;
   matureCommunity: boolean;
   detail?: boolean;
   preview?: PreviewContext;
@@ -385,6 +418,8 @@ export function LemmyPostCard({
         {detail && post.body ? <LemmyText text={post.body} /> : null}
         <PostPreview post={post} explicit={explicit} detail={detail} />
         <LemmyPostActions
+          key={post.id}
+          communityHandle={communityHandle}
           post={post}
           explicit={explicit}
           onDiscussion={detail ? undefined : openDiscussion}

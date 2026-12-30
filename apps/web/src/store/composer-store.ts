@@ -1,3 +1,4 @@
+import type { LemmyShare } from "@asm/ui/lib/lemmy-share";
 import type { WorldStory } from "@asm/ui/lib/world-stories";
 import { create } from "zustand";
 
@@ -51,8 +52,9 @@ export interface ComposerReplyTarget {
 }
 
 interface ComposerState {
-  lemmyUrl: string | null;
-  shareLemmy: (url: string) => void;
+  lemmyShare: LemmyShare | null;
+  clearLemmyShare: () => void;
+  shareLemmy: (source: LemmyShare) => void;
   worldStory: WorldStory | null;
   clearWorldStory: () => void;
   shareStory: (worldStory: WorldStory) => void;
@@ -75,10 +77,11 @@ interface ComposerState {
 }
 
 export const useComposerStore = create<ComposerState>()((set) => ({
-  lemmyUrl: null,
-  shareLemmy: (lemmyUrl) =>
+  lemmyShare: null,
+  clearLemmyShare: () => set({ lemmyShare: null }),
+  shareLemmy: (lemmyShare) =>
     set({
-      lemmyUrl,
+      lemmyShare,
       community: null,
       communityShare: null,
       replyTo: null,
@@ -90,6 +93,7 @@ export const useComposerStore = create<ComposerState>()((set) => ({
   clearWorldStory: () => set({ worldStory: null }),
   shareStory: (worldStory) =>
     set({
+      lemmyShare: null,
       worldStory,
       community: null,
       communityShare: null,
@@ -105,7 +109,7 @@ export const useComposerStore = create<ComposerState>()((set) => ({
       community: null,
       communityShare: null,
       isOpen: false,
-      lemmyUrl: null,
+      lemmyShare: null,
       worldStory: null,
       replyTo: null,
     }),
@@ -127,19 +131,23 @@ export const useComposerStore = create<ComposerState>()((set) => ({
         communityShare: null,
         isOpen: true,
         mode: "post",
+        lemmyShare: null,
         replyTo,
       });
       return;
     }
-    set(
-      mode
-        ? { community: null, communityShare: null, isOpen: true, mode }
-        : { community: null, communityShare: null, isOpen: true }
-    );
+    set({
+      community: null,
+      communityShare: null,
+      lemmyShare: null,
+      isOpen: true,
+      ...(mode ? { mode } : {}),
+    });
   },
   openComposerForCommunityShare: (communityShare) =>
     set({
       community: null,
+      lemmyShare: null,
       communityShare,
       isOpen: true,
       mode: "post",
@@ -147,6 +155,7 @@ export const useComposerStore = create<ComposerState>()((set) => ({
     }),
   openComposerInCommunity: (community) =>
     set({
+      lemmyShare: null,
       community,
       communityShare: null,
       isOpen: true,
@@ -154,5 +163,6 @@ export const useComposerStore = create<ComposerState>()((set) => ({
       replyTo: null,
     }),
   replyTo: null,
-  setMode: (mode) => set({ mode }),
+  setMode: (mode) =>
+    set((state) => ({ mode: state.lemmyShare ? "post" : mode })),
 }));

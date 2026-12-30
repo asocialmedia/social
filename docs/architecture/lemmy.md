@@ -14,7 +14,7 @@ On the unfiltered **All** and **Lemmy** views, **Popular on Lemmy** ranks by sub
 
 Both clients keep the Lemmy directory in memory for up to five minutes after leaving it. A matching viewer and preference scope can reuse it immediately. After 30 seconds, returning can trigger a background refresh. Threads and previews remain short lived. Signed-in readers get up to five recent shortcuts from the last twelve eligible community or post visits in session memory. Opening a shortcut repeats the normal access checks. The sidebar reports Lemmy subscriber and activity figures separately from native community stats.
 
-**Share to feed** opens the native composer with a verified public Lemmy discussion URL. The reader can edit or cancel before publishing. The resulting link post belongs to ASM. No write goes to Lemmy.
+**Share** opens the regular sharing dialog for the public discussion URL. **Post on asocialmedia** opens a global ASM draft with a removable Lemmy card showing the source, title and author. On submission the composer adds the verified discussion URL once to the caption. The resulting link post belongs to ASM. No write goes to Lemmy.
 
 ### Private bookmarks
 

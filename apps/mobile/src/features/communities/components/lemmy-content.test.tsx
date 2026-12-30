@@ -80,6 +80,7 @@ mock.module("@/features/feed/components/feed-skeleton", () => ({
 mock.module("lucide-react-native", () => ({
   Activity: Surface,
   Users: Surface,
+  Repeat2: Surface,
   Share2: Surface,
   ArrowUp: Surface,
   ArrowBigDown: Surface,
@@ -117,6 +118,7 @@ mock.module("@/features/messages/lib/message-recipes", () => ({
   chip3d: () => ({}),
 }));
 mock.module("@/components/surface/recipes", () => ({
+  panel3d: () => ({}),
   themeText: () => ({ foreground: "black", muted: "gray" }),
   metaChip: () => ({}),
   btnSurface: () => ({ resting: { colors: ["gray", "white"], shadows: "" } }),
@@ -192,6 +194,9 @@ const openWithContext = mock();
 mock.module("@/components/feedback/toast", () => ({ toast: mock() }));
 mock.module("@/features/network/lib/network-api", () => ({
   networkRequest: mock(),
+}));
+mock.module("@/features/feed/components/share-sheet", () => ({
+  ArticleShareSheet: Surface,
 }));
 mock.module("@/features/feed/components/post-actions", () => ({
   BookmarkAction: ({ active }: { active: boolean }) => (
@@ -733,27 +738,35 @@ test("post detail uses the full text and original link without a redundant discu
   expect(html).not.toContain("Top comments");
 });
 
-test("Lemmy shares open a global draft only for signed-in readers of public posts", () => {
-  expect(renderToStaticMarkup(previewCard())).not.toContain("Share to feed");
+test("Share is separate from posting a public Lemmy card on ASM", () => {
+  const guest = renderToStaticMarkup(previewCard());
+  expect(guest).toContain('aria-label="Share"');
+  expect(guest).not.toContain("Post on asocialmedia");
   signedIn = true;
   try {
-    expect(renderToStaticMarkup(previewCard({ mature: true }))).not.toContain(
-      "Share to feed"
+    expect(renderToStaticMarkup(previewCard({ mature: true }))).not.toMatch(
+      /Post on asocialmedia|aria-label="Share"/u
     );
     const card = renderToStaticMarkup(previewCard({ comments: 1 }));
     expect(card).toMatch(
-      /aria-label="Lemmy score, 2 points".*aria-label="1 comment".*aria-label="Share to feed".*aria-label="Open on example.org"/u
+      /aria-label="Lemmy score, 2 points".*aria-label="1 comment".*aria-label="Post on asocialmedia".*aria-label="Share".*aria-label="Open on example.org"/u
     );
-    expect(card).not.toMatch(/>Share to feed<|>Open on example.org</u);
     controls.get("1 comment")?.();
     expect(push).toHaveBeenCalledWith({
       pathname: "/communities/lemmy",
       params: { post: previewPost.ref },
     });
-    controls.get("Share to feed")?.();
+    controls.get("Share")?.();
+    expect(openWithContext).not.toHaveBeenCalled();
+    controls.get("Post on asocialmedia")?.();
     expect(openWithContext).toHaveBeenCalledWith({
       kind: "lemmy",
-      url: previewPost.id,
+      source: {
+        url: previewPost.id,
+        title: previewPost.title,
+        author: previewPost.author,
+        community: "example.org",
+      },
     });
   } finally {
     signedIn = false;
@@ -777,3 +790,31 @@ test.each([false, true])(
     expect(html.match(/Remove bookmark/gu)).toHaveLength(1);
   }
 );
+
+test("the editor shows the Lemmy source and a removable card without a raw URL", async () => {
+  const { CommunityContextPreview } =
+    await import("@/features/composer/components/community-context-preview");
+  const remove = mock();
+  const html = renderToStaticMarkup(
+    <CommunityContextPreview
+      draft={{
+        text: "",
+        tags: [],
+        mentions: [],
+        lemmyShare: {
+          url: previewPost.id,
+          title: previewPost.title,
+          author: previewPost.author,
+          community: "!games@example.org",
+        },
+      }}
+      onClear={remove}
+    />
+  );
+  expect(html).toContain(previewPost.title);
+  expect(html).toContain(previewPost.author);
+  expect(html).toContain("!games@example.org");
+  expect(html).not.toContain(previewPost.id);
+  controls.get("Remove Lemmy post")?.();
+  expect(remove).toHaveBeenCalledTimes(1);
+});

@@ -324,6 +324,7 @@ function CommunityFeed({ reference }: { reference: string }) {
                     mature={post.nsfw && !community.nsfw}
                   >
                     <LemmyPostCard
+                      communityHandle={community.handle}
                       post={post}
                       matureCommunity={community.nsfw}
                     />

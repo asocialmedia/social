@@ -165,7 +165,11 @@ test("post actions keep compact counts, a named source link and no duplicate dis
   expect(card).toContain('aria-label="2 comments"');
   expect(card).toContain('aria-label="Open on piefed.social"');
   expect(card).toContain('href="https://piefed.social/post/1"');
-  expect(card).not.toContain("Share to feed");
+  expect(card).not.toContain("Post on asocialmedia");
+  expect(card).toContain('aria-label="Share"');
+  expect(
+    renderToStaticMarkup(<LemmyPostCard post={post} matureCommunity />)
+  ).not.toContain('aria-label="Share"');
   const detail = renderToStaticMarkup(
     <LemmyPostCard detail post={{ ...post, score: -2 }} />
   );

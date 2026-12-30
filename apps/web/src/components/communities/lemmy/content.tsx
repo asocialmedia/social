@@ -2,6 +2,7 @@
 
 import { lemmyMarkdown, lemmyPath } from "@asm/protocols/contracts";
 import type { LemmyDiscussion, LemmyPost } from "@asm/protocols/contracts";
+import { lemmyShareTarget } from "@asm/ui/lib/lemmy-share";
 import { Button } from "@asm/ui/shadui/button";
 import { Card } from "@asm/ui/shadui/card";
 import {
@@ -9,7 +10,7 @@ import {
   Bookmark,
   ExternalLink,
   MessageSquare,
-  Share2,
+  Repeat2,
   ShieldAlert,
 } from "lucide-react";
 import Link from "next/link";
@@ -20,6 +21,7 @@ import {
   FEED_POST_ACTION,
   FeedPostSurface,
 } from "@/components/home/feedview/feed-post-surface";
+import ShareButton from "@/components/home/feedview/share-button";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import { useSession } from "@/lib/auth/session-context";
 import { communityAccentStyle } from "@/lib/communities/accent";
@@ -87,15 +89,17 @@ const iconAction = cn(FEED_POST_ACTION, "w-7 px-0 sm:w-7.5 sm:px-0");
 
 function LemmyPostActions({
   post,
+  communityHandle,
   discussionHref,
   matureCommunity,
 }: {
   post: LemmyPost;
   discussionHref?: string;
+  communityHandle?: string;
   matureCommunity: boolean;
 }) {
   const { user } = useSession();
-  const share = useComposerStore((state) => state.shareLemmy);
+  const postOnAsm = useComposerStore((state) => state.shareLemmy);
   const source = externalUrl(post.id);
   const score = `${formatNumber(post.score)} ${post.score === 1 ? "point" : "points"}`;
   const comments = `${formatNumber(post.comments)} ${post.comments === 1 ? "comment" : "comments"}`;
@@ -130,16 +134,31 @@ function LemmyPostActions({
         ) : null}
       </div>
       <div className="flex items-center gap-3">
-        {source && user && !post.nsfw && !matureCommunity ? (
-          <button
-            type="button"
-            className={iconAction}
-            title="Share to feed"
-            onClick={() => share(source.href)}
-          >
-            <Share2 aria-hidden className="size-4" />
-            <span className="sr-only">Share to feed</span>
-          </button>
+        {source && !post.nsfw && !matureCommunity ? (
+          <>
+            {user ? (
+              <button
+                type="button"
+                className={iconAction}
+                title="Post on asocialmedia"
+                onClick={() =>
+                  postOnAsm(
+                    lemmyShareTarget(post, source.href, communityHandle)
+                  )
+                }
+              >
+                <Repeat2 aria-hidden className="size-4 sm:size-4.5" />
+                <span className="sr-only">Post on asocialmedia</span>
+              </button>
+            ) : null}
+            <ShareButton
+              externalPost
+              dialogTitle="Share from Lemmy"
+              shareUrl={source.href}
+              title={post.title}
+              description={post.title}
+            />
+          </>
         ) : null}
         {source ? (
           <a
@@ -160,11 +179,13 @@ function LemmyPostActions({
 
 export function LemmyPostCard({
   post,
+  communityHandle,
   detail = false,
   matureCommunity = false,
 }: {
   matureCommunity?: boolean;
   post: LemmyPost;
+  communityHandle?: string;
   detail?: boolean;
 }) {
   const { user } = useSession();
@@ -226,6 +247,7 @@ export function LemmyPostCard({
             {detail && post.body ? <LemmyMarkdown text={post.body} /> : null}
             <PostPreview post={post} />
             <LemmyPostActions
+              communityHandle={communityHandle}
               post={post}
               discussionHref={detail ? undefined : href}
               matureCommunity={matureCommunity}
@@ -251,6 +273,7 @@ export function LemmyThread({
     <>
       <LemmyPostCard
         detail
+        communityHandle={discussion.community.handle}
         post={discussion.post}
         matureCommunity={discussion.community.nsfw}
       />

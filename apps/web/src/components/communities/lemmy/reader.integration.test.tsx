@@ -17,6 +17,9 @@ let nearViewport = false;
 mock.module("react-intersection-observer", () => ({
   useInView: () => ({ inView: nearViewport, ref: () => {} }),
 }));
+mock.module("@/components/home/feedview/share-dialog", () => ({
+  default: ({ shareUrl }: { shareUrl: string }) => <output>{shareUrl}</output>,
+}));
 let viewer = "viewer";
 mock.module("@/lib/auth/session-context", () => ({
   useSession: () => ({ user: { id: viewer } }),
@@ -676,17 +679,34 @@ test("returning to the directory reuses the correct viewer's data immediately", 
   expect(requests).toHaveLength(2);
 });
 
-test("sharing a discussion opens the global composer with the canonical URL without posting", async () => {
+test("a separate ASM action opens a removable Lemmy card without posting", async () => {
   const { useComposerStore } = await import("@/store/composer-store");
   await render("post=ref1", () =>
     Response.json({ community, post, comments: [], partial: false })
   );
-  const share = dom.document.querySelector('button[title="Share to feed"]');
-  expect(share?.querySelector(".sr-only")?.textContent).toBe("Share to feed");
+  const link = dom.document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Share"]'
+  );
+  expect(link).toBeTruthy();
+  await act(() => link?.click());
+  await settle();
+  expect(dom.document.querySelector("output")?.textContent).toBe(post.id);
+  expect(useComposerStore.getState().isOpen).toBe(false);
+  const share = dom.document.querySelector(
+    'button[title="Post on asocialmedia"]'
+  );
+  expect(share?.querySelector(".sr-only")?.textContent).toBe(
+    "Post on asocialmedia"
+  );
   expect(share?.querySelector("svg")).toBeTruthy();
-  await click("Share to feed");
+  await click("Post on asocialmedia");
   expect(useComposerStore.getState()).toMatchObject({
-    lemmyUrl: post.id,
+    lemmyShare: {
+      url: post.id,
+      author: post.author,
+      title: post.title,
+      community: community.handle,
+    },
     isOpen: true,
     mode: "post",
     community: null,
@@ -694,8 +714,35 @@ test("sharing a discussion opens the global composer with the canonical URL with
     replyTo: null,
   });
   expect(requests).toEqual(["GET /api/protocols/lemmy?post=ref1"]);
+  const { LemmyShareCard } =
+    await import("@/components/posts/editor/lemmy-share-card");
+  const target = useComposerStore.getState().lemmyShare;
+  if (!target) {
+    throw new Error("Missing Lemmy draft");
+  }
+  await act(() =>
+    root?.render(
+      <LemmyShareCard
+        share={target}
+        onRemove={() => useComposerStore.getState().clearLemmyShare()}
+      />
+    )
+  );
+  const text = dom.document.body.textContent;
+  expect(text).toContain(post.title);
+  expect(text).toContain(community.handle);
+  expect(text).toContain(post.author);
+  expect(text).not.toContain(post.id);
+  await act(() =>
+    dom.document
+      .querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove Lemmy post"]'
+      )
+      ?.click()
+  );
+  expect(useComposerStore.getState().lemmyShare).toBeNull();
+  expect(useComposerStore.getState().isOpen).toBe(true);
   useComposerStore.getState().closeComposer();
-  expect(useComposerStore.getState().lemmyUrl).toBeNull();
 });
 
 test("the Lemmy control saves and removes a discussion without casting a vote", async () => {

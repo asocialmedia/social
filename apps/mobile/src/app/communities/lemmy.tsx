@@ -369,6 +369,7 @@ function LemmyReader({
                 {thread ? (
                   <>
                     <LemmyPostCard
+                      communityHandle={community.handle}
                       post={thread.post}
                       matureCommunity={community.nsfw}
                       detail
@@ -410,6 +411,7 @@ function LemmyReader({
               ) : (
                 <LemmyMatureNotice mature={item.nsfw && !community.nsfw}>
                   <LemmyPostCard
+                    communityHandle={community.handle}
                     post={item}
                     preview={{
                       viewer,

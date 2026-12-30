@@ -52,3 +52,27 @@ test("World starts a global post with structured story metadata and clears it on
   store.closeComposer();
   expect(useComposerStore.getState().worldStory).toBeNull();
 });
+
+test("a Lemmy card stays in post mode and cannot leak into another destination", () => {
+  const share = {
+    author: "@reader@example.org",
+    community: "!news@example.org",
+    title: "A discussion",
+    url: "https://example.org/post/1",
+  };
+  const store = useComposerStore.getState();
+  store.shareLemmy(share);
+  store.setMode("gust");
+  expect(useComposerStore.getState().mode).toBe("post");
+  store.openComposerForCommunityShare({
+    accentColor: "ember",
+    communityName: "News",
+    communitySlug: "news",
+    sourcePostId: "asm-post",
+  });
+  expect(useComposerStore.getState().lemmyShare).toBeNull();
+  store.shareLemmy(share);
+  expect(useComposerStore.getState().communityShare).toBeNull();
+  store.closeComposer();
+  expect(useComposerStore.getState().lemmyShare).toBeNull();
+});

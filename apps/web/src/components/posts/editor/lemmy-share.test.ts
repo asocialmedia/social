@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { containsLemmyShare } from "@asm/ui/lib/lemmy-share";
+import {
+  containsLemmyShare,
+  lemmyShareContent,
+  lemmyShareTarget,
+} from "@asm/ui/lib/lemmy-share";
 
 test("only a complete Lemmy URL token suppresses inserting the shared link", () => {
   const url = "https://example.org/post/12";
@@ -11,4 +15,14 @@ test("only a complete Lemmy URL token suppresses inserting the shared link", () 
   );
   expect(containsLemmyShare(`Here\n${url}\nThanks`, url)).toBe(true);
   expect(containsLemmyShare(`See (${url}).`, url)).toBe(true);
+});
+
+test("publishing adds the attached canonical URL once and removal keeps the caption", () => {
+  const url = "https://example.org/post/21";
+  const share = lemmyShareTarget({ title: "Story", author: "Reader" }, url);
+  expect(share.community).toBe("example.org");
+  expect(lemmyShareContent("", share)).toBe(url);
+  expect(lemmyShareContent(`See (${url}).`, share)).toBe(`See (${url}).`);
+  expect(lemmyShareContent(`${url}0`, share)).toBe(`${url}0\n${url}`);
+  expect(lemmyShareContent("Caption", null)).toBe("Caption");
 });
