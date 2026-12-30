@@ -60,6 +60,8 @@ The [write service](../../apps/web/src/lib/protocols/mastodon-write.ts) checks t
 
 ### Gallery and clip safety
 
+The media worker fits H.264 clips inside 720 by 720 pixels without enlarging smaller originals. Container, codec, duration, frame rate and output size checks still apply. The worker samples the encoded clip before publication and withholds it when classification is incomplete.
+
 With background feed refresh and Mastodon reads enabled, one web replica checks recently verified public candidates every 30 seconds under a Redis lease. Each pass can submit up to two clips and twelve images, including complete galleries, with a first pass across distinct tags to the existing review queue before a viewer arrives. The reviewer checks current verdicts before allocating slots. Already assessed galleries consume no admission budget. Endorsed posts take priority. Review preserves the queue limits and viewer eligibility checks. The `feed.mastodon.review` event reports candidate, clip, gallery and ready counts.
 
 For each origin and operation, the coordinator tracks how much of the available time each worker used. Fast routes rotate at equal load. A slow response or timeout favors alternatives for up to two minutes, and subsequent fast reads reduce that penalty. Verification batches and public sampling have separate histories. Viewer lookups do not share these penalties.
