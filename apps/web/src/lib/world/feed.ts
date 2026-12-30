@@ -59,21 +59,51 @@ async function refresh(
   let stage = "request";
   try {
     const signal = AbortSignal.timeout(6500);
-    const fetchIssue = (address: string) =>
+    const fetchIssue = (address: string, deadline = signal) =>
       request(address, {
         cache: "no-store",
         redirect: "error",
         headers: {
           ...(address === url ? previous.headers : {}),
           Accept:
-            "application/rss+xml,application/atom+xml,application/xml,text/xml,*/*;q=0.1",
+            source === "bandcamp"
+              ? "application/rss+xml,application/atom+xml,application/xml,text/xml"
+              : "application/rss+xml,application/atom+xml,application/xml,text/xml,*/*;q=0.1",
           "User-Agent": "Asocialmedia/1.0 (+https://asocialmedia.cc)",
         },
-        signal,
+        signal: deadline,
       });
-    let response = await fetchIssue(url);
     let alternate = false;
     const address = new URL(url);
+    let response: Response;
+    if (source === "hackernews" && address.searchParams.has("count")) {
+      // Reserve time for the default issue if a large section stalls before headers.
+      const headers = new AbortController();
+      const timer = setTimeout(
+        () => headers.abort(new DOMException("Slow issue", "TimeoutError")),
+        4000
+      );
+      try {
+        response = await fetchIssue(
+          url,
+          AbortSignal.any([signal, headers.signal])
+        );
+      } catch (error) {
+        if (
+          signal.aborted ||
+          !(error instanceof Error && error.name === "TimeoutError")
+        ) {
+          throw error;
+        }
+        address.searchParams.delete("count");
+        alternate = true;
+        response = await fetchIssue(address.href);
+      } finally {
+        clearTimeout(timer);
+      }
+    } else {
+      response = await fetchIssue(url);
+    }
     if (
       [502, 503, 504].includes(response.status) &&
       !response.headers.has("retry-after") &&

@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Rank up to 40 candidates. Three independent authors can support a related topic. Explicit rejections exclude.",
+      "Rank up to 40 candidates. Exclude rejected posts. Weigh repeated sources against rank distance and freshness.",
     ],
     [
       "purple",
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Check scope, visibility and RSS age"],
+      ["feed", "Page assembly", "Mix ranked sources by rank and age"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],

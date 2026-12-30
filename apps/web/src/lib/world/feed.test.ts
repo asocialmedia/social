@@ -47,16 +47,15 @@ test("Atom supports alternate links, author, summary and video", () => {
   });
 });
 
+const hnXml = xml
+  .replace(
+    "<description>",
+    "<comments>https://news.ycombinator.com/item?id=42</comments><description>"
+  )
+  .replace("Read &amp; enjoy", "Points: 16 # Comments: 9");
+
 test("HN preserves the numeric bookmark identity and community metrics", () => {
-  const stories = parseFeed(
-    "hackernews",
-    xml
-      .replace(
-        "<description>",
-        "<comments>https://news.ycombinator.com/item?id=42</comments><description>"
-      )
-      .replace("Read &amp; enjoy", "Points: 16 # Comments: 9")
-  );
+  const stories = parseFeed("hackernews", hnXml);
   expect(stories[0]).toMatchObject({ hnId: 42, points: 16, comments: 9 });
 });
 
@@ -609,7 +608,10 @@ test("publisher cadence ignores future dates and duplicate dates, bounds backoff
 
 test("HTML can recover through the same publisher without trusting supplied HTML links or validators", async () => {
   const urls: string[] = [];
-  const read = createReader((url) => {
+  const read = createReader((url, options) => {
+    expect(new Headers(options.headers).get("accept")).toBe(
+      "application/rss+xml,application/atom+xml,application/xml,text/xml"
+    );
     urls.push(url);
     return urls.length === 1
       ? new Response('<html><a href="https://example.com">rss</a></html>')
@@ -654,4 +656,27 @@ test("a publisher can recover its smaller issue within one deadline and retry-af
   });
   await paused("nasa", undefined, "https://example.org/best?count=100");
   expect(urls).toHaveLength(3);
+});
+
+test("a slow Hacker News section gets one smaller issue under the remaining deadline", async () => {
+  const addresses: string[] = [];
+  const read = createReader((url, options) => {
+    addresses.push(url);
+    expect(options.signal?.aborted).toBe(false);
+    if (addresses.length === 1) {
+      throw new DOMException("Slow issue", "TimeoutError");
+    }
+    return new Response(hnXml, { headers: { etag: "smaller" } });
+  });
+  const result = await read(
+    "hackernews",
+    undefined,
+    "https://hnrss.org/show?count=100"
+  );
+  expect(addresses).toEqual([
+    "https://hnrss.org/show?count=100",
+    "https://hnrss.org/show",
+  ]);
+  expect(result.stories).toHaveLength(1);
+  expect(result.headers).toEqual({});
 });

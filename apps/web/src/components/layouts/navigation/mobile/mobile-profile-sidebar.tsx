@@ -24,18 +24,17 @@ import {
   Users,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useContext, useRef, useState } from "react";
 
-import { JoinedCommunitiesRail } from "@/components/communities/rails/joined-communities-rail";
 import { ProfileIdentity } from "@/components/home/sidebars/left/profile-identity";
 import { SidebarThemeToggle } from "@/components/home/sidebars/left/sidebar-theme-toggle";
 import { LogoutDialog } from "@/components/layouts/dialogs/logout-dialog";
 import Spinner3D from "@/components/layouts/feedback/spinner-3d";
 import UserAvatar from "@/components/layouts/user/user-avatar";
-import { RecentChatsRail } from "@/components/messages/recent-chats-rail";
 import { useLogout } from "@/hooks/auth/use-logout";
 import { useBookmarkCount } from "@/hooks/posts/use-bookmark-count";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -51,6 +50,18 @@ import { getSecureImageUrl } from "@/lib/utils/image-url";
 
 import SidebarRevealContent from "../sidebar-reveal-content";
 import { ProfileSidebarHost } from "./profile-sidebar-host";
+
+const RecentChatsRail = dynamic(() =>
+  import("@/components/messages/recent-chats-rail").then(
+    (module) => module.RecentChatsRail
+  )
+);
+
+const JoinedCommunitiesRail = dynamic(() =>
+  import("@/components/communities/rails/joined-communities-rail").then(
+    (module) => module.JoinedCommunitiesRail
+  )
+);
 
 const defaultCover = `data:image/svg+xml,${encodeURIComponent(profileCover)}`;
 
@@ -100,11 +111,13 @@ export function MobileProfileSidebar({
 }: {
   user: NonNullable<SessionContextValue["user"]>;
 }) {
+  const [open, setOpen] = useState(false);
   const {
     data: userData,
     isError,
     refetch,
   } = useQuery({
+    ...(!open && (user.avatarUrl || user.image) ? { enabled: false } : {}),
     queryFn: () => kyInstance.get(`/api/users/${user.id}`).json<UserData>(),
     queryKey: ["user", user.id],
     staleTime: 1000 * 60 * 5,
@@ -115,7 +128,6 @@ export function MobileProfileSidebar({
   const wide = useMediaQuery("(min-width: 48rem)");
   const openComposer = useOpenComposer();
   const composeAfterClose = useRef(false);
-  const [open, setOpen] = useState(false);
   const [failedBanner, setFailedBanner] = useState<string | null>(null);
   const banner = getSecureImageUrl(userData?.bannerUrl?.trim() ?? "");
   const { data: bookmarks } = useBookmarkCount(undefined, open);
