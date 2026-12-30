@@ -37,7 +37,7 @@
     },
     "apps/auth": {
       "name": "@asm/auth-app",
-      "version": "1.2.83",
+      "version": "1.2.84",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -220,7 +220,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.14.41",
+      "version": "1.14.42",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -341,7 +341,7 @@
     },
     "packages/auth": {
       "name": "@asm/auth",
-      "version": "1.2.82",
+      "version": "1.2.83",
       "dependencies": {
         "@asm/db": "workspace:*",
         "@asm/logger": "workspace:*",

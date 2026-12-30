@@ -22,6 +22,9 @@ import {
 const RELEASE_FINGERPRINT =
   "88:C2:38:F8:B9:57:0F:17:92:28:70:FA:94:38:C3:78:03:09:4E:6C:A8:6D:36:BB:0B:DE:67:AC:63:F0:07:19";
 const RELEASE_HASH = "iMI4-LlXDxeSKHD6lDjDeAMJTmyobTa7C95nrGPwBxk";
+const PLAY_FINGERPRINT =
+  "C7:77:AA:65:A6:D3:33:F5:04:83:77:4A:C5:2A:EC:39:84:14:96:82:3E:B7:08:2B:33:EB:0A:49:09:5B:68:8B";
+const PLAY_HASH = "x3eqZabTM_UEg3dKxSrsOYQUloI-twgrM-sKSQlbaIs";
 
 function signedAssertion(origin: string) {
   const { privateKey, publicKey } = generateKeyPairSync("ec", {
@@ -140,6 +143,14 @@ describe("native passkey signature verification", () => {
     expect(result.authenticationInfo.userVerified).toBe(true);
     expect(result.authenticationInfo.newCounter).toBe(1);
   });
+  test("verifies a signed assertion from the Play Store app's Android origin", async () => {
+    const result = await verifyAuthenticationResponse(
+      signedAssertion(`android:apk-key-hash:${PLAY_HASH}`)
+    );
+    expect(result.verified).toBe(true);
+    expect(result.authenticationInfo.userVerified).toBe(true);
+    expect(result.authenticationInfo.newCounter).toBe(1);
+  });
   test("continues to verify browser credentials", async () => {
     const result = await verifyAuthenticationResponse(
       signedAssertion("https://asocialmedia.cc")
@@ -158,6 +169,7 @@ describe("native passkey signature verification", () => {
 describe("apkKeyHashFromFingerprint", () => {
   test("encodes a keytool fingerprint as base64url", () => {
     expect(apkKeyHashFromFingerprint(RELEASE_FINGERPRINT)).toBe(RELEASE_HASH);
+    expect(apkKeyHashFromFingerprint(PLAY_FINGERPRINT)).toBe(PLAY_HASH);
   });
 
   test("rejects anything that is not a SHA-256 fingerprint", () => {
@@ -189,6 +201,7 @@ describe("buildPasskeyOrigins", () => {
     expect(buildPasskeyOrigins("https://asocialmedia.cc")).toEqual([
       "https://asocialmedia.cc",
       `android:apk-key-hash:${RELEASE_HASH}`,
+      `android:apk-key-hash:${PLAY_HASH}`,
     ]);
     expect(buildPasskeyOrigins("https://another.example")).toEqual([
       "https://another.example",
@@ -199,11 +212,12 @@ describe("buildPasskeyOrigins", () => {
     expect(
       buildPasskeyOrigins(
         "https://asocialmedia.cc",
-        `${RELEASE_FINGERPRINT},android:apk-key-hash:another-certificate`
+        `${RELEASE_FINGERPRINT},${PLAY_FINGERPRINT},android:apk-key-hash:another-certificate`
       )
     ).toEqual([
       "https://asocialmedia.cc",
       `android:apk-key-hash:${RELEASE_HASH}`,
+      `android:apk-key-hash:${PLAY_HASH}`,
       "android:apk-key-hash:another-certificate",
     ]);
   });
@@ -214,6 +228,7 @@ describe("buildPasskeyOrigins", () => {
     ).toEqual([
       "https://asocialmedia.cc",
       `android:apk-key-hash:${RELEASE_HASH}`,
+      `android:apk-key-hash:${PLAY_HASH}`,
     ]);
     expect(buildPasskeyOrigins("http://localhost:3000")).toEqual([
       "http://localhost:3000",
