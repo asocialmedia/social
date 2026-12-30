@@ -3,7 +3,7 @@
 // `/api/...` avatar urls resolve against the API base.
 import { Image } from "expo-image";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { useSessionContext } from "@/features/auth/state/session";
@@ -20,7 +20,6 @@ import {
 } from "@/theme";
 
 export function UserAvatar({
-  fallbackName,
   radius,
   seed,
   size,
@@ -28,7 +27,6 @@ export function UserAvatar({
   userId,
   username,
 }: {
-  fallbackName?: string;
   radius?: number;
   seed?: string | null;
   size: number;
@@ -49,10 +47,6 @@ export function UserAvatar({
   // placeholder. A transient error therefore recovers on fresh data or a
   // recycled list cell, and only a persistent failure shows the fallback.
   const showImage = failedUrl !== displayUrl;
-  const initial =
-    fallbackName && (!url || !showImage)
-      ? fallbackName.match(/[\p{L}\p{N}]/u)?.[0].toUpperCase()
-      : undefined;
   const cornerRadius = radius ?? Math.round(size * 0.3);
   return (
     <View
@@ -64,37 +58,19 @@ export function UserAvatar({
         width: size,
       }}
     >
-      {initial ? (
-        <View
-          className="flex-1 items-center justify-center"
-          style={{ backgroundColor: isDark ? "#342f52" : "#ebe8ff" }}
-        >
-          <Text
-            allowFontScaling={false}
-            className="font-sofiaProSoftBold"
-            style={{
-              color: isDark ? "#d6cfff" : "#5136bd",
-              fontSize: size * 0.45,
-            }}
-          >
-            {initial}
-          </Text>
-        </View>
-      ) : (
-        <Image
-          accessibilityLabel=""
-          cachePolicy={
-            displayUrl?.includes("/api/protocols/mastodon/")
-              ? "none"
-              : "memory-disk"
-          }
-          contentFit="cover"
-          recyclingKey={displayUrl}
-          onError={() => setFailedUrl(displayUrl)}
-          source={showImage ? { uri: displayUrl } : avatarPlaceholder}
-          style={{ borderRadius: cornerRadius, height: size, width: size }}
-        />
-      )}
+      <Image
+        accessibilityLabel=""
+        cachePolicy={
+          displayUrl?.includes("/api/protocols/mastodon/")
+            ? "none"
+            : "memory-disk"
+        }
+        contentFit="cover"
+        recyclingKey={displayUrl}
+        onError={() => setFailedUrl(displayUrl)}
+        source={showImage ? { uri: displayUrl } : avatarPlaceholder}
+        style={{ borderRadius: cornerRadius, height: size, width: size }}
+      />
       <View
         pointerEvents="none"
         style={[

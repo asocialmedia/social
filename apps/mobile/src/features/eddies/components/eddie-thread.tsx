@@ -281,7 +281,6 @@ export function EddieRow({
           }
         >
           <UserAvatar
-            fallbackName={isMastodon && !showDeletedLabel ? name : undefined}
             radius={12}
             size={COMMENT_AVATAR_SIZE}
             url={commentUser?.avatarUrl}
