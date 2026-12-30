@@ -1,0 +1,105 @@
+# Chat latency baseline
+
+Run from the repository root with Docker running and the generated database contract up to date. The client suite uses headless Chrome. Set `CHROME_PATH` if Chrome is installed outside `/usr/bin/google-chrome`.
+
+```sh
+bun scripts/testing/chat-login-latency.ts --clients
+ASM_BENCH_RTT_MS=50 bun scripts/testing/chat-login-latency.ts --clients
+```
+
+Omit `--clients` to run the service benchmarks alone. The runner creates disposable accounts and containers. Keep builds and type checks idle while measuring. Compare repeated runs on the same machine.
+
+## What the client tests measure
+
+- **Send** starts with a prepared conversation key and ends when the client parses the acknowledgement. The native test includes the conversation refresh in the thread screen. Both clients encrypt, read lifecycle settings and post the ciphertext. The test checks the returned ID and ratchet index.
+- **Read** fetches the latest 20 messages over loopback HTTP and decrypts them sequentially. It checks every ID and plaintext in order. Separate route tests cover a recipient read and a 1,000-row transcript.
+- **Delay** adds one fixed wait per client HTTP request, outside the route timers. It models round-trip latency only. It does not simulate packet loss, bandwidth limits or connection establishment.
+
+The web test runs the web client in Chrome. The native test runs the mobile client and its crypto implementation under Bun on the host. Both call real route handlers with a test session and disposable PostgreSQL and Redis. Neither mounts the UI. These numbers exclude sign-in, cold key recovery, app startup, rendering, optimistic bubbles and realtime delivery to another device. Measure those separately on a device before drawing conclusions about perceived speed.
+
+Each operation has two warmups. Sends have 18 timed samples and reads have 24. With 18 samples the nearest-rank p95 is the maximum. Treat it as a rough tail estimate.
+
+## Local baseline
+
+One run per delay setting on a Linux host with Bun 1.4.5 and Chrome 159. All eight tests passed in each run. Times are milliseconds. Rust build work overlapped part of the delayed run, so small differences in handler timings are inconclusive.
+
+| Extra delay per request | Operation | Samples | Median | p95 | Range |
+| --- | --- | --: | --: | --: | --: |
+| 0 | Web (Chrome) send to acknowledgement | 18 | 37.40 | 70.30 | 32.80–70.30 |
+| 0 | Web (Chrome) fetch + decrypt 20 | 24 | 12.30 | 16.10 | 10.30–19.40 |
+| 0 | Native (Bun) send to acknowledgement | 18 | 33.99 | 38.93 | 30.17–38.93 |
+| 0 | Native (Bun) fetch + decrypt 20 | 24 | 9.84 | 15.67 | 8.02–17.41 |
+| 50 | Web (Chrome) send to acknowledgement | 18 | 146.20 | 160.90 | 134.70–160.90 |
+| 50 | Web (Chrome) fetch + decrypt 20 | 24 | 63.00 | 71.50 | 60.90–72.50 |
+| 50 | Native (Bun) send to acknowledgement | 18 | 191.13 | 208.46 | 184.71–208.46 |
+| 50 | Native (Bun) fetch + decrypt 20 | 24 | 62.63 | 67.92 | 61.10–113.51 |
+
+The test counted two serial requests per web send and three per native send. At 50 ms each, the waits alone account for 100 ms and 150 ms respectively. A read uses a single request. The extra native conversation lookup is a candidate for investigation. Check membership and key rotation freshness before changing that read.
+
+### Service timings without added delay
+
+The DM and Den figures call the route directly. Community timings call the database service. The latest page contains 30 rows from a 1,000-message fixture. Anchored history loads around an older message.
+
+| Operation                  | Samples | Median |   p95 |       Range |
+| -------------------------- | ------: | -----: | ----: | ----------: |
+| community send             |      24 |  21.16 | 29.44 | 18.67–34.19 |
+| community anchored history |      24 |   7.15 | 12.32 |  6.05–15.23 |
+| web lifecycle handler      |      18 |   4.22 | 16.16 |  3.08–16.16 |
+| web POST handler           |      18 |  27.83 | 57.77 | 25.72–57.77 |
+| native detail handler      |      18 |   5.79 |  8.10 |   4.99–8.10 |
+| native lifecycle handler   |      18 |   2.67 |  4.22 |   2.41–4.22 |
+| native POST handler        |      18 |  23.59 | 26.68 | 21.06–26.68 |
+| DM encrypt + send          |      18 |  25.44 | 31.89 | 21.33–31.89 |
+| DM read + decrypt 20       |      24 |  11.47 | 16.65 |  8.40–17.42 |
+| DM latest 30 of 1000       |      24 |  14.18 | 20.19 | 10.82–21.56 |
+| DM anchored history        |      24 |  11.65 | 15.18 |  8.66–19.82 |
+| Den encrypt + send         |      18 |  34.46 | 41.39 | 31.96–41.39 |
+| Den read + decrypt 20      |      24 |   7.92 | 10.50 |  6.93–13.86 |
+| Den latest 30 of 1000      |      24 |   7.27 |  9.35 |   6.37–9.49 |
+| Den anchored history       |      24 |   9.90 | 12.59 |  8.11–17.08 |
+
+## Deployed web observations
+
+Measurements from one signed-in in-app browser session on asocialmedia.cc. The session used normal browser caching. Responses for the observed private images had private, no-store cache control. No production identifiers or message contents are recorded here.
+
+Five full reloads of the same DM reached a known visible plaintext row in 3.020, 2.278, 2.355, 4.837 and 2.799 seconds. Median 2.799 seconds. The slowest included a 429 on the conversation list and a 401 on the lifecycle request before successful retries. In all five, the transcript request started 6–9 ms after the successful lifecycle response completed. One initial inbox navigation also recorded a 503 followed by a 200.
+
+One text send displayed its optimistic row within 41 ms. From the start of lifecycle GET through completion of the successful message POST took 1,640 ms, including 528 ms for lifecycle and 1,109 ms for POST. This measures server acknowledgement only.
+
+### Photo upload and display
+
+One 140 × 164 JPEG, 1,800 bytes before the built-in editor saved its default output. No manual edits. Timings start at Save, excluding the picker and editor interaction.
+
+| Stage | Time |
+| --- | --: |
+| Save to enabled Send button | 4.361 s |
+| Initiate / PUT / finalize / status requests | 0.515 / 1.229 / 0.537 / 1.054 s |
+| Send lifecycle GET through POST 201 | 1.194 s |
+| Send lifecycle start through image transfer completion | 16.905 s |
+| Of which image request waiting before network start | 15.007 s |
+| Send to first confirmed visible, complete image | ≤19.671 s |
+| Reload to visible text / confirmed visible image | 2.648 / 18.615 s |
+
+Save to Send included 6.867 s of operator delay after readiness. Excluding this delay, Save through completed image transfer took approximately 21.3 s. The optimistic message and media request overlapped the POST, so do not add the acknowledgement time again. The sender first confirmed visible pixels within 24.1 s excluding operator delay. Recipient-device display time was not observed.
+
+On two reloads the same thumbnail waited 15.016 and 15.204 s before network start. The first visibility probe missed a partially visible image, so only the second reload gives a reliable visibility observation. Wait is the difference between Network.requestWillBeSent.timestamp and response.timing.requestTime. This isolates the delay before network activity without identifying its cause. The images were lazy-loaded with automatic fetch priority. The browser initially marked the send thumbnail Low. Check scheduling in another browser before attributing the delay to application code.
+
+A separate older attachment returned 404 for both the thumbnail and original after successive waits of 17.175 and 15.004 s. It never displayed. Investigate missing assets separately from successful slow transfers.
+
+## Android release on a physical phone
+
+One Android 17 phone running the published 0.6.42 release on Wi-Fi against production. The user cleared app data and signed in before opening Messages. This tests an empty local chat cache with existing server history. Screen frames carried device timestamps. No screenshot or chat content is included here.
+
+| Operation | Observation |
+| --- | --- |
+| First Messages tap | Empty list controls after 0.51 s, then a connection error. Four conversations eventually appeared. The error was still present 13 s after a retry. |
+| First thread open | Visual transition within 0.13 s. The known photo did not appear during 24.9 s of observation. The app reported a connection error. |
+| Manual thread retry | Error still present after 20 s. The app subsequently displayed an empty conversation prompt even though history existed. |
+| Reopen after retry | No matching photo within 14 s. Message rows eventually returned with a pending image. |
+| New photo sent from web while the phone had the DM open | One successful POST and media link. The native thread still had the previous two image controls after 49 s. The newly uploaded JPEG was not observed. This measures same-account sync across devices. |
+| Repeat open with local state retained | Still on Opening conversation at 62 s. Stopped that trial by restarting the app process. |
+| Process restart | Android reported initial activity display at 546 ms. The thread still showed a connection error roughly 35 s later. |
+
+These failed samples are lower bounds on waits, not successful latency percentiles. Wi-Fi diagnostics varied, including one missed ping out of three and a later four of four replies. Ping does not establish API health. The release UI exposes a shared error for identity, detail and transcript failures. The specific failed request cannot be identified from that error alone.
+
+The native lifecycle boundary waits for options and a snapshot before mounting the thread. The lifecycle fetch receives a cancellation signal but has no explicit elapsed time limit in the client wrapper. Instrument lifecycle start, completion, cancellation and retries alongside identity, conversation detail, transcript fetch and image display before targeting a particular cause.
