@@ -2,7 +2,7 @@ import { replyRestriction } from "@asm/config/post-controls";
 // Fullscreen post media screen: native 1:1 of web MediaViewer's MOBILE
 // layout in standalone page mode (media-page.tsx -> MediaViewer standalone).
 //
-// Same composed phone screen: fullscreen media with prev/next + counter,
+// Same composed phone screen: fullscreen media with a thumbnail strip,
 // close top-left, share top-right (v1 standby for the PostMoreButton
 // media-page variant until MoreMenu's migration settles - see detail
 // screen header), tap-blank toggles all chrome, and the stacked bottom
@@ -17,8 +17,6 @@ import type { Href } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import type { VideoView as VideoViewType } from "expo-video";
 import {
-  ChevronLeft,
-  ChevronRight,
   MessageSquare,
   Pause,
   Play,
@@ -32,9 +30,8 @@ import {
   Maximize,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ViewStyle } from "react-native";
+import type { FlatList, ViewStyle } from "react-native";
 import {
-  FlatList,
   ScrollView,
   Share,
   Pressable,
@@ -43,7 +40,12 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useReducedMotion } from "react-native-reanimated";
+import Animated, {
+  useAnimatedScrollHandler,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
@@ -72,6 +74,7 @@ import {
 import {
   AudioRow,
   ExplicitGate,
+  isExplicitRevealed,
   ModeratedNotice,
 } from "@/features/feed/components/post-media";
 import { ShareSheet } from "@/features/feed/components/share-sheet";
@@ -128,6 +131,7 @@ import { fetchPostDetail } from "../lib/post-api";
 import { postDetailCache, postDetailKey } from "../lib/post-cache";
 import { resolvePostMediaIndex } from "../lib/post-path";
 import { MediaDescription, mediaDescription } from "./media-description";
+import { MediaFilmstrip } from "./media-filmstrip";
 import { MediaRouteSkeleton } from "./media-route-skeleton";
 
 // Every chrome surface below is web's dark slate `MOBILE_CHIP_3D`, imported from
@@ -692,6 +696,23 @@ export function PostMediaScreen({
     () => cachedIndex ?? initialIndex
   );
   const [uiVisible, setUiVisible] = useState(true);
+  const [revealedId, setRevealedId] = useState<string>();
+  const progress = useSharedValue(currentIndex);
+  const swiping = useSharedValue(false);
+  const onPageScroll = useAnimatedScrollHandler({
+    onBeginDrag: () => {
+      swiping.set(true);
+    },
+    onScroll: (event) => {
+      const pageWidth = event.layoutMeasurement.width;
+      if (swiping.get() && pageWidth > 0) {
+        progress.set(event.contentOffset.x / pageWidth);
+      }
+    },
+  });
+  useEffect(() => {
+    progress.set(withTiming(currentIndex, { duration: 180 }));
+  }, [currentIndex, progress]);
   // The persisted captions preference (web's VideoCaptionsHydration): the
   // viewer shares the same flag the feed tiles read.
   useEffect(() => {
@@ -779,7 +800,19 @@ export function PostMediaScreen({
           return;
         }
         setPost(detail.post);
-        setCurrentIndex(resolved);
+        // A tap or swipe made while refreshing the cached gallery wins over the entry URL.
+        setCurrentIndex((selected) => {
+          if (index === null || selected === index) {
+            return resolved;
+          }
+          return (
+            resolvePostMediaIndex(
+              detail.post.attachments,
+              selected,
+              cached?.attachments?.[selected]?.id
+            ) ?? resolved
+          );
+        });
         setStatus("ready");
       } catch (error) {
         if (cancelled) {
@@ -810,6 +843,17 @@ export function PostMediaScreen({
   const media = useMemo(
     () => (Array.isArray(post?.attachments) ? post.attachments : []),
     [post]
+  );
+  // Re-establish the selected offset on rotation or when a refresh reorders the gallery.
+  const pagerKey = useMemo(
+    () =>
+      JSON.stringify([
+        postId,
+        params.mediaId ?? initialIndex,
+        width,
+        media.map((item) => item.id),
+      ]),
+    [postId, params.mediaId, initialIndex, width, media]
   );
   const currentMedia = media[currentIndex];
   const showAiBadge =
@@ -853,19 +897,19 @@ export function PostMediaScreen({
   const reduceMotion = useReducedMotion();
   const goTo = useCallback(
     (index: number) => {
-      if (media.length === 0) {
+      if (index === currentIndex || index < 0 || index >= media.length) {
         return;
       }
-      const next = (index + media.length) % media.length;
-      setCurrentIndex(next);
+      swiping.set(false);
+      setCurrentIndex(index);
       pagerRef.current?.scrollToIndex({
-        animated: !reduceMotion && Math.abs(next - currentIndex) === 1,
-        index: next,
+        animated: !reduceMotion && Math.abs(index - currentIndex) === 1,
+        index,
       });
       // The route URL keeps the entry index (shareable entry point); paging
       // stays local with no remount, like web's replaceState onNavigate.
     },
-    [currentIndex, media.length, reduceMotion]
+    [currentIndex, media.length, reduceMotion, swiping]
   );
 
   const author = post?.user;
@@ -947,6 +991,12 @@ export function PostMediaScreen({
     );
   }
 
+  const concealed =
+    post.explicitContent &&
+    revealedId !== post.id &&
+    !isExplicitRevealed(post.id);
+  const showFilmstrip = media.length > 1 && !post.moderated && !concealed;
+
   const renderPage = ({ item, index }: { item: FeedMedia; index: number }) => {
     const active = index === currentIndex;
     // Double-tap zones only wrap the active video stage; images keep the
@@ -1017,12 +1067,13 @@ export function PostMediaScreen({
         />
       );
     })();
-    if (post.explicitContent) {
+    if (concealed) {
       return (
         <Page onDoubleTap={stageDoubleTap} onToggle={toggleUi} width={width}>
           <ExplicitGate
             apiBase={apiBase}
             attachments={media}
+            onReveal={() => setRevealedId(post.id)}
             revealKey={post.id}
           >
             {body}
@@ -1045,8 +1096,8 @@ export function PostMediaScreen({
     // already offset themselves by insets.top, so they stay clear of the
     // status bar.
     <View style={styles.root}>
-      <FlatList
-        key={`${postId}:${params.mediaId ?? initialIndex}`}
+      <Animated.FlatList
+        key={pagerKey}
         data={media}
         getItemLayout={(_, index) => ({
           index,
@@ -1058,7 +1109,10 @@ export function PostMediaScreen({
         initialScrollIndex={Math.min(currentIndex, media.length - 1)}
         windowSize={3}
         keyExtractor={(item) => item.id}
+        onScroll={onPageScroll}
+        scrollEventThrottle={16}
         onMomentumScrollEnd={(event) => {
+          swiping.set(false);
           const next = Math.round(event.nativeEvent.contentOffset.x / width);
           if (next !== currentIndex && media[next]) {
             setCurrentIndex(next);
@@ -1153,61 +1207,14 @@ export function PostMediaScreen({
               </Gradient3D>
             </Pressable>
           </View>
-          {media.length > 1 ? (
-            <>
-              <Pressable
-                accessibilityLabel="Previous media"
-                accessibilityRole="button"
-                onPress={() => goTo(currentIndex - 1)}
-                style={({ pressed }) => [
-                  styles.prevBtn,
-                  pressed && styles.circleBtnPressed,
-                ]}
-              >
-                <Gradient3D
-                  colors={DARK_CHIP_GRADIENT}
-                  radius={9999}
-                  shadows={VIEWER_CHIP_SHADOWS}
-                  style={{ width: 44, height: 44 }}
-                >
-                  <ChevronLeft color="#ffffff" size={22} />
-                </Gradient3D>
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Next media"
-                accessibilityRole="button"
-                onPress={() => goTo(currentIndex + 1)}
-                style={({ pressed }) => [
-                  styles.nextBtn,
-                  pressed && styles.circleBtnPressed,
-                ]}
-              >
-                <Gradient3D
-                  colors={DARK_CHIP_GRADIENT}
-                  radius={9999}
-                  shadows={VIEWER_CHIP_SHADOWS}
-                  style={{ width: 44, height: 44 }}
-                >
-                  <ChevronRight color="#ffffff" size={22} />
-                </Gradient3D>
-              </Pressable>
-              <View
-                pointerEvents="none"
-                style={[styles.counterWrap, { top: insets.top + 16 }]}
-              >
-                <View style={styles.counter}>
-                  <Text style={styles.counterText}>
-                    {currentIndex + 1} / {media.length}
-                  </Text>
-                </View>
-              </View>
-            </>
-          ) : null}
         </>
       ) : null}
 
       {uiVisible ? (
-        <View pointerEvents="box-none" style={styles.panel}>
+        <View
+          pointerEvents="box-none"
+          style={[styles.panel, { paddingTop: showFilmstrip ? 24 : 52 }]}
+        >
           <LinearGradient
             pointerEvents="none"
             colors={[
@@ -1218,6 +1225,15 @@ export function PostMediaScreen({
             locations={[0, 0.22, 1]}
             style={styles.scrim}
           />
+          {showFilmstrip ? (
+            <MediaFilmstrip
+              apiBase={apiBase}
+              currentIndex={currentIndex}
+              media={media}
+              onSelect={goTo}
+              progress={progress}
+            />
+          ) : null}
           <View
             pointerEvents="box-none"
             style={[
@@ -1579,25 +1595,6 @@ const styles = StyleSheet.create({
   contentWrap: {
     marginTop: 10,
   },
-  counter: {
-    backgroundColor: "rgba(0, 0, 0, 0.4)",
-    borderRadius: 9999,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  counterText: {
-    color: "#ffffff",
-    fontFamily: "SofiaProMed",
-    fontSize: 14,
-    fontWeight: "normal",
-  },
-  counterWrap: {
-    alignItems: "center",
-    left: 0,
-    position: "absolute",
-    right: 0,
-    zIndex: 30,
-  },
   eddiesBtn: {
     borderRadius: 9999,
   },
@@ -1687,14 +1684,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 6,
   },
-  nextBtn: {
-    borderRadius: 9999,
-    marginTop: -22,
-    position: "absolute",
-    right: 12,
-    top: "50%",
-    zIndex: 30,
-  },
   page: {
     alignItems: "center",
     flex: 1,
@@ -1716,19 +1705,10 @@ const styles = StyleSheet.create({
   },
   panelBody: {
     paddingHorizontal: 12,
-    paddingTop: 52,
   },
   playBtn: {
     height: 48,
     width: 48,
-  },
-  prevBtn: {
-    borderRadius: 9999,
-    left: 12,
-    marginTop: -22,
-    position: "absolute",
-    top: "50%",
-    zIndex: 30,
   },
   root: {
     backgroundColor: "#000000",
