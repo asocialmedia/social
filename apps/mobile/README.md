@@ -60,3 +60,7 @@ Run `bun test src/features/gusts/lib/{recommendation-tracker,gusts-api}.test.ts 
 ### Verify a local APK
 
 Use `ASM_ANDROID_ABI=x86_64` for the release script on an x86_64 emulator. For a direct Gradle build pass `-PreactNativeArchitectures=x86_64` to `assembleRelease`. Run Expo prebuild after updating the split plugin. The APK splits now follow the native libraries selected for that invocation. The release packager checks the actual module paths before copying a signed artifact. Discard stale outputs from earlier invocations. An APK name and successful installation alone do not establish that its native modules can load. App bundles retain the existing Play-managed split behavior.
+
+### Signed network acknowledgements
+
+Run `bun test src/features/network/lib/observation-queue.test.ts`. The queue sends the observing reader and requests ordered receipts from Web. Test a failed send without further scrolling, a partial result, an account switch and a delayed reply. Keep the feedback endpoint compatible with aggregate responses for older apps. This in-memory queue does not store signed tokens on disk.
