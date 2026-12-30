@@ -80,7 +80,10 @@ import {
 import type { BubbleCorners } from "@/features/messages/lib/message-bubble-shape";
 import type { MessageGroupMeta } from "@/features/messages/lib/message-grouping";
 import { formatReceiptStamp } from "@/features/messages/lib/message-grouping";
-import { messageImageSource } from "@/features/messages/lib/message-image-source";
+import {
+  inlineMessageImage,
+  messageImageSource,
+} from "@/features/messages/lib/message-image-source";
 import type { MessageReceiptInfo } from "@/features/messages/lib/message-receipts";
 import {
   bubbleSentStops,
@@ -593,7 +596,15 @@ function MessageBubbleInner({
                     <MessageImage
                       cachePolicy={ephemeral ? "none" : undefined}
                       contentFit="contain"
-                      source={mediaUrl(attachment.url)}
+                      source={mediaUrl(
+                        ephemeral
+                          ? attachment.url
+                          : inlineMessageImage(
+                              attachment.url,
+                              attachment.width,
+                              attachment.kind
+                            )
+                      )}
                       style={StyleSheet.absoluteFill}
                     />
                   </Pressable>
@@ -702,7 +713,15 @@ function MessageBubbleInner({
                   <MessageImage
                     cachePolicy={ephemeral ? "none" : undefined}
                     contentFit={images.length === 1 ? "contain" : "cover"}
-                    source={mediaUrl(image.url)}
+                    source={mediaUrl(
+                      ephemeral
+                        ? image.url
+                        : inlineMessageImage(
+                            image.url,
+                            image.width,
+                            attachments[0].kind
+                          )
+                    )}
                     style={StyleSheet.absoluteFill}
                   />
                 </Pressable>

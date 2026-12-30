@@ -4,13 +4,14 @@
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { BellOff, Check, CheckCheck } from "lucide-react-native";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ComponentType } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 
 import noMediaImage from "@/assets/images/nomedia.png";
 import { useSkeletonPulse } from "@/components/feedback/use-skeleton-pulse";
+import { authClient } from "@/features/auth/lib/auth-client";
 import type { BubbleCorners } from "@/features/messages/lib/message-bubble-shape";
 import {
   MESSAGE_IMAGE_CACHE_POLICY,
@@ -326,78 +327,114 @@ export function mediaUrl(path: string): string {
   return `${getApiBaseUrl()}${path.startsWith("/") ? "" : "/"}${path}`;
 }
 
-// Both the album and fullscreen viewer share the same account-scoped disk key.
-export function MessageImage({
-  source,
-  style,
-  contentFit = "cover",
-  cachePolicy,
-}: {
+interface MessageImageProps {
   source: string;
   style: object;
   contentFit?: "cover" | "contain";
   cachePolicy?: "none";
-}) {
+}
+
+export function MessageImage(props: MessageImageProps) {
   const { mediaCookie, userId } = useMessagesIdentity();
-  const request = useMemo(
-    () => messageImageSource(source, getApiBaseUrl(), userId, mediaCookie),
-    [source, userId, mediaCookie]
-  );
-  const identity = request.source?.cacheKey ?? request.source?.uri ?? "waiting";
+  // A changed session restarts the request without putting credentials into React keys.
+  const [attempt, setAttempt] = useState({
+    mediaCookie,
+    retry: false,
+    revision: 0,
+  });
+  if (attempt.mediaCookie !== mediaCookie) {
+    setAttempt({ mediaCookie, retry: false, revision: attempt.revision + 1 });
+  }
   return (
     <MessageImageContent
-      key={identity}
-      contentFit={contentFit}
-      cachePolicy={cachePolicy}
-      request={request}
-      style={style}
+      {...props}
+      key={JSON.stringify([userId, props.source, attempt.revision])}
+      userId={userId}
+      cookie={attempt.retry ? null : mediaCookie}
+      retry={() =>
+        setAttempt({ mediaCookie, retry: true, revision: attempt.revision + 1 })
+      }
     />
   );
 }
 
 function MessageImageContent({
-  request,
+  source,
+  userId,
+  cookie,
+  retry,
   style,
-  contentFit,
+  contentFit = "cover",
   cachePolicy,
-}: {
-  request: ReturnType<typeof messageImageSource>;
-  style: object;
-  contentFit: "cover" | "contain";
-  cachePolicy?: "none";
+}: MessageImageProps & {
+  userId: string | null;
+  cookie: string | null;
+  retry: () => void;
 }) {
   const { isDark, theme } = useAppTheme();
-  const [displayed, setDisplayed] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const [currentCookie, setCurrentCookie] = useState(cookie);
+  const request = useMemo(
+    () => messageImageSource(source, getApiBaseUrl(), userId, currentCookie),
+    [source, userId, currentCookie]
+  );
+  const [status, setStatus] = useState<"pending" | "displayed" | "failed">(
+    "pending"
+  );
+  useEffect(() => {
+    if (status !== "pending") {
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(
+      () => setStatus("failed"),
+      request.source ? 15_000 : 5000
+    );
+    if (!request.source && request.privateMedia && userId) {
+      const restoreCookie = async () => {
+        try {
+          const fresh = await authClient.getCookie();
+          if (active && fresh) {
+            setCurrentCookie(fresh);
+            return;
+          }
+        } catch {
+          // A failed secure-store read leaves the same retry action as a missing session.
+        }
+        if (active) {
+          setStatus("failed");
+        }
+      };
+      void restoreCookie();
+    }
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [request, status, userId]);
+  const failed =
+    status === "failed" || (!request.source && !request.privateMedia);
   return (
     <View style={[style, { overflow: "hidden" }]}>
-      {!displayed && !failed ? <MessageImageSkeleton /> : null}
-      <Image
-        key={revision}
-        cachePolicy={cachePolicy ?? MESSAGE_IMAGE_CACHE_POLICY}
-        contentFit={contentFit}
-        onError={() => setFailed(true)}
-        onDisplay={() => {
-          setFailed(false);
-          setDisplayed(true);
-        }}
-        recyclingKey={request.source?.cacheKey ?? request.source?.uri}
-        source={request.source}
-        style={StyleSheet.absoluteFill}
-        transition={0}
-      />
+      {status === "pending" && !failed ? <MessageImageSkeleton /> : null}
+      {!failed && request.source ? (
+        <Image
+          cachePolicy={cachePolicy ?? MESSAGE_IMAGE_CACHE_POLICY}
+          contentFit={contentFit}
+          onError={() => setStatus("failed")}
+          onDisplay={() => setStatus("displayed")}
+          recyclingKey={request.source.cacheKey ?? request.source.uri}
+          source={request.source}
+          style={StyleSheet.absoluteFill}
+          transition={0}
+        />
+      ) : null}
       {failed ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Retry image"
           accessibilityHint="Image unavailable. Tap to retry loading it."
           testID="message-image-unavailable"
-          onPress={() => {
-            setFailed(false);
-            setDisplayed(false);
-            setRevision((value) => value + 1);
-          }}
+          onPress={retry}
           style={[
             StyleSheet.absoluteFill,
             styles.imageUnavailable,

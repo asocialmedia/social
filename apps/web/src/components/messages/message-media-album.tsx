@@ -372,6 +372,27 @@ function ViewOncePhoto({
 }
 
 function useMediaSource(image: MediaImageRef, kind: "gif" | "image") {
+  // Assign network priority before setting src. Promoting an already queued lazy
+  // request can leave a visible photo behind long-running event streams.
+  const tileRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const tile = tileRef.current;
+    if (!tile || visible) {
+      return;
+    }
+    if (typeof IntersectionObserver === "undefined") {
+      const frame = requestAnimationFrame(() => setVisible(true));
+      return () => cancelAnimationFrame(frame);
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setVisible(true);
+      }
+    });
+    observer.observe(tile);
+    return () => observer.disconnect();
+  }, [visible]);
   const variant =
     kind === "image" ? getMessageMediaVariantUrl(image.url, image.width) : null;
   const [src, setSrc] = useState(variant ?? image.url);
@@ -397,7 +418,16 @@ function useMediaSource(image: MediaImageRef, kind: "gif" | "image") {
     setAttempt((value) => value + 1);
   }, []);
 
-  return { attempt, handleError, handleLoad, retry, src, status };
+  return {
+    attempt,
+    handleError,
+    handleLoad,
+    retry,
+    src,
+    status,
+    tileRef,
+    visible,
+  };
 }
 
 // One bento cell. `object-cover` fills the assigned rectangle so mixed
@@ -417,14 +447,23 @@ function AlbumTile({
   style: React.CSSProperties;
   total: number;
 }) {
-  const { attempt, handleError, handleLoad, retry, src, status } =
-    useMediaSource(image, kind);
+  const {
+    attempt,
+    handleError,
+    handleLoad,
+    retry,
+    src,
+    status,
+    tileRef,
+    visible,
+  } = useMediaSource(image, kind);
 
   // The tile is a plain container: the image and Retry are non-interactive, and
   // a dedicated overlay button opens the viewer. Nesting a Retry button inside
   // an outer open button would be invalid HTML (and unreachable for a11y tools).
   return (
     <div
+      ref={tileRef}
       className="relative min-h-0 min-w-0 overflow-hidden bg-black/15"
       style={style}
     >
@@ -443,7 +482,8 @@ function AlbumTile({
             Retry
           </button>
         </span>
-      ) : (
+      ) : null}
+      {visible && status !== "error" ? (
         <Image
           alt={kind === "gif" ? "GIF" : "Shared image"}
           className={cn(
@@ -453,7 +493,8 @@ function AlbumTile({
           decoding="async"
           fill
           key={attempt}
-          loading="lazy"
+          fetchPriority="high"
+          loading="eager"
           onError={handleError}
           onLoad={handleLoad}
           sizes="(max-width: 640px) 80vw, 384px"
@@ -463,7 +504,7 @@ function AlbumTile({
           // derivatives instead.
           unoptimized
         />
-      )}
+      ) : null}
 
       {status === "error" || !onClick ? null : (
         <button
@@ -545,13 +586,22 @@ function SingleImage({
   kind: "gif" | "image";
   onClick?: () => void;
 }) {
-  const { attempt, handleError, handleLoad, retry, src, status } =
-    useMediaSource(image, kind);
+  const {
+    attempt,
+    handleError,
+    handleLoad,
+    retry,
+    src,
+    status,
+    tileRef,
+    visible,
+  } = useMediaSource(image, kind);
   const aspectRatio =
     image.width && image.height ? `${image.width} / ${image.height}` : "4 / 3";
 
   return (
     <div
+      ref={tileRef}
       className="relative w-96 max-w-full min-w-0 overflow-hidden rounded-2xl bg-black/15 text-left"
       style={{ aspectRatio }}
     >
@@ -572,7 +622,8 @@ function SingleImage({
             Retry
           </button>
         </span>
-      ) : (
+      ) : null}
+      {visible && status !== "error" ? (
         <Image
           alt={kind === "gif" ? "GIF" : "Shared image"}
           className={cn(
@@ -582,14 +633,15 @@ function SingleImage({
           decoding="async"
           fill
           key={attempt}
-          loading="lazy"
+          fetchPriority="high"
+          loading="eager"
           onError={handleError}
           onLoad={handleLoad}
           sizes="(max-width: 640px) 80vw, 384px"
           src={src}
           unoptimized
         />
-      )}
+      ) : null}
       {status === "error" || !onClick ? null : (
         <button
           aria-label={kind === "gif" ? "Open GIF" : "Open image"}

@@ -39,3 +39,19 @@ export function messageImageSource(
 // Message attachments are immutable uploads; keep their originals across app restarts.
 // This also covers GIFs, which the public feed deliberately caches only in memory.
 export const MESSAGE_IMAGE_CACHE_POLICY = "memory-disk";
+
+export function inlineMessageImage(
+  url: string,
+  width: number | null | undefined,
+  kind: string
+) {
+  if (
+    kind === "image" &&
+    width &&
+    width > 800 &&
+    /^\/api\/media\/[A-Za-z0-9_-]+$/u.test(url)
+  ) {
+    return `${url}/v/md-webp.webp`;
+  }
+  return url;
+}
