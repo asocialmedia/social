@@ -1,6 +1,6 @@
 import { Platform, TurboModuleRegistry } from "react-native";
 
-import { authClient, readStoredSession } from "@/features/auth/lib/auth-client";
+import { authClient } from "@/features/auth/lib/auth-client";
 import { preloadHomePreview } from "@/features/feed/lib/home-preview";
 import { hydrateMediaDimensions } from "@/features/feed/lib/media-dimensions";
 import { preloadScheduledHead } from "@/features/feed/state/background-head";
@@ -15,32 +15,7 @@ import { hydrateThemePreference } from "@/theme/theme-preference-native";
 import { loadLaunchResumeRoute } from "./app-resume";
 import type { ResumeState } from "./app-resume";
 import { launchCaches, prepareStartup } from "./startup";
-
-// Hydrate the existing Better Auth cache before mounting account-scoped
-// screens. Its request hook otherwise restores this only after mount.
-async function hydrateSession(): Promise<void> {
-  if (Platform.OS === "web") {
-    return;
-  }
-  const atom = authClient.$store.atoms.session;
-  const initial = atom.get();
-  if (initial.data) {
-    return;
-  }
-  const raw = await readStoredSession();
-  if (!raw) {
-    return;
-  }
-  const cached = JSON.parse(raw) as NonNullable<typeof initial.data> | null;
-  if (
-    cached?.user?.id &&
-    cached.session?.id &&
-    new Date(cached.session.expiresAt).getTime() > Date.now() &&
-    atom.get() === initial
-  ) {
-    atom.set({ ...initial, data: cached, error: null, isPending: false });
-  }
-}
+import { hydrateSession } from "./startup-session";
 
 function currentViewer() {
   return authClient.$store.atoms.session.get().data?.user?.id;
@@ -105,9 +80,12 @@ export async function prepareNativeStartup(): Promise<ResumeState | null> {
     TurboModuleRegistry.getEnforcing("RNGestureHandlerModule");
   }
   let resume: ResumeState | null = null;
-  const session = hydrateSession().catch(() => {
-    // Locked or corrupt storage leaves the viewer signed out until revalidation.
-  });
+  const session =
+    Platform.OS === "web"
+      ? Promise.resolve()
+      : hydrateSession().catch(() => {
+          // Locked or corrupt storage leaves the viewer signed out until revalidation.
+        });
   await prepareStartup([
     hydrateThemePreference,
     () => session,

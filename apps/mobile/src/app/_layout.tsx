@@ -29,6 +29,7 @@ import { PushRegistrar } from "@/features/notifications/components/push-registra
 import { loadInstallToken } from "@/lib/installation/install-credentials";
 import { installFetchInterceptor } from "@/lib/installation/install-fetch";
 import { postEnterAnimation } from "@/lib/interaction/navigation-motion";
+import { runAfterIdle } from "@/lib/lifecycle/after-idle";
 import type { ResumeState } from "@/lib/lifecycle/app-resume";
 import { ResumeGate, ResumeSaver } from "@/lib/lifecycle/resume-gate";
 import {
@@ -78,29 +79,6 @@ SplashScreen.setOptions({ duration: 80, fade: true });
 // Start disk reads while the router and fonts initialize. Headless workers
 // never render this layout and do not need to load screen state.
 const launch = prepareNativeStartup();
-// Defers non-critical launch work past first paint. InteractionManager is
-// deprecated in RN 0.86 (it warns on every launch), so this uses
-// requestIdleCallback with a setTimeout fallback instead.
-function runAfterIdle(work: () => void): () => void {
-  const idle = (
-    globalThis as unknown as {
-      cancelIdleCallback?: (handle: number) => void;
-      requestIdleCallback?: (callback: () => void) => number;
-    }
-  ).requestIdleCallback;
-  if (typeof idle === "function") {
-    const handle = idle(work);
-    return () => {
-      (
-        globalThis as unknown as {
-          cancelIdleCallback?: (handle: number) => void;
-        }
-      ).cancelIdleCallback?.(handle);
-    };
-  }
-  const timer = setTimeout(work, 0);
-  return () => clearTimeout(timer);
-}
 
 export default function RootLayout() {
   const { isDark, theme } = useAppTheme();

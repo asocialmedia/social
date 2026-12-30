@@ -117,8 +117,8 @@ import { BlueskyCrosspost } from "./bluesky-crosspost";
 import { CommunityContextPreview } from "./community-context-preview";
 import { ComposerLinkPreviews } from "./composer-link-previews";
 import { GustEditor } from "./gust-editor";
-import InlineRichInput from "./inline-rich-input";
 import { InlineSuggestions } from "./inline-suggestions";
+import { PostCaptionInput } from "./post-caption-input";
 import { ResponsePreview } from "./response-preview";
 
 export const POST_SCOPE = "post";
@@ -792,7 +792,7 @@ export function PostEditor({
           { backgroundColor: input.background, boxShadow: input.shadows },
         ]}
       >
-        <InlineRichInput
+        <PostCaptionInput
           avatarBase={getApiBaseUrl()}
           mentions={draft.mentions}
           label={isGust ? "Gust caption" : "Post text"}
