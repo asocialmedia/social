@@ -10,6 +10,10 @@ Use [the offline replay guide](../../../docs/architecture/recommendation-replay.
 
 The [inventory check](../../../docs/architecture/inventory-reconciliation.md) uses generated observations. Compare live candidate counts only against independent evidence from the same decision window. For World previews, group changes in `asm_world_thumbnails` by outcome and process start. Separate pending review, a withheld verdict, deferred acquisition and fetch failures. Counters include background work. They cannot be used as a count of failed visible images.
 
+Run [the discovery repeat query](../sql/discovery-repeat-bound.sql) against one stable release window. It measures recently served IDs among delivered first-page slots. Each request can replace at most `safe - delivered` repeats while keeping the same page size and candidate pool. Subtract that spare capacity from repeats on **each head**, flooring at zero, then sum. Spare inventory on a different request cannot help. An exhausted nonempty head has no spare rows. Invalid heads are counted separately. An absent cohort gives no evidence. Stop if any count has a nonnumeric representation or invalid heads are present.
+
+This is an optimistic bound. Other constraints can prevent substitution, and a spare candidate may itself be a repeat. A high minimum points to the available pool. A low minimum alone does not show a ranking error. Compare matched, review and safety stages before drawing conclusions. History here records service, not confirmed impressions. Keep refreshes, partial results and continuation measurements distinct.
+
 ### Recommendation joins
 
 Choose one release and UTC window. Confirm the field types in the stream schema first.
