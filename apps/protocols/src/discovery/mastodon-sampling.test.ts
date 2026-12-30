@@ -386,3 +386,37 @@ test("peer sampling pauses only a failing operation and recovers on a successful
   sampler.sampleResult("trends", false, Date.now() + 182_000);
   expect(sampler.canSample("trends", Date.now() + 183_000)).toBe(true);
 });
+
+test("slow clip searches cool down without pausing ordinary subject coverage", async () => {
+  const sampler = new OriginSampling();
+  const operations: string[] = [];
+  const run = () =>
+    mastodonCandidates(
+      new AbortController().signal,
+      (raw) => {
+        const kind = mastodonOperation(new URL(raw));
+        if (kind) {
+          operations.push(kind);
+        }
+        return Promise.resolve(
+          kind === "clips"
+            ? new Response(null, { status: 503 })
+            : Response.json([])
+        );
+      },
+      "mastodon.social",
+      undefined,
+      true,
+      [],
+      undefined,
+      { sampler, local: ["art"], global: ["animation"] }
+    );
+  await run();
+  await run();
+  expect(operations.filter((kind) => kind === "clips")).toHaveLength(2);
+  operations.length = 0;
+  await run();
+  expect(operations).not.toContain("clips");
+  expect(operations).toContain("tag");
+  expect(operations).toContain("trends");
+});

@@ -74,6 +74,11 @@ test("an exact canonical status requires independent corroboration of a public o
     report(second, { ...row, in_reply_to_id: "1" }),
     report(second, { ...row, sensitive: true }),
     report(second, { ...row, tags: [] }),
+    report(second, {
+      ...row,
+      tags: Array.from({ length: 9 }, () => ({ name: "software" })),
+    }),
+    report(second, { ...row, media_attachments: [{ type: "audio" }] }),
     report(second, { ...row, account: { ...row.account, indexable: false } }),
     report(second, {
       ...row,
@@ -129,6 +134,7 @@ test("federated selection cannot be requested through the interactive read API",
 
 test("exact hosts receive only a single batch and can supply only the latest verified original", async () => {
   const reads: string[] = [];
+  const outcomes: unknown[] = [];
   const read = async (values: unknown[]) => {
     reads.length = 0;
     const result = await mastodonCandidates(
@@ -141,7 +147,7 @@ test("exact hosts receive only a single batch and can supply only the latest ver
       "5",
       true,
       [],
-      undefined,
+      (stats) => outcomes.push(stats),
       {
         peerPosition: 8,
         exactOnly: true,
@@ -179,6 +185,10 @@ test("exact hosts receive only a single batch and can supply only the latest ver
     // oxlint-disable-next-line no-await-in-loop -- each case asserts its own fixed request budget
     expect(await read(values)).toEqual([]);
   }
+  expect(outcomes[0]).toMatchObject({ confirmed: 1, nominationRejected: 0 });
+  expect(outcomes[1]).toMatchObject({ confirmed: 0, nominationMissing: 1 });
+  expect(outcomes[2]).toMatchObject({ confirmed: 0, nominationRejected: 1 });
+  expect(outcomes[4]).toMatchObject({ confirmed: 0, nominationUnanswered: 1 });
 });
 
 test("peer media requires origin control, a canonical ID and matching preview while keeping existing pins", () => {

@@ -37,8 +37,11 @@ const recentOriginal = z.object({
   in_reply_to_id: z.null(),
   in_reply_to_account_id: z.null(),
   created_at: z.iso.datetime({ offset: true }),
-  tags: z.array(z.object({ name: z.string().max(128) })).max(64),
-  media_attachments: z.array(z.object({ type: z.string() })).max(4),
+  // Do not spend verification slots on shapes the original cannot satisfy.
+  tags: z.array(z.object({ name: z.string().max(80) })).max(8),
+  media_attachments: z
+    .array(z.object({ type: z.enum(["image", "video", "gifv"]) }))
+    .max(4),
 });
 
 export function statusProof(uri: string) {
