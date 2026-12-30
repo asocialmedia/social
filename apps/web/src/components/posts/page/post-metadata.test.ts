@@ -1,5 +1,9 @@
 import { expect, mock, test } from "bun:test";
 
+import { createElement } from "react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
 const cacheTag = mock((_tag: string) => {});
 let visibility = "PUBLIC";
 const readPost = mock(() =>
@@ -9,12 +13,16 @@ const readPost = mock(() =>
     community: { slug: "test" },
     user: { username: "author" },
     createdAt: new Date(),
+    _count: { comments: 0 },
+    viewCount: 1,
     tags: [],
     attachments: [{ id: "media", type: "VIDEO" }],
   })
 );
 mock.module("next/cache", () => ({ cacheLife: () => {}, cacheTag }));
+mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
 mock.module("@asm/db", () => ({
+  canViewCommunity: () => Promise.resolve(true),
   getCommunityBySlug: () => Promise.resolve({ type: visibility }),
   getPostDataQuery: () => ({ where: () => ({ first: readPost }) }),
   communityVisibilityWhere: () => () => {},
@@ -22,7 +30,8 @@ mock.module("@asm/db", () => ({
   prisma: { orm: {} },
 }));
 mock.module("@/app/(main)/posts/[postId]/client-post", () => ({
-  default: () => null,
+  default: ({ children }: { children?: ReactNode }) =>
+    createElement("main", null, children),
 }));
 mock.module("@/app/(main)/posts/[postId]/media/[index]/media-page", () => ({
   default: () => null,
@@ -38,8 +47,23 @@ mock.module("@/components/media/watch-video-player", () => ({
 }));
 const { generateMetadata: videoMetadata } =
   await import("@/app/(watch)/watch/[postId]/[mediaId]/page");
-const { generatePostMetadata } = await import("./post-route");
+const { generatePostMetadata, PostRoute } = await import("./post-route");
 const { generatePostMediaMetadata } = await import("./post-media-route");
+
+test("video links stay in the post's no-script fallback instead of adding a layout column", async () => {
+  const html = renderToStaticMarkup(
+    await PostRoute({
+      params: {
+        communitySlug: "test",
+        postId: "12345678",
+        slug: "a-public-preview",
+      },
+    })
+  );
+  expect(html).toContain('<main><noscript><nav aria-label="Watch videos"');
+  expect(html).toContain('href="/watch/12345678/media"');
+  expect(html).toEndWith("</nav></noscript></main>");
+});
 
 test("community settings expire both visibility and content for post and media previews", async () => {
   const params = { communitySlug: "test", postId: "12345678" };

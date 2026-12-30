@@ -293,6 +293,7 @@ export async function PostRoute({ params }: { params: PostRouteParams }) {
     viewCount: post.viewCount,
   });
 
+  const videos = post.attachments.filter((media) => media.type === "VIDEO");
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -332,22 +333,26 @@ export async function PostRoute({ params }: { params: PostRouteParams }) {
   return (
     <>
       <JsonLd data={[postJsonLd, breadcrumbJsonLd]} />
-      <ClientPost ancestors={parents} post={detail} userData={null} />
-      {post.attachments.some((media) => media.type === "VIDEO") ? (
-        <nav aria-label="Watch videos" className="px-4 py-3 text-sm">
-          {post.attachments
-            .filter((media) => media.type === "VIDEO")
-            .map((media, index) => (
-              <a
-                className="mr-4 underline underline-offset-4"
-                key={media.id}
-                href={videoWatchPath(post.id, media.id)}
-              >
-                Watch video {index + 1} ↗
-              </a>
-            ))}
-        </nav>
-      ) : null}
+      <ClientPost ancestors={parents} post={detail} userData={null}>
+        {videos.length > 0 ? (
+          <noscript>
+            <nav
+              aria-label="Watch videos"
+              className="flex flex-wrap gap-4 px-4 py-3 text-sm"
+            >
+              {videos.map((media, index) => (
+                <a
+                  className="underline underline-offset-4"
+                  key={media.id}
+                  href={videoWatchPath(post.id, media.id)}
+                >
+                  Watch video {index + 1} ↗
+                </a>
+              ))}
+            </nav>
+          </noscript>
+        ) : null}
+      </ClientPost>
     </>
   );
 }

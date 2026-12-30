@@ -256,23 +256,22 @@ async function GustsContent({ searchParams }: GustsPageProps) {
           session?.user ? undefined : (selectedPost ?? undefined)
         }
       />
-      {/* Visible crawlable fallback below the interactive area on no-JS */}
-      {selectedPost ? (
-        <nav aria-label="Watch this gust" className="px-4 py-3 text-sm">
-          {selectedPost.attachments
-            .filter((media) => media.type === "VIDEO")
-            .map((media) => (
-              <a
-                className="underline underline-offset-4"
-                key={media.id}
-                href={videoWatchPath(selectedPost.id, media.id)}
-              >
-                Open video watch page ↗
-              </a>
-            ))}
-        </nav>
-      ) : null}
       <noscript>
+        {selectedPost ? (
+          <nav aria-label="Watch this gust" className="px-4 py-3 text-sm">
+            {selectedPost.attachments
+              .filter((media) => media.type === "VIDEO")
+              .map((media) => (
+                <a
+                  className="underline underline-offset-4"
+                  key={media.id}
+                  href={videoWatchPath(selectedPost.id, media.id)}
+                >
+                  Open video watch page ↗
+                </a>
+              ))}
+          </nav>
+        ) : null}
         <div style={{ padding: 16 }}>
           <p>Recent gusts:</p>
           <ul>
