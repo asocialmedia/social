@@ -6,9 +6,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@asm/ui/shadui/tooltip";
-import memberBadge from "@assets/roles/member.png";
-import modBadge from "@assets/roles/mod.png";
-import ownerBadge from "@assets/roles/owner.png";
+import memberBadge from "@assets/roles/member.webp";
+import modBadge from "@assets/roles/mod.webp";
+import ownerBadge from "@assets/roles/owner.webp";
 import Image from "next/image";
 import { memo } from "react";
 
