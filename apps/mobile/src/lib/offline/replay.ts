@@ -79,6 +79,12 @@ async function deliver(user: string, item: Pending, active: () => boolean) {
     if (!root || !active()) {
       return false;
     }
+    const { transcriptStore } =
+      await import("@/features/messages/state/transcript-store");
+    if (!active()) {
+      return false;
+    }
+    const acknowledge = transcriptStore.captureDelivery();
     const sent = await sendEncryptedMessage(
       item.conversationId,
       root,
@@ -89,11 +95,7 @@ async function deliver(user: string, item: Pending, active: () => boolean) {
       item.id
     );
     if (active()) {
-      const { transcriptStore } =
-        await import("@/features/messages/state/transcript-store");
-      if (active()) {
-        transcriptStore.appendMessage(item.conversationId, sent);
-      }
+      acknowledge(item.conversationId, sent);
     }
   }
   return true;

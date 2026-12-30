@@ -78,6 +78,9 @@ interface TranscriptEntry {
 }
 
 export class TranscriptStore {
+  #clearRevision = 0;
+  #sessionRevision = 0;
+  readonly #clearedAt = new Map<string, number>();
   readonly #entries = new Map<string, TranscriptEntry>();
   readonly #receipts = new Map<string, ConversationReceipts>();
   readonly #entrances = new Map<string, BubbleEntranceRegistry>();
@@ -369,10 +372,21 @@ export class TranscriptStore {
 
   // ---- realtime folding ------------------------------------------------------
 
-  /**
-   * Folds a `message.created`. The sender already folded the POST response, so
-   * this must dedupe by id or the row appears twice.
-   */
+  // A forward may not know its destination until the server creates the chat.
+  // Capture before the first await and check the actual destination on return.
+  captureDelivery() {
+    const started = this.#clearRevision;
+    return (conversationId: string, message: MessageData) => {
+      if (
+        started >=
+        (this.#clearedAt.get(conversationId) ?? this.#sessionRevision)
+      ) {
+        this.appendMessage(conversationId, message);
+      }
+    };
+  }
+
+  // Deduplicate stream events and POST acknowledgements by message ID.
   appendMessage(conversationId: string, message: MessageData): void {
     if (!this.#entries.has(conversationId)) {
       this.setSnapshotLoading(conversationId, true);
@@ -570,6 +584,8 @@ export class TranscriptStore {
   }
 
   clear(conversationId: string): void {
+    this.#clearRevision += 1;
+    this.#clearedAt.set(conversationId, this.#clearRevision);
     const entry = this.#entries.get(conversationId);
     if (entry?.peerTypingTimer) {
       clearTimeout(entry.peerTypingTimer);
@@ -583,6 +599,9 @@ export class TranscriptStore {
   }
 
   clearAll(): void {
+    this.#clearRevision += 1;
+    this.#sessionRevision = this.#clearRevision;
+    this.#clearedAt.clear();
     for (const entry of this.#entries.values()) {
       if (entry.peerTypingTimer) {
         clearTimeout(entry.peerTypingTimer);

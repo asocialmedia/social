@@ -630,6 +630,7 @@ function NormalMessageThreadScreen({
       if (!privateKey || !userId) {
         throw new Error("Message keys aren’t ready yet. Please retry shortly.");
       }
+      const acknowledge = transcriptStore.captureDelivery();
       const options = await apiOptions();
       const detail = await fetchConversationDetail(
         conversationId,
@@ -700,7 +701,7 @@ function NormalMessageThreadScreen({
           }
         }
       );
-      transcriptStore.appendMessage(conversationId, sent);
+      acknowledge(conversationId, sent);
     },
     [
       apiOptions,
@@ -1215,6 +1216,7 @@ function NormalMessageThreadScreen({
               type: "post",
             }
           : { content: trimmed || messageSummary(entry), type: "text" };
+      const acknowledge = transcriptStore.captureDelivery();
       const options = await apiOptions();
       const { conversation: target } = await createConversation(
         recipientId,
@@ -1246,7 +1248,7 @@ function NormalMessageThreadScreen({
         payload,
         options
       );
-      transcriptStore.appendMessage(target.id, sent);
+      acknowledge(target.id, sent);
       setForwardMessageId(null);
       setOptionsMessageId(null);
     },

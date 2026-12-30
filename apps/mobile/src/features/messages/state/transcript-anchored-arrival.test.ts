@@ -91,3 +91,31 @@ test("clearing a conversation discards any staged arrivals", () => {
   store.setPages("chat", { messages: [], previousCursor: null });
   expect(store.getSnapshot("chat").messages).toEqual([]);
 });
+
+test("an acknowledgement cannot recreate rows after logout or a history clear", () => {
+  for (const clearSession of [true, false]) {
+    const store = new TranscriptStore();
+    const acknowledge = store.captureDelivery();
+    if (clearSession) {
+      store.clearAll();
+    } else {
+      store.clear("chat");
+    }
+    store.setPages("chat", { messages: [], previousCursor: null });
+    acknowledge("chat", message("old", 1));
+    expect(store.getSnapshot("chat").messages).toEqual([]);
+    const current = message("new", 2);
+    store.captureDelivery()("chat", current);
+    expect(store.getSnapshot("chat").messages).toEqual([current]);
+  }
+});
+
+test("a different conversation clear does not drop an early acknowledgement", () => {
+  const store = new TranscriptStore();
+  const acknowledge = store.captureDelivery();
+  store.clear("elsewhere");
+  const early = message("early", 1);
+  acknowledge("chat", early);
+  store.setPages("chat", { messages: [], previousCursor: null });
+  expect(store.getSnapshot("chat").messages).toEqual([early]);
+});
