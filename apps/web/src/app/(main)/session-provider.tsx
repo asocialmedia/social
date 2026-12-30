@@ -1,10 +1,12 @@
 "use client";
 
 import { useEddieSession } from "@asm/ui/lib/eddie-session";
+import { useLayoutEffect } from "react";
 import type React from "react";
 
 import { FeedCacheProvider } from "@/components/feeds/feed-cache-provider";
 import { NetworkSettingsSync } from "@/components/feeds/network-settings-sync";
+import { selectFeedbackViewer } from "@/components/recommendations/recommendation-tracker";
 import { SessionContext } from "@/lib/auth/session-context";
 import type { SessionContextValue } from "@/lib/auth/session-context";
 
@@ -15,6 +17,11 @@ export default function SessionProvider({
   value,
 }: React.PropsWithChildren<{ value: SessionContextValue | null }>) {
   useEddieSession(value?.user?.id);
+  const viewerId = value?.user?.id;
+  useLayoutEffect(() => {
+    selectFeedbackViewer(viewerId);
+    return () => selectFeedbackViewer();
+  }, [viewerId]);
   return (
     <SessionContext.Provider value={value}>
       <FeedCacheProvider

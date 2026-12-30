@@ -7,3 +7,16 @@ OpenObserve substitutes `$__range_ms` with the panel duration in milliseconds. W
 ### Discovery investigations
 
 Use [the offline replay guide](../../../docs/architecture/recommendation-replay.md) alongside the feed panels. Split `feed.discovery.coverage` by release, mode, content, refresh and expansion before comparing matched, review-input, eligible and delivered counts. Keep absent fields separate. Reconcile `post.views.batch` outcomes by client independently of recommendation events. No new metric labels or production streams are emitted by replay.
+
+### Recommendation joins
+
+Choose one release and UTC window. Confirm the field types in the stream schema first.
+
+```sql
+SELECT count(*) AS batches, sum(cast(attempts AS bigint)) AS attempted,
+       sum(cast(withRequest AS bigint)) AS requested,
+       sum(cast(joined AS bigint)) AS resolved
+FROM asm_web_logs WHERE event = 'recommendations.accepted'
+```
+
+These are ASM event attempts after missing posts and repeated impressions within a batch are removed. Resolved counts require server context. Divide resolved by requested for lookup coverage and by attempted for overall coverage, leaving empty denominators unknown. Check that resolved never exceeds requested or attempted. Investigate changes alongside `recommendations.rate_limited`, session changes and exposure expiry. Successful replays can still appear twice. All-stale batches, signed network feedback, public counts, distinct inserts and rendered-but-unsent events are outside this measure. No viewer or post dimensions are needed.

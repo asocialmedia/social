@@ -382,3 +382,32 @@ test("clearing viewing activity preserves other users and explicit dismissals", 
     await tables.Users.where({ id: other }).deleteAndCount();
   }
 });
+
+test("an expected reader mismatch rejects the complete batch before writes", async () => {
+  const response = await call({
+    viewerId: "stale-reader",
+    events: [{ postId, eventType: "IMPRESSION" }],
+  });
+  expect(response.status).toBe(409);
+  expect(
+    await tables.RecommendationEvents.where({ userId: fixtureViewer }).all()
+  ).toEqual([]);
+});
+
+test("concurrent retries without ranking context preserve each distinct dwell once", async () => {
+  const event = {
+    eventType: "DWELL",
+    eventId: "dwell-one",
+    durationMs: 6000,
+    postId,
+  };
+  const batch = { events: [event], viewerId: fixtureViewer };
+  const responses = await Promise.all([call(batch), call(batch)]);
+  expect(responses.map((response) => response.status)).toEqual([200, 200]);
+  await call({ events: [{ ...event, eventId: "dwell-two" }] });
+  const rows = await tables.RecommendationEvents.where({
+    userId: fixtureViewer,
+  }).all();
+  expect(rows).toHaveLength(2);
+  expect(rows.every((row) => !row.rankingContext)).toBe(true);
+});

@@ -348,7 +348,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "person",
           "blue",
           "Viewer feedback",
-          "Actions update future candidates",
+          "Web retries each endpoint separately",
         ],
       ]
     : [
@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Native Home opens with saved ASM and Bluesky posts or a spinner on a cache miss. Credit each tab and recheck rising trends.",
+      "Native Home opens with saved ASM and Bluesky posts or a spinner on a cache miss. Recheck trends. Web retries feedback per endpoint.",
     ],
     [
       "orange",
