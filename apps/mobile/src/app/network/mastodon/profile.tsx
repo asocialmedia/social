@@ -1,11 +1,8 @@
-import { mastodonAuthorId } from "@asm/protocols/discovery";
 import { Redirect, useLocalSearchParams } from "expo-router";
 
-export default function MastodonLink() {
-  const actor = mastodonAuthorId.safeParse(useLocalSearchParams().actor).data;
-  return (
-    <Redirect
-      href={actor ? { params: { actor }, pathname: "/external-profile" } : "/"}
-    />
-  );
+import { externalProfileTarget } from "@/features/network/lib/external-target";
+
+export default function MastodonProfileLink() {
+  const { actor } = useLocalSearchParams();
+  return <Redirect href={externalProfileTarget(actor, "mastodon") ?? "/"} />;
 }

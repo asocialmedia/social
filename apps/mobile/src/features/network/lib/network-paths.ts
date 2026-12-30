@@ -2,9 +2,15 @@ import { lemmyTarget, lemmyPath } from "@asm/protocols/contracts";
 import {
   externalDetailPath,
   externalProfilePath,
-  mastodonAuthorId,
-  mastodonPostId,
 } from "@asm/protocols/discovery";
+
+import { externalPostTarget, externalProfileTarget } from "./external-target";
+
+// Missing media defaults to the discussion. Repeated values must stay invalid.
+function singleParam(query: URLSearchParams, key: string) {
+  const values = query.getAll(key);
+  return values.length > 1 ? null : values[0];
+}
 
 const HOSTS = new Set(["asocialmedia.cc", "www.asocialmedia.cc"]);
 
@@ -44,24 +50,47 @@ export function nativeNetworkPath(value: string): string | null {
     const target = lemmyTarget(url.searchParams);
     return target ? lemmyPath(target.kind, target.ref) : null;
   }
-  if (url.pathname === "/network/mastodon") {
-    const uri = mastodonPostId.safeParse(url.searchParams.get("uri")).data;
-    if (!uri) {
-      return null;
-    }
-    const media = url.searchParams.get("media");
-    if (media === null) {
-      return `/external-post?${new URLSearchParams({ uri })}`;
-    }
-    return /^[0-3]$/u.test(media)
-      ? `/external-media?${new URLSearchParams({ index: media, uri })}`
+  if (url.pathname === "/external-library") {
+    return "/bookmarks";
+  }
+  if (url.pathname === "/external-post" || url.pathname === "/external-media") {
+    const index =
+      url.pathname === "/external-media"
+        ? singleParam(url.searchParams, "index")
+        : undefined;
+    return externalPostTarget(singleParam(url.searchParams, "uri"), index)
+      ? `${url.pathname}${url.search}`
       : null;
   }
-  if (url.pathname === "/network/mastodon/profile") {
-    const actor = mastodonAuthorId.safeParse(
-      url.searchParams.get("actor")
-    ).data;
-    return actor ? `/external-profile?${new URLSearchParams({ actor })}` : null;
+  if (url.pathname === "/external-profile") {
+    return externalProfileTarget(singleParam(url.searchParams, "actor"))
+      ? `${url.pathname}${url.search}`
+      : null;
+  }
+  if (
+    url.pathname === "/network/mastodon" ||
+    url.pathname === "/network/bluesky"
+  ) {
+    const target = externalPostTarget(
+      singleParam(url.searchParams, "uri"),
+      singleParam(url.searchParams, "media"),
+      url.pathname === "/network/mastodon" ? "mastodon" : "bluesky"
+    );
+    return target
+      ? `${target.pathname}?${new URLSearchParams(target.params)}`
+      : null;
+  }
+  if (
+    url.pathname === "/network/mastodon/profile" ||
+    url.pathname === "/network/bluesky/profile"
+  ) {
+    const target = externalProfileTarget(
+      singleParam(url.searchParams, "actor"),
+      url.pathname === "/network/mastodon/profile" ? "mastodon" : "bluesky"
+    );
+    return target
+      ? `${target.pathname}?${new URLSearchParams(target.params)}`
+      : null;
   }
   if (url.pathname === "/network/mastodon/following") {
     return "/external-following?source=mastodon";
@@ -71,20 +100,6 @@ export function nativeNetworkPath(value: string): string | null {
   }
   if (url.pathname === "/network/bluesky/following") {
     return "/external-following";
-  }
-  if (url.pathname === "/network/bluesky/profile") {
-    const actor = url.searchParams.get("actor");
-    return actor ? `/external-profile?${new URLSearchParams({ actor })}` : null;
-  }
-  if (url.pathname === "/network/bluesky") {
-    const uri = url.searchParams.get("uri");
-    if (!uri?.startsWith("at://")) {
-      return null;
-    }
-    const media = url.searchParams.get("media");
-    return media === null
-      ? `/external-post?${new URLSearchParams({ uri })}`
-      : `/external-media?${new URLSearchParams({ index: media, uri })}`;
   }
   if (url.pathname === "/messages" && url.searchParams.has("c")) {
     const conversation = url.searchParams.get("c");
@@ -132,7 +147,7 @@ export function nativeNetworkPath(value: string): string | null {
       : `${base}${url.search}`;
   }
   if (
-    /^\/(?:users\/[^/]+(?:\/(?:followers|following))?|a\/[^/]+|messages(?:\/[^/]+(?:\/[^/]+)?)?|external-(?:post|profile|media|library|following)|camera|settings|gusts|world|hackernews|discover|bookmarks|history|notifications|communities|soon|support|login-error|hashtag\/[^/]+|login)$/.test(
+    /^\/(?:users\/[^/]+(?:\/(?:followers|following))?|a\/[^/]+|messages(?:\/[^/]+(?:\/[^/]+)?)?|external-following|camera|settings|gusts|world|hackernews|discover|bookmarks|history|notifications|communities|soon|support|login-error|hashtag\/[^/]+|login)$/.test(
       url.pathname
     ) ||
     url.pathname === "/"
