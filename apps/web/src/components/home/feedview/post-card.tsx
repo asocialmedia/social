@@ -1219,11 +1219,12 @@ const PostCard: React.FC<PostCardProps> = ({
   const showRail =
     Boolean(railCommunity) || hasHnIndicator || Boolean(sharedWorldOutlet);
 
+  // A suspended animation can hold its first frame, so keep the article readable from the start.
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- full card is clickable for post navigation while maintaining semantic article structure
     <article
       className={cn(
-        "animate-in fade-in [animation-duration:300ms] [animation-timing-function:ease-out] motion-reduce:animate-none",
+        "animate-in fade-in-95 [animation-duration:300ms] [animation-timing-function:ease-out] motion-reduce:animate-none",
         post.hnStoryShare ? "hn-story-share" : "",
         detail ? "cursor-default" : "cursor-pointer"
       )}

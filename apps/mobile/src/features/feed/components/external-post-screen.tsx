@@ -1,5 +1,5 @@
 import { externalProvider } from "@asm/protocols/discovery";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance, TextInputInstance } from "react-native";
 import { KeyboardAvoidingView, Platform, View } from "react-native";
@@ -14,6 +14,7 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { useComposerStore } from "@/features/composer/state/composer-store";
 import { GuestAuthBar } from "@/features/home/components/guest-auth-bar";
+import { externalPostTarget } from "@/features/network/lib/external-target";
 import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
 import { PostDetailHeader } from "@/features/post/components/post-detail-header";
 import { PostDetailSkeleton } from "@/features/post/components/post-detail-skeleton";
@@ -44,12 +45,14 @@ import { PostReadNotice } from "./post-read-notice";
 import { ShareSheet } from "./share-sheet";
 
 export function ExternalPostScreen() {
-  const { uri: param } = useLocalSearchParams<{ uri: string }>();
-  const uri = typeof param === "string" ? param : "";
+  const uri = externalPostTarget(useLocalSearchParams().uri)?.params.uri ?? "";
   const { user } = useSessionContext();
   const unavailable = useConnectivity(
     (state) => state.offline && uri.startsWith("https://")
   );
+  if (!uri) {
+    return <Redirect href="/" />;
+  }
   return (
     <ExternalPostContent
       key={JSON.stringify([user?.id, uri, unavailable])}

@@ -191,15 +191,61 @@ export async function POST(request: Request) {
         );
       })
     );
-    const exposureKey = (event: RecommendationEventInput) =>
-      contexts.get(`${event.requestId ?? ""}:${event.postId}`)?.requestId ??
-      day;
+    const contextFor = (event: RecommendationEventInput) =>
+      contexts.get(`${event.requestId ?? ""}:${event.postId}`);
+    const keyFor = (event: RecommendationEventInput, requestId?: string) => {
+      if (event.eventType === "IMPRESSION") {
+        return `impression:${userId}:${event.postId}:${requestId ?? day}`;
+      }
+      return event.eventId
+        ? `event:${userId}:${event.postId}:${requestId ?? "unattributed"}:${event.eventId}`
+        : null;
+    };
+    // A lost response can outlive the exposure cache. A client request ID may
+    // locate an earlier commit but must never grant attribution or a new key.
+    const unresolved = new Map<RecommendationEventInput, string>();
+    for (const event of eventList) {
+      if (event.requestId && !contextFor(event)) {
+        const key = keyFor(event, event.requestId);
+        if (key) {
+          unresolved.set(event, key);
+        }
+      }
+    }
+    const prior = unresolved.size
+      ? await prisma.orm.public.RecommendationEvents.select(
+          "dedupeKey",
+          "postId",
+          "eventType"
+        )
+          .where((row) =>
+            and(
+              row.userId.eq(userId),
+              row.dedupeKey.in([...new Set(unresolved.values())])
+            )
+          )
+          .all()
+      : [];
+    const committed = new Map(prior.map((row) => [row.dedupeKey, row]));
+    const recovered = new Set<RecommendationEventInput>();
+    for (const [event, key] of unresolved) {
+      const row = committed.get(key);
+      if (row?.postId === event.postId && row.eventType === event.eventType) {
+        recovered.add(event);
+      }
+    }
     const seenImpressionKeys = new Set<string>();
     const deduped = eventList.filter((event) => {
+      if (recovered.has(event)) {
+        return false;
+      }
       if (event.eventType !== "IMPRESSION") {
         return true;
       }
-      const key = `impression:${userId}:${event.postId}:${exposureKey(event)}`;
+      const key = keyFor(event, contextFor(event)?.requestId);
+      if (!key) {
+        return true;
+      }
       if (seenImpressionKeys.has(key)) {
         return false;
       }
@@ -208,16 +254,8 @@ export async function POST(request: Request) {
     });
 
     const insertEvent = async (event: RecommendationEventInput) => {
-      const rankingContext = contexts.get(
-        `${event.requestId ?? ""}:${event.postId}`
-      );
-      let dedupeKey: string | null = null;
-      if (event.eventType === "IMPRESSION") {
-        dedupeKey = `impression:${userId}:${event.postId}:${exposureKey(event)}`;
-      } else if (event.eventId) {
-        // A retry without an exposure must not turn into a second dwell.
-        dedupeKey = `event:${userId}:${event.postId}:${rankingContext?.requestId ?? "unattributed"}:${event.eventId}`;
-      }
+      const rankingContext = contextFor(event);
+      const dedupeKey = keyFor(event, rankingContext?.requestId);
       const createdAt = toPrismaDateTime(new Date());
       const attribution = rankingContext
         ? { rankingContext: { ...rankingContext } }
@@ -280,6 +318,13 @@ export async function POST(request: Request) {
     return {
       deletedPostIds,
       attempts: attempts.length,
+      recoveredEvents: recovered.size,
+      impressionAttempts: attempts.filter(
+        (event) => event.eventType === "IMPRESSION"
+      ).length,
+      impressionJoins: attempts.filter(
+        (event) => event.eventType === "IMPRESSION" && contextFor(event)
+      ).length,
       withRequest: attempts.filter((event) => event.requestId).length,
       joined: attempts.filter((event) =>
         contexts.get(`${event.requestId ?? ""}:${event.postId}`)
@@ -287,8 +332,15 @@ export async function POST(request: Request) {
     };
   };
 
-  const { deletedPostIds, attempts, withRequest, joined } =
-    await insertEvents(acceptedEvents);
+  const {
+    deletedPostIds,
+    attempts,
+    withRequest,
+    joined,
+    recoveredEvents,
+    impressionAttempts,
+    impressionJoins,
+  } = await insertEvents(acceptedEvents);
   acceptedEvents = acceptedEvents.filter(
     (event) => !deletedPostIds.has(event.postId)
   );
@@ -310,6 +362,11 @@ export async function POST(request: Request) {
       eventCount: acceptedEvents.length,
       eventCounts,
       event: "recommendations.accepted",
+      platform:
+        request.headers.get("x-asm-client") === "mobile" ? "mobile" : "other",
+      recoveredEvents,
+      impressionAttempts,
+      impressionJoins,
       attempts,
       withRequest,
       joined,

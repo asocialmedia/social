@@ -30,6 +30,7 @@ const SCREEN_ROUTES = [
   "bookmarks.tsx",
   "camera.tsx",
   "history.tsx",
+  "external-media.tsx",
   "external-post.tsx",
   "external-profile.tsx",
   "hashtag/[tag].tsx",

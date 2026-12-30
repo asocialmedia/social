@@ -10,6 +10,10 @@ Use [the offline replay guide](../../../docs/architecture/recommendation-replay.
 
 The [inventory check](../../../docs/architecture/inventory-reconciliation.md) uses generated observations. Compare live candidate counts only against independent evidence from the same decision window. For World previews, group changes in `asm_world_thumbnails` by outcome and process start. Separate pending review, a withheld verdict, deferred acquisition and fetch failures. Counters include background work. They cannot be used as a count of failed visible images.
 
+Run [the discovery repeat query](../sql/discovery-repeat-bound.sql) against one stable release window. It measures recently served IDs among delivered first-page slots. Each request can replace at most `safe - delivered` repeats while keeping the same page size and candidate pool. Subtract that spare capacity from repeats on **each head**, flooring at zero, then sum. Spare inventory on a different request cannot help. An exhausted nonempty head has no spare rows. Invalid heads are counted separately. An absent cohort gives no evidence. Stop if any count has a nonnumeric representation or invalid heads are present.
+
+This is an optimistic bound. Other constraints can prevent substitution, and a spare candidate may itself be a repeat. A high minimum points to the available pool. A low minimum alone does not show a ranking error. Compare matched, review and safety stages before drawing conclusions. History here records service, not confirmed impressions. Keep refreshes, partial results and continuation measurements distinct.
+
 ### Recommendation joins
 
 Choose one release and UTC window. Confirm the field types in the stream schema first.
@@ -25,8 +29,12 @@ These are ASM event attempts after missing posts and repeated impressions within
 
 Native Home and Gusts retries can increase the number of accepted attempts without increasing unique rows. Check the viewer mismatch test before interpreting a release comparison. The current aggregate cannot distinguish a process exit before sending from a reader who never met the visibility threshold.
 
+The extended `recommendations.accepted` rows report `impressionAttempts` and `impressionJoins` after batch deduplication. Count `recoveredEvents` separately. These events already existed when the exposure lookup failed. The counters cannot distinguish every database conflict from an insertion. Never equate them with unique impressions. Compare only releases with these fields.
+
 ### Network feedback
 
 Use the [receipt checks](../../../docs/architecture/feedback-reconciliation.md) before diagnosing delivery loss. Count unique committed signals separately from attempts and unchanged retries. An ignored impression can have valid attribution without updating a profile. A public count increment is a separate claim.
 
 Group `network.feedback` by deployment window and platform. Compare sums of `signedDecisions` and `verifiedNative` for signed snapshot coverage among verified ASM receipts. Report `signedHead` (slots 0–19), `signedImpressions`, `attempts`, `retries` and `accepted` separately. Attempts include unsupported and expired submissions. The signed counts refer to verified observations including retries, before client mixing. They cannot measure unique views or establish display order. Never join by subtracting another endpoint's counters. Keep an empty denominator unknown.
+
+For the extended event schema, reconcile each batch twice. The sum of `unsupportedEvents`, `shortDwells`, `unverifiedEvents`, `staleEvents`, `verifiedExternal` and `verifiedNative` must equal `attempts`. Separately, `accepted`, `unchanged`, `ignored` and `retries` must sum to the same total. An external-only batch contributes no native coverage denominator. Stale means the signed preference revision or profile no longer applies. Verification failures include expired and otherwise invalid receipts. Do not infer a specific cause or log the token. A mobile header identifies the reporting client only. Leave other callers grouped as other.

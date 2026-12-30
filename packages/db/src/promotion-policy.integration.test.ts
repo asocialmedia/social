@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 
 import {
@@ -7,7 +7,7 @@ import {
   campaignFeedback,
   promotionDecisionKey,
 } from "./promotion-policy";
-import { cacheRedis } from "./redis";
+import { cacheRedis, getCacheRedisClient } from "./redis";
 import {
   claimWorldPromotions,
   enqueueWorldPromotions,
@@ -348,4 +348,101 @@ test("a v1 native image score binds to the hydrated preview and survives text-on
   await cacheRedis.del(key);
   const expired = await promotionPolicy([item]);
   expect(expired.suppressed.size).toBe(0);
+});
+
+test("immutable World revisions still recheck current decisions and mutable preview changes", async () => {
+  const story = Object.freeze({
+    id: `world:${crypto.randomUUID()}`,
+    userId: "world:news",
+    content: "Field report from the new studio",
+    externalLink: Object.freeze({
+      url: "https://studio.test/article",
+      title: "Inside the studio",
+    }),
+  });
+  const preview: { url: string; title: string } = { ...story.externalLink };
+  const mutable = Object.freeze({ ...story, externalLink: preview });
+  const key = promotionDecisionKey(story);
+  try {
+    const first = await promotionPolicy([story, mutable]);
+    expect(first.suppressed.size).toBe(0);
+    await recordPromotionObservations([
+      { post: story, model: null, evidence: "service_offer" },
+    ]);
+    const withheld = await promotionPolicy([story]);
+    expect([...withheld.suppressed]).toEqual([story.id]);
+    const previous = await promotionPolicy([mutable]);
+    expect(previous.suppressed.has(story.id)).toBe(true);
+    preview.url = "https://studio.test/different";
+    const edited = await promotionPolicy([mutable]);
+    expect(edited.suppressed.size).toBe(0);
+    await cacheRedis.del(key);
+    const expired = await promotionPolicy([story]);
+    expect(expired.suppressed.size).toBe(0);
+  } finally {
+    await cacheRedis.del(key);
+  }
+});
+
+test("World checks a bounded group in one command and retries incompatible key slots individually", async () => {
+  const posts = Array.from({ length: 8 }, (_, index) =>
+    Object.freeze({
+      id: `world:${crypto.randomUUID()}`,
+      userId: "world:news",
+      content: `A regional story about science ${index}`,
+      externalLink: Object.freeze({
+        url: `https://studio.test/${index}`,
+        title: "Inside the studio",
+      }),
+    })
+  );
+  const [offer] = posts.slice(3);
+  const cacheRead = spyOn(getCacheRedisClient(), "mget");
+  try {
+    await recordPromotionObservations([
+      { post: offer, model: null, evidence: "service_offer" },
+    ]);
+    const first = await promotionPolicy(posts, "reader");
+    expect([...first.suppressed]).toEqual([offer.id]);
+    expect(cacheRead).toHaveBeenCalledTimes(1);
+    expect(cacheRead).toHaveBeenCalledWith(...posts.map(promotionDecisionKey));
+    cacheRead.mockRejectedValueOnce(
+      new Error("CROSSSLOT Keys in request don't hash to the same slot")
+    );
+    const fallback = await promotionPolicy(posts.toReversed(), "reader");
+    expect([...fallback.suppressed]).toEqual([offer.id]);
+    expect(cacheRead).toHaveBeenCalledTimes(2);
+    await cacheRedis.del(promotionDecisionKey(offer));
+    const visible = await promotionPolicy(posts, "reader");
+    expect(visible.suppressed.size).toBe(0);
+  } finally {
+    cacheRead.mockRestore();
+    await cacheRedis.del(promotionDecisionKey(offer));
+  }
+});
+
+test("frozen World inputs never share a reader's campaign dismissals", async () => {
+  const author = crypto.randomUUID();
+  const reader = crypto.randomUUID();
+  const posts = [1, 2, 3].map((index) =>
+    Object.freeze({
+      ...post(author, index),
+      id: `world:${crypto.randomUUID()}`,
+      userId: `world:${author}`,
+    })
+  );
+  await recordPromotionObservations(
+    posts.map((item) => ({ post: item, model: null }))
+  );
+  const initial = await promotionPolicy(posts, reader);
+  expect(initial.demoted.size).toBe(0);
+  await campaignFeedback(reader, posts[0].id, false);
+  await campaignFeedback(reader, posts[1].id, false);
+  const personal = await promotionPolicy(posts, reader);
+  expect([...personal.demoted]).toEqual([posts[2].id]);
+  const unrelated = await promotionPolicy(posts, crypto.randomUUID());
+  expect(unrelated.demoted.size).toBe(0);
+  await campaignFeedback(reader, posts[1].id, true);
+  const restored = await promotionPolicy(posts, reader);
+  expect(restored.demoted.size).toBe(0);
 });

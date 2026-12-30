@@ -50,6 +50,8 @@ The [Mastodon sampler](mastodon.md) detects local timeline availability, adjusts
 
 ### Public retrieval and feed updates
 
+ASM uses a server-issued exposure to attribute an impression or dwell. If a retry arrives after Redis loses that context, Web checks the exact prior PostgreSQL event key for this reader, post and event type. A match acknowledges prior storage without creating a second event or reviving the exposure. A request ID alone cannot assign a ranking position or create a new per-request deduplication key.
+
 Network feedback records the signal and its time index in Redis before setting the duplicate marker. A failed signal write leaves the event retryable. A repeated request after a lost response returns unchanged for a committed event. The [feedback reconciliation checks](feedback-reconciliation.md) distinguish durable observations, learning signals and public view claims.
 
 A public topic association can surface an author’s declared label. A prose mention alone needs support from the reader’s learned topics or independent semantic evidence. Among related results the page prefers new creators and admits one entry per creator. A topical hashtag among multiple unrelated tags gets less credit than a match in an authored caption, a useful link title or a verified semantic match. Country affinity comes from localized region names and regional language declarations. City guesses and author bios carry no regional weight.
@@ -113,6 +115,10 @@ World tracks the active outlet, category, topic and media windows with counters 
 Publisher refreshes keep the last valid issue. A failed expanded section can retry its default size, and an HTML response on a feed path can retry the same publisher's directory form. Both share the original deadline and respect publisher retry instructions. Alternate responses never supply validators for the primary URL. A release may carry public RSS or Atom issues fetched from the configured publishers. Web reparses an issue only when the live edition is missing or expired. Its original 24-hour expiry applies, and it never updates shared validators or delays live retries.
 
 World edition 2 adds Anime Corner and Anime Trending. Web and mobile send the edition with browse, Home, live and bookmark requests. Older clients receive the original publisher set. Cursors are scoped to the edition. The two new publishers use the same promotion and content checks as existing publishers.
+
+World reuses derived features only for the same frozen publisher input. A change to the source, key, title, summary, URL or image rebuilds the input. Disclosure tags are checked on every read. For groups of up to 512 compatible stories, one Redis command reads current promotion decisions. Viewer campaign dismissals require per-story reads. Redis slot conflicts fall back to the per-story path within the same 100 ms deadline. Neither a missing decision nor a viewer outcome is cached in the publisher input.
+
+An interactive preview request can wait for a background acquisition in the same Web process. It checks the current verdict and image digest before returning bytes. Another replica may still see a temporary miss while the download lock is held.
 
 World checks cached thumbnail references and their current text-and-image verdicts in two batched reads sharing a 300 ms deadline. Only a safe verdict marks a preview ready. A known denial or missing image suppresses the preview. Missing or expired assessments and cache outages leave the status unknown so a visible request can retry. The status check never schedules inference. The image endpoint still checks the verdict and verifies the byte digest before responding.
 

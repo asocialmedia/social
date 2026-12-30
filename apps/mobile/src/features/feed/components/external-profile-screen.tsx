@@ -4,7 +4,7 @@ import {
   externalProvider,
   mixedExternalPostSchema,
 } from "@asm/protocols/discovery";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft, Share2 } from "lucide-react-native";
 import { useCallback, useRef, useState } from "react";
 import { FlatList, View } from "react-native";
@@ -19,6 +19,7 @@ import {
   RailButton,
   RAIL_ICON_COLOR,
 } from "@/features/gusts/components/rail-button";
+import { externalProfileTarget } from "@/features/network/lib/external-target";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useProtocolPages } from "@/features/network/state/use-protocol-pages";
@@ -95,12 +96,15 @@ function authorProfile(
 }
 
 export function ExternalProfileScreen() {
-  const params = useLocalSearchParams<{ actor?: string }>();
-  const actor = params.actor ?? "";
+  const actor =
+    externalProfileTarget(useLocalSearchParams().actor)?.params.actor ?? "";
   const { user } = useSessionContext();
   const offline = useConnectivity(
     (state) => state.offline && externalProvider(actor) === "mastodon"
   );
+  if (!actor) {
+    return <Redirect href="/" />;
+  }
   return (
     <ExternalProfileContent
       key={JSON.stringify([actor, user?.id, offline])}

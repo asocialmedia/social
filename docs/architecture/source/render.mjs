@@ -410,7 +410,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
       [358, 1015, "Repeat penalty", "green"],
       [725, 1015, "Balanced order", "blue"],
       [1100, 1015, "Engagement", "blue"],
-      [725, 1124, "Store signals before marking retries complete", "cyan"]
+      [725, 1124, "Store signals first. Check prior commits on retry.", "cyan"]
     );
   } else {
     shifted.push(
@@ -641,7 +641,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Pause failing reads. Check RSS expiry and image verdicts. Recheck policy and withdrawals.",
+      "Batch fresh policy reads. Check RSS expiry, image verdicts and withdrawals.",
     ],
   ]
 );
