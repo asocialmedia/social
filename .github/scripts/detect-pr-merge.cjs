@@ -3,6 +3,12 @@ const PR_NUMBER_PATTERNS = [
   /\(#(?<number>\d+)\)/mu,
 ];
 
+const PLAY_RELEASE_MARKER = /\[RELEASE\]/iu;
+
+function isPlayReleaseTitle(title) {
+  return typeof title === "string" && PLAY_RELEASE_MARKER.test(title);
+}
+
 function extractPrNumber(commitMessage) {
   for (const pattern of PR_NUMBER_PATTERNS) {
     const match = commitMessage.match(pattern);
@@ -45,6 +51,8 @@ module.exports = async function detectPrMerge({
     }
     core.setOutput("should-build", "true");
     core.setOutput("pr-number", String(prNumber));
+    core.setOutput("pr-title", pr.title ?? "");
+    core.setOutput("play-release", "false");
     core.setOutput("quality-already-passed", "false");
     core.info(
       `Rebuilding services changed in merged PR #${prNumber} from main at ${commitSha}.`
@@ -100,12 +108,18 @@ module.exports = async function detectPrMerge({
     }
   }
 
+  const prTitle = mergedPr?.title ?? "";
+  const playRelease = isPlayReleaseTitle(prTitle);
   core.setOutput("should-build", "true");
   core.setOutput("pr-number", mergedPr ? String(mergedPr.number) : "");
+  core.setOutput("pr-title", prTitle);
+  core.setOutput("play-release", playRelease ? "true" : "false");
   core.setOutput("quality-already-passed", "false");
 
   if (mergedPr) {
-    core.info(`Detected merged PR #${mergedPr.number} for ${commitSha}`);
+    core.info(
+      `Detected merged PR #${mergedPr.number} for ${commitSha}${playRelease ? " (marked [RELEASE] for Google Play)" : ""}`
+    );
   } else {
     core.info(
       `Push on main without PR association for ${commitSha}; will build from push diff.`
@@ -142,3 +156,5 @@ module.exports = async function detectPrMerge({
     );
   }
 };
+
+module.exports.isPlayReleaseTitle = isPlayReleaseTitle;

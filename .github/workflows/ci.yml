@@ -203,6 +203,8 @@ jobs:
     outputs:
       should-build: ${{ steps.pr-check.outputs.should-build }}
       merge-pr-number: ${{ steps.pr-check.outputs.pr-number }}
+      pr-title: ${{ steps.pr-check.outputs.pr-title }}
+      play-release: ${{ steps.pr-check.outputs.play-release }}
       quality-already-passed: ${{ steps.pr-check.outputs.quality-already-passed }}
     steps:
       # The script below lives in the repository, so it must be checked out:
@@ -1198,6 +1200,48 @@ jobs:
             build-artifacts/*.aab
             build-artifacts/*.sha256
           retention-days: 7
+
+  publish-play-store:
+    name: Publish to Google Play (alpha)
+    needs:
+      - quality
+      - detect-pr-merge
+      - determine-build-matrix
+      - build-mobile-apk
+    if: >-
+      ${{ !cancelled() &&
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' &&
+          (needs.quality.result == 'success' || needs.quality.result == 'skipped') &&
+          needs.detect-pr-merge.outputs.should-build == 'true' &&
+          needs.detect-pr-merge.outputs.play-release == 'true' &&
+          needs.determine-build-matrix.outputs.has-mobile-changes == 'true' &&
+          needs.build-mobile-apk.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Download Android App Bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: mobile-apk-arm64-v8a
+          path: build-artifacts
+
+      - name: Upload AAB to Google Play closed testing (alpha)
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_PACKAGE_NAME: cc.asocialmedia.mobile
+          PLAY_TRACK: alpha
+          PLAY_ARTIFACT_DIR: build-artifacts
+          PLAY_RELEASE_NOTES_SOURCE: ${{ needs.detect-pr-merge.outputs.pr-title }}
+        run: bun apps/mobile/scripts/android/publish-play-store.ts
 
   create-release:
     name: Create GitHub Release
