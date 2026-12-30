@@ -1112,33 +1112,55 @@ async function buildNetworkNativeFeed(
   posts = await timing.measure("hydration", () => hydrateViewCounts(ordered));
   const stopFeatures = timing.start("features");
   const observedTopics = userId ? await nativeFeatures(posts) : null;
+  // Use the consumed snapshot slot even when earlier candidates failed hydration.
+  const slots = new Map(ids.map((id, index) => [id, index]));
   const observed = await Promise.all(
-    posts.map(async (post) => ({
-      ...feedPostView(post),
-      ...(level === 2 || relatedIds.has(post.id)
-        ? { discoveryContext: { interests: context.selected.interests, level } }
-        : {}),
-      recommendationSources: socialById.get(post.id)?.sources,
-      ...(userId
-        ? {
-            networkRecommendationToken: await signNetworkObservation(userId, {
-              authorId: post.userId,
-              hasImage: post.attachments.some(
-                (media) => media.type === "IMAGE"
-              ),
-              hasVideo: post.attachments.some(
-                (media) => media.type === "VIDEO"
-              ),
-              postId: post.id,
-              profileId: context.selected.id,
-              publicContent: post.communityId === null && !post.explicitContent,
-              revision: context.revision,
-              source: "asm",
-              topics: observedTopics?.get(post.id) ?? [],
-            }),
-          }
-        : {}),
-    }))
+    posts.map(async (post) => {
+      const position = slots.get(post.id);
+      return {
+        ...feedPostView(post),
+        ...(level === 2 || relatedIds.has(post.id)
+          ? {
+              discoveryContext: {
+                interests: context.selected.interests,
+                level,
+              },
+            }
+          : {}),
+        recommendationSources: socialById.get(post.id)?.sources,
+        ...(userId
+          ? {
+              networkRecommendationToken: await signNetworkObservation(userId, {
+                authorId: post.userId,
+                decision:
+                  position === undefined
+                    ? undefined
+                    : {
+                        policy: "native-v15",
+                        contentKind,
+                        mode,
+                        surface: exploring ? "explore" : "home",
+                        position,
+                        revisionAt: (post.editedAt ?? post.createdAt).getTime(),
+                      },
+                hasImage: post.attachments.some(
+                  (media) => media.type === "IMAGE"
+                ),
+                hasVideo: post.attachments.some(
+                  (media) => media.type === "VIDEO"
+                ),
+                postId: post.id,
+                profileId: context.selected.id,
+                publicContent:
+                  post.communityId === null && !post.explicitContent,
+                revision: context.revision,
+                source: "asm",
+                topics: observedTopics?.get(post.id) ?? [],
+              }),
+            }
+          : {}),
+      };
+    })
   );
   stopFeatures();
   // Remember this page so the next head starts past it instead of replaying it.

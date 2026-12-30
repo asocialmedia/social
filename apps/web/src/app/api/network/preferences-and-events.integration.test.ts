@@ -351,3 +351,70 @@ test("accepted probe receipts only update the signed viewer and surface history"
     await redis.del(servedSetKey(reader, historySurface));
   }
 });
+
+test("an ordered acknowledgement never learns from an impression or a mismatched reader", async () => {
+  const { revision } = await readNetworkPreferences(reader);
+  const signed = await token(revision);
+  const events = [
+    event("IMPRESSION", signed),
+    event("DWELL", signed, 6000),
+    event("VOTE", "invalid"),
+  ];
+  const request = { events, viewerId: reader, receiptVersion: 1 };
+  const mismatch = await call(learn, { ...request, viewerId: "other" });
+  expect(mismatch.status).toBe(409);
+  expect(await kinds()).toEqual([]);
+  const first = await call(learn, request);
+  expect(await first.json()).toEqual({
+    accepted: 1,
+    outcomes: ["ignored", "accepted", "ignored"],
+  });
+  const retry = await call(learn, request);
+  expect(await retry.json()).toEqual({
+    accepted: 0,
+    outcomes: ["ignored", "unchanged", "ignored"],
+  });
+  expect(await kinds()).toEqual(["dwell"]);
+});
+
+test("a removal cannot overtake an add within a batch", async () => {
+  const { revision } = await readNetworkPreferences(reader);
+  const signed = await token(revision);
+  const request = {
+    receiptVersion: 1,
+    events: [
+      event("DOWNVOTE", signed),
+      event("REMOVE_DOWNVOTE", signed),
+      event("VOTE", signed),
+    ],
+  };
+  const response = await call(learn, request);
+  expect(await response.json()).toEqual({
+    accepted: 3,
+    outcomes: ["accepted", "accepted", "accepted"],
+  });
+  expect(await kinds()).toEqual(["amplify"]);
+});
+
+test("storage failure defers affected work and its undo, preserving old clients", async () => {
+  const { revision } = await readNetworkPreferences(reader);
+  const signed = await token(revision);
+  const events = [
+    event("DOWNVOTE", signed),
+    event("REMOVE_DOWNVOTE", signed),
+    event("VOTE", "invalid"),
+  ];
+  const key = `${signalPrefix()}:signals`;
+  await redis.set(key, "wrong-type", "EX", 60);
+  try {
+    const response = await call(learn, { receiptVersion: 1, events });
+    expect(await response.json()).toEqual({
+      accepted: 0,
+      outcomes: ["retry", "retry", "ignored"],
+    });
+    const legacy = await call(learn, { events });
+    expect(legacy.status).toBe(503);
+  } finally {
+    await redis.del(key);
+  }
+});

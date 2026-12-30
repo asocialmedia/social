@@ -3,6 +3,16 @@ import { z } from "zod";
 
 const observationSchema = z.object({
   authorId: z.string().max(2300),
+  decision: z
+    .object({
+      policy: z.literal("native-v15"),
+      mode: z.enum(["personalized", "trending", "latest"]),
+      surface: z.enum(["home", "explore"]),
+      contentKind: z.enum(["post", "gust"]),
+      revisionAt: z.number().int(),
+      position: z.number().int().min(0).max(399),
+    })
+    .optional(),
   hasImage: z.boolean(),
   historySurface: z.string().max(100).optional(),
   hasVideo: z.boolean(),
@@ -67,6 +77,10 @@ export async function signNetworkObservation(
   const token = await sign(receipt.topics);
   if (token.length <= tokenLimit) {
     return token;
+  }
+  // Diagnostics must never displace topic evidence or prevent a card from loading.
+  if (receipt.decision) {
+    return signNetworkObservation(userId, { ...receipt, decision: undefined });
   }
   // A long DID appears twice, and a multilingual topic may take several bytes
   // per character. Trim only optional tail topics, preserving every binding.

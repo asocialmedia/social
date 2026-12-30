@@ -97,3 +97,7 @@ Run `bun test apps/web/src/lib/recommendations/feedback-delivery.test.ts` and in
 ### Native feedback retries
 
 Use the [mobile queue tests](../../apps/mobile/README.md#recommendation-delivery) with the viewer mismatch integration test above. A delayed submission must retain its viewer and event ID. Recheck the final drain on screen teardown, timeout after commit, denied identity and restart loss separately from the public view queue. Reverting the APK leaves the server compatible with older submissions.
+
+### Signed feedback outcomes
+
+Run the network preferences and events integration suite with the native social and focused feed fixtures. Verify a mismatched reader produces 409 and a mixed batch preserves receipt order. When the disposable signal hash has an invalid type, both the write and its undo must remain pending. A signed impression alone must leave the interest signal count unchanged. Check aggregate signed coverage separately from native request IDs.

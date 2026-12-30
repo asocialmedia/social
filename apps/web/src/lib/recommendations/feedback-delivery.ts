@@ -1,5 +1,13 @@
 import type { EngagementEventType } from "@asm/media";
+import { z } from "zod";
 
+const receipt = z.object({
+  accepted: z.number().int().nonnegative(),
+  outcomes: z
+    .array(z.enum(["accepted", "retry", "ignored", "unchanged"]))
+    .max(50)
+    .optional(),
+});
 export interface FeedbackEvent {
   eventType:
     | EngagementEventType
@@ -60,7 +68,7 @@ export function createFeedbackDelivery(
     network = [];
   }
   const fresh = ({ event, at }: Observation) =>
-    allowed(event) && Date.now() - at < lifetime;
+    allowed(event) && at <= Date.now() && Date.now() - at < lifetime;
   const prune = () => {
     native = native.filter(fresh);
     network = network.filter(fresh);
@@ -76,6 +84,7 @@ export function createFeedbackDelivery(
     }
     const body = JSON.stringify({
       viewerId: owner,
+      ...(path === "/api/network/events" ? { receiptVersion: 1 } : {}),
       events: items.map(
         ({ event: { networkToken, networkSource, ...event } }) =>
           path === "/api/network/events"
@@ -102,13 +111,29 @@ export function createFeedbackDelivery(
       return items;
     }
     if (response.ok) {
-      if (path === "/api/network/events") {
-        const result = await response.json().catch(() => null);
-        if (epoch === generation && result?.accepted > 0) {
-          learned();
-        }
+      const parsed = receipt.safeParse(await response.json().catch(() => null));
+      if (!parsed.success || parsed.data.accepted > items.length) {
+        return items;
       }
-      return [];
+      const { accepted, outcomes } = parsed.data;
+      if (
+        outcomes &&
+        (outcomes.length !== items.length ||
+          outcomes.filter((value) => value === "accepted").length !== accepted)
+      ) {
+        return items;
+      }
+      if (
+        path === "/api/network/events" &&
+        epoch === generation &&
+        accepted > 0
+      ) {
+        learned();
+      }
+      // A legacy server resolves every row before returning its aggregate.
+      return outcomes
+        ? items.filter((_, index) => outcomes[index] === "retry")
+        : [];
     }
     return response.status >= 500 || [408, 429].includes(response.status)
       ? items
