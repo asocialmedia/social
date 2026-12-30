@@ -1246,29 +1246,23 @@ function CommunityChatTimelineScreen() {
     (message: CommunityChatMessage) => message.id,
     []
   );
-  const threadSourceIds = useMemo(
-    () =>
-      new Set(
-        threads
-          .map((thread) => thread.sourceMessage?.id)
-          .filter((id): id is string => typeof id === "string")
-      ),
-    [threads]
-  );
+  const threadsBySource = useMemo(() => {
+    const rooms = new Map<string, CommunityChatThreadSummary["room"]>();
+    for (const thread of threads) {
+      if (thread.sourceMessage) {
+        rooms.set(thread.sourceMessage.id, thread.room);
+      }
+    }
+    return rooms;
+  }, [threads]);
   const openMessageActions = useCallback(
     (message: CommunityChatMessage) => setActionMessage(message),
     []
   );
   const openMessageThread = useCallback(
-    (message: CommunityChatMessage) => {
-      const thread = threads.find(
-        (entry) => entry.sourceMessage?.id === message.id
-      );
-      if (thread) {
-        router.push(threadUrl(slug, channelId, thread.room.id));
-      }
-    },
-    [channelId, router, slug, threads]
+    (linkedRoomId: string) =>
+      router.push(threadUrl(slug, channelId, linkedRoomId)),
+    [channelId, router, slug]
   );
   const [highlighted, setHighlighted] = useState<string | null>(null);
   useEffect(() => {
@@ -1329,17 +1323,15 @@ function CommunityChatTimelineScreen() {
             (highlighted ?? anchorId) === item.id
           }
           community={detail?.community ?? null}
-          dividerText={theme.dividerText}
+          wide={width >= 640}
           grouped={grouped}
           startsDay={startsDay}
           onJump={jumpToMessage}
-          hasThread={threadSourceIds.has(item.id)}
-          inputText={theme.inputText}
+          thread={threadId ? undefined : threadsBySource.get(item.id)}
           message={item}
           onOpenActions={openMessageActions}
           onOpenThread={openMessageThread}
           onReact={reactToMessage}
-          showThreadLink={!threadId}
         />
       );
     },
@@ -1354,10 +1346,9 @@ function CommunityChatTimelineScreen() {
       reactToMessage,
       anchorId,
       actionMessage?.id,
-      theme.dividerText,
-      theme.inputText,
+      width,
       threadId,
-      threadSourceIds,
+      threadsBySource,
       highlighted,
       jumpToMessage,
     ]
@@ -1561,15 +1552,16 @@ function CommunityChatTimelineScreen() {
                 </Text>
               </View>
             </View>
-            <IconButton3D
-              icon={MoreHorizontal}
-              size={36}
-              iconSize={20}
+            <Pressable
+              className="size-[40px] items-center justify-center active:opacity-50"
+              accessibilityRole="button"
               accessibilityLabel="Conversation details and tools"
-              expanded={showDetails}
+              accessibilityState={{ expanded: showDetails }}
               disabled={!detail || !room || Boolean(loadError)}
               onPress={() => setDetailsOpen((current) => !current)}
-            />
+            >
+              <MoreHorizontal size={20} color={theme.dividerText} />
+            </Pressable>
           </View>
           {actionError ? (
             <View
@@ -1613,7 +1605,10 @@ function CommunityChatTimelineScreen() {
                 showsHorizontalScrollIndicator={false}
                 {...LIST_VIRTUALIZATION_PROPS}
                 inverted={messages.length > 0}
-                contentContainerStyle={styles.messageList}
+                contentContainerStyle={[
+                  styles.messageList,
+                  width >= 640 && { paddingHorizontal: 20 },
+                ]}
                 data={messages}
                 keyExtractor={messageKeyExtractor}
                 ListEmptyComponent={listEmpty}
@@ -1726,6 +1721,7 @@ function CommunityChatTimelineScreen() {
                 </View>
               ) : (
                 <CommunityChatComposer
+                  wide={width >= 640}
                   accent={communityAccent}
                   channelName={channelName}
                   draftKey={draftKey}
@@ -2011,9 +2007,7 @@ function CommunityChatTimelineScreen() {
               gating={{
                 canManage: permissions?.canManage ?? false,
                 canSend: permissions?.canSend ?? false,
-                hasThread: threads.some(
-                  (thread) => thread.sourceMessage?.id === actionMessage.id
-                ),
+                hasThread: threadsBySource.has(actionMessage.id),
                 isOwn: actionMessage.senderId === user?.id,
                 pinned: actionMessage.pinned ?? false,
                 threadId,
@@ -2232,7 +2226,13 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 24,
   },
-  messageList: { flexGrow: 1, paddingHorizontal: 8, paddingVertical: 12 },
+  // The inverted list puts its bottom padding above the oldest message.
+  messageList: {
+    flexGrow: 1,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 24,
+  },
   messageText: { fontFamily: "SofiaProReg", fontSize: 15, lineHeight: 22 },
   readOnly: {
     borderRadius: 16,

@@ -23,9 +23,13 @@ test("chat combines short runs without losing date or author context", () => {
     chatGroup({ ...next, createdAt: "2026-12-31T00:01:00" }, next)
   ).toEqual({ startsDay: true, grouped: false });
 });
-test("chat date labels use local calendar boundaries even across new year", () => {
-  const now = new Date("2027-01-01T00:02:00");
-  expect(chatDayLabel("2026-12-31T23:59:00", now)).toBe("Yesterday");
-  expect(chatDayLabel("2027-01-01T00:00:00", now)).toBe("Today");
-  expect(chatDayLabel(first.createdAt, now)).toContain("2026");
+
+test("chat dividers show the full local date across a year boundary", () => {
+  for (const iso of ["2026-12-31T23:59:00", "2027-01-01T00:00:00"]) {
+    expect(chatDayLabel(iso)).toBe(
+      new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(
+        new Date(iso)
+      )
+    );
+  }
 });
