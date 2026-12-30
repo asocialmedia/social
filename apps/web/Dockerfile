@@ -56,6 +56,8 @@ RUN --mount=type=secret,id=next_server_actions_key,required=true \
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$(cat /run/secrets/next_server_actions_key)" \
     node "$(node -p 'require.resolve("next/dist/bin/next")')" build
 
+RUN bun --no-env-file scripts/cache-publisher-issues.ts
+
 FROM docker.io/library/node:26.15.0-trixie-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openssl \
@@ -78,6 +80,7 @@ ENV COMMUNITY_CHAT_ENABLED=true
 ENV COMMUNITY_CHAT_WRITES_ENABLED=true
 ENV PORT=3000
 ENV NODE_ENV=production
+RUN node scripts/verify-runtime.mjs
 HEALTHCHECK --interval=30s --timeout=20s --start-period=45s --retries=3 \
     CMD ["curl", "-fsS", "--max-time", "19", "-o", "/dev/null", "http://127.0.0.1:3000/favicon/favicon-16x16.png"]
 CMD ["sh", "-c", "exec node \"$(node -p 'require.resolve(\"next/dist/bin/next\")')\" start"]

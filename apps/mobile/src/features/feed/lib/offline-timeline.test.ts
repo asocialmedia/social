@@ -102,3 +102,117 @@ function external(id: string): ExternalPost {
     url: `https://bsky.app/profile/example.test/post/${id}`,
   };
 }
+
+const {
+  rememberHomePreview,
+  preloadHomePreview,
+  useHomePreview,
+  previewForScope,
+  clearHomePreview,
+} = await import("./home-preview");
+
+function readPreview(scope: string) {
+  return (
+    previewForScope(useHomePreview.getState().head, scope)
+      ?.map((post) => post.text)
+      .join(",") ?? ""
+  );
+}
+
+test("Home restores only an ordered, safe first screen for the exact feed", async () => {
+  const scope = "latest:alice:v9:safe:default:3:exact:0:all:en";
+  const now = Date.now();
+  const listed = Array.from({ length: 8 }, (_, index) =>
+    external(String(index))
+  );
+  const sensitive = { ...external("sensitive"), labels: ["porn"] };
+  const expired = external("expired");
+  const future = external("future");
+  const federated = external("federated");
+  const mastodon = {
+    ...federated,
+    source: "mastodon" as const,
+    author: { ...federated.author, source: "mastodon" as const },
+  };
+  const posts = [expired, future, sensitive, mastodon, ...listed];
+  for (const post of posts) {
+    receivedAt.set(post, now);
+  }
+  receivedAt.set(expired, now - 86_400_001);
+  receivedAt.set(future, now + 60_000);
+  await rememberHomePreview(scope, [external("unverified"), ...posts]);
+  expect(JSON.stringify(disk.get("viewed-home-v1-head"))).not.toMatch(
+    /sensitive|federated|unverified/
+  );
+  await preloadHomePreview();
+  expect(readPreview(scope)).toBe("0,1,2,3");
+  for (const other of ["alice", "latest", "default", "all", "en", ":3:"]) {
+    expect(readPreview(scope.replace(other, "other"))).toBe("");
+  }
+  await rememberHomePreview(scope, listed);
+  await preloadHomePreview();
+  expect(readPreview(scope)).toBe("0,1,2,3,4,5");
+  const pending = preloadHomePreview();
+  clearViewedTimelines();
+  await pending;
+  expect(readPreview(scope)).toBe("");
+  await clearHomePreview();
+});
+
+test("a block cutoff discards a late head and a live empty response supersedes the preview", async () => {
+  const scope = "following:alice:scope:all:en";
+  const old = external("old");
+  const recent = external("recent");
+  const now = Date.now();
+  receivedAt.set(old, now - 5);
+  receivedAt.set(recent, now);
+  cutoff = String(now - 2);
+  try {
+    await rememberHomePreview(scope, [old, recent]);
+    await preloadHomePreview();
+    expect(readPreview(scope)).toBe("recent");
+    await rememberHomePreview(scope, []);
+    await preloadHomePreview();
+    expect(readPreview(scope)).toBe("");
+  } finally {
+    cutoff = null;
+    await clearHomePreview();
+  }
+});
+
+test("Home primes the scheduled ASM page only for the still-active reader", async () => {
+  const { HEAD_CACHE, preloadScheduledHead } =
+    await import("../state/background-head");
+  const { feedCache } = await import("../state/feed-store");
+  const cacheKey = "latest:alice:scope:en";
+  const fetchedAt = Date.now();
+  const page = {
+    nextCursor: "older",
+    posts: [
+      {
+        id: "prepared",
+        userId: "author",
+        createdAt: new Date(fetchedAt).toISOString(),
+      },
+    ],
+  };
+  disk.set(HEAD_CACHE, {
+    entries: { head: { data: { cacheKey, page }, fetchedAt } },
+    version: 1,
+  });
+  try {
+    await preloadScheduledHead("bob", () => "bob");
+    await preloadScheduledHead("alice", () => "bob");
+    expect(feedCache.get(cacheKey).pages).toHaveLength(0);
+    await preloadScheduledHead("alice", () => "alice");
+    expect(feedCache.get(cacheKey)).toMatchObject({
+      cursor: "older",
+      pages: [[{ id: "prepared" }]],
+      stale: true,
+      status: "success",
+    });
+  } finally {
+    disk.delete(HEAD_CACHE);
+    feedCache.clear();
+  }
+});

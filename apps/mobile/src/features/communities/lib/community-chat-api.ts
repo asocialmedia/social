@@ -83,6 +83,21 @@ export function fetchCommunityChatChannels(
   );
 }
 
+export function createCommunityChatChannel(
+  slug: string,
+  channel: { channelType: "TEXT" | "ANNOUNCEMENT"; name: string },
+  options: ApiCallOptions
+): Promise<{ channel: CommunityChatRoom }> {
+  return requestJson(
+    `/api/communities/${encodeURIComponent(slug)}/chat/channels`,
+    {
+      ...options,
+      method: "POST",
+      body: { ...channel, name: channel.name.trim() },
+    }
+  );
+}
+
 export function fetchCommunityChatMessages(
   slug: string,
   roomId: string,

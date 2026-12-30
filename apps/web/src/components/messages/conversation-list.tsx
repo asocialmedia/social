@@ -60,6 +60,7 @@ import { cn } from "@/lib/utils";
 
 import { GlobalMessageSearchResults } from "./global-message-search-results";
 import { MessagesErrorState } from "./messages-error-state";
+import { warmThread } from "./thread-loader";
 import { useConversationPreviewRequests } from "./use-conversation-preview-requests";
 
 // A stable empty array, so the rail's call into the preview hook does not look
@@ -166,7 +167,7 @@ export function ConversationList({
   const { user } = useSession();
   const userId = user?.id;
   const refetchList = useRefreshConversationList(userId);
-  const onlineUsers = usePresence(true);
+  const onlineUsers = usePresence(layout !== "hidden");
   const presenceByUserId = useMemo(
     () => new Map(onlineUsers.map((person) => [person.id, person.status])),
     [onlineUsers]
@@ -303,9 +304,33 @@ export function ConversationList({
 
   const { data, isLoading, isError } = useQuery({
     ...conversationListQuery(userId),
+    enabled: Boolean(userId) && layout !== "hidden",
     refetchInterval: 30_000,
   });
   const items = data?.items ?? NO_ITEMS;
+  const canPrepareThread = full && !activeConversationId && items.length > 0;
+  useEffect(() => {
+    if (!canPrepareThread || document.visibilityState !== "visible") {
+      return;
+    }
+    const connection =
+      "connection" in navigator
+        ? (navigator.connection as
+            | { saveData?: boolean; effectiveType?: string }
+            | undefined)
+        : undefined;
+    if (connection?.saveData || connection?.effectiveType?.endsWith("2g")) {
+      return;
+    }
+    // Let the inbox paint before preparing the first tap. No conversation
+    // data is read, and a direct link starts loading without waiting here.
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warmThread);
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(warmThread, 250);
+    return () => window.clearTimeout(timer);
+  }, [canPrepareThread]);
 
   // Previews are what the full list is FOR, and the rail shows none, so the rail
   // asks the decryptor for nothing rather than decrypting twenty conversations to

@@ -97,6 +97,7 @@ describe("community paths and parsing", () => {
       communities: [community, { id: "bad" }],
       counts: { all: 3 },
       joined: [community],
+      sidebar: { topByAura: [community, { id: "bad" }] },
       nextCursor: "next",
       sections: { growing: [community], trending: [] },
       stats: { communities: 3, members: 9, posts: 14 },
@@ -105,6 +106,8 @@ describe("community paths and parsing", () => {
     expect(page.communities).toHaveLength(1);
     expect(page.joined[0]?.slug).toBe("general");
     expect(page.sections.growing).toHaveLength(1);
+    expect(page.sidebar?.topByAura.map((row) => row.slug)).toEqual(["general"]);
+    expect(parseCommunityPage({}).sidebar?.topByAura).toEqual([]);
     expect(page.auras).toEqual({ "community-1": 12 });
     expect(page.stats.posts).toBe(14);
     expect(page.nextCursor).toBe("next");

@@ -771,6 +771,7 @@ export const PostCard = memo(
               <View style={styles.chromeTexture}>
                 {post.external ? (
                   <ExternalPostActions
+                    key={post.external.id}
                     post={post.external}
                     onDiscussion={openDetail}
                     onShare={() => onShare(post)}

@@ -9,7 +9,7 @@ import {
   UserPlus,
   UserRoundMinus,
 } from "lucide-react-native";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect } from "react";
 
 import { useSessionContext } from "@/features/auth/state/session";
 import { PostDetailCard } from "@/features/post/components/post-detail-card";
@@ -48,7 +48,10 @@ export const BlueskyPostCard = memo(
       () => rememberExternalPost(post, user?.id ?? "guest"),
       [post, user?.id]
     );
-    const [menuPost, setMenuPost] = useState(post);
+    const [menuPost, setMenuPost] = useRecyclingState(post, [
+      post.id,
+      user?.id,
+    ]);
     const [safety, setSafety] = useRecyclingState<"report" | "block" | null>(
       null,
       [post.id, user?.id]
@@ -72,11 +75,14 @@ export const BlueskyPostCard = memo(
     // Web's ExternalShareButton opens the in-app share dialog. Surfaces that
     // already mount a ShareSheet pass onShare so one sheet serves the list;
     // a card without one falls back to its own sheet, mounted only while open.
-    const [localShare, setLocalShare] = useState<FeedPost | null>(null);
+    const [localShare, setLocalShare] = useRecyclingState<FeedPost | null>(
+      null,
+      [post.id, user?.id]
+    );
     const share = (target: FeedPost) =>
       onShare ? onShare(target) : setLocalShare(target);
     return (
-      <BlueskyWarning key={post.id} item={post}>
+      <BlueskyWarning item={post} contentKey={post.id}>
         <>
           {detail ? (
             <PostDetailCard

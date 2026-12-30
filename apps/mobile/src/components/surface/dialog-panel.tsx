@@ -23,6 +23,7 @@ export function DialogPanel({
   description,
   onClose,
   title,
+  titleIcon,
   busy = false,
 }: {
   children: ReactNode;
@@ -31,6 +32,7 @@ export function DialogPanel({
   description: string;
   onClose: () => void;
   title: string;
+  titleIcon?: ReactNode;
   busy?: boolean;
 }) {
   const { isDark, theme } = useAppTheme();
@@ -68,6 +70,7 @@ export function DialogPanel({
             accessibilityViewIsModal
             style={[
               styles.panel,
+              Boolean(titleIcon) && styles.compactPanel,
               {
                 backgroundColor: panel.background,
                 borderColor: panel.border,
@@ -79,17 +82,28 @@ export function DialogPanel({
             <View
               style={[
                 styles.heading,
+                Boolean(titleIcon) && [
+                  styles.compactHeading,
+                  { borderBottomColor: theme.cardBorder },
+                ],
                 Boolean(leading) && { alignItems: "center" },
               ]}
             >
               {leading}
               <View style={styles.copy}>
-                <Text
-                  accessibilityRole="header"
-                  style={[styles.title, { color: theme.inputText }]}
-                >
-                  {title}
-                </Text>
+                <View style={titleIcon ? styles.titleRow : undefined}>
+                  {titleIcon}
+                  <Text
+                    accessibilityRole="header"
+                    style={[
+                      styles.title,
+                      { color: theme.inputText },
+                      Boolean(titleIcon) && styles.compactTitle,
+                    ]}
+                  >
+                    {title}
+                  </Text>
+                </View>
                 <Text
                   style={[styles.description, { color: theme.dividerText }]}
                 >
@@ -101,8 +115,8 @@ export function DialogPanel({
                 disabled={busy}
                 icon={X}
                 onPress={onClose}
-                size={42}
-                iconSize={21}
+                size={titleIcon ? 32 : 42}
+                iconSize={titleIcon ? 16 : 21}
               />
             </View>
             {children}
@@ -114,6 +128,16 @@ export function DialogPanel({
 }
 
 const styles = StyleSheet.create({
+  compactPanel: { padding: 16, borderRadius: 16, maxWidth: 480 },
+  compactHeading: {
+    marginHorizontal: -16,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    marginBottom: 16,
+    borderBottomWidth: 1,
+  },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  compactTitle: { fontSize: 16, flexShrink: 1 },
   copy: { flex: 1, minWidth: 0 },
   description: {
     fontFamily: "SofiaProReg",

@@ -41,6 +41,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Path, Svg } from "react-native-svg";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import {
+  NAV_ACTIVE_DARK,
+  NAV_ACTIVE_LIGHT,
+} from "@/components/surface/navigation-pill";
 import { useSessionContext } from "@/features/auth/state/session";
 import { openPostComposer } from "@/features/composer/state/open-post-composer";
 import { subscribeHeaderVisibility } from "@/features/feed/lib/header-visibility";
@@ -85,22 +89,10 @@ const RIGHT_ITEMS: MobileNavItem[] = [
   { href: "/communities", icon: Users, label: "Communities" },
 ];
 
-// Desktop sidebar's `.pill-nav-active`: tonal primary tint, hairline
-// primary border and the inner lip, never a saturated fill. Light keys off
-// primary hsl(22.93 92.59% 52.35%) ~= #f66b15; `.dark .pill-nav-active`
-// swaps to the warmer #ffb054 glyph on an accent-orange tint.
-export const NAV_ACTIVE_LIGHT = {
-  color: "#f66b15",
-  shadows:
-    "inset 0 0 0 1px rgba(255, 255, 255, 0.45), inset 0 1px 2px rgba(255, 255, 255, 0.5), inset 0 -1px 2px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(246, 107, 21, 0.25), 0 1px 2px rgba(0, 0, 0, 0.06)",
-  tint: ["rgba(246, 107, 21, 0.14)", "rgba(246, 107, 21, 0.08)"],
-} as const;
-export const NAV_ACTIVE_DARK = {
-  color: "#ffb054",
-  shadows:
-    "inset 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 2px rgba(255, 255, 255, 0.06), inset 0 -2px 4px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(255, 149, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.2)",
-  tint: ["rgba(255, 149, 0, 0.18)", "rgba(230, 85, 0, 0.1)"],
-} as const;
+export {
+  NAV_ACTIVE_DARK,
+  NAV_ACTIVE_LIGHT,
+} from "@/components/surface/navigation-pill";
 
 // `.pill-3d-hover:hover`, shown while an inactive tab is pressed (touch has
 // no hover, so the press is the moment web's hover treatment reads as).

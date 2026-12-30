@@ -7,6 +7,26 @@ import type {
   WorldStory,
 } from "./world-stories";
 
+export function worldUpdatePreview(
+  stories: readonly Pick<WorldStory, "source">[]
+) {
+  const count = stories.length;
+  if (!count) {
+    return null;
+  }
+  const publishers = new Set<Outlet>();
+  for (const { source } of stories) {
+    publishers.add(source);
+    if (publishers.size === 3) {
+      break;
+    }
+  }
+  return {
+    label: count === 1 ? "1 new story" : `${count} new stories`,
+    publishers: [...publishers],
+  };
+}
+
 // Use the exact same request and key for warm reads, pagination and live checks.
 // The server treats pins and mutes as sets and searches without case sensitivity.
 export function worldBrowseParams(

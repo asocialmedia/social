@@ -17,6 +17,7 @@ import { z } from "zod";
 import { ClefDeferredError } from "../../analyze/classification/clef";
 import { assessExternalImages } from "../../analyze/safety/external-image-assessment";
 import { recordMediaMetric } from "../../observability/metrics";
+import { ResourceLimitError } from "../../pipeline/transcode/resource-limit-error";
 import { workerEnv } from "../../runtime/env";
 import { ExternalMediaDownloadDeferredError } from "./download-budget";
 import {
@@ -302,8 +303,9 @@ export async function processExternalMediaSafety(raw: unknown) {
       return;
     }
     if (
-      error instanceof ExternalMediaDownloadDeferredError &&
-      [404, 410, 422].includes(error.status ?? 0)
+      error instanceof ResourceLimitError ||
+      (error instanceof ExternalMediaDownloadDeferredError &&
+        [404, 410, 422].includes(error.status ?? 0))
     ) {
       await cacheRedis.set(input.key, "unavailable", "EX", 300);
       await releaseExternalMediaSafetyClaim(input);

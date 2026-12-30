@@ -4,14 +4,12 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { CommunityAvatar } from "@/features/communities/components/community-avatar";
-import { fetchCommunitiesPage } from "@/features/communities/lib/communities-api";
-import { fetchConversationList } from "@/features/messages/lib/client";
-import { conversationName } from "@/features/messages/lib/conversation-presentation";
-import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
-import { getApiBaseUrl } from "@/lib/network/api-env";
+import { useJoinedCommunities } from "@/features/communities/state/use-joined-communities";
+import { DenAvatar } from "@/features/messages/components/den-avatar";
+import { conversationKind } from "@/features/messages/lib/conversation-presentation";
+import { useConversationList } from "@/features/messages/state/use-messages-data";
 import { useAppTheme } from "@/theme";
 
 import { NAV_ACTIVE_DARK, NAV_ACTIVE_LIGHT } from "./mobile-bottom-nav";
@@ -73,97 +71,72 @@ function Shortcut({
 
 export function RecentChats({ onClose }: { onClose: () => void }) {
   const { user } = useSessionContext();
-  const apiBase = getApiBaseUrl();
   const router = useRouter();
   const pathname = usePathname();
-  const userId = user?.id;
-  const { data } = useProtocolResource(
-    `profile-chats:${apiBase}:${userId}`,
-    async () => {
-      const cookie = await authClient.getCookie();
-      if (!cookie || !userId) {
-        return [];
-      }
-      const { items } = await fetchConversationList({ apiBase, cookie });
-      return items.slice(0, 4).map(({ conversation, unreadCount }) => {
-        const peer =
-          conversation.type === "DEN"
-            ? null
-            : conversation.members.find((member) => member.userId !== userId)
-                ?.user;
-        return {
-          id: conversation.id,
-          name: conversationName(conversation, userId),
-          avatarUrl: peer?.avatarUrl,
-          username: peer?.username,
-          unreadCount,
-        };
-      });
-    },
-    Boolean(userId),
-    30_000,
-    60_000
-  );
-  if (!data?.length) {
+  const { rows, mediaAuth } = useConversationList();
+  const chats = rows
+    .filter((row) => user && row.mineUserId === user.id)
+    .slice(0, 4);
+  if (!chats.length) {
     return null;
   }
   return (
     <View style={styles.list}>
-      {data.map((chat) => (
-        <Shortcut
-          key={chat.id}
-          active={pathname === `/messages/${chat.id}`}
-          avatar={
-            <UserAvatar
-              size={32}
-              seed={chat.id}
-              url={chat.avatarUrl}
-              username={chat.username}
-            />
-          }
-          label={chat.name}
-          unread={chat.unreadCount}
-          onPress={() => {
-            onClose();
-            router.push({
-              pathname: "/messages/[conversationId]",
-              params: { conversationId: chat.id },
-            });
-          }}
-        />
-      ))}
+      {chats.map(
+        ({
+          conversation,
+          displayName,
+          avatarUrl,
+          peerId,
+          peerUsername,
+          unreadCount,
+        }) => (
+          <Shortcut
+            key={conversation.id}
+            active={pathname === `/messages/${conversation.id}`}
+            avatar={
+              conversationKind(conversation) === "DEN" ? (
+                <DenAvatar
+                  conversation={conversation}
+                  size={32}
+                  mediaAuth={mediaAuth}
+                />
+              ) : (
+                <UserAvatar
+                  size={32}
+                  userId={peerId}
+                  url={avatarUrl}
+                  username={peerUsername}
+                />
+              )
+            }
+            label={displayName}
+            unread={unreadCount}
+            onPress={() => {
+              onClose();
+              router.push({
+                pathname: "/messages/[conversationId]",
+                params: { conversationId: conversation.id },
+              });
+            }}
+          />
+        )
+      )}
     </View>
   );
 }
 
 export function JoinedCommunities({ onClose }: { onClose: () => void }) {
   const { user } = useSessionContext();
-  const apiBase = getApiBaseUrl();
   const router = useRouter();
   const pathname = usePathname();
-  const { data } = useProtocolResource(
-    `community-directory:joined:${apiBase}:${user?.id}`,
-    async () => {
-      const cookie = await authClient.getCookie();
-      if (!cookie) {
-        return [];
-      }
-      const page = await fetchCommunitiesPage(
-        { category: "all", query: "", cursor: null, joined: true },
-        { apiBase, cookie }
-      );
-      return page.joined.slice(0, 8);
-    },
-    Boolean(user),
-    60_000,
-    120_000
-  );
+  const { data } = useJoinedCommunities(user?.id);
   if (!data?.length) {
     return null;
   }
   return (
     <View style={styles.list}>
-      {data.map((community) => (
+      {data.slice(0, 8).map((community) => (
         <Shortcut
           key={community.id}
           active={pathname === `/a/${community.slug}`}

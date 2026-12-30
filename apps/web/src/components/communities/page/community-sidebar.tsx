@@ -10,29 +10,39 @@ import CommunityAboutCard from "./community-about-card";
 import { CommunityPeople } from "./community-people";
 import { CommunityRules } from "./community-rules";
 
-// The community page's right rail. Same column metrics and surface language as
-// the home rail, so the two read as one system: search, then the cards that
-// describe this community, closed by the shared colophon.
-//
-// Posting is NOT offered here: the community header already carries the
-// Create post action for members, so a second control in the rail was a
-// duplicate of it.
-export default function CommunitySidebar({
-  community,
-  membership,
-  stats,
-}: {
+interface CommunitySidebarProps {
   community: CommunityData;
   membership: {
     role: CommunityRoleValue;
     status: "ACTIVE" | "PENDING";
   } | null;
   stats: CommunityStats;
-}) {
+}
+
+export function CommunitySidebarCards({
+  community,
+  membership,
+  stats,
+}: CommunitySidebarProps) {
   const canModerate =
     membership?.status === "ACTIVE" &&
     (membership.role === "OWNER" || membership.role === "MODERATOR");
 
+  return (
+    <>
+      <CommunityAboutCard community={community} stats={stats} />
+
+      <CommunityRules rules={community.rules} />
+      <CommunityPeople
+        canModerate={canModerate}
+        communityId={community.id}
+        slug={community.slug}
+      />
+    </>
+  );
+}
+
+export default function CommunitySidebar(props: CommunitySidebarProps) {
   return (
     <aside className="bg-background border-border/60 sticky top-0 z-30 hidden h-screen w-72 shrink-0 flex-col overflow-visible border-l px-2.5 pt-2.5 pb-6 xl:flex">
       <div className="shrink-0 pb-4">
@@ -40,15 +50,7 @@ export default function CommunitySidebar({
       </div>
 
       <div className="hide-native-scrollbar flex flex-1 flex-col gap-4 overflow-y-auto">
-        <CommunityAboutCard community={community} stats={stats} />
-
-        <CommunityRules rules={community.rules} />
-        <CommunityPeople
-          canModerate={canModerate}
-          communityId={community.id}
-          slug={community.slug}
-        />
-
+        <CommunitySidebarCards {...props} />
         <SidebarFooterLinks />
       </div>
     </aside>

@@ -5,6 +5,7 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 import {
   ArrowLeft,
+  ListOrdered,
   UserRound,
   ShieldCheck,
   Globe2,
@@ -19,6 +20,7 @@ import { z } from "zod";
 
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { FeedTabs } from "@/features/feed/components/feed-tabs";
+import { chip3d, surface3d } from "@/features/messages/lib/message-recipes";
 import { HeaderBannerWash } from "@/features/post/components/post-detail-header";
 import { ProfileEditCard } from "@/features/settings/components/profile-edit-card";
 import { SettingsChoice } from "@/features/settings/components/settings-choice";
@@ -54,41 +56,57 @@ const sections = ["Profile", "Rules", "Access", "Moderation"].map((value) => ({
 }));
 
 export function CommunityRules({ rules }: { rules?: string[] }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
   if (!rules?.length) {
     return null;
   }
+  const card = surface3d(isDark);
+  const chip = chip3d(isDark);
   return (
-    <SettingsCard style={{ gap: 12 }}>
-      <Text
-        style={{
-          color: theme.inputText,
-          fontFamily: "SofiaProBold",
-          fontSize: 16,
-        }}
-      >
-        Community rules
-      </Text>
+    <View
+      className="gap-3 rounded-2xl border p-4"
+      style={{
+        backgroundColor: theme.cardBg,
+        borderColor: card.border,
+        boxShadow: card.shadows,
+      }}
+    >
+      <View className="flex-row items-center gap-2">
+        <ListOrdered size={16} color={theme.dividerText} />
+        <Text
+          accessibilityRole="header"
+          className="font-sofiaProSoftBold flex-1 text-sm"
+          style={{ color: theme.inputText }}
+        >
+          Community rules
+        </Text>
+      </View>
       {rules.map((rule, index) => (
-        <View key={rule} style={{ flexDirection: "row", gap: 10 }}>
-          <Text
-            style={{ color: theme.dividerText, fontFamily: "SofiaProBold" }}
-          >
-            {index + 1}
-          </Text>
-          <Text
+        <View key={rule} className="flex-row items-start gap-2.5">
+          <View
+            className="size-5 items-center justify-center rounded-md border"
             style={{
-              color: theme.inputText,
-              flex: 1,
-              lineHeight: 20,
-              fontFamily: "SofiaProReg",
+              backgroundColor: chip.background,
+              borderColor: chip.border,
+              boxShadow: chip.shadows,
             }}
+          >
+            <Text
+              className="font-sofiaProSoftBold text-xs tabular-nums"
+              style={{ color: theme.inputText }}
+            >
+              {index + 1}
+            </Text>
+          </View>
+          <Text
+            className="font-sofiaProSoft flex-1 text-sm leading-5"
+            style={{ color: theme.inputText }}
           >
             {rule}
           </Text>
         </View>
       ))}
-    </SettingsCard>
+    </View>
   );
 }
 

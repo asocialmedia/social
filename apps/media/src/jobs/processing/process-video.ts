@@ -385,6 +385,11 @@ export async function processMediaVideo(input: {
             const masterLines = [
               "#EXTM3U",
               "#EXT-X-VERSION:7",
+              ...(end < plan.hlsLadder.length
+                ? [
+                    '#EXT-X-SESSION-DATA:DATA-ID="cc.asocialmedia.processing",VALUE="1"',
+                  ]
+                : []),
               ...rungs.map((entry) => {
                 const width =
                   aspect >= 1

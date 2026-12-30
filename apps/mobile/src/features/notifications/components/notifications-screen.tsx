@@ -72,7 +72,6 @@ import {
 import { registerForPushNotifications } from "../lib/push";
 import {
   getPushSetupStatus,
-  pushSetupCopy,
   readPushSetupStatus,
   subscribePushSetupStatus,
 } from "../lib/push-setup";
@@ -80,6 +79,7 @@ import type { PushSetupStatus } from "../lib/push-setup";
 import { markNotificationRowsSeen } from "../lib/seen-state";
 import { NotificationRow } from "./notification-row";
 import { NotificationsSkeleton } from "./notifications-skeleton";
+import { PushSetupCard } from "./push-setup-card";
 
 const TAB_DEFS = [
   { label: "All", value: "all" as const },
@@ -471,40 +471,6 @@ export function NotificationsScreen() {
             tabs={TAB_DEFS}
           />
         </View>
-        {pushStatus && pushStatus.reason !== "ready" ? (
-          <View
-            style={[
-              styles.pushBanner,
-              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-            ]}
-          >
-            <Text style={[styles.pushTitle, { color: theme.inputText }]}>
-              {pushSetupCopy(pushStatus).title}
-            </Text>
-            <Text style={[styles.pushBody, { color: theme.dividerText }]}>
-              {pushSetupCopy(pushStatus).body}
-            </Text>
-            {pushSetupCopy(pushStatus).action &&
-            pushStatus.reason !== "expo-go" ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  if (pushStatus.reason === "permission-denied") {
-                    void Linking.openSettings();
-                  } else {
-                    void registerForPushNotifications(runWithInstallToken, {
-                      prompt: true,
-                    });
-                  }
-                }}
-              >
-                <Text style={{ color: theme.auxLink, paddingVertical: 8 }}>
-                  {pushSetupCopy(pushStatus).action}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
         <Reanimated.View
           {...panResponder.panHandlers}
           entering={tabSlideEntering(slideDirection)}
@@ -522,6 +488,22 @@ export function NotificationsScreen() {
             }}
             data={active.items}
             keyExtractor={(item) => item.id}
+            ListHeaderComponent={
+              pushStatus && pushStatus.reason !== "ready" ? (
+                <PushSetupCard
+                  status={pushStatus}
+                  onPress={() => {
+                    if (pushStatus.reason === "permission-denied") {
+                      void Linking.openSettings();
+                    } else {
+                      void registerForPushNotifications(runWithInstallToken, {
+                        prompt: true,
+                      });
+                    }
+                  }}
+                />
+              ) : undefined
+            }
             ListEmptyComponent={listEmpty ?? undefined}
             ListFooterComponent={
               active.status === "loading-more" ? (
@@ -583,22 +565,6 @@ const styles = StyleSheet.create({
     fontWeight: "normal",
     marginTop: 12,
     textAlign: "center",
-  },
-  pushBanner: {
-    borderRadius: 12,
-    borderWidth: 1,
-    marginHorizontal: 16,
-    marginTop: 8,
-    padding: 12,
-  },
-  pushBody: {
-    fontFamily: "SofiaProReg",
-    fontSize: 12,
-    marginTop: 4,
-  },
-  pushTitle: {
-    fontFamily: "SofiaProBold",
-    fontSize: 13,
   },
   retry: {
     marginTop: 12,

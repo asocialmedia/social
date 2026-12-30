@@ -15,6 +15,15 @@ const nextConfig: NextConfig = withStreamConfig({
     "onnxruntime-node",
   ],
   deploymentId: process.env.NEXT_DEPLOYMENT_ID,
+  experimental: {
+    ...config.experimental,
+    // Merge small client chunks to reduce simultaneous startup requests.
+    // Larger thresholds also pulled unrelated code into lightweight routes.
+    turbopackChunking: { minChunkSize: 38_000 },
+  },
+  // Content-addressed Turbopack assets can outlive a release. Keep the
+  // deployment ID on navigations so stale clients still detect version skew.
+  supportsImmutableAssets: true,
   // The floating badge overlaps the sidebar theme control and mobile dock.
   devIndicators: false,
   distDir: process.env.ASM_NEXT_DIST_DIR ?? config.distDir,

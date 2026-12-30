@@ -434,6 +434,7 @@ export default function ClientComm() {
               <div
                 className={cn(
                   "flex flex-wrap items-center gap-2.5 @min-[48rem]:shrink-0 @min-[48rem]:flex-col @min-[48rem]:items-end",
+                  !showNative && "max-xl:hidden",
                   showNative &&
                     creationQuota.data &&
                     !creationQuota.data.canCreate
@@ -448,7 +449,7 @@ export default function ClientComm() {
                     quota={creationQuota.data}
                   />
                 ) : null}
-                <div className="min-w-fit flex-1 @min-[48rem]:w-full @min-[48rem]:flex-none">
+                <div className="hidden min-w-fit flex-1 xl:block @min-[48rem]:w-full @min-[48rem]:flex-none">
                   <CommunitySourceMenu value={source} onChange={setSource} />
                 </div>
               </div>
@@ -456,6 +457,9 @@ export default function ClientComm() {
                 <CommunitiesRightRail
                   {...railProps}
                   compact
+                  header={
+                    <CommunitySourceMenu value={source} onChange={setSource} />
+                  }
                   host={revealHost}
                 />
               </div>

@@ -1,4 +1,3 @@
-import wikibaseSdk, { isItemId } from "wikibase-sdk";
 import { z } from "zod";
 
 import { normalizeInterest } from "./network-preferences";
@@ -6,7 +5,6 @@ import type { NetworkTopic, NetworkTopicPage } from "./network-topics";
 import { readJsonBounded } from "./transport";
 
 const encyclopedia = "https://en.wikipedia.org/w/api.php";
-const wikibase = wikibaseSdk({ instance: "https://www.wikidata.org" });
 const memberSchema = z.object({ ns: z.number().optional(), title: z.string() });
 const querySchema = z.object({
   query: z
@@ -77,6 +75,16 @@ function wikiUrl(parameters: Record<string, string>) {
   return url.toString();
 }
 
+// The discovery entry point is shared with the browser. Only topic lookups
+// need the Wikimedia SDK and its query builders.
+async function loadWikibase() {
+  const { default: wikibaseSdk, isItemId } = await import("wikibase-sdk");
+  return {
+    isItemId,
+    wikibase: wikibaseSdk({ instance: "https://www.wikidata.org" }),
+  };
+}
+
 // Only public topic metadata is read. No post bodies or viewer information are sent upstream.
 export function createKnowledgeTopicProvider(
   options: {
@@ -85,6 +93,11 @@ export function createKnowledgeTopicProvider(
   } = {}
 ) {
   const transport = options.fetch ?? fetch;
+  let sdk: ReturnType<typeof loadWikibase> | undefined;
+  function getWikibase() {
+    sdk ??= loadWikibase();
+    return sdk;
+  }
   async function read(url: string, signal?: AbortSignal) {
     const bounded = signal
       ? AbortSignal.any([
@@ -174,6 +187,7 @@ export function createKnowledgeTopicProvider(
       );
     const [page] = data.query.pages;
     const id = page?.pageprops?.wikibase_item;
+    const { isItemId, wikibase } = await getWikibase();
     if (!page || !id || !isItemId(id)) {
       const matches =
         !page || (page as { missing?: boolean }).missing
@@ -342,6 +356,7 @@ export function createKnowledgeTopicProvider(
       query: string,
       signal?: AbortSignal
     ): Promise<NetworkTopicPage> {
+      const { wikibase } = await getWikibase();
       const [entities, titles] = await Promise.allSettled([
         read(
           wikibase.searchEntities({ language: "en", limit: 10, search: query }),

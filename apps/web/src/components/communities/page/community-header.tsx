@@ -2,7 +2,7 @@
 
 import type { CommunityData } from "@asm/db";
 import { Button } from "@asm/ui/shadui/button";
-import { Settings, Flag, Plus } from "lucide-react";
+import { Settings, Flag, Plus, Users } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useState } from "react";
@@ -80,39 +80,25 @@ export default function CommunityHeader({
               {community.inviteOnly ? "Invite only" : "Private"}
             </motion.span>
           ) : null}
-          <motion.span className="shrink-0" style={detailsStyle}>
-            · {formatNumber(members)} member{members === 1 ? "" : "s"}
+          <motion.span
+            className="inline-flex shrink-0 items-center gap-1"
+            style={detailsStyle}
+          >
+            <Users className="size-3.5" aria-hidden /> {formatNumber(members)}{" "}
+            member{members === 1 ? "" : "s"}
           </motion.span>
         </>
       }
       actions={
         canReadContent && isLoggedIn ? (
           <motion.div
-            className="pointer-events-auto flex flex-wrap items-center justify-end gap-2"
+            className="pointer-events-auto flex flex-wrap items-center justify-end gap-2 max-xl:col-span-full max-xl:w-full"
             style={detailsStyle}
           >
-            {community.type !== "PUBLIC" &&
-            isActiveMember &&
-            (isOwner || membership.role === "MODERATOR") ? (
-              <CommunityJoinRequests slug={community.slug} />
-            ) : null}
-            {isActiveMember && (isOwner || membership.role === "MODERATOR") ? (
-              <Button asChild variant="premium-neutral" className="size-9 p-0!">
-                <Link
-                  href={`/a/${community.slug}/settings`}
-                  title="Community settings"
-                  aria-label="Community settings"
-                >
-                  <Settings className="size-4" />
-                  <span className="sr-only">
-                    {isOwner ? "Owner" : "Moderator"}
-                  </span>
-                </Link>
-              </Button>
-            ) : null}
             {!isOwner && (
               <JoinButton
-                className="w-auto"
+                showCheck
+                className="w-auto max-xl:h-10 max-xl:min-w-[106px] max-xl:flex-1 max-xl:text-sm!"
                 communityId={community.id}
                 initialMembership={membership}
                 isLoggedIn={isLoggedIn}
@@ -121,7 +107,7 @@ export default function CommunityHeader({
             )}
             {isActiveMember ? (
               <Button
-                className="h-9 gap-1.5 rounded-full px-3.5! py-0! text-xs! font-semibold"
+                className="h-9 gap-1.5 rounded-full px-3.5! py-0! text-xs! font-semibold max-xl:h-10 max-xl:min-w-[142px] max-xl:flex-[1.45] max-xl:text-sm!"
                 onClick={() =>
                   openComposerInCommunity({
                     accentColor: community.accentColor,
@@ -138,44 +124,70 @@ export default function CommunityHeader({
                 Create post
               </Button>
             ) : null}
-            {user && !isOwner ? (
-              <>
-                <button
-                  aria-label="Report community"
-                  className="icon-btn-3d flex size-9 shrink-0 items-center justify-center rounded-full"
-                  onClick={() => setReporting(true)}
-                  title="Report community"
-                  type="button"
+            <div className="flex items-center gap-2 max-xl:absolute max-xl:top-3 max-xl:right-3 max-xl:z-30">
+              {community.type !== "PUBLIC" &&
+              isActiveMember &&
+              (isOwner || membership.role === "MODERATOR") ? (
+                <CommunityJoinRequests slug={community.slug} />
+              ) : null}
+              {isActiveMember &&
+              (isOwner || membership.role === "MODERATOR") ? (
+                <Button
+                  asChild
+                  variant="premium-neutral"
+                  className="size-9 p-0!"
                 >
-                  <Flag
-                    aria-hidden="true"
-                    className="text-muted-foreground size-4"
-                  />
-                </button>
-                {reporting ? (
-                  <SafetyDialog
-                    close={() => setReporting(false)}
-                    target={{
-                      kind: "community",
-                      membership: isActiveMember
-                        ? {
-                            slug: community.slug,
-                            onLeave: () => window.location.reload(),
-                          }
-                        : undefined,
-                      id: community.id,
-                      label: community.name,
-                    }}
-                  />
-                ) : null}
-              </>
-            ) : null}
-            <CommunityNotifyButton
-              communityId={community.id}
-              initialSubscribed={subscribed}
-              isLoggedIn={isLoggedIn}
-              slug={community.slug}
-            />
+                  <Link
+                    href={`/a/${community.slug}/settings`}
+                    title="Community settings"
+                    aria-label="Community settings"
+                  >
+                    <Settings className="size-4" />
+                    <span className="sr-only">
+                      {isOwner ? "Owner" : "Moderator"}
+                    </span>
+                  </Link>
+                </Button>
+              ) : null}
+              {user && !isOwner ? (
+                <>
+                  <button
+                    aria-label="Report community"
+                    className="icon-btn-3d flex size-9 shrink-0 items-center justify-center rounded-full"
+                    onClick={() => setReporting(true)}
+                    title="Report community"
+                    type="button"
+                  >
+                    <Flag
+                      aria-hidden="true"
+                      className="text-muted-foreground size-4"
+                    />
+                  </button>
+                  {reporting ? (
+                    <SafetyDialog
+                      close={() => setReporting(false)}
+                      target={{
+                        kind: "community",
+                        membership: isActiveMember
+                          ? {
+                              slug: community.slug,
+                              onLeave: () => window.location.reload(),
+                            }
+                          : undefined,
+                        id: community.id,
+                        label: community.name,
+                      }}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+              <CommunityNotifyButton
+                communityId={community.id}
+                initialSubscribed={subscribed}
+                isLoggedIn={isLoggedIn}
+                slug={community.slug}
+              />
+            </div>
           </motion.div>
         ) : null
       }

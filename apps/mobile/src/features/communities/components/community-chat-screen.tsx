@@ -19,26 +19,19 @@ import { fetch as streamingFetch } from "expo/fetch";
 import {
   ArrowDown,
   ArrowLeft,
-  PanelLeft,
-  LockKeyhole,
   ChevronDown,
+  PanelLeft,
   MoreHorizontal,
-  Pin,
   Reply,
-  Send,
-  Smile,
   X,
 } from "lucide-react-native";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   AppState,
   BackHandler,
   FlatList,
-  Keyboard,
-  KeyboardAvoidingView,
   ScrollView,
+  KeyboardAvoidingView,
   useWindowDimensions,
   Platform,
   Pressable,
@@ -54,13 +47,14 @@ import { UserAvatar } from "@/components/avatar/user-avatar";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { toast } from "@/components/feedback/toast";
 import { DialogPanel } from "@/components/surface/dialog-panel";
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { premiumInput } from "@/components/surface/recipes";
 import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
-import { MessageExpressionKeyboard } from "@/features/messages/components/message-expression-keyboard";
-import { surface3d } from "@/features/messages/lib/message-recipes";
+import { PrivateThreadDevices } from "@/features/messages/components/private-devices";
+import { useMessageTextDraft } from "@/features/messages/state/message-text-draft";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { readSseStream } from "@/lib/network/sse-stream";
@@ -88,24 +82,32 @@ import {
   isStaleCommunityChatChange,
 } from "../lib/community-chat-events";
 import { communityChatUiEnabled } from "../lib/community-chat-features";
+import { chatGroup } from "../lib/community-chat-groups";
 import { stabilizeCommunityChatRows } from "../lib/community-chat-row-identity";
 import { shouldSnapTimelineToLatest } from "../lib/community-chat-timeline-gate";
+import { canReviewCommunityRequests } from "../lib/community-requests-api";
 import {
   defaultCommunityChatChannel,
   rememberCommunityChatHref,
 } from "../lib/community-section-links";
 import { chatRosterAccess } from "../lib/roster-policy";
+import { useCommunityMembership } from "../state/use-community-membership";
+import { useCommunityNavigation } from "../state/use-community-navigation";
 import { CommunityAboutCard } from "./community-about-card";
 import { CommunityAvatar } from "./community-avatar";
 import { CommunityChannelSettings } from "./community-channel-settings";
+import { CommunityChatComposer } from "./community-chat-composer";
+import { CommunityChatDetails } from "./community-chat-details";
 import CommunityChatLoading, {
   CommunityChatRowsSkeleton,
 } from "./community-chat-loading";
 import CommunityChatMessageActions from "./community-chat-message-actions";
 import CommunityChatMessageRow from "./community-chat-message-row";
+import { CommunityJoinButton } from "./community-join-button";
 import { CommunityNavigationDrawer } from "./community-navigation-drawer";
 import { CommunityPrivateThreadDialog } from "./community-private-thread-dialog";
 import { CommunityRosterCard } from "./community-roster-card";
+import { CommunityRules } from "./community-settings";
 import { CommunityThreadFollowButton } from "./community-thread-follow-button";
 
 // oxlint-disable react/todo -- The current React Compiler lint cannot lower the async try/catch/finally blocks used for visible request and retry states.
@@ -223,209 +225,113 @@ function CommunityChatChannelsContent() {
   );
 }
 
+function ChatJoinPrompt({
+  slug,
+  onJoined,
+}: {
+  slug: string;
+  onJoined: () => Promise<void>;
+}) {
+  const { theme } = useAppTheme();
+  const membership = useCommunityMembership({
+    slug,
+    isLoggedIn: true,
+    initialMembership: null,
+  });
+  const status = membership.membership?.status;
+  useEffect(() => {
+    if (status === "ACTIVE") {
+      void onJoined();
+    }
+  }, [status, onJoined]);
+  return (
+    <View className="flex-row flex-wrap items-center gap-3">
+      <View className="min-w-36 flex-1">
+        <Text
+          className="font-sofiaProSoftBold text-sm"
+          style={{ color: theme.inputText }}
+        >
+          Join the conversation
+        </Text>
+        <Text
+          className="font-sofiaProSoft text-xs"
+          style={{ color: theme.dividerText }}
+        >
+          {status === "PENDING"
+            ? "Your membership request is awaiting approval."
+            : "Become a member to write in this community."}
+        </Text>
+      </View>
+      {!status ? (
+        <CommunityJoinButton
+          membershipState={membership}
+          isLoggedIn
+          onRequireLogin={() => membership.requireLogin()}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function ThreadOrigin({ message }: { message: CommunityChatMessage }) {
+  const { theme } = useAppTheme();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <View
+      className="border-b px-4"
+      style={{ borderBottomColor: theme.cardBorder }}
+    >
+      <Pressable
+        className="min-h-11 flex-row items-center justify-between gap-3"
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((current) => !current)}
+      >
+        <Text
+          className="font-sofiaProSoft min-w-0 flex-1 text-xs"
+          style={{ color: theme.dividerText }}
+        >
+          Thread started by {userLabel(message)}
+        </Text>
+        <ChevronDown
+          color={theme.dividerText}
+          size={16}
+          style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }}
+        />
+      </Pressable>
+      {expanded ? (
+        <ScrollView
+          style={{ maxHeight: 96, marginBottom: 8 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text
+            className="font-sofiaProSoft text-sm"
+            style={{ color: theme.inputText }}
+          >
+            {message.payload?.type === "text"
+              ? message.payload.content
+              : "The original message was deleted. Replies remain in this thread."}
+          </Text>
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
+
 function ReturnToPosts({ slug }: { slug: string }) {
-  const router = useRouter();
+  const { user } = useSessionContext();
+  const switchSection = useCommunityNavigation(slug, user?.id);
   const { theme } = useAppTheme();
   return (
     <Pressable
       accessibilityRole="link"
-      onPress={() => router.replace(`/a/${slug}`)}
+      onPress={() => switchSection()}
       style={styles.actionRow}
     >
       <Text style={{ color: theme.inputText }}>Back to posts</Text>
     </Pressable>
   );
 }
-
-// The timeline composer, memoized with local draft state so typing does not
-// re-render the FlatList above it. The screen only learns the text on submit.
-const CommunityChatComposer = memo(
-  ({
-    accent,
-    channelName,
-    thread,
-    inputRef,
-    onClearReply,
-    onSubmit,
-    onSticker,
-    onRetry,
-    replyingToName,
-    resetKey,
-    sendError,
-    sending,
-  }: {
-    accent: string;
-    channelName: string;
-    thread: boolean;
-    inputRef: RefObject<TextInputInstance | null>;
-    onClearReply: () => void;
-    onSubmit: (content: string) => void;
-    onSticker: (id: string) => Promise<void>;
-    onRetry: () => void;
-    replyingToName: string | null;
-    resetKey: number;
-    sendError: string | null;
-    sending: boolean;
-  }) => {
-    const { theme, isDark } = useAppTheme();
-    const surface = surface3d(isDark);
-    const insets = useSafeAreaInsets();
-    const [content, setContent] = useState("");
-    const [expressions, setExpressions] = useState<
-      "emoji" | "gifs" | "stickers" | null
-    >(null);
-    useEffect(() => {
-      if (!expressions) {
-        return;
-      }
-      const back = BackHandler.addEventListener("hardwareBackPress", () => {
-        setExpressions(null);
-        return true;
-      });
-      return () => back.remove();
-    }, [expressions]);
-    const [keyboardVisible, setKeyboardVisible] = useState(false);
-    useEffect(() => {
-      const show = Keyboard.addListener(
-        Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
-        () => setKeyboardVisible(true)
-      );
-      const hide = Keyboard.addListener(
-        Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
-        () => setKeyboardVisible(false)
-      );
-      return () => {
-        show.remove();
-        hide.remove();
-      };
-    }, []);
-    // Clears the draft when the parent bumps resetKey after a successful send.
-    const [appliedResetKey, setAppliedResetKey] = useState(resetKey);
-    useEffect(() => {
-      if (appliedResetKey !== resetKey) {
-        setAppliedResetKey(resetKey);
-        setContent("");
-      }
-    }, [appliedResetKey, resetKey]);
-    const trimmed = content.trim();
-    return (
-      <View
-        style={[
-          styles.composer,
-          {
-            backgroundColor: surface.background,
-            borderColor: surface.border,
-            boxShadow: surface.shadows,
-            marginBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 10),
-          },
-        ]}
-      >
-        {replyingToName ? (
-          <View style={[styles.retryRow, { width: "100%" }]}>
-            <Reply color={accent} size={14} />
-            <Text
-              numberOfLines={1}
-              style={[styles.retryText, { color: theme.dividerText }]}
-            >
-              Replying to {replyingToName}
-            </Text>
-            <Pressable accessibilityLabel="Cancel reply" onPress={onClearReply}>
-              <X color={theme.dividerText} size={18} />
-            </Pressable>
-          </View>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Community stickers, GIFs and emoji"
-          accessibilityState={{ expanded: !!expressions }}
-          disabled={sending}
-          onPress={() => {
-            Keyboard.dismiss();
-            setExpressions(expressions ? null : "stickers");
-          }}
-          style={({ pressed }) => [
-            styles.sendButton,
-            {
-              backgroundColor: surface.background,
-              borderColor: surface.border,
-              borderWidth: 1,
-              boxShadow: surface.shadows,
-              opacity: pressed ? 0.75 : 1,
-            },
-          ]}
-        >
-          <Smile size={20} color={expressions ? accent : theme.inputText} />
-        </Pressable>
-        <TextInput
-          onFocus={() => setExpressions(null)}
-          ref={inputRef}
-          accessibilityLabel={`Message ${channelName}`}
-          editable={!sending}
-          maxLength={4000}
-          multiline
-          onChangeText={setContent}
-          onSubmitEditing={() => onSubmit(trimmed)}
-          placeholder={thread ? "Reply to thread…" : `Message ${channelName}`}
-          placeholderTextColor={theme.dividerText}
-          returnKeyType="send"
-          style={[styles.composerInput, { color: theme.inputText }]}
-          value={content}
-        />
-        <Pressable
-          accessibilityLabel="Send message"
-          accessibilityRole="button"
-          disabled={!trimmed || sending}
-          onPress={() => onSubmit(trimmed)}
-          style={({ pressed }) => [
-            styles.sendButton,
-            {
-              backgroundColor: accent,
-              opacity: !trimmed || sending ? 0.48 : pressed ? 0.78 : 1,
-            },
-          ]}
-        >
-          {sending ? (
-            <ActivityIndicator color="#fff" size="small" />
-          ) : (
-            <Send color="#fff" size={20} />
-          )}
-        </Pressable>
-        {sendError ? (
-          <View style={styles.retryRow}>
-            <Text style={[styles.retryText, { color: theme.errorBannerText }]}>
-              {sendError}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={sending}
-              onPress={onRetry}
-            >
-              <Text style={[styles.retryAction, { color: accent }]}>Retry</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        {expressions ? (
-          <View style={{ width: "100%" }}>
-            <MessageExpressionKeyboard
-              canCreate
-              disabled={sending}
-              stickersEnabled
-              tab={expressions}
-              onTabChange={setExpressions}
-              onEmoji={(emoji) =>
-                setContent((value) =>
-                  value.length + emoji.length <= 4000 ? value + emoji : value
-                )
-              }
-              onCommunitySticker={onSticker}
-            />
-          </View>
-        ) : null}
-      </View>
-    );
-  }
-);
-CommunityChatComposer.displayName = "CommunityChatComposer";
 
 export function CommunityChatScreen() {
   const { user } = useSessionContext();
@@ -469,6 +375,7 @@ function CommunityChatTimelineScreen() {
   const insets = useSafeAreaInsets();
   const { isDark, theme } = useAppTheme();
   const { user } = useSessionContext();
+  const switchSection = useCommunityNavigation(slug, user?.id);
   const [detail, setDetail] = useState<CommunityDetail | null>(null);
   const rosterAccess = detail
     ? chatRosterAccess(detail.community.type, detail.membership)
@@ -480,15 +387,14 @@ function CommunityChatTimelineScreen() {
   const [permissions, setPermissions] = useState<
     CommunityChatChannelsResponse["permissions"] | null
   >(null);
+  const [reconnecting, setReconnecting] = useState(false);
   const [accessRevoked, setAccessRevoked] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Bumped after a successful send so the memoized composer clears its draft
-  // without the draft living in this screen's state (which would re-render the
-  // whole timeline on every keystroke).
-  const [composerResetKey, setComposerResetKey] = useState(0);
+  // Reply and pin jumps can open another history window for the same room.
+  const draftKey = JSON.stringify(["community-chat", user?.id, slug, roomId]);
   // Explicit send state machine (audit S1-2): send no-ops unless idle or
   // failed. A single boolean let two rapid Enter presses race past the guard
   // before setSending(true) committed; the union plus its ref mirror make the
@@ -508,7 +414,8 @@ function CommunityChatTimelineScreen() {
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const { width } = useWindowDimensions();
-  const showDetails = detailsOpen && !loadError;
+  const showDetails =
+    detailsOpen && !loadError && !accessRevoked && Boolean(detail && room);
   useFocusEffect(
     useCallback(() => {
       if (!showDetails) {
@@ -852,8 +759,14 @@ function CommunityChatTimelineScreen() {
             // cookie at focus time, so every backoff retry after a rotation
             // replayed the stale credential until the stream died.
             getCookie: () => authClient.getCookie(),
+            onStatusChange: (status) => {
+              if (!controller.signal.aborted && status !== "connecting") {
+                setReconnecting(status === "reconnecting");
+              }
+            },
             onEvent: async (event, data) => {
               if (event === "access-revoked") {
+                useMessageTextDraft.getState().clear(draftKey);
                 setAccessRevoked(true);
                 setMessages([]);
                 setThreads([]);
@@ -989,6 +902,7 @@ function CommunityChatTimelineScreen() {
     }, [
       apiBase,
       channelId,
+      draftKey,
       fetchLatest,
       loading,
       mergeMessages,
@@ -1228,10 +1142,7 @@ function CommunityChatTimelineScreen() {
     }
   }
 
-  // Takes the composer text as an argument so the memoized composer owns the
-  // draft: typing never touches this screen's state, so it never re-renders
-  // the timeline. The pending/error restore only reuses the previous attempt
-  // when the text is unchanged since the failure.
+  // Reuse a failed attempt only while the text and reply target still match.
   const submit = useCallback(
     async (text: string, stickerId?: string) => {
       const state = sendStateRef.current;
@@ -1271,6 +1182,14 @@ function CommunityChatTimelineScreen() {
           outgoing,
           await options()
         );
+        // Another history window may have edited this draft during the send.
+        const drafts = useMessageTextDraft.getState();
+        if (
+          outgoing.content &&
+          drafts.drafts[draftKey]?.trim() === outgoing.content
+        ) {
+          drafts.clear(draftKey);
+        }
         if (roomGenRef.current !== generation) {
           return;
         }
@@ -1284,9 +1203,6 @@ function CommunityChatTimelineScreen() {
         }
         setPending(null);
         setReplyTarget(null);
-        if (!outgoing.stickerId) {
-          setComposerResetKey((value) => value + 1);
-        }
         const idle: CommunityChatSendState = { kind: "idle" };
         sendStateRef.current = idle;
         setSendState(idle);
@@ -1310,6 +1226,7 @@ function CommunityChatTimelineScreen() {
       }
     },
     [
+      draftKey,
       roomId,
       mergeMessages,
       options,
@@ -1353,29 +1270,50 @@ function CommunityChatTimelineScreen() {
     },
     [channelId, router, slug, threads]
   );
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  useEffect(() => {
+    if (!highlighted) {
+      return;
+    }
+    const timer = setTimeout(() => setHighlighted(null), 1800);
+    return () => clearTimeout(timer);
+  }, [highlighted]);
+  const jumpToReply = useCallback(
+    (id: string) => {
+      const index = messages.findIndex((message) => message.id === id);
+      if (index === -1) {
+        router.setParams({ message: id });
+        return;
+      }
+      listRef.current?.scrollToIndex({
+        index,
+        viewPosition: 0.5,
+        animated: true,
+      });
+      setHighlighted(id);
+    },
+    [messages, router]
+  );
   const renderMessage = useCallback<
     NonNullable<FlatListProps<CommunityChatMessage>["renderItem"]>
   >(
     ({ index, item }) => {
       const previous = messages[index + 1];
-      const grouped = Boolean(
-        previous &&
-        previous.senderId === item.senderId &&
-        Math.abs(
-          new Date(previous.createdAt).getTime() -
-            new Date(item.createdAt).getTime()
-        ) <
-          5 * 60_000
-      );
+      const { startsDay, grouped } = chatGroup(item, previous);
       return (
         <CommunityChatMessageRow
           accent={communityAccent}
           apiBase={apiBase}
           canReact={permissions?.canSend ?? false}
-          active={actionMessage?.id === item.id || anchorId === item.id}
+          active={
+            actionMessage?.id === item.id ||
+            (highlighted ?? anchorId) === item.id
+          }
           community={detail?.community ?? null}
           dividerText={theme.dividerText}
           grouped={grouped}
+          startsDay={startsDay}
+          onJump={jumpToReply}
           hasThread={threadSourceIds.has(item.id)}
           inputText={theme.inputText}
           message={item}
@@ -1401,31 +1339,56 @@ function CommunityChatTimelineScreen() {
       theme.inputText,
       threadId,
       threadSourceIds,
+      highlighted,
+      jumpToReply,
     ]
   );
+  const channelName =
+    room?.name ??
+    channels.find((channel) => channel.id === channelId)?.name ??
+    "Community chat";
   const listEmpty = useMemo(
     () => (
       <View style={styles.emptyMessages}>
         {detail ? (
-          <CommunityAvatar community={detail.community} size={54} />
+          <CommunityAvatar community={detail.community} size={56} />
         ) : null}
         <Text style={[styles.stateTitle, { color: theme.inputText }]}>
           A fresh place to start
         </Text>
         <Text style={[styles.stateBody, { color: theme.dividerText }]}>
+          {threadId ? "No replies yet." : `Welcome to ${channelName}.`}{" "}
           {permissions?.canSend
-            ? "Say hello to the community."
+            ? threadId
+              ? "Be the first to reply."
+              : "Say hello to the community."
             : "Community conversations will appear here."}
         </Text>
       </View>
     ),
-    [detail, permissions?.canSend, theme.dividerText, theme.inputText]
+    [
+      detail,
+      permissions?.canSend,
+      theme.dividerText,
+      theme.inputText,
+      threadId,
+      channelName,
+    ]
   );
   const listFooter = useMemo(() => <CommunityChatRowsSkeleton />, []);
+  const clearFailedDraft = useCallback(() => {
+    if (sendStateRef.current.kind !== "failed") {
+      return;
+    }
+    setPending(null);
+    sendStateRef.current = { kind: "idle" };
+    setSendState({ kind: "idle" });
+  }, []);
   const handleClearReply = useCallback(() => {
+    clearFailedDraft();
     setReplyTarget(null);
     setPending(null);
-  }, []);
+  }, [clearFailedDraft]);
   // Pinned to the live tail only while the reader is actually there. An
   // unconditional snap fires on every mounting image as well, yanking a
   // reader who just scrolled up back to the bottom.
@@ -1491,13 +1454,12 @@ function CommunityChatTimelineScreen() {
         </Text>
         <StatusActionButton
           label="Back to community"
-          onPress={() => router.replace(`/a/${slug}`)}
+          onPress={() => switchSection()}
         />
       </View>
     );
   }
 
-  const channelName = room?.name ?? "Community chat";
   const sending = sendState.kind === "sending";
   const sendError = sendState.kind === "failed" ? sendState.error : null;
   const parentChannelName =
@@ -1520,84 +1482,75 @@ function CommunityChatTimelineScreen() {
         <View
           style={{
             flex: 1,
-            display: showDetails && width < 800 ? "none" : "flex",
+            display: showDetails && width < 1280 ? "none" : "flex",
           }}
         >
           <View
-            style={[
-              styles.compactHeader,
-              { borderBottomColor: theme.cardBorder },
-            ]}
+            className="min-h-16 flex-row items-center gap-2 border-b px-3 py-2"
+            style={{
+              borderBottomColor: theme.cardBorder,
+              backgroundColor: theme.backgroundAlt,
+            }}
           >
-            <Pressable
-              accessibilityLabel={
-                threadId ? "Back to channel" : "Open community sidebar"
-              }
-              accessibilityRole="button"
-              onPress={() => {
-                if (threadId) {
-                  router.replace(chatUrl(slug, channelId));
-                } else {
-                  setChannelsOpen(true);
-                }
-              }}
-              style={styles.roomIconButton}
-            >
-              {threadId ? (
-                <ArrowLeft color={theme.inputText} size={20} />
-              ) : (
-                <PanelLeft color={theme.inputText} size={20} />
-              )}
-            </Pressable>
-            <Pressable
-              accessibilityLabel={`Open community sidebar, currently ${channelName}`}
-              accessibilityState={{ expanded: channelsOpen }}
-              accessibilityRole="button"
+            {threadId ? (
+              <IconButton3D
+                icon={ArrowLeft}
+                size={36}
+                iconSize={18}
+                accessibilityLabel="Back to channel"
+                onPress={() => switchSection(`/a/${slug}/chat/${channelId}`)}
+              />
+            ) : null}
+            <IconButton3D
+              icon={PanelLeft}
+              size={30}
+              iconSize={16}
+              accessibilityLabel="Toggle community sidebar"
+              expanded={channelsOpen}
               onPress={() => setChannelsOpen(true)}
-              style={[
-                styles.flex,
-                {
-                  alignItems: "center",
-                  flexDirection: "row",
-                  gap: 10,
-                  minHeight: 48,
-                },
-              ]}
-            >
-              {detail ? (
-                <CommunityAvatar community={detail.community} size={34} />
-              ) : null}
-              <View style={styles.flex}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.communityName, { color: theme.inputText }]}
-                >
-                  {detail?.community.name ?? "Community"}
-                </Text>
+            />
+            <View className="min-w-0 flex-1 flex-row items-center gap-2.5 px-1">
+              {!threadId || width >= 360 ? (
                 <View
-                  style={{ alignItems: "center", flexDirection: "row", gap: 4 }}
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 10,
+                    backgroundColor: theme.cardBg,
+                  }}
                 >
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.channelTopic,
-                      { color: theme.dividerText, flexShrink: 1 },
-                    ]}
-                  >
-                    {threadId ? "Thread" : "Chat"} · {channelName}
-                  </Text>
-                  <ChevronDown color={theme.dividerText} size={12} />
+                  {detail ? (
+                    <CommunityAvatar community={detail.community} size={32} />
+                  ) : null}
                 </View>
+              ) : null}
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text
+                  accessibilityRole="header"
+                  numberOfLines={1}
+                  className="font-sofiaProSoftBold text-[15px] leading-5"
+                  style={{ color: theme.inputText }}
+                >
+                  {detail?.community.name ?? slug}
+                </Text>
+                <Text
+                  numberOfLines={threadId ? 2 : 1}
+                  className="font-sofiaProSoft text-xs leading-4"
+                  style={{ color: theme.dividerText }}
+                >
+                  {reconnecting ? "Reconnecting…" : channelName}
+                </Text>
               </View>
-            </Pressable>
-            <Pressable
+            </View>
+            <IconButton3D
+              icon={MoreHorizontal}
+              size={36}
+              iconSize={20}
               accessibilityLabel="Conversation details and tools"
-              accessibilityRole="button"
-              onPress={() => setDetailsOpen(true)}
-              style={styles.roomIconButton}
-            >
-              <MoreHorizontal color={theme.dividerText} size={21} />
-            </Pressable>
+              expanded={showDetails}
+              disabled={!detail || !room || Boolean(loadError)}
+              onPress={() => setDetailsOpen((current) => !current)}
+            />
           </View>
           {actionError ? (
             <View
@@ -1620,8 +1573,11 @@ function CommunityChatTimelineScreen() {
               </Pressable>
             </View>
           ) : null}
+          {threadRoot && !loading && !loadError ? (
+            <ThreadOrigin key={threadRoot.id} message={threadRoot} />
+          ) : null}
           {loading ? (
-            <CommunityChatLoading />
+            <CommunityChatLoading embedded />
           ) : loadError ? (
             <View style={styles.state}>
               <Text style={[styles.stateTitle, { color: theme.inputText }]}>
@@ -1637,7 +1593,7 @@ function CommunityChatTimelineScreen() {
               <FlatList
                 showsHorizontalScrollIndicator={false}
                 {...LIST_VIRTUALIZATION_PROPS}
-                inverted
+                inverted={messages.length > 0}
                 contentContainerStyle={styles.messageList}
                 data={messages}
                 keyExtractor={messageKeyExtractor}
@@ -1685,7 +1641,23 @@ function CommunityChatTimelineScreen() {
                   </Text>
                 </Pressable>
               ) : null}
-              {!permissions?.canSend ? (
+              {user &&
+              !detail?.membership &&
+              !permissions?.isMember &&
+              permissions?.writeRestriction === "JOIN" ? (
+                <View
+                  style={[
+                    styles.readOnly,
+                    {
+                      backgroundColor: theme.cardBg,
+                      borderColor: theme.cardBorder,
+                      marginBottom: Math.max(insets.bottom, 8),
+                    },
+                  ]}
+                >
+                  <ChatJoinPrompt slug={slug} onJoined={loadPage} />
+                </View>
+              ) : !permissions?.canSend ? (
                 <View
                   style={[
                     styles.readOnly,
@@ -1737,9 +1709,11 @@ function CommunityChatTimelineScreen() {
                 <CommunityChatComposer
                   accent={communityAccent}
                   channelName={channelName}
+                  draftKey={draftKey}
                   thread={Boolean(threadId)}
                   inputRef={composerRef}
                   onClearReply={handleClearReply}
+                  onEditFailedDraft={clearFailedDraft}
                   key={roomId}
                   onSticker={(id) => submit("", id)}
                   onRetry={() => {
@@ -1749,7 +1723,11 @@ function CommunityChatTimelineScreen() {
                   }}
                   onSubmit={(text) => void submit(text)}
                   replyingToName={replyTarget ? userLabel(replyTarget) : null}
-                  resetKey={composerResetKey}
+                  replyText={
+                    replyTarget?.payload?.type === "text"
+                      ? replyTarget.payload.content
+                      : undefined
+                  }
                   sendError={sendError}
                   sending={sending}
                 />
@@ -1757,115 +1735,85 @@ function CommunityChatTimelineScreen() {
             </>
           )}
         </View>
-        {showDetails ? (
+        {showDetails && detail && room ? (
           <View
             style={{
-              width: width < 800 ? "100%" : 340,
-              borderLeftWidth: StyleSheet.hairlineWidth,
+              width: width < 1280 ? "100%" : 336,
               borderLeftColor: theme.cardBorder,
+              borderLeftWidth: StyleSheet.hairlineWidth,
             }}
           >
-            <View
-              style={[
-                styles.compactHeader,
-                { borderBottomColor: theme.cardBorder },
-              ]}
-            >
-              <Text
-                accessibilityRole="header"
-                numberOfLines={1}
-                style={[
-                  styles.channelName,
-                  { color: theme.inputText, flex: 1 },
-                ]}
-              >
-                {channelName} ·{" "}
-                {permissions?.canManage && room?.kind === "CHANNEL"
-                  ? "Channel settings"
-                  : "Details"}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close details"
-                onPress={() => setDetailsOpen(false)}
-                style={{
-                  width: 44,
-                  height: 44,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <X color={theme.inputText} size={20} />
-              </Pressable>
-            </View>
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{
-                padding: 16,
-                paddingBottom: insets.bottom + 24,
-                gap: 8,
+            <CommunityChatDetails
+              key={room.id}
+              community={detail.community}
+              channelName={channelName}
+              thread={Boolean(threadId)}
+              topic={room.topic}
+              announcement={room.channelType === "ANNOUNCEMENT"}
+              canReviewRequests={Boolean(
+                permissions?.canManage &&
+                canReviewCommunityRequests(
+                  detail.community.type,
+                  detail.membership
+                )
+              )}
+              onClose={() => setDetailsOpen(false)}
+              onCommunity={() => {
+                setDetailsOpen(false);
+                switchSection();
               }}
-            >
-              <Text style={[styles.channelTopic, { color: theme.dividerText }]}>
-                {room?.topic || detail?.community.name}
-              </Text>
-              {!threadId && permissions?.canSend ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setDetailsOpen(false);
-                    setPrivateThreadOpen(true);
-                  }}
-                  style={styles.actionRow}
-                >
-                  <LockKeyhole color={communityAccent} size={18} />
-                  <Text
-                    style={[styles.channelName, { color: theme.inputText }]}
-                  >
-                    Start a private thread
-                  </Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                disabled={loadingPins}
-                onPress={() => {
-                  setDetailsOpen(false);
-                  void openPins();
-                }}
-                style={styles.actionRow}
-              >
-                <Pin color={communityAccent} size={18} />
-                <Text style={[styles.channelName, { color: theme.inputText }]}>
-                  Pinned messages
-                </Text>
-              </Pressable>
-              {permissions?.canManage && room?.kind === "CHANNEL" ? (
-                <CommunityChannelSettings
-                  canArchive={channels.length > 1}
-                  onUpdated={(updated) => {
-                    setChannels((current) =>
-                      current
-                        .map((channel) =>
-                          channel.id === updated.id ? updated : channel
-                        )
-                        .filter((channel) => !channel.archived)
-                        .slice()
-                        .sort((left, right) => left.sortOrder - right.sortOrder)
-                    );
-                    setRoom(updated);
-                    setDetailsOpen(false);
-                    if (updated.archived) {
-                      router.replace({
-                        params: { slug },
-                        pathname: "/a/[slug]/chat",
-                      });
+              loadingPins={loadingPins}
+              onPins={() => {
+                setDetailsOpen(false);
+                void openPins();
+              }}
+              onPrivateThread={
+                !threadId && permissions?.canSend
+                  ? () => {
+                      setActionError(null);
+                      setDetailsOpen(false);
+                      setPrivateThreadOpen(true);
                     }
-                  }}
-                  options={options}
-                  room={room}
-                  slug={slug}
-                />
+                  : undefined
+              }
+              management={
+                permissions?.canManage && room.kind === "CHANNEL" ? (
+                  <CommunityChannelSettings
+                    canArchive={channels.length > 1}
+                    onUpdated={(updated) => {
+                      setChannels((current) =>
+                        current
+                          .map((channel) =>
+                            channel.id === updated.id ? updated : channel
+                          )
+                          .filter((channel) => !channel.archived)
+                          .slice()
+                          .sort(
+                            (left, right) => left.sortOrder - right.sortOrder
+                          )
+                      );
+                      setRoom(updated);
+                      setDetailsOpen(false);
+                      if (updated.archived) {
+                        router.replace({
+                          params: { slug },
+                          pathname: "/a/[slug]/chat",
+                        });
+                      }
+                    }}
+                    options={options}
+                    room={room}
+                    slug={slug}
+                  />
+                ) : null
+              }
+            >
+              {user &&
+              threadId === room.id &&
+              room.kind === "THREAD" &&
+              room.visibility === "PRIVATE" &&
+              permissions?.isMember ? (
+                <PrivateThreadDevices room={room.id} actor={user.id} />
               ) : null}
               {threadId && permissions?.isMember ? (
                 <CommunityThreadFollowButton
@@ -1878,31 +1826,7 @@ function CommunityChatTimelineScreen() {
                   threadId={threadId}
                 />
               ) : null}
-              {threadRoot ? (
-                <View
-                  style={{
-                    borderBottomColor: theme.cardBorder,
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    paddingHorizontal: 18,
-                    paddingVertical: 10,
-                  }}
-                >
-                  <Text
-                    style={[styles.channelTopic, { color: theme.dividerText }]}
-                  >
-                    Thread started by {userLabel(threadRoot)}
-                  </Text>
-                  <Text
-                    numberOfLines={2}
-                    style={[styles.messageText, { color: theme.inputText }]}
-                  >
-                    {threadRoot.payload?.type === "text"
-                      ? threadRoot.payload.content
-                      : "Original message deleted. Replies remain in this thread."}
-                  </Text>
-                </View>
-              ) : null}
-            </ScrollView>
+            </CommunityChatDetails>
           </View>
         ) : null}
       </View>
@@ -2239,9 +2163,14 @@ function CommunityChatTimelineScreen() {
   const sidebar = (
     <CommunityNavigationDrawer
       about={
-        detail && detail.community.type !== "PRIVATE" ? (
+        detail && rosterAccess?.visible ? (
           <CommunityAboutCard detail={detail} />
         ) : undefined
+      }
+      rules={
+        detail && rosterAccess?.visible ? (
+          <CommunityRules rules={detail.community.rules} />
+        ) : null
       }
       people={
         rosterAccess?.visible ? (
@@ -2265,7 +2194,8 @@ function CommunityChatTimelineScreen() {
       accentColor={detail?.community.accentColor ?? null}
       channelId={channelId}
       channels={channels}
-      communityName={detail?.community.name ?? "Community"}
+      canManageChannels={permissions?.canManage}
+      communityName={detail?.community.name ?? slug}
       onClose={() => setChannelsOpen(false)}
       slug={slug}
       threadId={threadId}
@@ -2295,46 +2225,15 @@ const styles = StyleSheet.create({
   },
   channelName: { fontFamily: "SofiaProBold", fontSize: 15 },
   channelTopic: { fontFamily: "SofiaProReg", fontSize: 12, marginTop: 3 },
-  communityName: { fontFamily: "SofiaProBold", fontSize: 16, marginTop: 2 },
-  compactHeader: {
-    alignItems: "center",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    gap: 6,
-    minHeight: 64,
-    paddingHorizontal: 8,
-  },
-  composer: {
-    alignItems: "flex-end",
-    borderRadius: 24,
-    borderWidth: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginHorizontal: 12,
-    padding: 8,
-  },
-  composerInput: {
-    flex: 1,
-    fontFamily: "SofiaProReg",
-    fontSize: 16,
-    maxHeight: 112,
-    minHeight: 44,
-    lineHeight: 24,
-    includeFontPadding: false,
-    paddingHorizontal: 0,
-    paddingVertical: 10,
-    textAlignVertical: "center",
-  },
   emptyMessages: {
     alignItems: "center",
     gap: 8,
     justifyContent: "center",
     paddingVertical: 30,
-    transform: [{ scaleY: -1 }],
+    flexGrow: 1,
+    paddingHorizontal: 24,
   },
-  flex: { flex: 1, minWidth: 0 },
-  messageList: { flexGrow: 1, paddingHorizontal: 12, paddingVertical: 12 },
+  messageList: { flexGrow: 1, paddingHorizontal: 8, paddingVertical: 12 },
   messageText: { fontFamily: "SofiaProReg", fontSize: 15, lineHeight: 22 },
   readOnly: {
     borderRadius: 16,
@@ -2346,7 +2245,7 @@ const styles = StyleSheet.create({
   },
   readOnlyText: {
     fontFamily: "SofiaProReg",
-    fontSize: 12,
+    fontSize: 14,
     textAlign: "center",
   },
   retryAction: { fontFamily: "SofiaProBold", fontSize: 12 },
@@ -2358,23 +2257,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   retryText: { flex: 1, fontFamily: "SofiaProReg", fontSize: 11 },
-  roomIconButton: {
-    alignItems: "center",
-    borderRadius: 18,
-    height: 44,
-    justifyContent: "center",
-    width: 44,
-  },
   root: { flex: 1 },
-  sendButton: {
-    alignItems: "center",
-    borderRadius: 22,
-    boxShadow:
-      "inset 0 0 0 1px rgba(0,0,0,0.15), inset 0 2px 1px rgba(255,255,255,0.4), 0 2px 3px rgba(0,0,0,0.15)",
-    height: 44,
-    justifyContent: "center",
-    width: 44,
-  },
   state: {
     alignItems: "center",
     flex: 1,

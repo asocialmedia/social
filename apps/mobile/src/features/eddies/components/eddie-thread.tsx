@@ -16,13 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import noCommentsImage from "@/assets/images/nocomments.png";
 import noMediaImage from "@/assets/images/nomedia.png";
@@ -94,6 +88,7 @@ import { EddieAuthorLine } from "./eddie-author-line";
 import { EddieComposer } from "./eddie-composer";
 import { EddieLinkEmbeds } from "./eddie-link-previews";
 import { EddieRail, EddieRowLayout } from "./eddie-row-layout";
+import { EddieThreadSkeleton } from "./eddie-thread-skeleton";
 
 export { EddieRail } from "./eddie-row-layout";
 
@@ -454,31 +449,6 @@ export function EddieRow({
   );
 }
 
-function EddieSkeleton() {
-  const { theme } = useAppTheme();
-  return (
-    <View style={styles.skeletonRow}>
-      <View
-        style={[styles.skeletonAvatar, { backgroundColor: theme.dividerLine }]}
-      />
-      <View style={styles.skeletonBody}>
-        <View
-          style={[
-            styles.skeletonBar,
-            { backgroundColor: theme.dividerLine, width: 120 },
-          ]}
-        />
-        <View
-          style={[
-            styles.skeletonBar,
-            { backgroundColor: theme.dividerLine, width: "70%" },
-          ]}
-        />
-      </View>
-    </View>
-  );
-}
-
 export interface EddieThreadProps {
   restriction?: string | null;
   // Fires once the deep-scroll target's offset inside this thread is known.
@@ -804,23 +774,20 @@ function EddieThreadContent({
   const clamped = !pagesInPlace && hasMore && tree.length > 0;
 
   let moreControl: React.ReactNode = null;
-  if (hasMore && status === "ready") {
+  if (pagesInPlace && loadingMore) {
+    moreControl = <EddieThreadSkeleton more />;
+  } else if (hasMore && status === "ready") {
     moreControl = pagesInPlace ? (
       <Pressable
         accessibilityRole="button"
-        disabled={loadingMore}
         onPress={() => {
           void loadMore();
         }}
         style={styles.previousLink}
       >
-        {loadingMore ? (
-          <ActivityIndicator color={theme.dividerText} size={14} />
-        ) : (
-          <Text style={[styles.previousText, { color: theme.dividerText }]}>
-            Load previous eddies
-          </Text>
-        )}
+        <Text style={[styles.previousText, { color: theme.dividerText }]}>
+          Load previous eddies
+        </Text>
       </Pressable>
     ) : (
       <View style={styles.moreWrap}>
@@ -880,12 +847,8 @@ function EddieThreadContent({
         </View>
       ))}
       {pagesInPlace ? moreControl : null}
-      {status === "loading" ? (
-        <View style={styles.skeletonList}>
-          <EddieSkeleton />
-          <EddieSkeleton />
-          <EddieSkeleton />
-        </View>
+      {status === "loading" && tree.length === 0 && pending.length === 0 ? (
+        <EddieThreadSkeleton />
       ) : null}
       {status === "error" ? (
         <FeedErrorState
@@ -1104,28 +1067,6 @@ const styles = StyleSheet.create({
   },
   sectionReels: {
     borderTopWidth: 0,
-  },
-  skeletonAvatar: {
-    borderRadius: 12,
-    height: 40,
-    width: 40,
-  },
-  skeletonBar: {
-    borderRadius: 4,
-    height: 12,
-  },
-  skeletonBody: {
-    flex: 1,
-    gap: 8,
-  },
-  skeletonList: {
-    gap: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  skeletonRow: {
-    flexDirection: "row",
-    gap: 12,
   },
   stateText: {
     fontFamily: "SofiaProReg",

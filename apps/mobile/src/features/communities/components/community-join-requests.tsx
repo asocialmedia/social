@@ -37,10 +37,12 @@ const OPEN_REFRESH_MS = 30_000;
 type LoadState = "error" | "idle" | "loading" | "ready";
 
 export function CommunityJoinRequests({
+  compact = false,
   initiallyOpen = false,
   onDecided,
   slug,
 }: {
+  compact?: boolean;
   initiallyOpen?: boolean;
   // Called after a decision lands, so the page can refresh its member count.
   onDecided?: () => void;
@@ -178,6 +180,12 @@ export function CommunityJoinRequests({
         }}
         style={({ pressed }) => [
           styles.trigger,
+          compact && {
+            minHeight: 36,
+            minWidth: 36,
+            justifyContent: "center",
+            paddingHorizontal: 8,
+          },
           {
             backgroundColor: chip.background,
             borderColor: chip.border,
@@ -187,9 +195,11 @@ export function CommunityJoinRequests({
         ]}
       >
         <Users color={theme.inputText} size={16} />
-        <Text style={[styles.triggerText, { color: theme.dividerText }]}>
-          Join requests
-        </Text>
+        {compact ? null : (
+          <Text style={[styles.triggerText, { color: theme.dividerText }]}>
+            Join requests
+          </Text>
+        )}
         {total ? (
           <View
             style={[

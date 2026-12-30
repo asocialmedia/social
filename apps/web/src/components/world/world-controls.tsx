@@ -1,4 +1,8 @@
-import { searchWorld } from "@asm/ui/lib/world-filters";
+import {
+  searchWorld,
+  worldSortDescriptions,
+  worldOutletOptions,
+} from "@asm/ui/lib/world-filters";
 import {
   outlets,
   outletThemes,
@@ -13,6 +17,7 @@ import type {
 import { Input } from "@asm/ui/shadui/input";
 import { formatDistanceToNowStrict } from "date-fns";
 import {
+  ArrowDownUp,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -53,19 +58,11 @@ const icons = {
   Oldest: History,
 };
 
-const descriptions: Record<WorldSort, string> = {
-  Mixed: "Default order for the selected sources",
-  Latest: "Newest stories first",
-  Trending: "Today’s opens weighted by story age",
-  "Most opened": "Most opens on World today",
-  Oldest: "Oldest stories first",
-};
-
 const EMPTY_OUTLETS: readonly Outlet[] = [];
 
 export function WorldSortMenu({
   sort,
-  inline = false,
+  sidebar = false,
   onSort,
   pinned = EMPTY_OUTLETS,
   muted = EMPTY_OUTLETS,
@@ -74,7 +71,7 @@ export function WorldSortMenu({
   onResetAll,
 }: {
   sort: WorldSort;
-  inline?: boolean;
+  sidebar?: boolean;
   onSort: (next: WorldSort) => void;
   pinned?: readonly Outlet[];
   muted?: readonly Outlet[];
@@ -88,28 +85,10 @@ export function WorldSortMenu({
   const mutedSet = useMemo(() => new Set(muted), [muted]);
   const isCustomized =
     sort !== "Mixed" || pinned.length > 0 || muted.length > 0;
-  const filteredOutlets = useMemo(() => {
-    const q = outletQuery.trim().toLowerCase();
-    const list = q
-      ? sources.filter(
-          (outlet) =>
-            outlets[outlet].toLowerCase().includes(q) ||
-            outletThemes[outlet].category.toLowerCase().includes(q) ||
-            outletThemes[outlet].group.toLowerCase().includes(q)
-        )
-      : [...sources];
-    // Float pinned outlets to the top and sink muted ones to the bottom.
-    function rank(id: Outlet) {
-      if (pinnedSet.has(id)) {
-        return 0;
-      }
-      if (mutedSet.has(id)) {
-        return 2;
-      }
-      return 1;
-    }
-    return list.toSorted((a, b) => rank(a) - rank(b));
-  }, [mutedSet, outletQuery, pinnedSet]);
+  const filteredOutlets = useMemo(
+    () => worldOutletOptions(outletQuery, pinnedSet, mutedSet),
+    [mutedSet, outletQuery, pinnedSet]
+  );
 
   const controls = (
     <div className="flex flex-col gap-1.5">
@@ -156,7 +135,7 @@ export function WorldSortMenu({
                     : "text-muted-foreground group-hover:text-inherit"
                 )}
               >
-                {descriptions[option]}
+                {worldSortDescriptions[option]}
               </span>
             </span>
             {active && (
@@ -326,29 +305,27 @@ export function WorldSortMenu({
     onSort("Mixed");
     onResetAll?.();
   }
-  if (inline) {
-    return (
-      <section
-        aria-label="Feed tuning"
-        className="surface-3d space-y-2 rounded-2xl! p-2.5"
-      >
-        {controls}
-        {isCustomized ? (
-          <button
-            type="button"
-            className="btn-3d-gray w-full rounded-xl! px-3 py-2 text-xs"
-            onClick={reset}
-          >
-            Reset feed tuning
-          </button>
-        ) : null}
-      </section>
-    );
-  }
-
   return (
-    <div className="mx-2 flex shrink-0">
+    <div className={sidebar ? "flex min-w-0 flex-1" : "mx-2 flex shrink-0"}>
       <FeedSettingsMenu
+        attached={sidebar}
+        trigger={
+          sidebar ? (
+            <button
+              type="button"
+              className="btn-3d-gray flex h-10 min-w-0 flex-1 items-center gap-2 rounded-2xl! px-3 text-sm aria-expanded:rounded-b-none!"
+              aria-label={`Sort World by ${sort}`}
+            >
+              <ArrowDownUp className="size-4 shrink-0" />
+              <span>Sort World</span>
+              <span className="text-muted-foreground ml-auto truncate text-xs">
+                {sort}
+              </span>
+              <ChevronDown className="size-4 shrink-0 transition-transform [[aria-expanded=true]_&]:rotate-180" />
+            </button>
+          ) : undefined
+        }
+        title="Sort World"
         label={`Sort World by ${sort}`}
         isCustomized={isCustomized}
         onReset={reset}

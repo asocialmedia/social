@@ -54,6 +54,7 @@ export interface CommunityPage {
   sections: CommunitySections;
   sidebar?: {
     popular: CommunityData[];
+    topByAura: CommunityData[];
     activeCategory: { key: string; label: string; count: number } | null;
     recentVisits: { community: CommunityData; visitedAt: number }[];
   };
@@ -576,6 +577,7 @@ export function parseCommunityPage(payload: unknown): CommunityPage {
     joined: parseCommunityList(body.joined),
     sidebar: {
       popular: parseCommunityList(sidebar?.popular),
+      topByAura: parseCommunityList(sidebar?.topByAura),
       activeCategory:
         active &&
         typeof active.key === "string" &&

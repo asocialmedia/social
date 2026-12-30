@@ -16,6 +16,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
+  useWindowDimensions,
   Animated,
   Pressable,
   ScrollView,
@@ -33,13 +34,14 @@ import { btnGray } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
+import { reportFeedScroll } from "@/features/feed/lib/header-visibility";
 import { useExternalFollowRevision } from "@/features/feed/state/use-external-follow";
 import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
-import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
 import { ExploreApiError, mutateExploreFollow } from "../../lib/explore-api";
+import { exploreColumns } from "../../lib/explore-navigation";
 import {
   applyPendingFollows,
   reconcilePeoplePage,
@@ -49,11 +51,11 @@ import {
   mergePeoplePages,
   mutateExternalFollow,
 } from "../../lib/explore-people-api";
-import { ExploreDirectoryPersonCard } from "./explore-people-card";
 import {
-  ExplorePeopleControls,
-  PeopleSearchInput,
-} from "./explore-people-controls";
+  ExploreDirectoryPersonCard,
+  ExplorePersonPreview,
+} from "./explore-people-card";
+import { ExplorePeopleControls } from "./explore-people-controls";
 import { ExplorePeopleDirectorySkeleton } from "./explore-people-skeleton";
 
 const MAINTAIN_POSITION = { disabled: true };
@@ -110,6 +112,9 @@ export const ExplorePeopleScreen = memo(
     const { runWithInstallToken } = useInstall();
     const { isDark, theme } = useAppTheme();
 
+    const { width } = useWindowDimensions();
+    const columns = exploreColumns(width, "people");
+    const [previewKey, setPreviewKey] = useState<string | null>(null);
     const [search, setSearch] = useState("");
     const [deferredSearch, setDeferredSearch] = useState("");
     const [sourceFilter, setSourceFilter] =
@@ -123,6 +128,10 @@ export const ExplorePeopleScreen = memo(
       () => applyPendingFollows(rows, pending, viewerId),
       [pending, rows, viewerId]
     );
+    const preview =
+      previewKey && isActive
+        ? items.find((person) => personKey(person) === previewKey)
+        : undefined;
     const activeWrites = useRef(new Set<string>());
     const committedDuringRead = useRef(new Map<string, FollowOverride>());
     const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -507,26 +516,24 @@ export const ExplorePeopleScreen = memo(
             followers={item.followers}
             hideFollow={item.source === "asm" && item.id === viewerId}
             isFollowing={item.following}
-            onPress={handleOpenPerson}
+            onPress={(person) => setPreviewKey(personKey(person))}
             onToggleFollow={handleToggleFollow}
             person={item}
           />
         </View>
       ),
-      [handleOpenPerson, handleToggleFollow, viewerId]
+      [handleToggleFollow, viewerId]
     );
 
     const header = useMemo(
       () => (
         <View style={styles.header}>
-          <PeopleSearchInput
+          <ExplorePeopleControls
+            search={search}
             fetching={
               Boolean(deferredSearch) && (status === "loading" || refreshing)
             }
-            onChange={setSearch}
-            value={search}
-          />
-          <ExplorePeopleControls
+            onSearch={setSearch}
             followingOnly={followingOnly}
             hasActiveFilters={hasActiveFilters}
             newOnly={newOnly}
@@ -690,8 +697,8 @@ export const ExplorePeopleScreen = memo(
             <FlashList
               contentContainerStyle={{
                 paddingBottom: bottomInset,
-                paddingHorizontal: 10,
-                paddingTop: 12,
+                paddingHorizontal: 8,
+                paddingTop: 16,
               }}
               data={empty ? [] : items}
               getItemType={itemType}
@@ -706,20 +713,36 @@ export const ExplorePeopleScreen = memo(
               ListHeaderComponent={header}
               maintainVisibleContentPosition={MAINTAIN_POSITION}
               masonry
-              numColumns={2}
+              numColumns={columns}
               onEndReached={handleLoadMore}
               onEndReachedThreshold={0.5}
-              onScroll={handleScroll}
+              onScroll={(event) => {
+                handleScroll(event);
+                if (isActive) {
+                  reportFeedScroll(event.nativeEvent.contentOffset.y);
+                }
+              }}
               onScrollEndDrag={handleScrollEndDrag}
               optimizeItemArrangement={false}
               renderItem={renderItem}
               renderScrollComponent={renderScrollComponent}
               scrollEventThrottle={16}
               showsHorizontalScrollIndicator={false}
-              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+              showsVerticalScrollIndicator={false}
             />
           </Animated.View>
           {pull.loader}
+          {preview ? (
+            <ExplorePersonPreview
+              key={personKey(preview)}
+              person={preview}
+              hideFollow={preview.source === "asm" && preview.id === viewerId}
+              pending={pending.has(followWriteKey(viewerId ?? "", preview))}
+              onClose={() => setPreviewKey(null)}
+              onOpen={handleOpenPerson}
+              onToggleFollow={handleToggleFollow}
+            />
+          ) : null}
         </View>
       </GestureDetector>
     );
@@ -728,7 +751,7 @@ export const ExplorePeopleScreen = memo(
 ExplorePeopleScreen.displayName = "ExplorePeopleScreen";
 
 const styles = StyleSheet.create({
-  cell: { paddingHorizontal: 6 },
+  cell: { paddingHorizontal: 8 },
   emptyBody: {
     fontFamily: "SofiaProReg",
     fontSize: 13,
@@ -741,14 +764,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     textAlign: "center",
   },
-  emptyWrap: { paddingHorizontal: 6 },
+  emptyWrap: { paddingHorizontal: 8 },
   errorText: {
     fontFamily: "SofiaProReg",
     fontSize: 13,
     textAlign: "center",
   },
-  footer: { paddingHorizontal: 6, paddingTop: 4 },
-  header: { gap: 12, paddingBottom: 12, paddingHorizontal: 6 },
+  footer: { paddingHorizontal: 8, paddingTop: 4 },
+  header: { gap: 16, paddingBottom: 16, paddingHorizontal: 8 },
   partialBanner: {
     alignItems: "center",
     borderCurve: "continuous",

@@ -2,7 +2,7 @@
 
 import { Button } from "@asm/ui/shadui/button";
 import asmLogo from "@assets/asm.png";
-import { ArrowLeft, Bell, Search } from "lucide-react";
+import { ArrowLeft, Bell, Search, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -21,7 +21,8 @@ import { MobileProfileSidebar } from "./mobile-profile-sidebar";
 const MobileTopBar: React.FC<{
   backHref?: string;
   onBack?: () => void;
-}> = ({ backHref, onBack }) => {
+  search?: { expanded: boolean; label: string; onToggle: () => void };
+}> = ({ backHref, onBack, search }) => {
   const { user } = useSession();
   const { openSpotlight } = useSpotlight();
   const { data: notificationData } = useUnreadNotificationCount();
@@ -100,42 +101,33 @@ const MobileTopBar: React.FC<{
       <div
         className={cn(
           "ml-auto flex shrink-0 items-center justify-end gap-2",
-          user ? "w-22" : "w-10"
+          user && "w-22",
+          !user && !search && "w-10"
         )}
       >
         {user ? (
-          <>
-            <Link
-              aria-label="Notifications"
-              className={cn(
-                "icon-btn-3d flex h-9 w-9 items-center justify-center rounded-full transition-all! duration-300! ease-out! hover:scale-105 active:scale-95",
-                isNotifications && "pill-nav-active"
-              )}
-              href="/notifications"
-            >
-              <span className="relative">
-                <Bell
-                  className={cn(
-                    "size-5",
-                    isNotifications ? "text-primary fill-current" : ""
-                  )}
-                />
-                {unreadCount > 0 ? (
-                  <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full border border-[hsl(var(--background-alt))] bg-gradient-to-b from-[#ff9500] to-[#e65500] px-1 text-[9px] font-semibold text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),0_1px_2px_rgba(0,0,0,0.2)]">
-                    {unreadCount > 99 ? "99+" : unreadCount}
-                  </span>
-                ) : null}
-              </span>
-            </Link>
-            <button
-              aria-label="Search"
-              className="icon-btn-3d flex h-9 w-9 items-center justify-center rounded-full transition-all! duration-300! ease-out! hover:scale-105 active:scale-95"
-              onClick={() => openSpotlight()}
-              type="button"
-            >
-              <Search className="size-5" />
-            </button>
-          </>
+          <Link
+            aria-label="Notifications"
+            className={cn(
+              "icon-btn-3d flex h-9 w-9 items-center justify-center rounded-full transition-all! duration-300! ease-out! hover:scale-105 active:scale-95",
+              isNotifications && "pill-nav-active"
+            )}
+            href="/notifications"
+          >
+            <span className="relative">
+              <Bell
+                className={cn(
+                  "size-5",
+                  isNotifications ? "text-primary fill-current" : ""
+                )}
+              />
+              {unreadCount > 0 ? (
+                <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full border border-[hsl(var(--background-alt))] bg-gradient-to-b from-[#ff9500] to-[#e65500] px-1 text-[9px] font-semibold text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),0_1px_2px_rgba(0,0,0,0.2)]">
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              ) : null}
+            </span>
+          </Link>
         ) : (
           <Button
             asChild
@@ -145,6 +137,21 @@ const MobileTopBar: React.FC<{
             <Link href="/login">Log in</Link>
           </Button>
         )}
+        {user || search ? (
+          <button
+            aria-label={search?.label ?? "Search"}
+            aria-expanded={search?.expanded}
+            className="icon-btn-3d flex h-9 w-9 items-center justify-center rounded-full transition-all! duration-300! ease-out! hover:scale-105 active:scale-95"
+            onClick={search?.onToggle ?? (() => openSpotlight())}
+            type="button"
+          >
+            {search?.expanded ? (
+              <X className="size-5" />
+            ) : (
+              <Search className="size-5" />
+            )}
+          </button>
+        ) : null}
       </div>
     </div>
   );

@@ -1818,6 +1818,7 @@ function NormalMessageThreadScreen({
       currentConversation &&
       userId ? (
         <ConversationDetails
+          presence={presence.find((entry) => entry.id === peer?.id)?.status}
           conversation={currentConversation}
           contentRevision={messages
             .map(

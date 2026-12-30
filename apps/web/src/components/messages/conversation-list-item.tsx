@@ -25,6 +25,8 @@ import { formatArrivalCount } from "@/lib/messages/scroll-state";
 import { useDecryptEntry } from "@/lib/messages/use-decrypt-entry";
 import { cn, formatRelativeDate } from "@/lib/utils";
 
+import { warmThread } from "./thread-loader";
+
 interface ConversationRowProps {
   active: boolean;
   collapsed?: boolean;
@@ -163,6 +165,13 @@ function ConversationRowInner({
               : "h-16 justify-start gap-2.5 px-2.5 py-2",
             active && "surface-3d"
           )}
+          onFocus={warmThread}
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") {
+              warmThread();
+            }
+          }}
+          onPointerDown={warmThread}
           onClick={() => onSelect(item.conversation.id)}
           type="button"
         >

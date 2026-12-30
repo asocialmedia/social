@@ -91,3 +91,18 @@ test("hashtag continuation denial remains an error and is not retried as an empt
   ).rejects.toMatchObject({ status: 403 });
   expect(calls).toBe(1);
 });
+
+test("optional post previews stop after one retry while full detail keeps its retry budget", async () => {
+  let calls = 0;
+  await expect(
+    readProtocolResource("/interactions", signal(), {
+      preview: true,
+      fetch: () => {
+        calls += 1;
+        return Promise.resolve(new Response(null, { status: 503 }));
+      },
+      wait: () => Promise.resolve(),
+    })
+  ).rejects.toMatchObject({ status: 503 });
+  expect(calls).toBe(2);
+});

@@ -8,7 +8,7 @@ import {
   unreadMessagesWhere,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { dmPeerId, isHiddenByBlock } from "@/lib/messages/blocks";
 import { readerMessageWindows } from "@/lib/messages/reader-window";
 
@@ -28,10 +28,9 @@ import { readerMessageWindows } from "@/lib/messages/reader-window";
 // hundred-member den paid for a hundred ids that the DM-only question threw away
 // on the next line.
 export async function GET() {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const cached = await unreadMessageCache.get(user.id);

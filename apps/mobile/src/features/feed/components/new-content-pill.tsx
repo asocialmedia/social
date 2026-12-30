@@ -1,10 +1,5 @@
-// New-content pill: floats over the feed when the head probe finds posts
-// newer than the list (web NewContentPill). Overlapping avatar stack (first
-// three), "{count} new post(s)", ArrowUp. Tapping reveals them at the top.
-// The surface is web's `.rail-3d-btn` dark glass in both themes: a smoky
-// fill, white ink, the bright inner lip and the dark outer ring. Native has no
-// backdrop blur here, so the fill carries the glass alone; pressing shows
-// web's `:hover` recipe.
+// Web blurs the feed behind the rail button. Use opaque stops on native so
+// the post underneath cannot show through the label in either theme.
 import { Image } from "expo-image";
 import { ArrowUp } from "lucide-react-native";
 import { useState } from "react";
@@ -12,6 +7,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
+import { Gradient3D } from "@/components/surface/gradient-3d";
 import { RAIL_BUTTON } from "@/components/surface/recipes";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -23,8 +19,14 @@ import {
 } from "../../home/components/profile-utils";
 import { newContentLabel } from "../lib/new-content-label";
 
+const PILL = {
+  colors: ["#363941", "#202229"],
+  color: RAIL_BUTTON.color,
+  shadows: RAIL_BUTTON.shadows,
+} as const;
+
 const RAIL_PRESSED = {
-  background: "rgba(40, 44, 54, 0.6)",
+  colors: ["#494d56", "#2a2d35"],
   color: "#ffffff",
   shadows:
     "inset 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 1.5px 2px rgba(255, 255, 255, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 10px rgba(0, 0, 0, 0.3)",
@@ -103,33 +105,30 @@ export function NewContentPill({
         onPress={onPress}
       >
         {({ pressed }) => {
-          const recipe = pressed ? RAIL_PRESSED : RAIL_BUTTON;
+          const recipe = pressed ? RAIL_PRESSED : PILL;
           return (
-            <View
-              renderToHardwareTextureAndroid
-              style={[
-                styles.pill,
-                {
-                  backgroundColor: recipe.background,
-                  boxShadow: recipe.shadows,
-                },
-              ]}
+            <Gradient3D
+              colors={recipe.colors}
+              shadows={recipe.shadows}
+              style={styles.pill}
             >
-              <View style={styles.stack}>
-                {authors.slice(0, 3).map((author, index) => (
-                  <PillAvatar
-                    apiBase={apiBase}
-                    author={author}
-                    index={index}
-                    key={author.id}
-                  />
-                ))}
-              </View>
+              {authors.length > 0 ? (
+                <View style={styles.stack}>
+                  {authors.slice(0, 3).map((author, index) => (
+                    <PillAvatar
+                      apiBase={apiBase}
+                      author={author}
+                      index={index}
+                      key={author.id}
+                    />
+                  ))}
+                </View>
+              ) : null}
               <Text style={[styles.label, { color: recipe.color }]}>
                 {label}
               </Text>
               <ArrowUp color={recipe.color} size={16} />
-            </View>
+            </Gradient3D>
           );
         }}
       </Pressable>
@@ -154,11 +153,11 @@ const styles = StyleSheet.create({
     fontFamily: "SofiaProMed",
     fontSize: 14,
     fontWeight: "normal",
+    includeFontPadding: false,
+    lineHeight: 20,
+    flexShrink: 1,
   },
   pill: {
-    alignItems: "center",
-    borderCurve: "continuous",
-    borderRadius: 9999,
     flexDirection: "row",
     gap: 8,
     paddingHorizontal: 12,
@@ -168,7 +167,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
   },
   stackAvatar: {
-    borderRadius: 9999,
+    borderRadius: 7,
     borderWidth: 2,
     height: 24,
     marginLeft: -8,

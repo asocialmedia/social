@@ -2469,7 +2469,7 @@ function CommunityChatTimeline({
                   ) : null}
                   <div className="flex items-end gap-2">
                     <button
-                      className="icon-btn-3d focus-visible:ring-ring aria-expanded:text-primary inline-grid size-11 shrink-0 place-items-center rounded-full focus-visible:ring-2"
+                      className={`${stickerPickerOpen ? "btn-3d [&>svg]:stroke-[2.5]" : "icon-btn-3d"} focus-visible:ring-ring inline-grid size-11 shrink-0 place-items-center rounded-full focus-visible:ring-2 active:scale-95`}
                       aria-label="Open stickers and GIFs"
                       aria-expanded={stickerPickerOpen}
                       type="button"

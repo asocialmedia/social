@@ -44,7 +44,6 @@ import {
 } from "lucide-react";
 import { useId, useState } from "react";
 
-import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
 const POST_TYPE_ICONS: Record<
@@ -147,9 +146,11 @@ export default function CommunityPostFilters({
   selection,
   onChange,
   onOpenChange,
+  sidebar = false,
   searchText,
   onSearchTextChange,
 }: {
+  sidebar?: boolean;
   onOpenChange?: (open: boolean) => void;
   onSearchTextChange: (value: string) => void;
   searchText: string;
@@ -162,7 +163,6 @@ export default function CommunityPostFilters({
   const parsedSearch = parseCombinedSearch(searchText);
   const count = communityPostFilterCount(selection);
   const draftCount = communityPostFilterCount({ ...draft, ...parsedSearch });
-  const mobile = useMediaQuery("(max-width: 767px)");
   const changeOpen = (value: boolean) => {
     setOpen(value);
     onOpenChange?.(value);
@@ -173,7 +173,19 @@ export default function CommunityPostFilters({
     }
     changeOpen(value);
   };
-  const trigger = (
+  const trigger = sidebar ? (
+    <button
+      type="button"
+      className="pill-3d-hover text-muted-foreground mb-0.5 flex h-10 w-full items-center gap-2.5 rounded-xl px-2.5 text-[13px] font-medium"
+    >
+      <Filter aria-hidden className="size-4" /> Filters
+      {count ? (
+        <span className="chip-3d ml-auto rounded-full px-2 text-xs tabular-nums">
+          {count} active
+        </span>
+      ) : null}
+    </button>
+  ) : (
     <button
       type="button"
       className={cn(
@@ -247,7 +259,7 @@ export default function CommunityPostFilters({
         </div>
       </div>
 
-      {mobile ? (
+      {sidebar ? (
         <CommunityPostSearchBar
           id={`${id}-search`}
           value={searchText}
@@ -362,7 +374,7 @@ export default function CommunityPostFilters({
       </Button>
     </form>
   );
-  if (mobile) {
+  if (sidebar) {
     return (
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogTrigger asChild>{trigger}</DialogTrigger>

@@ -26,6 +26,7 @@ import {
   User,
   Users,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -33,11 +34,9 @@ import type React from "react";
 import { useCallback } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
-import { JoinedCommunitiesRail } from "@/components/communities/rails/joined-communities-rail";
 import { LinkStatusHint } from "@/components/layouts/feedback/link-status-hint";
-import { RecentChatsRail } from "@/components/messages/recent-chats-rail";
 import { useSpotlight } from "@/components/search/spotlight-provider";
-import { warmWorld } from "@/components/world/world-browse";
+import { warmWorldOnIntent } from "@/components/world/world-intent";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useUnreadNotificationCount } from "@/hooks/notifications/use-unread-notification-count";
 import { useBookmarkCount } from "@/hooks/posts/use-bookmark-count";
@@ -55,6 +54,18 @@ import { useSidebarStore } from "@/store/sidebar-store";
 
 import { SidebarThemeToggle } from "./left/sidebar-theme-toggle";
 import UserProfilePopover from "./left/user-profile-popover";
+
+const JoinedCommunitiesRail = dynamic(() =>
+  import("@/components/communities/rails/joined-communities-rail").then(
+    (module) => module.JoinedCommunitiesRail
+  )
+);
+
+const RecentChatsRail = dynamic(() =>
+  import("@/components/messages/recent-chats-rail").then(
+    (module) => module.RecentChatsRail
+  )
+);
 
 interface LeftSidebarProps {
   userData: UserData | null;
@@ -116,7 +127,8 @@ const SidebarUserArea: React.FC<{
   compact?: boolean;
   userData: UserData;
 }> = ({ compact, userData }) => {
-  const { data: liveUserData } = useUserDataQuery(userData);
+  const desktop = useMediaQuery("(min-width: 64rem)");
+  const { data: liveUserData } = useUserDataQuery(userData, desktop);
   return <UserProfilePopover compact={compact} userData={liveUserData} />;
 };
 
@@ -171,12 +183,16 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
   const searchParams = useSearchParams();
   const { user } = useSession();
   const queryClient = useQueryClient();
-  const handleWorldIntent = () => warmWorld(queryClient, user?.id ?? "");
+  const handleWorldIntent = () =>
+    warmWorldOnIntent(queryClient, user?.id ?? "");
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
-  const { data: bookmarkCount } = useBookmarkCount();
-  const { data: unreadNotificationCount } = useUnreadNotificationCount();
-  const unreadMessageCount = useUnreadMessageCount();
+  // Mobile navigation owns its visible badges. A CSS-hidden desktop rail
+  // must not add its own observers and intervals on every phone route.
+  const desktop = useMediaQuery("(min-width: 64rem)");
+  const { data: bookmarkCount } = useBookmarkCount(undefined, desktop);
+  const { data: unreadNotificationCount } = useUnreadNotificationCount(desktop);
+  const unreadMessageCount = useUnreadMessageCount(desktop);
   const { openSpotlight } = useSpotlight();
   // Context-aware: scopes the composer to the community being viewed when the
   // reader can post there. See useOpenComposer.
@@ -194,7 +210,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
     ? `Post in a/${composerTarget.slug}`
     : "Create Post";
   const { isCollapsed, toggleCollapsed } = useSidebarStore();
-  const desktop = useMediaQuery("(min-width: 64rem)");
   const showRecentChats = desktop && !isCollapsed;
   const refreshConversationList = useRefreshConversationList(user?.id);
   useMessageActivity(
@@ -274,6 +289,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
 
     return (
       <Link
+        prefetch={false}
         className={className}
         href={href}
         onFocus={href === "/world" && !isActive ? handleWorldIntent : undefined}
@@ -283,7 +299,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
         onPointerDown={
           href === "/world" && !isActive ? handleWorldIntent : undefined
         }
-        prefetch={href === "/" || href === "/world" ? null : false}
         onNavigate={(event) =>
           reselectFeedNavigation(href, pathname, event, searchParams)
         }
@@ -338,6 +353,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
         </button>
       ) : (
         <Link
+          prefetch={false}
           aria-label={label}
           className={className}
           href={href}
@@ -350,7 +366,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
           onPointerDown={
             href === "/world" && !isActive ? handleWorldIntent : undefined
           }
-          prefetch={href === "/" || href === "/world" ? null : false}
           onNavigate={(event) =>
             reselectFeedNavigation(href, pathname, event, searchParams)
           }
@@ -411,6 +426,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Link
+                    prefetch={false}
                     aria-label="asocialmedia home"
                     className="mb-3 block"
                     href="/"
@@ -503,7 +519,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
   return (
     <aside className="bg-background border-border/60 sticky top-0 hidden h-dvh w-72 shrink-0 flex-col border-r px-2.5 pt-2.5 pb-5 transition-[width] duration-300 ease-in-out lg:flex">
       <div className="mb-8 flex shrink-0 items-center justify-between gap-2 px-2">
-        <Link href="/">
+        <Link href="/" prefetch={false}>
           <div className="relative h-11 w-14.5">
             <Image
               alt="asocialmedia"
@@ -542,7 +558,9 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ userData }) => {
                   ? { ...item, count: bookmarkCount?.totalCount }
                   : item
               )}
-              {item.href === "/communities" ? <JoinedCommunitiesRail /> : null}
+              {desktop && item.href === "/communities" ? (
+                <JoinedCommunitiesRail />
+              ) : null}
             </div>
           );
         })}

@@ -32,13 +32,24 @@ import {
 } from "@/components/media/video-transcript-drawer";
 import type { TranscriptCue } from "@/components/media/video-transcript-drawer";
 import {
+  guardAdaptiveRamp,
+  protectAdaptiveDownloads,
+  retryAdaptiveSegment,
   hlsPlaybackMode,
+  watchAdaptiveStall,
   watchProgressiveStall,
 } from "@/lib/media/hls-playback";
+import {
+  observeVideo,
+  provisionalMaster,
+  watchMasterRevision,
+} from "@/lib/media/video-observation";
 import { useVideoCaptionsStore } from "@/lib/stores/video-captions-store";
 import { useVideoMuteStore } from "@/lib/stores/video-mute-store";
 import { cn, isEditableTarget } from "@/lib/utils";
 import { getMediaVariantUrl } from "@/lib/utils/image-url";
+
+import { isClickInVideoContent } from "./video-content";
 
 interface CustomVideoPlayerProps {
   autoPlay?: boolean;
@@ -98,38 +109,6 @@ const ORANGE_BTN_SHADOW =
 
 const GLASS_BTN_SHADOW =
   "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.2),inset_0_1px_2px_rgba(255,255,255,0.3),0_0_0_1px_rgba(0,0,0,0.45),0_2px_4px_rgba(0,0,0,0.25)]";
-
-// The video element fills its container (h-full w-full) and object-contain
-// shrinks the actual picture inside it, so the element's box cannot tell a
-// tap on the video apart from a tap on the letterbox bars: the picture's
-// rect can. Returns whether a click point falls on the visible content.
-export function isClickInVideoContent(
-  clientX: number,
-  clientY: number,
-  video: HTMLVideoElement
-): boolean {
-  const rect = video.getBoundingClientRect();
-  const naturalWidth = video.videoWidth;
-  const naturalHeight = video.videoHeight;
-  if (naturalWidth <= 0 || naturalHeight <= 0) {
-    // Metadata not loaded yet: treat the whole element as content.
-    return true;
-  }
-  const scale = Math.min(
-    rect.width / naturalWidth,
-    rect.height / naturalHeight
-  );
-  const contentWidth = naturalWidth * scale;
-  const contentHeight = naturalHeight * scale;
-  const contentLeft = rect.left + (rect.width - contentWidth) / 2;
-  const contentTop = rect.top + (rect.height - contentHeight) / 2;
-  return (
-    clientX >= contentLeft &&
-    clientX <= contentLeft + contentWidth &&
-    clientY >= contentTop &&
-    clientY <= contentTop + contentHeight
-  );
-}
 
 const GlassIconButton: React.FC<{
   "aria-label": string;
@@ -338,7 +317,10 @@ export const CustomVideoPlayer = ({
       return;
     }
     let cancelled = false;
+    const observation = observeVideo(video, "viewer");
+    let stopRevision: (() => void) | undefined;
     let hls: hlsJs.default | undefined;
+    let stopAdaptive: (() => void) | undefined;
     let stopWatching: (() => void) | undefined;
     const progressive = (position: number, play: boolean, fresh = false) => {
       if (fresh && src.startsWith("/api/media/")) {
@@ -367,13 +349,25 @@ export const CustomVideoPlayer = ({
         hlsJs.default.isSupported(),
         Boolean(video.canPlayType("application/vnd.apple.mpegurl"))
       );
+      let switched = false;
       const fallback = () => {
+        if (cancelled || switched) {
+          return;
+        }
+        switched = true;
+        stopAdaptive?.();
+        stopRevision?.();
         const resume = video.currentTime || position;
         const shouldPlay = !video.paused || (play && video.readyState === 0);
         hls?.destroy();
         hls = undefined;
         progressive(resume, shouldPlay, true);
       };
+      if (mode !== "unsupported" && src.startsWith("/api/media/")) {
+        stopAdaptive = watchAdaptiveStall(video, fallback, 4500, () =>
+          retryAdaptiveSegment(hls, video.currentTime)
+        );
+      }
       if (mode === "native") {
         video.addEventListener("error", fallback, {
           once: true,
@@ -397,14 +391,37 @@ export const CustomVideoPlayer = ({
         capLevelToPlayerSize: true,
         enableWorker: true,
         startLevel: 0,
+        abrMaxWithRealBitrate: true,
+        abrBandWidthUpFactor: 0.6,
         startPosition: position,
       });
+      if (url.startsWith("/api/media/")) {
+        protectAdaptiveDownloads(hls, hlsJs.Events, video, observation.aborted);
+      }
       hls.on(hlsJs.Events.ERROR, (_event, data) => {
         if (!cancelled && data.fatal && hls) {
           fallback();
         }
       });
-      hls.on(hlsJs.Events.MANIFEST_PARSED, () => {
+      hls.on(hlsJs.Events.FRAG_LOAD_EMERGENCY_ABORTED, observation.aborted);
+      hls.on(hlsJs.Events.FRAG_BUFFERED, (_event, { frag }) => {
+        if (hls && frag.type === "main" && frag.sn !== "initSegment") {
+          guardAdaptiveRamp(hls, video, frag.duration);
+        }
+      });
+      hls.on(hlsJs.Events.MANIFEST_PARSED, (_event, data) => {
+        if (hls && url.startsWith("/api/media/") && hls.levels.length > 1) {
+          hls.loadLevel = 0;
+        }
+        if (
+          data.sessionData?.[provisionalMaster] &&
+          url.startsWith("/api/media/")
+        ) {
+          stopRevision?.();
+          stopRevision = watchMasterRevision(video, url, () =>
+            hls?.loadSource(url)
+          );
+        }
         if (!cancelled && play) {
           void attemptPlay();
         }
@@ -430,7 +447,10 @@ export const CustomVideoPlayer = ({
     return () => {
       cancelled = true;
       controller.abort();
+      stopAdaptive?.();
       stopWatching?.();
+      stopRevision?.();
+      observation.stop();
       hls?.destroy();
     };
   }, [hlsSrc, autoPlay, attemptPlay, src, mediaId]);

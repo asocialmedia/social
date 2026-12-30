@@ -1,0 +1,741 @@
+"use client";
+
+import { clientLog } from "@asm/config/debug";
+import { Button } from "@asm/ui/shadui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@asm/ui/shadui/dialog";
+import { Input } from "@asm/ui/shadui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@asm/ui/shadui/tabs";
+import authImage from "@assets/general/auth.png";
+import noSearchImage from "@assets/general/nosearch.png";
+import { DiscordLogoIcon } from "@radix-ui/react-icons";
+import {
+  MessagesSquare,
+  Check,
+  Copy,
+  Download,
+  Link2,
+  Mail,
+  QrCode,
+  Share2,
+} from "lucide-react";
+import { motion } from "motion/react";
+import Image from "next/image";
+import Link from "next/link";
+import { QRCodeSVG } from "qrcode.react";
+import type * as React from "react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  FaFacebook,
+  FaInstagram,
+  FaLinkedin,
+  FaPinterest,
+  FaReddit,
+  FaWhatsapp,
+} from "react-icons/fa";
+import { FaXTwitter } from "react-icons/fa6";
+
+import { useSession } from "@/app/(main)/session-provider";
+import { ShareDestinations } from "@/components/messages/share-destinations";
+import { SharePreview } from "@/components/messages/share-preview";
+import { toast } from "@/lib/gooey-toast";
+import { setPopupOpen } from "@/lib/popup-tracker";
+import { getShortPostPath } from "@/lib/seo/seo";
+import { cn } from "@/lib/utils";
+
+import type { ShareButtonProps } from "./share-button";
+import { ShareOptions } from "./share-options";
+
+const SHARE_TABS = [
+  { value: "social", label: "Social", icon: Share2 },
+  { value: "link", label: "Link", icon: Link2 },
+  { value: "qr", label: "QR Code", icon: QrCode },
+  { value: "messages", label: "Messages", icon: MessagesSquare },
+] as const;
+
+// React Compiler cannot lower `throw` statements inside component try blocks,
+// so response status checks live in this module-scoped helper.
+function ensureResponseOk(response: Response, message: string): void {
+  if (!response.ok) {
+    throw new Error(message);
+  }
+}
+
+interface ShareStats {
+  clicks: number;
+  platform: string;
+  shares: number;
+}
+
+const ShareDialog = ({
+  isOpen,
+  onOpenChange,
+  author,
+  defaultTab = "social",
+  postId,
+  externalPost,
+  shareUrl,
+  title,
+  thumbnail,
+  description,
+  dialogTitle = "Share",
+  dialogDescription = "Share with your network",
+}: ShareButtonProps & {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => {
+  const { user } = useSession();
+  const isLoggedIn = Boolean(user);
+  const [pending, setPending] = useState(false);
+  const [attempts, setAttempts] = useState(() => new Map<string, string>());
+  const [copied, setCopied] = useState(false);
+  const [activeTab, setActiveTab] = useState<
+    "social" | "link" | "qr" | "messages"
+  >(
+    isLoggedIn && (postId || (externalPost && shareUrl))
+      ? "messages"
+      : defaultTab
+  );
+  const [shareStats, setShareStats] = useState<ShareStats[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const baseUrl = typeof window === "undefined" ? "" : window.location.origin;
+  const defaultPostPath = postId
+    ? getShortPostPath({ content: description, id: postId })
+    : "";
+  const postUrl =
+    shareUrl || (defaultPostPath ? `${baseUrl}${defaultPostPath}` : baseUrl);
+
+  // Sharing to DMs needs a post id; without one the Messages tab is hidden.
+  const messagesAvailable = Boolean(
+    postId || (isLoggedIn && externalPost && shareUrl)
+  );
+
+  // If Messages becomes unavailable (post id absent) or the selected tab is no
+  // longer rendered, fall back to a tab that is. Deferred so the effect body
+  // never calls setState synchronously.
+  useEffect(() => {
+    if (!messagesAvailable && activeTab === "messages") {
+      const timer = setTimeout(() => setActiveTab("social"), 0);
+      return () => clearTimeout(timer);
+    }
+  }, [activeTab, messagesAvailable]);
+
+  const fetchShareStats = useCallback(async () => {
+    if (!isLoggedIn || !postId) {
+      // Guests or non-post shares skip database statistics.
+      return;
+    }
+    try {
+      setIsLoading(true);
+      const response = await fetch(`/api/posts/${postId}/share/stats`, {
+        headers: {
+          "Content-Type": "application/json",
+        },
+        method: "GET",
+      });
+
+      ensureResponseOk(response, `HTTP error! status: ${response.status}`);
+
+      const data = await response.json();
+      clientLog.log("Received share stats:", data);
+      if (Array.isArray(data)) {
+        setShareStats(data);
+      } else {
+        clientLog.error("Invalid data format received:", data);
+        setShareStats([]);
+      }
+    } catch (error) {
+      clientLog.error("Failed to fetch share stats:", error);
+      toast({
+        description: "Couldn't load your share stats, try again?",
+        title: "Stats Unavailable",
+        variant: "destructive",
+      });
+      setShareStats([]);
+    }
+    // The catch above never rethrows and the try body has no early returns,
+    // so resetting here matches the previous `finally` semantics.
+    setIsLoading(false);
+  }, [isLoggedIn, postId]);
+
+  useEffect(() => {
+    if (isOpen) {
+      // Deferred to a microtask so the effect body never calls setState
+      // synchronously (fetchShareStats flips isLoading before its first
+      // await).
+      queueMicrotask(() => {
+        fetchShareStats();
+      });
+    }
+  }, [isOpen, fetchShareStats]);
+
+  useEffect(() => {
+    if (copied) {
+      const timeout = setTimeout(() => setCopied(false), 2000);
+      return () => clearTimeout(timeout);
+    }
+  }, [copied]);
+
+  const trackShare = async (platform: string) => {
+    if (!postId) {
+      return;
+    }
+    try {
+      const response = await fetch(`/api/posts/${postId}/share`, {
+        body: JSON.stringify({ platform }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      });
+
+      ensureResponseOk(response, `HTTP error! status: ${response.status}`);
+
+      const data = await response.json();
+      setShareStats((prev) =>
+        prev.map((stat) =>
+          stat.platform === platform ? { ...stat, shares: data.shares } : stat
+        )
+      );
+    } catch (error) {
+      clientLog.error("Failed to track share:", error);
+      toast({
+        description: "That share didn't get counted, no big deal!",
+        title: "Share Not Counted",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const trackClick = async (platform: string) => {
+    if (!postId) {
+      return;
+    }
+    try {
+      const response = await fetch(`/api/posts/${postId}/share/click`, {
+        body: JSON.stringify({ platform }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      });
+
+      ensureResponseOk(response, `HTTP error! status: ${response.status}`);
+
+      const data = await response.json();
+      setShareStats((prev) =>
+        prev.map((stat) =>
+          stat.platform === platform ? { ...stat, clicks: data.clicks } : stat
+        )
+      );
+    } catch (error) {
+      clientLog.error("Failed to track click:", error);
+      toast({
+        description: "That click didn't get counted, no big deal!",
+        title: "Click Not Counted",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const socialShareOptions = [
+    {
+      color: "currentColor",
+      icon: FaXTwitter,
+      name: "Twitter",
+      handleShare: async () => {
+        await trackShare("twitter");
+        window.open(
+          `https://twitter.com/intent/tweet?url=${encodeURIComponent(
+            postUrl
+          )}&text=${encodeURIComponent(title || "Check out this post!")}`,
+          "_blank"
+        );
+        await trackClick("twitter");
+      },
+    },
+    {
+      color: "#4267B2",
+      icon: FaFacebook,
+      name: "Facebook",
+      handleShare: async () => {
+        await trackShare("facebook");
+        window.open(
+          `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(postUrl)}`,
+          "_blank"
+        );
+        await trackClick("facebook");
+      },
+    },
+    {
+      color: "#0077B5",
+      icon: FaLinkedin,
+      name: "LinkedIn",
+      handleShare: async () => {
+        await trackShare("linkedin");
+        window.open(
+          `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(postUrl)}`,
+          "_blank"
+        );
+        await trackClick("linkedin");
+      },
+    },
+    {
+      color: "#E4405F",
+      icon: FaInstagram,
+      name: "Instagram",
+      // eslint-disable-next-line react/no-unstable-nested-components -- handler contains JSX (toast icon)
+      handleShare: async () => {
+        await trackShare("instagram");
+        await navigator.clipboard.writeText(postUrl);
+        window.open("https://instagram.com", "_blank");
+        toast({
+          description: "Paste it anywhere you like",
+          icon: <Link2 />,
+          title: "Link Copied",
+        });
+        await trackClick("instagram");
+      },
+    },
+    {
+      color: "#E60023",
+      icon: FaPinterest,
+      name: "Pinterest",
+      handleShare: async () => {
+        await trackShare("pinterest");
+        window.open(
+          `https://pinterest.com/pin/create/button/?url=${encodeURIComponent(postUrl)}&media=${encodeURIComponent(thumbnail?.startsWith("/") ? baseUrl + thumbnail : thumbnail || "")}&description=${encodeURIComponent(description || "")}`,
+          "_blank"
+        );
+        await trackClick("pinterest");
+      },
+    },
+    {
+      color: "#FF4500",
+      icon: FaReddit,
+      name: "Reddit",
+      handleShare: async () => {
+        await trackShare("reddit");
+        window.open(
+          `https://reddit.com/submit?url=${encodeURIComponent(postUrl)}&title=${encodeURIComponent(title || "")}`,
+          "_blank"
+        );
+        await trackClick("reddit");
+      },
+    },
+    {
+      color: "#25D366",
+      icon: FaWhatsapp,
+      name: "WhatsApp",
+      handleShare: async () => {
+        await trackShare("whatsapp");
+        window.open(
+          `https://wa.me/?text=${encodeURIComponent(`${title || "Check out this post!"} ${postUrl}`)}`,
+          "_blank"
+        );
+        await trackClick("whatsapp");
+      },
+    },
+    {
+      color: "#5865F2",
+      icon: DiscordLogoIcon,
+      name: "Discord",
+      handleShare: async () => {
+        await trackShare("discord");
+        window.open(
+          `https://discord.com/channels/@me?message=${encodeURIComponent(
+            `${title || "Check out this post!"} ${postUrl}`
+          )}`,
+          "_blank"
+        );
+        await trackClick("discord");
+      },
+    },
+    {
+      color: "#EA4335",
+      icon: Mail,
+      name: "Email",
+      handleShare: async () => {
+        await trackShare("email");
+        window.open(
+          `mailto:?subject=${encodeURIComponent(
+            title || "Check out this post!"
+          )}&body=${encodeURIComponent(`${description || ""}\n\n${postUrl}`)}`,
+          "_blank"
+        );
+        await trackClick("email");
+      },
+    },
+  ];
+
+  const copyToClipboard = async () => {
+    try {
+      await navigator.clipboard.writeText(postUrl);
+      setCopied(true);
+      toast({
+        description: "Link copied, paste it anywhere",
+        icon: <Link2 />,
+        title: "Link Copied",
+      });
+      await trackShare("copy");
+    } catch {
+      toast({
+        description: "Couldn't copy the link, try again?",
+        title: "Copy Failed",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const downloadQrCode = async () => {
+    try {
+      const svg = document.querySelector(".qr-code svg");
+      if (svg) {
+        const svgData = new XMLSerializer().serializeToString(svg);
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        const img = document.createElement("img");
+        img.addEventListener("load", () => {
+          canvas.width = img.width;
+          canvas.height = img.height;
+          ctx?.drawImage(img, 0, 0);
+          const pngFile = canvas.toDataURL("image/png");
+          const downloadLink = document.createElement("a");
+          downloadLink.download = `qr-code-${postId}.png`;
+          downloadLink.href = pngFile;
+          downloadLink.click();
+        });
+        img.src = `data:image/svg+xml;base64,${btoa(svgData)}`;
+        await trackShare("qr");
+        toast({
+          description: "QR code saved to your device",
+          icon: <QrCode />,
+          title: "QR Code Downloaded",
+        });
+      }
+    } catch {
+      toast({
+        description: "Couldn't download the QR code, try again?",
+        title: "Download Failed",
+        variant: "destructive",
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    setPopupOpen(true);
+    return () => setPopupOpen(false);
+  }, [isOpen]);
+
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open) {
+        setAttempts(new Map());
+      }
+      onOpenChange(open);
+    },
+    [onOpenChange]
+  );
+
+  const handleContentClick = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+  }, []);
+
+  const renderStatsBody = () => {
+    if (!isLoggedIn) {
+      return (
+        <div className="flex flex-col items-center gap-2.5 py-2 text-center">
+          <Image
+            alt=""
+            aria-hidden
+            className="h-20 w-auto object-contain"
+            draggable={false}
+            height={256}
+            src={authImage}
+            width={256}
+          />
+          <p className="text-muted-foreground max-w-52 text-sm">
+            Log in to see share statistics
+          </p>
+          <Button
+            asChild
+            className="h-8 rounded-full px-4 text-xs"
+            variant="premium"
+          >
+            <Link href="/login">Log in</Link>
+          </Button>
+        </div>
+      );
+    }
+    if (isLoading) {
+      return (
+        <div className="flex items-center justify-center py-4">
+          <div className="bg-primary/10 h-4 w-4 animate-pulse rounded-md" />
+        </div>
+      );
+    }
+    if (shareStats.length > 0) {
+      const visibleStats = shareStats.filter(
+        (stat) => stat.shares > 0 || stat.clicks > 0
+      );
+      if (visibleStats.length > 0) {
+        return (
+          <div className="flex flex-col gap-1.5">
+            {visibleStats.map((stat) => (
+              <div
+                className="border-border/50 flex items-center justify-between rounded-lg border bg-[hsl(var(--background-alt))] px-3 py-2 text-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)]"
+                key={stat.platform}
+              >
+                <span className="font-medium capitalize">{stat.platform}</span>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-orange-500/10 px-2 py-0.5 text-[11px] text-orange-600 tabular-nums dark:text-orange-400">
+                    {stat.shares} shares
+                  </span>
+                  <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] text-blue-600 tabular-nums dark:text-blue-400">
+                    {stat.clicks} clicks
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      }
+    }
+    return (
+      <div className="flex flex-col items-center gap-2.5 py-2 text-center">
+        <Image
+          alt=""
+          aria-hidden
+          className="h-24 w-24 object-contain opacity-80"
+          draggable={false}
+          height={96}
+          src={noSearchImage}
+          width={96}
+        />
+        <p className="text-muted-foreground max-w-52 text-sm">No shares yet</p>
+      </div>
+    );
+  };
+
+  return (
+    <Dialog
+      onOpenChange={(next) => {
+        if (!pending) {
+          handleOpenChange(next);
+        }
+      }}
+      open={isOpen}
+    >
+      <DialogContent
+        className="hide-native-scrollbar max-h-[calc(100dvh-1.5rem)] w-[calc(100%-2rem)] max-w-120 gap-4 overflow-y-auto overscroll-contain rounded-2xl! p-0"
+        onClick={handleContentClick}
+      >
+        <div className="border-border/60 border-b px-4 pt-4 pb-3">
+          <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-b from-[#ff9500] to-[#e65500] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)]">
+              <Share2 className="h-3.5 w-3.5" />
+            </div>
+            {dialogTitle}
+          </DialogTitle>
+          <DialogDescription className="text-muted-foreground mt-1 text-xs">
+            {dialogDescription}
+          </DialogDescription>
+        </div>
+
+        <div className="min-w-0 px-4 pb-4">
+          <Tabs
+            className="w-full"
+            onValueChange={(value) =>
+              setActiveTab(value as "social" | "link" | "qr" | "messages")
+            }
+            value={activeTab}
+          >
+            <TabsList
+              appearance="raised"
+              className={cn(
+                "mb-3 grid h-auto w-full items-stretch gap-1.5 rounded-2xl! p-1.5",
+                messagesAvailable ? "grid-cols-4" : "grid-cols-3"
+              )}
+            >
+              {SHARE_TABS.filter(
+                ({ value }) => messagesAvailable || value !== "messages"
+              ).map(({ value, label, icon: Icon }) => (
+                <TabsTrigger
+                  key={value}
+                  disabled={pending}
+                  appearance="raised"
+                  className="min-w-0 rounded-xl! p-0 active:scale-95 data-[state=inactive]:hover:bg-neutral-600 data-[state=inactive]:hover:text-white"
+                  value={value}
+                >
+                  <span
+                    className={cn(
+                      "flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-xl! text-[11px] font-medium sm:text-xs",
+                      activeTab === value && "btn-3d"
+                    )}
+                  >
+                    <Icon size={18} />
+                    {label}
+                  </span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+
+            <TabsContent className="mt-0" value="social">
+              <motion.div
+                animate={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0, y: 6 }}
+                transition={{ duration: 0.18, ease: "easeOut" }}
+              >
+                <div className="grid min-w-0 gap-3">
+                  <SharePreview
+                    author={author}
+                    preview={description?.trim() || title || "Shared post"}
+                    thumbnail={thumbnail}
+                    url={postUrl}
+                  />
+                  <ShareOptions>
+                    {socialShareOptions.map((option) => (
+                      <button
+                        className="surface-3d flex min-h-14 w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl! p-1 text-[11px] font-medium motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95"
+                        key={option.name}
+                        onClick={option.handleShare}
+                        type="button"
+                      >
+                        <option.icon
+                          className="size-[18px]"
+                          style={{ color: option.color }}
+                        />
+                        {option.name === "Twitter" ? "X" : option.name}
+                      </button>
+                    ))}
+                  </ShareOptions>
+                </div>
+              </motion.div>
+            </TabsContent>
+
+            <TabsContent className="mt-0" value="link">
+              <motion.div
+                animate={{ opacity: 1, y: 0 }}
+                className="flex flex-col gap-4"
+                initial={{ opacity: 0, y: 6 }}
+                transition={{ duration: 0.18, ease: "easeOut" }}
+              >
+                <div className="flex gap-2">
+                  <Input
+                    className="h-10 flex-1 rounded-xl font-mono text-sm"
+                    readOnly
+                    value={postUrl}
+                  />
+                  <Button
+                    className={cn(
+                      "h-10 rounded-xl bg-linear-to-b from-[#ff9500] to-[#e65500] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1.5px_2px_rgba(255,255,255,0.5),0_0_0_1px_rgba(170,60,0,0.95),0_1px_1px_rgba(255,255,255,0.4),0_3px_5px_rgba(0,0,0,0.12)] hover:from-[#ffa629] hover:to-[#f56a14] active:translate-y-px",
+                      copied &&
+                        "from-green-500 to-green-600 text-white hover:from-green-500 hover:to-green-600"
+                    )}
+                    onClick={copyToClipboard}
+                    variant="secondary"
+                  >
+                    {copied ? (
+                      <Check className="h-4 w-4" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
+                    {copied ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+
+                <div className="border-border/60 rounded-xl border bg-[hsl(var(--background))] p-4 shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)]">
+                  <h4 className="mb-3 text-sm font-medium">Share Statistics</h4>
+                  {renderStatsBody()}
+                </div>
+              </motion.div>
+            </TabsContent>
+
+            {messagesAvailable ? (
+              <TabsContent className="mt-0" value="messages">
+                <motion.div
+                  animate={{ opacity: 1, y: 0 }}
+                  initial={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.18, ease: "easeOut" }}
+                >
+                  <ShareDestinations
+                    pending={pending}
+                    setPending={setPending}
+                    attempts={attempts}
+                    preview={description?.trim() || title || "Shared post"}
+                    author={author}
+                    thumbnail={thumbnail}
+                    key={user?.id}
+                    postId={postId}
+                    url={postUrl}
+                    close={() => handleOpenChange(false)}
+                  />
+                </motion.div>
+              </TabsContent>
+            ) : null}
+
+            <TabsContent className="mt-0" value="qr">
+              <motion.div
+                animate={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0, y: 6 }}
+                transition={{ duration: 0.18, ease: "easeOut" }}
+              >
+                <div className="flex flex-col items-center gap-4">
+                  <div className="qr-code rounded-xl bg-white p-4 shadow-[inset_0_1px_2px_rgba(0,0,0,0.04),0_2px_6px_rgba(0,0,0,0.08)]">
+                    <QRCodeSVG
+                      className="rounded-lg"
+                      level="H"
+                      size={200}
+                      value={postUrl}
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      className="pill-3d-hover text-muted-foreground rounded-xl"
+                      onClick={downloadQrCode}
+                      variant="outline"
+                    >
+                      <Download className="h-4 w-4" />
+                      Download QR Code
+                    </Button>
+                    <Button
+                      className="pill-3d-hover text-muted-foreground rounded-xl"
+                      onClick={copyToClipboard}
+                      variant="outline"
+                    >
+                      {copied ? (
+                        <Check className="h-4 w-4" />
+                      ) : (
+                        <Copy className="h-4 w-4" />
+                      )}
+                      Copy Link
+                    </Button>
+                  </div>
+                  {shareStats.find((stat) => stat.platform === "qr") && (
+                    <div className="text-muted-foreground text-center text-sm">
+                      {
+                        shareStats.find((stat) => stat.platform === "qr")
+                          ?.shares
+                      }{" "}
+                      QR code downloads
+                    </div>
+                  )}
+                </div>
+              </motion.div>
+            </TabsContent>
+          </Tabs>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export default ShareDialog;

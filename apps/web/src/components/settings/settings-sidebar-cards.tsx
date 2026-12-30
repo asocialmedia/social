@@ -167,6 +167,7 @@ export function AboutProjectCard({ className = "" }: { className?: string }) {
         className
       )}
       href="/about"
+      prefetch={false}
     >
       <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
         {ABOUT_COLLAGE_TILES.map((tile) => (
@@ -182,6 +183,9 @@ export function AboutProjectCard({ className = "" }: { className?: string }) {
             <img
               alt=""
               className="size-full object-cover opacity-90 mix-blend-multiply"
+              loading="lazy"
+              decoding="async"
+              fetchPriority="low"
               src={tile.src}
             />
           </div>
@@ -244,12 +248,14 @@ export function SupportContactCard({ className = "" }: { className?: string }) {
         <Link
           className="text-muted-foreground hover:text-foreground ml-auto text-[11px] transition-colors"
           href="/verify"
+          prefetch={false}
         >
           Verify media
         </Link>
         <Link
           className="text-muted-foreground hover:text-foreground text-[11px] transition-colors"
           href="/support"
+          prefetch={false}
         >
           FAQ
         </Link>

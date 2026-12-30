@@ -192,7 +192,26 @@ export async function protocolRoute(
   if (guest.cookie) {
     response.headers.append("set-cookie", guest.cookie);
   }
+  const interactionKind = route.endsWith("/interactions")
+    ? new URL(request.url).searchParams.get("kind")
+    : null;
   const fields = {
+    ...(route.endsWith("/interactions")
+      ? {
+          interactionKind:
+            interactionKind &&
+            [
+              "post",
+              "responses",
+              "bookmarks",
+              "amplified",
+              "comments",
+              "reveal",
+            ].includes(interactionKind)
+              ? interactionKind
+              : "detail",
+        }
+      : {}),
     code: code === "ok" && response.status >= 500 ? "handler_response" : code,
     durationMs: Math.round(performance.now() - startedAt),
     event: "protocols.gateway",

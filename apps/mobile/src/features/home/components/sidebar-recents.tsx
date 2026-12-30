@@ -11,7 +11,7 @@ import {
 import { Pressable, Text, View } from "react-native";
 
 import noSearchImage from "@/assets/images/nosearch.png";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
+import { SidebarSkeleton } from "@/components/feedback/sidebar-skeleton";
 import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { formatRelativeDate } from "@/features/feed/lib/feed-types";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
@@ -189,7 +189,7 @@ export function SidebarRecents({
           {heading}
         </View>
       )}
-      {pending ? <Spinner3D size={24} /> : null}
+      {pending && !posts.length ? <SidebarSkeleton section="recents" /> : null}
       {query.error ? (
         <Text
           className="font-sofiaProSoft px-2 py-3 text-sm"

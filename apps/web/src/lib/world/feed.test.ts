@@ -606,3 +606,52 @@ test("publisher cadence ignores future dates and duplicate dates, bounds backoff
     1_200_000
   );
 });
+
+test("HTML can recover through the same publisher without trusting supplied HTML links or validators", async () => {
+  const urls: string[] = [];
+  const read = createReader((url) => {
+    urls.push(url);
+    return urls.length === 1
+      ? new Response('<html><a href="https://example.com">rss</a></html>')
+      : new Response(xml, { headers: { etag: "different-resource" } });
+  });
+  const result = await read("bandcamp");
+  expect(urls).toEqual([
+    "https://daily.bandcamp.com/feed",
+    "https://daily.bandcamp.com/feed/",
+  ]);
+  expect(result.headers).toEqual({});
+  expect(result.stories).toHaveLength(1);
+});
+
+test("a publisher can recover its smaller issue within one deadline and retry-after still wins", async () => {
+  const urls: string[] = [];
+  const signals = new Set<AbortSignal | null | undefined>();
+  const read = createReader((url, options) => {
+    urls.push(url);
+    signals.add(options.signal);
+    return urls.length === 1
+      ? new Response(null, { status: 502 })
+      : new Response(xml);
+  });
+  const result = await read(
+    "nasa",
+    undefined,
+    "https://example.org/best?count=100"
+  );
+  expect(urls).toEqual([
+    "https://example.org/best?count=100",
+    "https://example.org/best",
+  ]);
+  expect(signals.size).toBe(1);
+  expect(result.stories).toHaveLength(1);
+  const paused = createReader((url) => {
+    urls.push(url);
+    return new Response(null, {
+      status: 503,
+      headers: { "retry-after": "90" },
+    });
+  });
+  await paused("nasa", undefined, "https://example.org/best?count=100");
+  expect(urls).toHaveLength(3);
+});

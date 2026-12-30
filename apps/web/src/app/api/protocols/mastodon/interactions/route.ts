@@ -25,6 +25,7 @@ import {
 } from "@/lib/protocols/gateway";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import { mastodonSource } from "@/lib/protocols/source-adapters";
+import { readThreadWithFallback } from "@/lib/protocols/thread-fallback";
 
 const unavailable = () =>
   Response.json({
@@ -130,7 +131,14 @@ export function GET(request: Request) {
             replies: [],
             partial: undefined,
           }
-        : await mastodonSource.thread(uri, context);
+        : await readThreadWithFallback(
+            request.signal,
+            (signal) => mastodonSource.thread(uri, { signal }),
+            (signal) => mastodonSource.lookup(uri, { signal }),
+            (error) =>
+              error instanceof ProtocolGatewayError &&
+              error.code === "mastodon_transport_failed"
+          );
     if (!detail.post) {
       return unavailable();
     }

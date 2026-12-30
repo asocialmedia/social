@@ -17,7 +17,7 @@ import { useRef } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { LinkStatusHint } from "@/components/layouts/feedback/link-status-hint";
-import { warmWorld } from "@/components/world/world-browse";
+import { warmWorldOnIntent } from "@/components/world/world-intent";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import { useHideOnPageScroll } from "@/hooks/use-hide-on-scroll";
 import { useOpenComposer } from "@/hooks/use-open-composer";
@@ -92,7 +92,8 @@ const MobileBottomNav: React.FC<{
   const holdFired = useRef(false);
   const { user } = useSession();
   const queryClient = useQueryClient();
-  const handleWorldIntent = () => warmWorld(queryClient, user?.id ?? "");
+  const handleWorldIntent = () =>
+    warmWorldOnIntent(queryClient, user?.id ?? "");
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
   const unreadMessageCount = useUnreadMessageCount();
@@ -164,6 +165,7 @@ const MobileBottomNav: React.FC<{
 
     return (
       <Link
+        prefetch={false}
         aria-label={label}
         className={className}
         href={href}

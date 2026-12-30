@@ -3,10 +3,12 @@ import * as DocumentPicker from "expo-document-picker";
 import { Directory as FileDirectory } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { fetch as privateFetch } from "expo/fetch";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
+import { authClient } from "@/features/auth/lib/auth-client";
+import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import { surface3d } from "@/features/messages/lib/message-recipes";
 import { nativeDen } from "@/features/messages/lib/native-den";
 import type { Membership } from "@/features/messages/lib/native-den";
@@ -20,9 +22,13 @@ import {
   ChangedDeviceError,
   nativeThread,
 } from "@/features/messages/lib/native-thread";
+import { useScreenForeground } from "@/lib/lifecycle/use-screen-foreground";
+import { getApiBaseUrl } from "@/lib/network/api-env";
+import { withAuthHeaders } from "@/lib/network/auth-headers";
 import { useAppTheme } from "@/theme";
 
 import { secureMessaging } from "../../../../modules/secure-messaging/src";
+import { readThreadMembership } from "../lib/thread-membership";
 import { useNativeChatLifecycle } from "./chat-lifecycle-state";
 import { PrivateArchiveTransfer } from "./private-archive-transfer";
 
@@ -48,20 +54,141 @@ function denInstructions(active: boolean, owner: boolean) {
     : "Prepare a code and show it to the owner in person. Check the invitation with the owner before pasting it here.";
 }
 
-export function PrivateDevices({
-  actor,
-  den,
-  peer,
-  room,
-  membershipSeq = 0,
-}: {
+interface DeviceProps {
   membershipSeq?: number;
   actor: string;
   den?: Membership;
   peer?: string;
   room: string;
-}) {
+}
+
+export function PrivateDevices(props: DeviceProps) {
   const { options, snapshot, fresh, refresh } = useNativeChatLifecycle();
+  const enabled = Boolean(
+    secureMessaging &&
+    options &&
+    fresh &&
+    snapshot &&
+    !snapshot.activeSession &&
+    (!secureMessaging.pilot ||
+      (snapshot.privateDeliveryPilot && pilotEndpoint(options.apiBase)))
+  );
+  return (
+    <DevicePanel
+      {...props}
+      enabled={enabled}
+      options={options}
+      refresh={refresh}
+      privateOnly={Boolean(snapshot?.privateDeliveryVersion)}
+    />
+  );
+}
+
+// Community threads use the invited roster endpoint, not a DM lifecycle.
+export function PrivateThreadDevices({
+  room,
+  actor,
+}: {
+  room: string;
+  actor: string;
+}) {
+  const foreground = useScreenForeground();
+  const apiBase = getApiBaseUrl();
+  const [revision, setRevision] = useState(0);
+  if (
+    !foreground ||
+    !secureMessaging ||
+    (secureMessaging.pilot && !pilotEndpoint(apiBase))
+  ) {
+    return null;
+  }
+  return (
+    <ThreadRoster
+      key={JSON.stringify([actor, room, apiBase, revision])}
+      room={room}
+      actor={actor}
+      apiBase={apiBase}
+      refresh={() => setRevision((current) => current + 1)}
+    />
+  );
+}
+
+function ThreadRoster({
+  actor,
+  room,
+  apiBase,
+  refresh,
+}: {
+  actor: string;
+  room: string;
+  apiBase: string;
+  refresh: () => void;
+}) {
+  const [access, setAccess] = useState<{
+    options: ApiCallOptions;
+    den: Membership;
+  } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    const load = async () => {
+      const cookie = await authClient.getCookie();
+      if (!cookie || controller.signal.aborted) {
+        return;
+      }
+      const response = await privateFetch(
+        `${apiBase}/api/messages/conversations/${encodeURIComponent(room)}/secure`,
+        {
+          headers: withAuthHeaders({ "Cache-Control": "no-store" }, cookie),
+          signal: controller.signal,
+          redirect: "error",
+        }
+      );
+      if (!response.ok) {
+        return;
+      }
+      const den = readThreadMembership(await response.json(), actor);
+      if (den && !controller.signal.aborted) {
+        setAccess({ den, options: { apiBase, cookie } });
+      }
+    };
+    void load()
+      .catch(() => setAccess(null))
+      .finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [actor, room, apiBase]);
+  return access ? (
+    <DevicePanel
+      key={access.den.version}
+      actor={actor}
+      room={room}
+      den={access.den}
+      options={access.options}
+      enabled
+      refresh={refresh}
+    />
+  ) : null;
+}
+
+function DevicePanel({
+  actor,
+  den,
+  peer,
+  room,
+  membershipSeq = 0,
+  options,
+  enabled,
+  refresh,
+  privateOnly = false,
+}: DeviceProps & {
+  options: ApiCallOptions | null;
+  enabled: boolean;
+  refresh: () => void;
+  privateOnly?: boolean;
+}) {
   const { theme, isDark } = useAppTheme();
   const [state, setState] = useState<{
     code: string;
@@ -103,15 +230,7 @@ export function PrivateDevices({
   const [confirm, setConfirm] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  if (
-    !secureMessaging ||
-    !options ||
-    !fresh ||
-    !snapshot ||
-    (secureMessaging.pilot &&
-      (!snapshot.privateDeliveryPilot || !pilotEndpoint(options.apiBase))) ||
-    snapshot.activeSession
-  ) {
+  if (!secureMessaging || !options || !enabled) {
     return null;
   }
   const panel = surface3d(isDark);
@@ -826,7 +945,7 @@ export function PrivateDevices({
           ) : null}
           {transcript && !archive ? (
             <View style={{ gap: 10 }}>
-              {delivery?.version || snapshot?.privateDeliveryVersion ? (
+              {delivery?.version || privateOnly ? (
                 <Text style={{ color: theme.dividerText }}>
                   Private delivery only. Earlier history stays readable.
                 </Text>

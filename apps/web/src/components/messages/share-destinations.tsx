@@ -1,17 +1,15 @@
 "use client";
-import { sendChannelShare, ChannelShare, shareExcerpt } from "@asm/messages";
+import { sendChannelShare, ChannelShare } from "@asm/messages";
 import type { ShareAuthor } from "@asm/messages";
 import { useShareSelection, targetKey } from "@asm/ui/lib/use-share-selection";
 import type { ShareSelection } from "@asm/ui/lib/use-share-selection";
 import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
 import { ArrowLeft, X, Hash, Send, Users, MessagesSquare } from "lucide-react";
-import Image from "next/image";
 import { useEffect, useReducer, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import UserAvatar from "@/components/layouts/user/user-avatar";
-import { ExternalSourceIcon } from "@/components/protocols/mastodon-icon";
 import { communityChatUiEnabled } from "@/lib/communities/chat-features";
 import { toast } from "@/lib/gooey-toast";
 
@@ -23,7 +21,8 @@ import {
   sharePostToConversation,
   MessageSharePicker,
 } from "./message-share-picker";
-import { ShareTile } from "./share-tile";
+import { ShareList, ShareRow } from "./share-list";
+import { SharePreview } from "./share-preview";
 
 async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch(path, {
@@ -121,58 +120,15 @@ function Destinations({
   if (pending) {
     action = `Sending ${progress} of ${targets.length}`;
   }
-  const card = (
-    <article className="surface-3d text-foreground grid min-w-0 gap-2 rounded-2xl! p-3 text-sm">
-      {author ? (
-        <div className="flex min-w-0 items-center gap-2">
-          <UserAvatar
-            size={36}
-            avatarUrl={author.avatarUrl}
-            seed={author.handle}
-          />
-          <div className="min-w-0 flex-1">
-            <strong className="block truncate">{author.name}</strong>
-            {author.handle ? (
-              <p className="text-muted-foreground truncate text-xs">
-                @{author.handle}
-              </p>
-            ) : null}
-          </div>
-          {author.network === "ASM" ? (
-            <span className="chip-3d px-2 py-1 text-xs font-semibold">
-              {author.network}
-            </span>
-          ) : (
-            <span className="inline-flex">
-              <ExternalSourceIcon
-                source={author.network === "Mastodon" ? "mastodon" : "bluesky"}
-              />
-              <span className="sr-only">{author.network}</span>
-            </span>
-          )}
-        </div>
-      ) : null}
-      <div className="grid min-w-0 gap-2">
-        <p className="line-clamp-3 flex-1 wrap-anywhere">
-          {shareExcerpt(preview)}
-        </p>
-        {thumbnail ? (
-          <Image
-            width={480}
-            height={200}
-            className="h-40 w-full rounded-xl object-cover"
-            alt=""
-            src={thumbnail}
-            unoptimized
-          />
-        ) : null}
-      </div>
-    </article>
-  );
   return (
     <div className="grid min-w-0 gap-3">
       <div className="grid min-w-0 gap-3 p-1">
-        {card}
+        <SharePreview
+          author={author}
+          preview={preview}
+          thumbnail={thumbnail}
+          url={url}
+        />
         {communityChatUiEnabled ? (
           <div className="segmented-3d grid grid-cols-2 gap-1 rounded-2xl! p-1">
             {["People", "Communities"].map((label, index) => (
@@ -324,9 +280,9 @@ function Channels({
       {view.busy ? <output>Working…</output> : null}
       {view.error ? <p role="alert">{view.error}</p> : null}
       {view.rows.length ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-2 p-1">
+        <ShareList>
           {view.rows.map((row) => (
-            <ShareTile
+            <ShareRow
               key={row.id}
               title={row.title}
               subtitle={row.subtitle}
@@ -365,7 +321,7 @@ function Channels({
               }}
             />
           ))}
-        </div>
+        </ShareList>
       ) : null}
       {!view.busy && !view.confirm && !view.rows.length && !view.error ? (
         <p>

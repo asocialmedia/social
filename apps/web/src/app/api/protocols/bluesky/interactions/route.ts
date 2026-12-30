@@ -27,6 +27,7 @@ import {
   ProtocolGatewayError,
   protocolRoute,
 } from "@/lib/protocols/gateway";
+import { readLibraryStatuses } from "@/lib/protocols/library-reads";
 import { readMastodonResource } from "@/lib/protocols/mastodon-service";
 import { readBlueskyPosts, readBlueskyThread } from "@/lib/protocols/service";
 
@@ -67,7 +68,14 @@ async function readCurrent(
     if (request.signal.aborted) {
       throw error;
     }
-    return { posts, readSucceeded: true, verified: false };
+    return {
+      posts,
+      readSucceeded: true,
+      verified: false,
+      assessmentPending:
+        error instanceof ProtocolGatewayError &&
+        error.code === "media_assessment_pending",
+    };
   }
 }
 
@@ -107,44 +115,44 @@ export function GET(request: Request) {
         parsed?.data,
         query.get("federated") === "1"
       );
-      const mastodonPosts = await Promise.all(
-        page.items
-          .filter(
-            (item) => externalObjectIdentity(item.uri)?.source === "mastodon"
-          )
-          .map(async (item) => {
-            try {
-              const resource = await readMastodonResource(
-                { kind: "status", uri: item.uri },
-                request.signal
-              );
-              return resource.post;
-            } catch {
-              return null;
-            }
-          })
-      );
-      const source = await readCurrent(
-        page.items
-          .filter((item) => item.uri.startsWith("at://"))
-          .map((item) => item.uri),
-        request,
-        requestId
-      );
-      const hidden = await hiddenExternalTargets(
-        page.items.map((item) => item.uri)
-      );
+      const uris = page.items.map((item) => item.uri);
+      const [mastodon, source, hidden] = await Promise.all([
+        readLibraryStatuses(
+          uris.filter(
+            (uri) => externalObjectIdentity(uri)?.source === "mastodon"
+          ),
+          request.signal,
+          async (uri, signal) => {
+            const resource = await readMastodonResource(
+              { kind: "status", uri },
+              signal
+            );
+            return resource.post ?? null;
+          }
+        ),
+        readCurrent(
+          uris.filter((uri) => uri.startsWith("at://")),
+          request,
+          requestId
+        ),
+        hiddenExternalTargets(uris),
+      ]);
+      request.signal.throwIfAborted();
       const current: ExternalPost[] = [
         ...source.posts,
-        ...mastodonPosts.flatMap((post) => (post ? [post] : [])),
+        ...[...mastodon.values()].flatMap((post) => (post ? [post] : [])),
       ];
-      if (!source.readSucceeded) {
+      if (!source.readSucceeded && !mastodon.size) {
         throw new ProtocolGatewayError(503, "source_read_failed");
       }
       const byUri = new Map(current.map((post) => [post.id, post]));
       await Promise.all(
         page.items
-          .filter((item) => source.verified || byUri.has(item.uri))
+          .filter(({ uri }) =>
+            uri.startsWith("at://")
+              ? source.verified || byUri.has(uri)
+              : mastodon.has(uri)
+          )
           .map((item) =>
             refreshExternalPost(item.uri, byUri.get(item.uri) ?? null)
           )
@@ -202,6 +210,11 @@ export function GET(request: Request) {
         return present(
           current.posts.find((post) => post.id === uri.data) ?? null
         );
+      }
+      if (current.assessmentPending) {
+        // Repeating the same policy check immediately cannot complete a media review.
+        // Do not present cached media or record this as a deletion.
+        throw new ProtocolGatewayError(503, "media_assessment_pending", 10);
       }
       if (current.readSucceeded) {
         throw new ProtocolGatewayError(503, "source_read_failed");

@@ -1,5 +1,8 @@
 import { SIDEBAR_SWIPE_EDGE } from "@asm/ui/lib/sidebar-swipe";
-import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
+import {
+  worldBrowseParams,
+  worldUpdatePreview,
+} from "@asm/ui/lib/world-feed-client";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
 import {
   categoryOfOutlet,
@@ -15,8 +18,9 @@ import type {
   WorldStory,
 } from "@asm/ui/lib/world-stories";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
-import { LayoutGrid, PanelRight, Search, X } from "lucide-react-native";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUp, LayoutGrid, PanelRight } from "lucide-react-native";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps } from "react";
 import {
   Animated,
   FlatList,
@@ -25,11 +29,18 @@ import {
   Text,
   View,
 } from "react-native";
-import { GestureDetector } from "react-native-gesture-handler";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { toast } from "@/components/feedback/toast";
+import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
+import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import {
+  ORANGE_GRADIENT,
+  panel3d,
+  orangeSurfaceShadows,
+} from "@/components/surface/recipes";
 import {
   SidebarReveal,
   SidebarHorizontalScroll,
@@ -55,6 +66,7 @@ import {
 } from "@/features/home/components/mobile-header";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
+import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import { ResourceCache } from "@/lib/cache/resource-cache";
 import { useCachedResource } from "@/lib/cache/use-cached-resource";
 import { swipeTab } from "@/lib/interaction/tab-swipe";
@@ -67,7 +79,8 @@ import { useOutletPrefs } from "./outlet-prefs";
 import { feedCache, useWorldPages } from "./use-world-pages";
 import { fetchSavedKeys, savedKey, setWorldBookmark } from "./world-api";
 import { WorldCard } from "./world-card";
-import { WorldOutletMark, WorldSidebar } from "./world-sidebar";
+import { WorldOutletMark } from "./world-outlet-mark";
+import { WorldSidebar } from "./world-sidebar";
 
 const savedCache = new ResourceCache<Set<string>>({
   maxEntries: 3,
@@ -95,6 +108,137 @@ const categoryDefinitions = worldCategories.map((value) => ({
   value,
   label: value,
 }));
+
+function SourceTab({
+  label,
+  selected,
+  outlet,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  outlet?: Outlet;
+  onPress: () => void;
+}) {
+  const { theme, isDark } = useAppTheme();
+  const chip = chipRaised(isDark);
+  const color = selected ? "white" : theme.dividerText;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      hitSlop={{ top: 6, bottom: 6 }}
+      className="active:translate-y-px"
+    >
+      <Gradient3D
+        colors={selected ? ORANGE_GRADIENT : chip.colors}
+        radius={8}
+        shadows={
+          selected
+            ? orangeSurfaceShadows(isDark)
+            : `0 0 0 1px ${chip.border}, ${chip.shadows}`
+        }
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          minHeight: 30,
+        }}
+      >
+        {outlet ? (
+          <WorldOutletMark outlet={outlet} size={16} />
+        ) : (
+          <LayoutGrid size={14} color={color} />
+        )}
+        <Text
+          className="text-xs"
+          style={{
+            color,
+            fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
+          }}
+        >
+          {label}
+        </Text>
+      </Gradient3D>
+    </Pressable>
+  );
+}
+
+function NewStories({
+  stories,
+  onPress,
+}: {
+  stories: WorldEntry[];
+  onPress: () => void;
+}) {
+  const { theme, isDark } = useAppTheme();
+  const preview = worldUpdatePreview(stories);
+  if (!preview) {
+    return null;
+  }
+  const panel = panel3d(isDark);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Show ${preview.label}`}
+      hitSlop={5}
+      onPress={onPress}
+      className="absolute top-3 z-10 max-w-[94%] flex-row items-center gap-2.5 self-center rounded-full border py-1.5 pr-1.5 pl-2.5 active:translate-y-px"
+      style={{
+        backgroundColor: panel.background,
+        borderColor: panel.border,
+        boxShadow: panel.shadows,
+      }}
+    >
+      <View className="flex-row items-center">
+        {preview.publishers.map((outlet, index) => (
+          <View
+            key={outlet}
+            className="rounded-lg border-2"
+            style={{
+              marginLeft: index ? -7 : 0,
+              borderColor: panel.background,
+            }}
+          >
+            <WorldOutletMark outlet={outlet} size={21} />
+          </View>
+        ))}
+      </View>
+      <Text
+        className="font-sofiaProSoftBold shrink text-[13px] tabular-nums"
+        style={{ color: theme.inputText }}
+      >
+        {preview.label}
+      </Text>
+      <Gradient3D
+        colors={ORANGE_GRADIENT}
+        shadows={orangeSurfaceShadows(isDark)}
+        style={{ width: 26, height: 26 }}
+      >
+        <ArrowUp color="white" size={16} strokeWidth={2.5} />
+      </Gradient3D>
+    </Pressable>
+  );
+}
+
+// FlatList injects its rows and ref into the returned element. Keep them on the
+// ScrollView so the native gesture always has exactly one child.
+function WorldScrollView({
+  gesture,
+  ...props
+}: ComponentProps<typeof ScrollView> & {
+  gesture: ReturnType<typeof usePullToRefresh>["nativeScrollGesture"];
+}) {
+  return (
+    <GestureDetector gesture={gesture}>
+      <ScrollView {...props} />
+    </GestureDetector>
+  );
+}
 
 const StoryCard = memo(WorldCard);
 
@@ -223,9 +367,28 @@ export function WorldScreen() {
   );
   async function refresh() {
     setRefreshing(true);
-    await Promise.all([feed.reload(), saved.reload()]);
-    setRefreshing(false);
+    await Promise.all([feed.reload(), saved.reload()]).finally(() =>
+      setRefreshing(false)
+    );
   }
+  const pull = usePullToRefresh({
+    failed: Boolean(feed.error),
+    onRefresh: refresh,
+    refreshing,
+    updatedMessage: "World updated",
+  });
+  const gestures = useMemo(
+    // oxlint-disable-next-line react/capitalized-calls -- Gesture.Simultaneous constructs a gesture group.
+    () => Gesture.Simultaneous(pull.gesture, swipe),
+    [pull.gesture, swipe]
+  );
+  const { nativeScrollGesture } = pull;
+  const renderScrollComponent = useCallback(
+    (props: ComponentProps<typeof ScrollView>) => (
+      <WorldScrollView {...props} gesture={nativeScrollGesture} />
+    ),
+    [nativeScrollGesture]
+  );
   const visit = useCallback(
     async (story: WorldStory) => {
       const response = await fetch(`${apiBase}/api/world?open=${story.key}`, {
@@ -288,6 +451,9 @@ export function WorldScreen() {
         <MobileHeader
           user={user ? { ...user, username: user.username ?? user.name } : null}
           unreadCount={unreadNotifications}
+          onSearchPress={handleToggleSearch}
+          searchLabel="Search World"
+          searchOpen={searchOpen}
         />
         <Animated.View
           style={{
@@ -296,7 +462,10 @@ export function WorldScreen() {
             transform: [{ translateY: followUp }],
           }}
         >
-          <View className="flex-row items-center gap-2 pr-3">
+          <View
+            className="flex-row items-center gap-2 border-b pr-3"
+            style={{ borderBottomColor: theme.cardBorder }}
+          >
             <View style={{ flex: 1 }}>
               <FeedTabs
                 active={activeCategory}
@@ -312,14 +481,6 @@ export function WorldScreen() {
             </View>
             <IconButton3D
               size={36}
-              icon={searchOpen ? X : Search}
-              accessibilityLabel={
-                searchOpen ? "Close World search" : "Search World"
-              }
-              onPress={handleToggleSearch}
-            />
-            <IconButton3D
-              size={36}
               icon={PanelRight}
               accessibilityLabel="World sidebar"
               onPress={() => setSidebarOpen(true)}
@@ -328,87 +489,39 @@ export function WorldScreen() {
           {categoryOutlets.length > 0 ? (
             <SidebarHorizontalScroll>
               <ScrollView
-                style={{ flexGrow: 0, flexShrink: 0 }}
+                style={{
+                  flexGrow: 0,
+                  flexShrink: 0,
+                  borderBottomWidth: 1,
+                  borderBottomColor: theme.cardBorder,
+                }}
                 contentContainerStyle={{
                   gap: 6,
                   paddingHorizontal: 12,
-                  paddingVertical: 6,
+                  paddingVertical: 8,
                 }}
                 horizontal
                 showsHorizontalScrollIndicator={false}
               >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: selected === "all" }}
+                <SourceTab
+                  label={`All in ${activeCategory}`}
+                  selected={selected === "all"}
                   onPress={() => {
                     setCategory(activeCategory);
                     setSelected("all");
                   }}
-                  style={{
-                    alignItems: "center",
-                    backgroundColor:
-                      selected === "all" ? "#ed7312" : theme.containerBg,
-                    borderColor:
-                      selected === "all" ? "#ed7312" : theme.cardBorder,
-                    borderCurve: "continuous",
-                    borderRadius: 10,
-                    borderWidth: 1,
-                    flexDirection: "row",
-                    gap: 6,
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                  }}
-                >
-                  <LayoutGrid
-                    color={selected === "all" ? "white" : theme.dividerText}
-                    size={14}
-                  />
-                  <Text
-                    style={{
-                      color: selected === "all" ? "white" : theme.dividerText,
-                      fontFamily: "SofiaProMed",
-                      fontSize: 12,
-                    }}
-                  >
-                    All in {activeCategory}
-                  </Text>
-                </Pressable>
+                />
                 {categoryOutlets.map((outlet) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: selected === outlet }}
+                  <SourceTab
                     key={outlet}
+                    outlet={outlet}
+                    label={outlets[outlet]}
+                    selected={selected === outlet}
                     onPress={() => {
                       setCategory(categoryOfOutlet(outlet));
                       setSelected(outlet);
                     }}
-                    style={{
-                      alignItems: "center",
-                      backgroundColor:
-                        selected === outlet ? "#ed7312" : theme.containerBg,
-                      borderColor:
-                        selected === outlet ? "#ed7312" : theme.cardBorder,
-                      borderCurve: "continuous",
-                      borderRadius: 10,
-                      borderWidth: 1,
-                      flexDirection: "row",
-                      gap: 6,
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                    }}
-                  >
-                    <WorldOutletMark outlet={outlet} size={16} />
-                    <Text
-                      style={{
-                        color:
-                          selected === outlet ? "white" : theme.dividerText,
-                        fontFamily: "SofiaProMed",
-                        fontSize: 12,
-                      }}
-                    >
-                      {outlets[outlet]}
-                    </Text>
-                  </Pressable>
+                  />
                 ))}
               </ScrollView>
             </SidebarHorizontalScroll>
@@ -427,38 +540,14 @@ export function WorldScreen() {
               />
             </View>
           )}
-          <GestureDetector gesture={swipe}>
-            <View style={{ flex: 1 }} collapsable={false}>
-              {feed.fresh.length > 0 && (
-                <Pressable
-                  className="absolute top-2 z-20 self-center rounded-full px-4 py-2"
-                  style={{
-                    backgroundColor: theme.containerBg,
-                    borderWidth: 1,
-                    borderColor: theme.cardBorder,
-                  }}
-                  onPress={() => {
-                    feed.accept();
-                    list.current?.scrollToOffset({
-                      offset: 0,
-                      animated: false,
-                    });
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontFamily: "SofiaProMed",
-                      color: theme.inputText,
-                    }}
-                  >
-                    ↑ Show new stories
-                  </Text>
-                </Pressable>
-              )}
+          <GestureDetector gesture={gestures}>
+            <View className="flex-1 overflow-hidden" collapsable={false}>
               <FlatList
+                renderScrollComponent={renderScrollComponent}
                 ref={list}
                 scrollEventThrottle={16}
                 onScroll={(event) => {
+                  pull.onScroll(event);
                   if (focused) {
                     reportFeedScroll(event.nativeEvent.contentOffset.y, 20);
                   }
@@ -481,8 +570,11 @@ export function WorldScreen() {
                 windowSize={5}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
-                refreshing={refreshing}
-                onRefresh={refresh}
+                showsVerticalScrollIndicator={false}
+                showsHorizontalScrollIndicator={false}
+                alwaysBounceVertical
+                overScrollMode="never"
+                onScrollEndDrag={() => pull.onScrollEndDrag()}
                 contentContainerStyle={{
                   paddingBottom: height + insets.bottom + 24,
                 }}
@@ -512,6 +604,26 @@ export function WorldScreen() {
                   />
                 )}
               />
+              {!refreshing && feed.fresh.length > 0 && (
+                <Animated.View
+                  pointerEvents="box-none"
+                  className="absolute inset-x-0 top-0 z-10 h-16"
+                  style={{ transform: [{ translateY: pull.pullShift }] }}
+                >
+                  <NewStories
+                    stories={feed.fresh}
+                    onPress={() => {
+                      feed.accept();
+                      resetHeaderScroll();
+                      list.current?.scrollToOffset({
+                        offset: 0,
+                        animated: false,
+                      });
+                    }}
+                  />
+                </Animated.View>
+              )}
+              {pull.loader}
             </View>
           </GestureDetector>
         </Animated.View>

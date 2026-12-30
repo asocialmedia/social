@@ -100,7 +100,7 @@ export function useFeedTab({
   status: FeedStatus;
   undoDismiss: (postId: string) => void;
 } {
-  const network = useNetworkSettings();
+  const network = useNetworkSettings({ homePreview: true });
   const enabled = requestedEnabled && network.ready;
   const active = (activeOverride ?? enabled) && network.ready;
   const request = useMemo(
@@ -115,11 +115,12 @@ export function useFeedTab({
   const policy = respectInterests ? networkPostRecommended : networkPostAllowed;
   const visible = useCallback(
     (post: FeedPost) =>
-      network.ready &&
+      (network.ready || network.previewing) &&
       !isFeedPromotion(post) &&
       policy(post, network.settings.preferences, network.settings.topicScope),
     [
       network.ready,
+      network.previewing,
       network.settings.preferences,
       network.settings.topicScope,
       policy,

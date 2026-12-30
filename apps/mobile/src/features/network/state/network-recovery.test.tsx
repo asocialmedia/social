@@ -13,6 +13,7 @@ import type { ProtocolPage } from "./use-protocol-pages";
 
 const retryPreferences = mock(() => Promise.resolve());
 const network = {
+  previewing: false,
   error: "Preferences unavailable",
   locale: "en",
   ready: false,
@@ -116,6 +117,40 @@ test("a failed preference prerequisite exposes an error and retries the preferen
 function post(id: string) {
   return { createdAt: "2026-10-17T10:00:00.000Z", id, userId: "author" };
 }
+
+function PreviewFeed({ userId }: { userId: string }) {
+  const feed = useFeedTab({ enabled: true, userId, variant: "latest" });
+  return <span>{feed.posts.map((item) => item.id).join(",")}</span>;
+}
+
+test("a saved policy can paint native posts without enabling live feed reads", async () => {
+  const mount = document.createElement("div");
+  const root = createRoot(mount);
+  const previousError = network.error;
+  network.error = "";
+  network.previewing = true;
+  const key = "latest:reader:test:en";
+  feedCache.applyPage(key, [post("saved")], null, {}, false);
+  feedCache.invalidate(key);
+  const fetchFeed = spyOn(globalThis, "fetch");
+  try {
+    await act(() => root.render(<PreviewFeed userId="reader" />));
+    expect(mount.textContent).toBe("saved");
+    await act(() => root.render(<PreviewFeed userId="someone-else" />));
+    expect(mount.textContent).toBe("");
+    network.previewing = false;
+    await act(() => root.render(<PreviewFeed userId="reader" />));
+    expect(mount.textContent).toBe("");
+    expect(feedCache.get(key).stale).toBe(true);
+    expect(fetchFeed).not.toHaveBeenCalled();
+  } finally {
+    await act(() => root.unmount());
+    network.error = previousError;
+    network.previewing = false;
+    fetchFeed.mockRestore();
+    feedCache.clear();
+  }
+});
 
 test("native feed foreground refresh retains deep rows and uses the previous tail", async () => {
   const key = "personalized:foreground-viewer:test:en";

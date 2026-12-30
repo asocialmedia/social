@@ -28,7 +28,6 @@ import type {
   LayoutChangeEvent,
 } from "react-native";
 import {
-  ActivityIndicator,
   Animated,
   Dimensions,
   Pressable,
@@ -538,9 +537,7 @@ export function PostDetailScreen({
   if (!post || !headerTitles) {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-        <View style={styles.centerWrap}>
-          <ActivityIndicator color="#ff9500" size="large" />
-        </View>
+        <PostDetailSkeleton post={post} />
       </View>
     );
   }

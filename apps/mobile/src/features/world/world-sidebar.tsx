@@ -1,78 +1,46 @@
-import { worldSorts, worldStats } from "@asm/ui/lib/world-filters";
+import { worldSourceGroups, worldStats } from "@asm/ui/lib/world-filters";
 import type { WorldSort } from "@asm/ui/lib/world-filters";
-import { outlets, outletThemes, sources } from "@asm/ui/lib/world-stories";
+import { outlets, sources } from "@asm/ui/lib/world-stories";
 import type { Outlet, WorldPage, WorldStory } from "@asm/ui/lib/world-stories";
-import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import {
-  Check,
+  ArrowDownUp,
+  ArrowUpRight,
   ChevronDown,
-  EyeOff,
-  History,
-  Pin,
-  Settings2,
+  Clock,
+  Flame,
+  Globe,
+  MessageCircle,
+  Newspaper,
+  Radio,
   X,
 } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
-import { btnGray } from "@/components/surface/recipes";
+import {
+  btnGray,
+  iconButton,
+  ORANGE_GRADIENT,
+  orangeSurfaceShadows,
+  well3d,
+} from "@/components/surface/recipes";
 import { useSidebarBack } from "@/components/surface/sidebar-reveal";
 import { useSessionContext } from "@/features/auth/state/session";
+import { SourceMenu } from "@/features/feed/components/feed-source-menu";
+import { SidebarRecents } from "@/features/home/components/sidebar-recents";
+import { chipRaised } from "@/features/search/components/spotlight-recipes";
 import { SettingsCard } from "@/features/settings/components/settings-ui";
 import { formatNumber } from "@/lib/format/format-number";
 import { openExternalUrl } from "@/lib/interaction/open-url";
-import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
-import { persistPrefs, useOutletPrefs } from "./outlet-prefs";
-import { logoFiles } from "./world-card";
-
-export function WorldOutletMark({
-  outlet,
-  size,
-}: {
-  outlet: Outlet;
-  size: number;
-}) {
-  return (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor: "rgba(255,255,255,0.95)",
-        borderRadius: size / 4,
-        height: size,
-        justifyContent: "center",
-        overflow: "hidden",
-        padding: size / 12,
-        width: size,
-      }}
-    >
-      {outlet === "toi" ? (
-        <Text
-          style={{
-            color: "#dc2626",
-            fontFamily: "SofiaProBold",
-            fontSize: size / 3,
-          }}
-        >
-          TOI
-        </Text>
-      ) : (
-        <Image
-          contentFit="contain"
-          source={{
-            uri: `${getApiBaseUrl()}/world/${logoFiles[outlet] ?? `${outlet}.png`}`,
-          }}
-          style={{ borderRadius: 2, height: "100%", width: "100%" }}
-        />
-      )}
-    </View>
-  );
-}
+import { WorldOutletMark } from "./world-outlet-mark";
+import { WorldPreferences } from "./world-preferences";
 
 interface WorldSidebarProps {
   page: WorldPage | null;
@@ -97,15 +65,11 @@ export function WorldSidebar({
   onSelectSource,
   onVisit,
 }: WorldSidebarProps) {
-  const { theme, isDark } = useAppTheme();
+  const { isDark } = useAppTheme();
   const { user } = useSessionContext();
   const router = useRouter();
-  const [tuning, setTuning] = useState(false);
-  const [showSources, setShowSources] = useState(false);
-  const { muted, pinned } = useOutletPrefs();
   const button = btnGray(isDark);
-  useSidebarBack(true, () => (tuning ? setTuning(false) : onClose()));
-  const name = selected === "all" ? "World" : outlets[selected];
+  useSidebarBack(true, onClose);
   const overview =
     page?.overview ??
     worldStats(page?.stories ?? [], selected, page?.opens ?? {}, updated);
@@ -113,41 +77,31 @@ export function WorldSidebar({
     typeof overview.ranked === "boolean"
       ? overview.ranked
       : overview.ranked.length > 0;
-  const handleTogglePin = (outlet: Outlet) => {
-    persistPrefs(
-      pinned.includes(outlet)
-        ? pinned.filter((id) => id !== outlet)
-        : [...pinned, outlet],
-      muted.filter((id) => id !== outlet)
-    );
-  };
-  const handleToggleMute = (outlet: Outlet) => {
-    persistPrefs(
-      pinned.filter((id) => id !== outlet),
-      muted.includes(outlet)
-        ? muted.filter((id) => id !== outlet)
-        : [...muted, outlet]
-    );
-  };
-  const rank = (outlet: Outlet) =>
-    Number(muted.includes(outlet)) - Number(pinned.includes(outlet));
+  const name = selected === "all" ? "World" : outlets[selected];
   return (
     <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom", "right"]}>
       <View className="flex-row items-center gap-2 py-3 pr-3 pl-5">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Feed tuning"
-          accessibilityState={{ expanded: tuning }}
-          className="flex-1"
-          onPress={() => setTuning((value) => !value)}
-        >
-          {({ pressed }) => {
+        <SourceMenu
+          attached
+          label="Sort World"
+          title="Sort World"
+          renderTrigger={(pressed, expanded) => {
             const tone = pressed ? button.pressed : button.resting;
             return (
               <Gradient3D
                 colors={tone.colors}
                 shadows={tone.shadows}
-                radius={12}
+                radius={16}
+                borderRadius={
+                  expanded
+                    ? {
+                        borderTopLeftRadius: 16,
+                        borderTopRightRadius: 16,
+                        borderBottomLeftRadius: 0,
+                        borderBottomRightRadius: 0,
+                      }
+                    : undefined
+                }
                 style={{
                   height: 40,
                   flexDirection: "row",
@@ -156,12 +110,12 @@ export function WorldSidebar({
                   paddingHorizontal: 12,
                 }}
               >
-                <Settings2 size={16} color={tone.text} />
+                <ArrowDownUp size={16} color={tone.text} />
                 <Text
                   className="font-sofiaProSoftBold text-sm"
                   style={{ color: tone.text }}
                 >
-                  Feed tuning
+                  Sort World
                 </Text>
                 <Text
                   numberOfLines={1}
@@ -174,13 +128,15 @@ export function WorldSidebar({
                   size={16}
                   color={tone.text}
                   style={{
-                    transform: [{ rotate: tuning ? "180deg" : "0deg" }],
+                    transform: [{ rotate: expanded ? "180deg" : "0deg" }],
                   }}
                 />
               </Gradient3D>
             );
           }}
-        </Pressable>
+        >
+          {() => <WorldPreferences sort={sort} onSort={onSort} />}
+        </SourceMenu>
         <IconButton3D
           icon={X}
           size={40}
@@ -189,7 +145,7 @@ export function WorldSidebar({
         />
       </View>
       <ScrollView
-        key={tuning ? "tuning" : "overview"}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingLeft: 20,
@@ -199,249 +155,356 @@ export function WorldSidebar({
           gap: 12,
         }}
       >
-        {tuning ? (
-          <SettingsCard>
-            {worldSorts.map((option) => (
-              <Pressable
-                key={option}
-                accessibilityRole="button"
-                accessibilityState={{ selected: option === sort }}
-                className="flex-row items-center justify-between rounded-xl px-3 py-3"
-                style={{
-                  backgroundColor: option === sort ? "#ed7312" : "transparent",
-                }}
-                onPress={() => onSort(option)}
-              >
-                <Text
-                  className="font-sofiaProSoftMed"
-                  style={{ color: option === sort ? "white" : theme.inputText }}
-                >
-                  {option}
-                </Text>
-                {option === sort && <Check size={16} color="white" />}
-              </Pressable>
-            ))}
-            {sort !== "Mixed" || pinned.length > 0 || muted.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                className="items-center pt-3"
-                onPress={() => {
-                  onSort("Mixed");
-                  persistPrefs([], []);
-                }}
-              >
-                <Text
-                  className="font-sofiaProSoftMed text-sm"
-                  style={{ color: theme.inputText }}
-                >
-                  Reset feed tuning
-                </Text>
-              </Pressable>
-            ) : null}
-          </SettingsCard>
-        ) : (
-          <SettingsCard>
+        <StatsCard selected={selected} name={name} stats={overview.stats} />
+        {showAllSources ? <AllSources onSelect={onSelectSource} /> : null}
+        <PopularCard
+          selected={selected}
+          name={name}
+          ranked={ranked}
+          stories={overview.popular.slice(0, 10)}
+          opens={page?.opens ?? {}}
+          onVisit={onVisit}
+        />
+        {user ? (
+          <SidebarRecents
+            onClose={onClose}
+            onOpenHistory={() => router.push("/history")}
+          />
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const sourceGroups = worldSourceGroups();
+const cardStyle = { padding: 16, gap: 12, borderRadius: 16 };
+
+function Badge({
+  value,
+  rank = false,
+  highlight = false,
+}: {
+  value: number;
+  rank?: boolean;
+  highlight?: boolean;
+}) {
+  const { isDark } = useAppTheme();
+  const chip = chipRaised(isDark);
+  return (
+    <Gradient3D
+      colors={highlight ? ORANGE_GRADIENT : chip.colors}
+      shadows={highlight ? orangeSurfaceShadows(isDark) : chip.shadows}
+      radius={rank ? 8 : 99}
+      style={
+        rank
+          ? { height: 24, width: 24 }
+          : { paddingHorizontal: 10, paddingVertical: 4 }
+      }
+    >
+      <Text
+        className="font-sofiaProSoftBold text-[11px] tabular-nums"
+        style={{ color: highlight ? "white" : chip.text }}
+      >
+        {formatNumber(value)}
+      </Text>
+    </Gradient3D>
+  );
+}
+
+function CardHeading({
+  title,
+  icon: Icon,
+  outlet = "all",
+  count,
+  subtitle,
+  children,
+}: {
+  title: string;
+  icon: typeof Globe;
+  outlet?: Outlet | "all";
+  count?: number;
+  subtitle?: string;
+  children?: ReactNode;
+}) {
+  const { theme, isDark } = useAppTheme();
+  return (
+    <View className="flex-row items-center gap-2.5">
+      {outlet === "all" ? (
+        <Gradient3D
+          colors={ORANGE_GRADIENT}
+          shadows={orangeSurfaceShadows(isDark)}
+          radius={12}
+          style={{ width: 36, height: 36 }}
+        >
+          <Icon size={16} color="white" />
+        </Gradient3D>
+      ) : (
+        <WorldOutletMark outlet={outlet} size={36} />
+      )}
+      <View className="flex-1 gap-0.5">
+        <Text
+          accessibilityRole="header"
+          className="font-sofiaProSoftBold text-sm"
+          style={{ color: theme.inputText }}
+        >
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text
+            className="font-sofiaProSoft text-[11px]"
+            style={{ color: theme.dividerText }}
+          >
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      {count !== undefined && <Badge value={count} />}
+      {children}
+    </View>
+  );
+}
+
+function StatsCard({
+  stats,
+  selected,
+  name,
+}: {
+  stats: Record<string, number>;
+  selected: Outlet | "all";
+  name: string;
+}) {
+  const { theme, isDark } = useAppTheme();
+  const well = well3d(isDark);
+  const entries = Object.entries(stats).map(([label, value], index) => {
+    const icons: Record<string, typeof Globe> = {
+      Stories: Newspaper,
+      Sources: Radio,
+      Points: Flame,
+      Comments: MessageCircle,
+    };
+    return {
+      label,
+      value,
+      Icon: icons[label] ?? Clock,
+      color: ["#f97316", "#0ea5e9"][index] ?? theme.dividerText,
+    };
+  });
+  const segments = entries.filter((item) => item.value > 0);
+  return (
+    <SettingsCard style={{ ...cardStyle, gap: 16 }}>
+      <CardHeading
+        title={`${name} Stats`}
+        icon={Globe}
+        outlet={selected}
+        count={entries[0]?.value ?? 0}
+      />
+      {segments.length > 0 && (
+        <View
+          className="h-3.5 flex-row gap-0.5 rounded-full p-[3px]"
+          style={{ backgroundColor: well.background, boxShadow: well.shadows }}
+        >
+          {segments.map(({ label, value, color }) => (
+            <View
+              key={label}
+              className="rounded-full"
+              style={{ flex: Math.log10(value + 1), backgroundColor: color }}
+            />
+          ))}
+        </View>
+      )}
+      <View>
+        {entries.map(({ label, value, color, Icon }, index) => (
+          <View
+            key={label}
+            className="flex-row items-center gap-2.5"
+            style={{
+              borderTopColor: theme.cardBorder,
+              borderTopWidth: index ? 1 : 0,
+              paddingTop: index ? 10 : 0,
+              paddingBottom: index === entries.length - 1 ? 0 : 10,
+            }}
+          >
+            <Icon size={16} color={color} />
             <Text
-              accessibilityRole="header"
-              className="font-sofiaProSoftBold text-base"
+              className="font-sofiaProSoft flex-1 text-sm"
               style={{ color: theme.inputText }}
             >
-              {name} Stats
+              {label}
             </Text>
-            {Object.entries(overview.stats).map(([label, value]) => (
-              <View
-                key={label}
-                className="flex-row items-center justify-between gap-2 pt-3"
-              >
-                <Text
-                  className="font-sofiaProSoft text-sm"
-                  style={{ color: theme.dividerText }}
-                >
-                  {label}
-                </Text>
-                <Text
-                  className="font-sofiaProSoftBold text-sm"
-                  style={{ color: theme.inputText }}
-                >
-                  {formatNumber(value)}
-                </Text>
-              </View>
-            ))}
-          </SettingsCard>
-        )}
-        {tuning || showAllSources ? (
-          <SettingsCard>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showSources }}
-              className="flex-row items-center gap-2"
-              onPress={() => setShowSources((value) => !value)}
+            <Text
+              className="font-sofiaProSoftBold text-sm tabular-nums"
+              style={{ color: theme.inputText }}
             >
-              <View className="flex-1">
-                <Text
-                  className="font-sofiaProSoftBold text-base"
-                  style={{ color: theme.inputText }}
-                >
-                  {tuning ? "Tune outlets" : "All Sources"}
-                </Text>
-                <Text
-                  className="font-sofiaProSoft text-xs"
-                  style={{ color: theme.dividerText }}
-                >
-                  {tuning
-                    ? `${pinned.length} pinned · ${muted.length} muted`
-                    : `${sources.length} sources`}
-                </Text>
-              </View>
-              <ChevronDown
-                size={16}
-                color={theme.dividerText}
-                style={{
-                  transform: [{ rotate: showSources ? "180deg" : "0deg" }],
-                }}
-              />
-            </Pressable>
-            {showSources &&
-              sources
-                .toSorted((a, b) => rank(a) - rank(b))
-                .map((outlet) => {
-                  const isPinned = pinned.includes(outlet);
-                  const isMuted = muted.includes(outlet);
-                  return (
-                    <View
-                      key={outlet}
-                      className="flex-row items-center gap-2 pt-3"
-                    >
-                      <Pressable
-                        className="flex-1 flex-row items-center gap-2"
-                        accessibilityRole="button"
-                        onPress={() => onSelectSource(outlet)}
-                      >
-                        <WorldOutletMark outlet={outlet} size={24} />
-                        <View className="flex-1">
-                          <Text
-                            numberOfLines={1}
-                            className="font-sofiaProSoftMed text-sm"
-                            style={{
-                              color: theme.inputText,
-                              textDecorationLine: isMuted
-                                ? "line-through"
-                                : "none",
-                            }}
-                          >
-                            {outlets[outlet]}
-                          </Text>
-                          <Text
-                            numberOfLines={1}
-                            className="font-sofiaProSoft text-xs"
-                            style={{ color: theme.dividerText }}
-                          >
-                            {outletThemes[outlet].category}
-                          </Text>
-                        </View>
-                      </Pressable>
-                      {tuning && (
-                        <>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${isPinned ? "Unpin" : "Pin"} ${outlets[outlet]}`}
-                            accessibilityState={{ selected: isPinned }}
-                            className="size-9 items-center justify-center"
-                            onPress={() => handleTogglePin(outlet)}
-                          >
-                            <Pin
-                              size={16}
-                              color={isPinned ? "#ed7312" : theme.dividerText}
-                            />
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${isMuted ? "Unmute" : "Mute"} ${outlets[outlet]}`}
-                            accessibilityState={{ selected: isMuted }}
-                            className="size-9 items-center justify-center"
-                            onPress={() => handleToggleMute(outlet)}
-                          >
-                            <EyeOff
-                              size={16}
-                              color={isMuted ? "#ef4444" : theme.dividerText}
-                            />
-                          </Pressable>
-                        </>
-                      )}
-                    </View>
-                  );
-                })}
-          </SettingsCard>
-        ) : null}
-        {!tuning && (
-          <>
-            <SettingsCard>
+              {formatNumber(value)}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </SettingsCard>
+  );
+}
+
+function AllSources({ onSelect }: { onSelect: (outlet: Outlet) => void }) {
+  const { theme } = useAppTheme();
+  const [expanded, setExpanded] = useState(true);
+  return (
+    <SettingsCard style={cardStyle}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="All Sources"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((value) => !value)}
+      >
+        <CardHeading
+          title="All Sources"
+          icon={Radio}
+          count={sources.length}
+          subtitle={`${sourceGroups.length} topics · Pick a feed`}
+        >
+          <ChevronDown
+            size={15}
+            color={theme.dividerText}
+            style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }}
+          />
+        </CardHeading>
+      </Pressable>
+      {expanded && (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          nestedScrollEnabled
+          style={{ maxHeight: 288 }}
+          contentContainerStyle={{ gap: 12, paddingBottom: 12 }}
+        >
+          {sourceGroups.map((group) => (
+            <View key={group.category} className="gap-1">
               <Text
-                accessibilityRole="header"
-                className="font-sofiaProSoftBold text-base"
-                style={{ color: theme.inputText }}
+                className="font-sofiaProSoftBold px-2 text-[10px] tracking-wider uppercase"
+                style={{ color: theme.dividerText }}
               >
-                Popular on {name}
+                {group.category}
               </Text>
-              {!ranked && (
-                <Text
-                  className="font-sofiaProSoft text-xs"
-                  style={{ color: theme.dividerText }}
-                >
-                  {overview.popular.length
-                    ? "Showing feed order"
-                    : "No stories available."}
-                </Text>
-              )}
-              {overview.popular.slice(0, 10).map((story) => (
+              {group.outlets.map((outlet) => (
                 <Pressable
-                  key={story.key}
-                  accessibilityRole="link"
-                  className="gap-1 py-2"
-                  onPress={() => {
-                    onVisit(story);
-                    void openExternalUrl(story.url);
-                  }}
+                  key={outlet}
+                  accessibilityRole="button"
+                  accessibilityLabel={outlets[outlet]}
+                  onPress={() => onSelect(outlet)}
+                  className="min-h-11 flex-row items-center gap-2.5 rounded-xl px-2 py-1.5 active:opacity-60"
                 >
+                  <WorldOutletMark outlet={outlet} size={26} />
                   <Text
-                    numberOfLines={2}
-                    className="font-sofiaProSoftMed text-sm"
+                    numberOfLines={1}
+                    className="font-sofiaProSoftMed flex-1 text-[13px]"
                     style={{ color: theme.inputText }}
                   >
-                    {story.title}
+                    {outlets[outlet]}
                   </Text>
+                  <ArrowUpRight size={14} color={theme.dividerText} />
+                </Pressable>
+              ))}
+            </View>
+          ))}
+        </ScrollView>
+      )}
+    </SettingsCard>
+  );
+}
+
+function PopularCard({
+  stories,
+  selected,
+  ranked,
+  name,
+  opens,
+  onVisit,
+}: Pick<WorldSidebarProps, "selected" | "onVisit"> & {
+  stories: WorldStory[];
+  ranked: boolean;
+  name: string;
+  opens: Record<string, number>;
+}) {
+  const { theme, isDark } = useAppTheme();
+  const arrow = iconButton(isDark);
+  const hn = selected === "hackernews";
+  return (
+    <SettingsCard style={cardStyle}>
+      <CardHeading
+        title={`Popular on ${name}`}
+        icon={Flame}
+        outlet={selected}
+        count={stories.length || undefined}
+        subtitle={!ranked && stories.length ? "Showing feed order" : undefined}
+      />
+      {!stories.length && (
+        <Text
+          className="font-sofiaProSoft py-5 text-center text-xs"
+          style={{ color: theme.dividerText }}
+        >
+          No stories available.
+        </Text>
+      )}
+      {stories.map((story, index) => {
+        const score = hn ? (story.points ?? 0) : (opens[story.key] ?? 0);
+        const unit = score === 1 ? "open" : "opens";
+        return (
+          <Pressable
+            key={story.key}
+            accessibilityRole="link"
+            className="flex-row items-start gap-2.5 pt-2.5 active:opacity-60"
+            style={{
+              borderTopWidth: index ? 1 : 0,
+              borderTopColor: theme.cardBorder,
+            }}
+            onPress={() => {
+              onVisit(story);
+              void openExternalUrl(story.url);
+            }}
+          >
+            <Badge rank value={index + 1} highlight={index === 0 && ranked} />
+            <View className="flex-1 gap-1">
+              <Text
+                numberOfLines={2}
+                className="font-sofiaProSoftBold text-[13px] leading-[18px]"
+                style={{ color: theme.inputText }}
+              >
+                {story.title}
+              </Text>
+              {selected === "all" && (
+                <View className="flex-row items-center gap-1">
+                  <WorldOutletMark outlet={story.source} size={14} />
                   <Text
-                    className="font-sofiaProSoft text-xs"
+                    className="font-sofiaProSoft flex-1 text-[11px]"
+                    numberOfLines={1}
                     style={{ color: theme.dividerText }}
                   >
                     {outlets[story.source]}
-                    {ranked &&
-                      ` · ${selected === "hackernews" ? (story.points ?? 0) : (page?.opens[story.key] ?? 0)} ${selected === "hackernews" ? "points" : "opens"}`}
                   </Text>
-                </Pressable>
-              ))}
-            </SettingsCard>
-            {user && (
-              <Pressable
-                accessibilityRole="link"
-                className="flex-row items-center gap-2 px-2 py-3"
-                onPress={() => {
-                  onClose();
-                  router.push("/history");
-                }}
-              >
-                <History color={theme.dividerText} size={16} />
-                <Text
-                  className="font-sofiaProSoftMed text-sm"
-                  style={{ color: theme.inputText }}
-                >
-                  Recently visited posts
-                </Text>
-              </Pressable>
-            )}
-          </>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+                </View>
+              )}
+              {ranked && (
+                <View className="flex-row items-center gap-1">
+                  <Flame size={12} color="#f97316" />
+                  <Text
+                    className="font-sofiaProSoftMed text-[11px]"
+                    style={{ color: theme.dividerText }}
+                  >
+                    {formatNumber(score)} {hn ? "points" : unit}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <View
+              className="size-7 items-center justify-center rounded-full"
+              style={{
+                backgroundColor: arrow.background,
+                boxShadow: arrow.shadows,
+              }}
+            >
+              <ArrowUpRight size={14} color={arrow.color} />
+            </View>
+          </Pressable>
+        );
+      })}
+    </SettingsCard>
   );
 }

@@ -2,24 +2,25 @@
 
 import { visibleTabScrollOffset } from "@asm/ui/lib/tab-scroll";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@asm/ui/shadui/tabs";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { TAB_TRIGGER_CLASS } from "@/components/home/feedview/tab-trigger-class";
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
+import { SettingsPanelSkeleton } from "@/components/layouts/skeletons/settings-page-skeleton";
 import type { AccountLinkingReadiness } from "@/components/settings/linked-accounts";
-import NetworkSettings from "@/components/settings/network-settings";
 import {
   getNetworkSubpage,
   networkSubpageForSection,
 } from "@/components/settings/network-subpages";
 import type { NetworkSubpage } from "@/components/settings/network-subpages";
-import PersonalizationSettings from "@/components/settings/personalization-settings";
 import SettingsSearch from "@/components/settings/settings-search";
 import type { SettingsTab } from "@/components/settings/settings-search";
 import SettingsSidebar from "@/components/settings/settings-sidebar";
 import {
+  SETTINGS_TAB_META,
   adjacentSettingsTab,
   getSettingsTab,
   isSettingsTab,
@@ -30,11 +31,40 @@ import { useHorizontalDragScroll } from "@/hooks/use-horizontal-drag-scroll";
 import { writeSettingsSearchParam } from "@/hooks/use-settings-search-param";
 import type { PrivateUserData } from "@/hooks/users/use-user-data";
 
-import AccountSettings from "./tabs/account-settings";
-import PrivacySettings from "./tabs/privacy-settings";
 import ProfileSettings from "./tabs/profile-settings";
-import SecuritySettings from "./tabs/security-settings";
 import type { SecurityPasskey, SecurityState } from "./tabs/security-settings";
+
+const panels = {
+  account: () => import("./tabs/account-settings"),
+  network: () => import("@/components/settings/network-settings"),
+  personalization: () =>
+    import("@/components/settings/personalization-settings"),
+  privacy: () => import("./tabs/privacy-settings"),
+  security: () => import("./tabs/security-settings"),
+};
+
+function warmPanel(tab: SettingsTab) {
+  if (tab !== "profile") {
+    // A speculative failure must not block a later click from retrying.
+    void panels[tab]().catch(() => null);
+  }
+}
+
+const SecuritySettings = dynamic(panels.security, {
+  loading: SettingsPanelSkeleton,
+});
+const PrivacySettings = dynamic(panels.privacy, {
+  loading: SettingsPanelSkeleton,
+});
+const NetworkSettings = dynamic(panels.network, {
+  loading: SettingsPanelSkeleton,
+});
+const PersonalizationSettings = dynamic(panels.personalization, {
+  loading: SettingsPanelSkeleton,
+});
+const AccountSettings = dynamic(panels.account, {
+  loading: SettingsPanelSkeleton,
+});
 
 interface ClientSettingsProps {
   accountLinkingReadiness: AccountLinkingReadiness;
@@ -260,54 +290,23 @@ export default function ClientSettings({
                 className="tab-strip-fade hide-native-scrollbar flex h-full min-w-0 flex-1 snap-x snap-proximity items-center justify-start gap-0 overflow-x-auto rounded-none! bg-transparent p-0 select-none md:justify-start [&>[role=tab]]:shrink-0 [&>[role=tab]]:snap-start"
                 ref={tabsRef}
               >
-                <TabsTrigger
-                  className={TAB_TRIGGER_CLASS}
-                  onClick={(event) => revealTab(event.currentTarget)}
-                  data-settings-tab="profile"
-                  value="profile"
-                >
-                  Profile
-                </TabsTrigger>
-                <TabsTrigger
-                  className={TAB_TRIGGER_CLASS}
-                  onClick={(event) => revealTab(event.currentTarget)}
-                  data-settings-tab="account"
-                  value="account"
-                >
-                  Account
-                </TabsTrigger>
-                <TabsTrigger
-                  className={TAB_TRIGGER_CLASS}
-                  onClick={(event) => revealTab(event.currentTarget)}
-                  data-settings-tab="privacy"
-                  value="privacy"
-                >
-                  Privacy
-                </TabsTrigger>
-                <TabsTrigger
-                  className={TAB_TRIGGER_CLASS}
-                  onClick={(event) => revealTab(event.currentTarget)}
-                  data-settings-tab="security"
-                  value="security"
-                >
-                  Security
-                </TabsTrigger>
-                <TabsTrigger
-                  className={TAB_TRIGGER_CLASS}
-                  onClick={(event) => revealTab(event.currentTarget)}
-                  value="personalization"
-                  data-settings-tab="personalization"
-                >
-                  Personalization
-                </TabsTrigger>
-                <TabsTrigger
-                  className={TAB_TRIGGER_CLASS}
-                  data-settings-tab="network"
-                  onClick={(event) => revealTab(event.currentTarget)}
-                  value="network"
-                >
-                  Network
-                </TabsTrigger>
+                {SETTINGS_TAB_META.map(({ label, tab }) => (
+                  <TabsTrigger
+                    key={tab}
+                    className={TAB_TRIGGER_CLASS}
+                    data-settings-tab={tab}
+                    value={tab}
+                    onClick={(event) => revealTab(event.currentTarget)}
+                    onFocus={() => warmPanel(tab)}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === "mouse") {
+                        warmPanel(tab);
+                      }
+                    }}
+                  >
+                    {label}
+                  </TabsTrigger>
+                ))}
               </TabsList>
               <div className="ml-auto hidden min-w-0 items-center gap-2 pr-1.5 md:flex">
                 <div className="w-full max-w-[24rem] xl:max-w-md">

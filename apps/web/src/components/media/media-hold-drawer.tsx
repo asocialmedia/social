@@ -1,12 +1,16 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { PresentedPost as PostData } from "@/lib/posts/presentation";
 import type { Media } from "@/lib/types";
 
-import { createMediaHoldGesture, findHeldMedia } from "./media-hold-gesture";
+import {
+  createMediaHoldGesture,
+  findHeldMedia,
+  trackMediaPointer,
+} from "./media-hold-gesture";
 import { MediaHoldPreview } from "./media-hold-preview";
 import type { MediaHoldRequest } from "./media-hold-preview";
 
@@ -26,28 +30,14 @@ export function MediaHoldDrawer({
   const gesture = useMemo(() => createMediaHoldGesture(), []);
   const [request, setRequest] = useState<MediaHoldRequest | null>(null);
   const closeRequest = useCallback(() => setRequest(null), []);
-  useEffect(() => {
-    const release = (event: PointerEvent) => gesture.release(event.pointerId);
-    const move = (event: PointerEvent) =>
-      gesture.move(event.pointerId, event.clientX, event.clientY);
-    const cancel = () => gesture.cancel();
-    const interrupt = () => gesture.interrupt();
-    window.addEventListener("pointerup", release, true);
-    window.addEventListener("pointercancel", release, true);
-    window.addEventListener("pointermove", move, true);
-    window.addEventListener("scroll", cancel, true);
-    window.addEventListener("blur", interrupt);
-    document.addEventListener("visibilitychange", interrupt);
-    return () => {
-      cancel();
-      window.removeEventListener("pointerup", release, true);
-      window.removeEventListener("pointercancel", release, true);
-      window.removeEventListener("pointermove", move, true);
-      window.removeEventListener("scroll", cancel, true);
-      window.removeEventListener("blur", interrupt);
-      document.removeEventListener("visibilitychange", interrupt);
-    };
-  }, [gesture]);
+  const stopTracking = useRef<(() => void) | undefined>(undefined);
+  useEffect(
+    () => () => {
+      stopTracking.current?.();
+      gesture.interrupt();
+    },
+    [gesture]
+  );
   useEffect(() => {
     if (!enabled) {
       gesture.cancel();
@@ -105,6 +95,10 @@ export function MediaHoldDrawer({
           });
           navigator.vibrate?.(12);
         });
+        if (gesture.isPending()) {
+          stopTracking.current?.();
+          stopTracking.current = trackMediaPointer(gesture, event.pointerId);
+        }
       }}
       onPointerLeave={() => gesture.cancel()}
       onContextMenu={(event) => {

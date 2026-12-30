@@ -22,14 +22,18 @@ export function useExternalPost(
   uri: string,
   initialPost?: ExternalPost,
   includeDiscussion = true,
-  quotedBy?: string
+  quotedBy?: string,
+  previewVisible?: boolean
 ) {
   const { user } = useSession();
   const viewer = user?.id ?? "guest";
   const client = useQueryClient();
   const federated = externalProvider(uri) === "mastodon";
-  return useQuery({
-    enabled: Boolean(uri),
+  return useQuery<ExternalPost | null>({
+    // A cache hit skips the skeleton and its observer. Revalidate it immediately.
+    enabled: (query) =>
+      Boolean(uri) &&
+      (previewVisible !== false || query.state.data !== undefined),
     initialData: () => {
       if (externalProvider(uri) === "mastodon") {
         return;
@@ -62,7 +66,8 @@ export function useExternalPost(
         .parse(
           await readProtocolResource(
             `/api/protocols/${externalProvider(uri)}/interactions?${params}`,
-            signal
+            signal,
+            { preview: previewVisible !== undefined }
           )
         );
       if (includeDiscussion) {

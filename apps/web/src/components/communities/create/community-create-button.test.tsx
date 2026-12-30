@@ -38,13 +38,17 @@ test("the inline diagram uses standing even when aura exceeds the target", () =>
   expect(html).toContain("2,800 to go");
   expect(html).toContain("9,000 aura");
   expect(html).toContain("Views and shares contribute at most 200 standing.");
-  const { arc } = communityCreationProgress(quota);
+  const { arc, fraction } = communityCreationProgress(quota);
+  expect(fraction).toBeCloseTo(0.65);
   expect(arc[0] / arc[1]).toBeCloseTo(0.65);
   expect(html).toContain(`stroke-dasharray="${arc.join(" ")}"`);
 });
 
 test("a nonpositive standing score draws an empty track", () => {
   const html = renderGate({ standing: -10, reachAura: 0 });
+  expect(communityCreationProgress({ ...quota, standing: -10 }).fraction).toBe(
+    0
+  );
   expect(html).not.toContain("stroke-dasharray");
   expect(html).not.toContain("Views and shares");
   expect(html).toContain("8,010 to go");

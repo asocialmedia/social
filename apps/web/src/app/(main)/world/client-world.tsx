@@ -1,7 +1,10 @@
 "use client";
 
 import { SIDEBAR_SWIPE_EDGE } from "@asm/ui/lib/sidebar-swipe";
-import { worldBrowseParams } from "@asm/ui/lib/world-feed-client";
+import {
+  worldBrowseParams,
+  worldUpdatePreview,
+} from "@asm/ui/lib/world-feed-client";
 import {
   categoryOfOutlet,
   outletsInCategory,
@@ -18,20 +21,13 @@ import {
 } from "@asm/ui/shadui/sheet";
 import { Tabs, TabsList } from "@asm/ui/shadui/tabs";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import {
-  LayoutGrid,
-  Search,
-  X,
-  PanelRight,
-  Settings2,
-  ChevronDown,
-} from "lucide-react";
+import { ArrowUp, LayoutGrid, Search, X, PanelRight } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { FeedPullStatus } from "@/components/feeds/feed-pull-status";
 import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trigger";
-import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-bottom-nav";
 import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
@@ -52,6 +48,8 @@ import {
   WorldSidebar,
   WorldSidebarSkeleton,
 } from "@/components/world/world-sidebar";
+import { bindFeedPull } from "@/hooks/feed/bind-feed-pull";
+import type { FeedPullState } from "@/hooks/feed/bind-feed-pull";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
 import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
 import { useHnBookmarkStates } from "@/hooks/posts/use-hn-bookmark-states";
@@ -168,14 +166,7 @@ export default function ClientWorld() {
   const wide = useMediaQuery("(min-width: 80rem)");
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [tuning, setTuning] = useState(false);
-  const handleSidebarChange = useCallback((open: boolean) => {
-    setSidebarOpen(open);
-    if (open) {
-      setTuning(false);
-    }
-  }, []);
-  useSidebarSwipe(wide ? null : host, "right", handleSidebarChange);
+  useSidebarSwipe(wide ? null : host, "right", setSidebarOpen);
 
   function togglePin(outlet: Outlet) {
     const pinned = prefs.pinned.includes(outlet)
@@ -282,6 +273,45 @@ export default function ClientWorld() {
     options.queryKey,
     browseParams
   );
+  const preview = worldUpdatePreview(updates.fresh);
+  const [pullState, setPullState] = useState<FeedPullState>("idle");
+  const { refresh } = updates;
+  const canPull = enabled && Boolean(feed.data);
+  useEffect(() => {
+    const container = scroll.current;
+    if (!container || !canPull) {
+      return;
+    }
+    const controller = new AbortController();
+    let busy = false;
+    const unbind = bindFeedPull(container, {
+      busy: () => busy,
+      feedOffset: () => 0,
+      setPullState,
+      onRefresh: () => {
+        busy = true;
+        setPullState("refreshing");
+        void (async () => {
+          try {
+            await refresh(controller.signal);
+            if (!controller.signal.aborted) {
+              setPullState("idle");
+            }
+          } catch {
+            if (!controller.signal.aborted) {
+              setPullState("error");
+            }
+          }
+          busy = false;
+        })();
+      },
+    });
+    return () => {
+      controller.abort();
+      unbind();
+      setPullState("idle");
+    };
+  }, [canPull, refresh]);
   const { fetchNextPage } = feed;
   const handleLoadMore = useCallback(() => {
     void fetchNextPage({ cancelRefetch: false });
@@ -314,9 +344,16 @@ export default function ClientWorld() {
     },
     [selectCategory]
   );
+  const searchOpen = mobileSearch || Boolean(query);
+  function toggleWorldSearch() {
+    if (searchOpen) {
+      changeSearch("");
+    }
+    setMobileSearch(!searchOpen);
+  }
   const sortMenu = (
     <WorldSortMenu
-      inline={!wide}
+      sidebar={!wide}
       muted={prefs.muted}
       onResetAll={() => writeOutletPrefs({ muted: [], pinned: [] })}
       onSort={(next) => {
@@ -363,14 +400,20 @@ export default function ClientWorld() {
         className="border-border/60 mx-auto flex min-h-0 min-w-0 flex-1 flex-col bg-[hsl(var(--background-alt))] sm:border-x xl:max-w-5xl"
       >
         <CollapsibleTopBar hidden={hideHeader}>
-          <MobileTopBar />
+          <MobileTopBar
+            search={{
+              expanded: searchOpen,
+              label: "Toggle World search",
+              onToggle: toggleWorldSearch,
+            }}
+          />
         </CollapsibleTopBar>
         <Tabs
           className="flex min-h-0 flex-1 flex-col"
           onValueChange={selectCategory}
           value={activeCategory}
         >
-          <div className="border-border/60 flex min-w-0 shrink-0 items-center border-b">
+          <div className="border-border/60 flex w-full min-w-0 shrink-0 items-center border-b">
             <div
               ref={strip}
               data-sidebar-scroll-x=""
@@ -397,18 +440,11 @@ export default function ClientWorld() {
             <button
               type="button"
               aria-label="Toggle World search"
-              aria-expanded={mobileSearch || Boolean(query)}
-              className="icon-btn-3d mx-2 grid size-9 shrink-0 place-items-center xl:hidden"
-              onClick={() => {
-                if (mobileSearch || query) {
-                  changeSearch("");
-                  setMobileSearch(false);
-                } else {
-                  setMobileSearch(true);
-                }
-              }}
+              aria-expanded={searchOpen}
+              className="icon-btn-3d mx-2 hidden size-9 shrink-0 place-items-center md:grid xl:hidden"
+              onClick={toggleWorldSearch}
             >
-              {mobileSearch || query ? (
+              {searchOpen ? (
                 <X className="size-4" />
               ) : (
                 <Search className="size-4" />
@@ -417,12 +453,12 @@ export default function ClientWorld() {
             {wide ? (
               sortMenu
             ) : (
-              <Sheet open={sidebarOpen} onOpenChange={handleSidebarChange}>
+              <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
                 <SheetTrigger asChild>
                   <button
                     aria-label="World sidebar"
                     type="button"
-                    className="icon-btn-3d mr-3 grid size-9 shrink-0 place-items-center xl:hidden"
+                    className="icon-btn-3d mr-3 ml-2 grid size-9 shrink-0 place-items-center md:ml-0 xl:hidden"
                   >
                     <PanelRight className="size-4" />
                   </button>
@@ -434,25 +470,7 @@ export default function ClientWorld() {
                 >
                   <SheetTitle className="sr-only">World sidebar</SheetTitle>
                   <div className="flex shrink-0 items-center gap-2 p-3">
-                    <button
-                      type="button"
-                      className="btn-3d-gray flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl! px-3 text-sm"
-                      aria-expanded={tuning}
-                      onClick={() => setTuning((value) => !value)}
-                    >
-                      <Settings2 className="size-4 shrink-0" />
-                      <span>Feed tuning</span>
-                      <span className="text-muted-foreground ml-auto truncate text-xs">
-                        {sort}
-                      </span>
-                      <ChevronDown
-                        className={
-                          tuning
-                            ? "size-4 shrink-0 rotate-180"
-                            : "size-4 shrink-0"
-                        }
-                      />
-                    </button>
+                    {sortMenu}
                     <SheetClose
                       aria-label="Close sidebar"
                       className="icon-btn-3d grid size-10 shrink-0 place-items-center"
@@ -460,11 +478,8 @@ export default function ClientWorld() {
                       <X className="size-4" />
                     </SheetClose>
                   </div>
-                  <div
-                    key={tuning ? "settings" : "overview"}
-                    className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+1rem)] [&>*]:shrink-0"
-                  >
-                    {tuning ? sortMenu : sidebarCards}
+                  <div className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+1rem)] [&>*]:shrink-0">
+                    {sidebarCards}
                   </div>
                 </SidebarRevealContent>
               </Sheet>
@@ -506,7 +521,7 @@ export default function ClientWorld() {
               ))}
             </div>
           ) : null}
-          {(mobileSearch || query) && (
+          {searchOpen && (
             <div className="border-border/60 border-b p-2 xl:hidden">
               <WorldSearch
                 isSearching={isSearching}
@@ -521,20 +536,38 @@ export default function ClientWorld() {
             </div>
           )}
           <div className="relative min-h-0 flex-1">
-            {updates.fresh.length > 0 && (
+            <FeedPullStatus state={pullState} />
+            {preview && pullState === "idle" && (
               <button
                 type="button"
-                className="rail-3d-btn absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full px-3 py-1.5 text-sm"
+                aria-label={`Show ${preview.label}`}
+                className="panel-3d text-foreground focus-visible:ring-ring absolute top-3 left-1/2 z-20 flex max-w-[94%] -translate-x-1/2 cursor-pointer items-center gap-2.5 rounded-full! py-1.5 pr-1.5 pl-2.5 text-[13px] font-semibold whitespace-nowrap tabular-nums transition-transform hover:-translate-y-0.5 focus-visible:ring-2 active:translate-y-px motion-reduce:transition-none"
                 onClick={() => {
                   updates.accept();
                   scroll.current?.scrollTo({ top: 0 });
                 }}
               >
-                ↑ Show new stories
+                <span aria-hidden className="flex -space-x-[7px]">
+                  {preview.publishers.map((source) => (
+                    <span
+                      key={source}
+                      className="flex size-[25px] items-center justify-center rounded-lg border-2 border-[hsl(var(--background-alt))] bg-white"
+                    >
+                      <OutletMark small source={source} />
+                    </span>
+                  ))}
+                </span>
+                <span>{preview.label}</span>
+                <span
+                  aria-hidden
+                  className="orange-3d-surface grid size-[26px] shrink-0 place-items-center rounded-full! bg-linear-to-b from-[#ff9500] to-[#e65500] text-white"
+                >
+                  <ArrowUp className="size-4" strokeWidth={2.5} />
+                </span>
               </button>
             )}
             <div
-              className="hide-native-scrollbar h-full touch-pan-y overflow-x-hidden overflow-y-auto"
+              className="hide-native-scrollbar h-full touch-pan-y overflow-x-hidden overflow-y-auto overscroll-y-contain"
               ref={scroll}
             >
               {feed.isPending && <FeedViewSkeleton />}
@@ -603,7 +636,6 @@ export default function ClientWorld() {
                 </button>
               )}
             </div>
-            <FeedScrollbar containerRef={scroll} />
           </div>
         </Tabs>
         <MobileBottomNav hidden={hideHeader} />

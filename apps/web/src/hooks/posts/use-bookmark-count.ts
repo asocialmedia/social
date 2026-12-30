@@ -38,10 +38,13 @@ export function adjustBookmarkCount(
   );
 }
 
-export function useBookmarkCount(initialData?: BookmarkCountInfo) {
+export function useBookmarkCount(
+  initialData?: BookmarkCountInfo,
+  enabled = true
+) {
   const { user } = useSession();
   return useQuery({
-    enabled: Boolean(user),
+    enabled: enabled && Boolean(user),
     initialData,
     queryFn: () =>
       kyInstance.get("/api/bookmarks/count").json<BookmarkCountInfo>(),

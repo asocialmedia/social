@@ -6,7 +6,15 @@ import {
 import type { CommunityPostFilters as PostFilters } from "@asm/db/communities";
 import { Image } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { Settings, PanelLeft } from "lucide-react-native";
+import {
+  Flag,
+  Plus,
+  Settings,
+  PanelLeft,
+  Clock,
+  TrendingUp,
+  Users,
+} from "lucide-react-native";
 import {
   useCallback,
   useDeferredValue,
@@ -15,14 +23,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  Animated,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import type { FlatList, LayoutChangeEvent } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Reanimated, {
@@ -42,10 +43,12 @@ import { metaChip } from "@/components/surface/recipes";
 import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { openPostComposer } from "@/features/composer/state/open-post-composer";
 import {
   FeedSkeleton,
   FeedSkeletonCard,
 } from "@/features/feed/components/feed-skeleton";
+import { FeedTabs } from "@/features/feed/components/feed-tabs";
 import { MoreMenu } from "@/features/feed/components/more-menu";
 import type {
   MenuAnchor,
@@ -76,6 +79,7 @@ import {
   SettingsHeaderSkeleton,
   SettingsCardSkeleton,
 } from "@/features/settings/components/settings-skeleton";
+import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { formatNumber } from "@/lib/format/format-number";
 import { bottomDockPadding } from "@/lib/layout/bottom-dock-layout";
 import type { ViewToken } from "@/lib/layout/list-virtualization";
@@ -103,14 +107,17 @@ import {
   communityPageCache,
 } from "../lib/community-page-cache";
 import { canReviewCommunityRequests } from "../lib/community-requests-api";
-import { rememberCommunityPostsHref } from "../lib/community-section-links";
+import {
+  communityRouteSelection,
+  communityPostsHref,
+  rememberCommunityPostsHref,
+} from "../lib/community-section-links";
 import { activeCommunityStore } from "../state/active-community";
 import { useCommunityMembership } from "../state/use-community-membership";
 import { CommunityAboutCard } from "./community-about-card";
 import { CommunityAvatar } from "./community-avatar";
 import {
   CommunityDetailHeader,
-  CommunitySortTab,
   CommunityToolbar,
 } from "./community-detail-header";
 import { CommunityFeedSkeleton } from "./community-feed-skeleton";
@@ -132,18 +139,17 @@ const COMMUNITY_VIEWABILITY = {
   minimumViewTime: 200,
 };
 
-type CommunitySort = "new" | "top";
+const SORT_TABS = [
+  { label: "New", value: "new" },
+  { label: "Top", value: "top" },
+] as const;
 export function CommunityDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [reporting, setReporting] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [dockHeight, setDockHeight] = useState(56);
-  const params = useLocalSearchParams<{
-    requests?: string | string[];
-    settings?: string | string[];
-    slug?: string | string[];
-  }>();
+  const params = useLocalSearchParams();
   const slug =
     (Array.isArray(params.slug) ? params.slug[0] : params.slug) ?? "";
   const settingsOpen =
@@ -168,10 +174,10 @@ export function CommunityDetailScreen() {
     preview: CommunityPreview;
     scope: string;
   } | null>(null);
-  const [sort, setSort] = useState<CommunitySort>("new");
   const [filters, setFilters] = useState<PostFilters>(() =>
-    readCommunityFeedSelection(new URLSearchParams())
+    communityRouteSelection(params)
   );
+  const [sort, setSort] = useState(() => communityRouteSelection(params).sort);
   // Filter/sort keystrokes update the picker UI immediately, but the feed
   // query (and its cache key) follows the deferred value, so typing does not
   // reload the whole feed on every keystroke (audit P2-3).
@@ -409,8 +415,6 @@ export function CommunityDetailScreen() {
     setRefreshing(true);
     handleRetry();
   };
-  const { width: viewportWidth, fontScale } = useWindowDimensions();
-  const showSortIcons = viewportWidth >= 324 * Math.max(1, fontScale);
   const scrollOffset = useSharedValue(0);
   const visibility = useSharedValue({ baseline: 0, hidden: false });
   const active = useSharedValue(false);
@@ -423,8 +427,13 @@ export function CommunityDetailScreen() {
   useFocusEffect(
     useCallback(() => {
       const baseline = Math.max(0, scrollOffset.get());
-      visibility.set({ baseline, hidden: false });
-      resetHeaderScroll(baseline);
+      const hidden = baseline > 0 && visibility.get().hidden;
+      visibility.set({ baseline, hidden });
+      if (hidden) {
+        setHeaderHidden(true);
+      } else {
+        resetHeaderScroll(baseline);
+      }
       focused.current = true;
       active.set(true);
       return () => {
@@ -441,6 +450,25 @@ export function CommunityDetailScreen() {
   const scrollHeader = useCallback((offset: number) => {
     listRef.current?.scrollToOffset({ animated: false, offset });
   }, []);
+  // Chat shortcuts can change the post type while this list is underneath.
+  // A plain return to Posts should leave the mounted list and scroll offset alone.
+  const savedFeed = useRef<string | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      const destination = communityPostsHref(user?.id, slug);
+      if (savedFeed.current && savedFeed.current !== destination) {
+        const [, query] = destination.split("?");
+        const { type } = communityRouteSelection(
+          Object.fromEntries(new URLSearchParams(query))
+        );
+        setFilters((current) => ({ ...current, type }));
+        scrollHeader(0);
+      }
+      return () => {
+        savedFeed.current = communityPostsHref(user?.id, slug);
+      };
+    }, [scrollHeader, slug, user?.id])
+  );
   const pull = usePullToRefresh({
     failed: feedError || detailError,
     onRefresh: handleRefresh,
@@ -483,6 +511,9 @@ export function CommunityDetailScreen() {
   }));
   const compactStyle = useAnimatedStyle(() => ({
     opacity: toolbar.get().identity,
+    pointerEvents: toolbar.get().identity
+      ? ("auto" as const)
+      : ("none" as const),
   }));
   const handleHeaderTabsLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -732,6 +763,15 @@ export function CommunityDetailScreen() {
       membership.membership.role === "MODERATOR");
   const chip = metaChip(isDark);
   const banner = communityMediaUrl(community.bannerUrl, apiBase);
+  const navigationButton = (compact = false) => (
+    <IconButton3D
+      accessibilityLabel="Open community sidebar"
+      icon={PanelLeft}
+      size={compact ? 26 : 32}
+      iconSize={compact ? 14 : 16}
+      onPress={() => setNavigationOpen(true)}
+    />
+  );
   const page = (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
       <MobileHeader user={headerUser} unreadCount={unreadNotifications} />
@@ -761,7 +801,7 @@ export function CommunityDetailScreen() {
               >
                 <CommunityDetailHeader
                   accentColor={community.accentColor}
-                  avatar={<CommunityAvatar community={community} size={64} />}
+                  avatar={<CommunityAvatar community={community} size={76} />}
                   banner={
                     banner ? (
                       <Image
@@ -774,68 +814,28 @@ export function CommunityDetailScreen() {
                   name={community.name}
                   handle={`a/${community.slug}`}
                   actions={
-                    <>
-                      {staff && (
-                        <IconButton3D
-                          accessibilityLabel="Community settings"
-                          icon={Settings}
-                          size={36}
-                          iconSize={18}
-                          onPress={() => router.setParams({ settings: "1" })}
+                    user ? (
+                      <>
+                        <CommunityJoinButton
+                          expanded
+                          style={{ flex: 1, minWidth: 106 }}
+                          isLoggedIn={Boolean(user)}
+                          membershipState={membership}
+                          onRequireLogin={handleRequireLogin}
                         />
-                      )}
-                      {canReviewCommunityRequests(
-                        community.type,
-                        membership.membership
-                      ) ? (
-                        <CommunityJoinRequests
-                          key={`${user?.id ?? "guest"}:${slug}`}
-                          initiallyOpen={requestsLink}
-                          onDecided={handleRetry}
-                          slug={slug}
-                        />
-                      ) : null}
-                      <CommunityJoinButton
-                        isLoggedIn={Boolean(user)}
-                        membershipState={membership}
-                        onRequireLogin={handleRequireLogin}
-                      />
-                      {user && membership.membership?.role !== "OWNER" ? (
-                        <>
-                          <Pressable
-                            accessibilityRole="button"
-                            hitSlop={8}
-                            onPress={() => setReporting(true)}
-                          >
-                            <Text style={{ color: theme.inputText }}>
-                              Report
-                            </Text>
-                          </Pressable>
-                          {reporting ? (
-                            <SafetyDialog
-                              close={() => setReporting(false)}
-                              target={{
-                                kind: "community",
-                                membership:
-                                  membership.membership?.status === "ACTIVE"
-                                    ? {
-                                        slug: community.slug,
-                                        onLeave: () => router.back(),
-                                      }
-                                    : undefined,
-                                id: community.id,
-                                label: community.name,
-                              }}
+                        {membership.membership?.status === "ACTIVE" &&
+                        (!community.mature || matureAccepted) ? (
+                          <View className="min-w-[142px] flex-[1.45]">
+                            <SettingsButton
+                              block
+                              label="Create post"
+                              leadingIcon={Plus}
+                              onPress={openPostComposer}
                             />
-                          ) : null}
-                        </>
-                      ) : null}
-                      <CommunityNotifyButton
-                        isLoggedIn={Boolean(user)}
-                        membershipState={membership}
-                        onRequireLogin={handleRequireLogin}
-                      />
-                    </>
+                          </View>
+                        ) : null}
+                      </>
+                    ) : null
                   }
                 >
                   {community.type === "PRIVATE" ? (
@@ -859,61 +859,136 @@ export function CommunityDetailScreen() {
                       </Text>
                     </Reanimated.View>
                   ) : null}
-                  <View>
+                  <View className="flex-row items-center gap-1">
+                    <Users color={theme.dividerText} size={13} />
                     <Text
                       style={[styles.metaText, { color: theme.dividerText }]}
                     >
-                      · {formatNumber(detail.stats.members)}{" "}
+                      {formatNumber(detail.stats.members)}{" "}
                       {detail.stats.members === 1 ? "member" : "members"}
                     </Text>
                   </View>
                 </CommunityDetailHeader>
-                <CommunityToolbar onLayout={handleHeaderTabsLayout}>
-                  <IconButton3D
-                    accessibilityLabel="Open community sidebar"
-                    icon={PanelLeft}
-                    size={36}
-                    iconSize={18}
-                    onPress={() => setNavigationOpen(true)}
-                  />
+                <Reanimated.View style={[styles.bannerButton, sortStyle]}>
+                  {navigationButton()}
+                </Reanimated.View>
+                {user ? (
                   <Reanimated.View
-                    accessibilityRole="tablist"
-                    style={[styles.sortBar, sortStyle]}
+                    className="absolute top-3 right-3 flex-row items-center gap-2"
+                    style={sortStyle}
                   >
-                    {(["new", "top"] as const).map((value) => (
-                      <CommunitySortTab
-                        key={value}
-                        accentColor={community.accentColor}
-                        value={value}
-                        selected={sort === value}
-                        onPress={() => setSort(value)}
-                        showIcon={showSortIcons}
+                    {staff && (
+                      <IconButton3D
+                        accessibilityLabel="Community settings"
+                        icon={Settings}
+                        size={36}
+                        iconSize={18}
+                        onPress={() => router.setParams({ settings: "1" })}
                       />
-                    ))}
+                    )}
+                    {canReviewCommunityRequests(
+                      community.type,
+                      membership.membership
+                    ) ? (
+                      <CommunityJoinRequests
+                        compact
+                        key={`${user?.id ?? "guest"}:${slug}`}
+                        initiallyOpen={requestsLink}
+                        onDecided={handleRetry}
+                        slug={slug}
+                      />
+                    ) : null}
+                    {membership.membership?.role === "OWNER" ? null : (
+                      <>
+                        <IconButton3D
+                          accessibilityLabel="Report community"
+                          icon={Flag}
+                          size={36}
+                          onPress={() => setReporting(true)}
+                        />
+                        {reporting ? (
+                          <SafetyDialog
+                            close={() => setReporting(false)}
+                            target={{
+                              kind: "community",
+                              membership:
+                                membership.membership?.status === "ACTIVE"
+                                  ? {
+                                      slug: community.slug,
+                                      onLeave: () => router.back(),
+                                    }
+                                  : undefined,
+                              id: community.id,
+                              label: community.name,
+                            }}
+                          />
+                        ) : null}
+                      </>
+                    )}
+                    <CommunityNotifyButton
+                      isLoggedIn={Boolean(user)}
+                      membershipState={membership}
+                      onRequireLogin={handleRequireLogin}
+                    />
+                  </Reanimated.View>
+                ) : null}
+                <CommunityToolbar onLayout={handleHeaderTabsLayout}>
+                  <Reanimated.View style={[styles.sortBar, sortStyle]}>
+                    <View className="min-w-0 flex-1">
+                      <FeedTabs
+                        renderLabel={({ value, label }, selected) => {
+                          const Icon = value === "new" ? Clock : TrendingUp;
+                          return (
+                            <View className="flex-row items-center gap-1.5">
+                              <Icon
+                                size={15}
+                                color={selected ? "#f97316" : theme.dividerText}
+                              />
+                              <Text
+                                className={
+                                  selected
+                                    ? "font-sofiaProSoftBold text-sm"
+                                    : "font-sofiaProSoftMed text-sm"
+                                }
+                                style={{
+                                  color: selected
+                                    ? theme.inputText
+                                    : theme.dividerText,
+                                }}
+                              >
+                                {label}
+                              </Text>
+                            </View>
+                          );
+                        }}
+                        active={sort}
+                        fill
+                        bordered={false}
+                        tabs={SORT_TABS}
+                        onChange={setSort}
+                      />
+                    </View>
                   </Reanimated.View>
                   <Reanimated.View
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                    pointerEvents="none"
                     style={[styles.compactIdentity, compactStyle]}
                   >
+                    {navigationButton(true)}
                     <CommunityAvatar community={community} size={28} />
                     <Text
                       numberOfLines={1}
-                      style={{
-                        flex: 1,
-                        fontFamily: "SofiaProBold",
-                        fontSize: 14,
-                        color: theme.inputText,
-                      }}
+                      className="font-sofiaProSoftBold shrink text-sm"
+                      style={{ color: theme.inputText }}
                     >
                       {community.name}
                     </Text>
+                    <Text
+                      numberOfLines={1}
+                      className="font-sofiaProSoft shrink text-xs"
+                      style={{ color: theme.dividerText }}
+                    >
+                      a/{community.slug}
+                    </Text>
                   </Reanimated.View>
-                  <CommunityPostFilters
-                    filters={filters}
-                    onChange={setFilters}
-                  />
                 </CommunityToolbar>
               </Reanimated.View>
             </GestureDetector>
@@ -1025,11 +1100,22 @@ export function CommunityDetailScreen() {
   const sidebar = detail ? (
     <CommunityNavigationDrawer
       key={`${user?.id ?? "guest"}:${slug}`}
-      about={
-        <View style={{ gap: 12 }}>
-          <CommunityAboutCard detail={detail} />
+      about={<CommunityAboutCard detail={detail} />}
+      rules={
+        community.rules?.length ? (
           <CommunityRules rules={community.rules} />
-        </View>
+        ) : null
+      }
+      filterCount={communityPostFilterCount(filters)}
+      filters={
+        <CommunityPostFilters
+          filters={filters}
+          onChange={(next) => {
+            scrollHeader(0);
+            setFilters(next);
+            setNavigationOpen(false);
+          }}
+        />
       }
       people={
         community.type === "PRIVATE" &&
@@ -1050,8 +1136,13 @@ export function CommunityDetailScreen() {
         )
       }
       avatarUrl={detail.community.avatarUrl}
-      sort={sort}
-      onSort={setSort}
+      feedType={filters.type}
+      onFeedType={(type) => {
+        if (type !== filters.type) {
+          scrollHeader(0);
+          setFilters((current) => ({ ...current, type }));
+        }
+      }}
       active="posts"
       accentColor={detail.community.accentColor}
       communityName={detail.community.name}
@@ -1074,12 +1165,14 @@ export function CommunityDetailScreen() {
 const styles = StyleSheet.create({
   headerLayer: { left: 0, position: "absolute", right: 0, top: 0, zIndex: 3 },
   listWrap: { flex: 1, overflow: "hidden", position: "relative" },
-  metaText: { flexShrink: 1, fontFamily: "SofiaProReg", fontSize: 14 },
+  metaText: { flexShrink: 1, fontFamily: "SofiaProReg", fontSize: 13 },
+  bannerButton: { position: "absolute", left: 12, top: 12 },
   sortBar: {
     position: "absolute",
-    left: 60,
+    left: 0,
+    right: 0,
     flexDirection: "row",
-    gap: 4,
+    gap: 8,
     alignItems: "center",
     zIndex: 1,
   },
@@ -1089,7 +1182,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
     minWidth: 0,
-    overflow: "hidden",
+    minHeight: 44,
   },
   // Web's `chip-3d px-1.5 text-[10px]`.
   privateChip: {

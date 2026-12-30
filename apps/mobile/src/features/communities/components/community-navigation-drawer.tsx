@@ -1,3 +1,4 @@
+import type { CommunityPostFilters } from "@asm/db/communities";
 import type {
   CommunityChatRoom,
   CommunityChatThreadSummary,
@@ -6,52 +7,67 @@ import { useRouter } from "expo-router";
 import {
   ArrowLeft,
   ChevronRight,
-  Clock,
-  TrendingUp,
+  Image as ImageIcon,
+  Video,
+  Link2,
   FileText,
-  Info,
+  SlidersHorizontal,
   LockKeyhole,
   MessageCircle,
-  Users,
   X,
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Path } from "react-native-svg";
 
+import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { navigationPill } from "@/components/surface/navigation-pill";
 // oxlint-disable react/todo -- Requests retain visible loading and retry states in the drawer.
 import { useSidebarBack } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
-import { surface3d, chip3d } from "@/features/messages/lib/message-recipes";
+import { surface3d } from "@/features/messages/lib/message-recipes";
+import { segmentKey } from "@/features/search/components/spotlight-recipes";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
-import { resolveCommunityAccentColor } from "../lib/community-accents";
 import { fetchCommunityChatChannels } from "../lib/community-chat-api";
 import { communityChatUiEnabled } from "../lib/community-chat-features";
 import {
-  communityChatHref,
+  drawerChatHref,
+  communityFeedViewHref,
   communityPostsHref,
 } from "../lib/community-section-links";
+import { useCommunityNavigation } from "../state/use-community-navigation";
 import { CommunityAvatar } from "./community-avatar";
 import CommunityChannelShortcuts from "./community-channel-shortcuts";
 import { CommunityControl } from "./community-control";
 
+const FEED_VIEWS = [
+  { icon: FileText, label: "All posts", type: "all" },
+  { icon: ImageIcon, label: "Images", type: "images" },
+  { icon: Video, label: "Videos", type: "videos" },
+  { icon: Link2, label: "Links", type: "links" },
+] as const;
 const EMPTY_THREADS: CommunityChatThreadSummary[] = [];
 
 export function CommunityNavigationDrawer({
   about,
+  filters,
+  filterCount = 0,
+  rules,
   people,
   active,
   accentColor,
   channels: availableChannels,
+  canManageChannels,
   channelId,
   communityName,
   avatarUrl,
-  sort,
-  onSort,
+  feedType,
+  onFeedType,
   onClose,
   slug,
   threadId,
@@ -59,15 +75,19 @@ export function CommunityNavigationDrawer({
   viewerId,
 }: {
   about?: ReactNode;
+  filters?: ReactNode;
+  filterCount?: number;
+  rules?: ReactNode;
   people?: ReactNode;
   active: "posts" | "chat";
   accentColor: string | null;
   channels?: CommunityChatRoom[];
+  canManageChannels?: boolean;
   channelId?: string;
   communityName: string;
   avatarUrl: string | null;
-  sort?: "top" | "new";
-  onSort?: (sort: "top" | "new") => void;
+  feedType?: CommunityPostFilters["type"];
+  onFeedType?: (type: CommunityPostFilters["type"]) => void;
   onClose: () => void;
   slug: string;
   threadId?: string | null;
@@ -75,7 +95,8 @@ export function CommunityNavigationDrawer({
   viewerId?: string;
 }) {
   const router = useRouter();
-  const [section, setSection] = useState<"about" | "people" | "navigation">(
+  const switchSection = useCommunityNavigation(slug, viewerId);
+  const [section, setSection] = useState<"filters" | "navigation">(
     "navigation"
   );
   const close = onClose;
@@ -89,8 +110,8 @@ export function CommunityNavigationDrawer({
   const insets = useSafeAreaInsets();
   const { theme, isDark } = useAppTheme();
   const track = surface3d(isDark);
-  const chip = chip3d(isDark);
-  const accent = resolveCommunityAccentColor(accentColor, isDark);
+  const chip = segmentKey(isDark, "neutral");
+  const { color: accent } = navigationPill(isDark);
   const [channels, setChannels] = useState(availableChannels ?? []);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     availableChannels || !communityChatUiEnabled ? "ready" : "loading"
@@ -127,12 +148,19 @@ export function CommunityNavigationDrawer({
   const navigate = (path: `/a/${string}`) => {
     close();
     if (active === "chat") {
-      router.replace(path);
+      const current = `/a/${slug}/chat/${channelId}`;
+      if (path === (threadId ? `${current}/threads/${threadId}` : current)) {
+        return;
+      }
+      if (!threadId && path.startsWith(`${current}/threads/`)) {
+        router.push(path);
+      } else {
+        switchSection(path);
+      }
     } else {
       router.push(path);
     }
   };
-  const detailSection = section === "people" ? people : about;
   return (
     <View
       style={{
@@ -155,13 +183,22 @@ export function CommunityNavigationDrawer({
               }}
               size={32}
             />
-            <Text
-              accessibilityRole="header"
-              numberOfLines={1}
-              style={[styles.title, { flex: 1, color: theme.inputText }]}
-            >
-              {communityName}
-            </Text>
+            <View className="min-w-0 flex-1">
+              <Text
+                accessibilityRole="header"
+                numberOfLines={1}
+                style={[styles.title, { color: theme.inputText }]}
+              >
+                {communityName}
+              </Text>
+              <Text
+                className="font-sofiaProSoft text-[11px]"
+                numberOfLines={1}
+                style={{ color: theme.dividerText }}
+              >
+                a/{slug}
+              </Text>
+            </View>
           </>
         ) : (
           <>
@@ -181,7 +218,7 @@ export function CommunityNavigationDrawer({
                 fontSize: 18,
               }}
             >
-              {section === "people" ? "People" : "About"}
+              Filters
             </Text>
           </>
         )}
@@ -193,31 +230,30 @@ export function CommunityNavigationDrawer({
           onPress={close}
         />
       </View>
-      {section === "navigation" ? (
+      {section === "navigation" && communityChatUiEnabled ? (
         <View
           style={[
             styles.sections,
-            { backgroundColor: track.background, boxShadow: track.shadows },
+            {
+              backgroundColor: track.background,
+              borderColor: track.border,
+              borderWidth: 1,
+              boxShadow: track.shadows,
+            },
           ]}
         >
           {(["posts", "chat"] as const).map((key) => {
-            if (key === "chat" && !communityChatUiEnabled) {
-              return null;
-            }
             const selected = active === key;
             const Icon = key === "posts" ? FileText : MessageCircle;
             return (
               <Pressable
                 key={key}
                 accessibilityRole="link"
+                accessibilityLabel={
+                  key === "posts" ? "Posts" : "Dens, community chat"
+                }
                 accessibilityState={{ selected }}
-                style={[
-                  styles.tab,
-                  selected && {
-                    backgroundColor: isDark ? chip.background : "#ffffff",
-                    boxShadow: chip.shadows,
-                  },
-                ]}
+                style={styles.tab}
                 onPress={() => {
                   if (selected && !threadId) {
                     close();
@@ -226,11 +262,39 @@ export function CommunityNavigationDrawer({
                   navigate(
                     key === "posts"
                       ? communityPostsHref(viewerId, slug)
-                      : communityChatHref(viewerId, slug, channelId)
+                      : drawerChatHref(viewerId, slug, channels, channelId)
                   );
                 }}
               >
-                <Icon size={16} color={selected ? accent : theme.dividerText} />
+                {selected ? (
+                  <Gradient3D
+                    radius={8}
+                    colors={chip.colors}
+                    shadows={chip.shadows}
+                    style={StyleSheet.absoluteFill}
+                  />
+                ) : null}
+                {selected && key === "posts" ? (
+                  <Svg width={16} height={16} viewBox="0 0 24 24">
+                    <Path
+                      d="M6 1h8l7 7v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"
+                      fill={theme.inputText}
+                    />
+                    <Path
+                      d="M14 2v5a1 1 0 0 0 1 1h5M8 12h8M8 16h8"
+                      stroke={theme.backgroundAlt}
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      fill="none"
+                    />
+                  </Svg>
+                ) : (
+                  <Icon
+                    size={16}
+                    color={selected ? theme.inputText : theme.dividerText}
+                    fill={selected ? theme.inputText : "transparent"}
+                  />
+                )}
                 <Text
                   style={[
                     styles.label,
@@ -256,41 +320,75 @@ export function CommunityNavigationDrawer({
       >
         {section === "navigation" ? (
           <>
-            {active === "posts" && onSort ? (
-              <>
-                <Text
-                  accessibilityRole="header"
-                  style={[styles.eyebrow, { color: theme.dividerText }]}
+            <Text
+              accessibilityRole="header"
+              style={[styles.eyebrow, { color: theme.dividerText }]}
+            >
+              Feed
+            </Text>
+            {FEED_VIEWS.map(({ icon: Icon, type, label }) => {
+              const selected = active === "posts" && feedType === type;
+              return (
+                <CommunityControl
+                  key={type}
+                  label={label}
+                  link
+                  selected={selected}
+                  onPress={() => {
+                    if (onFeedType) {
+                      onFeedType(type);
+                      close();
+                    } else {
+                      navigate(communityFeedViewHref(viewerId, slug, type));
+                    }
+                  }}
                 >
-                  Sort posts
+                  <Icon
+                    size={16}
+                    color={selected ? accent : theme.dividerText}
+                  />
+                  <Text
+                    style={[
+                      styles.label,
+                      {
+                        color: selected ? accent : theme.dividerText,
+                        fontSize: 13,
+                        fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
+                      },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </CommunityControl>
+              );
+            })}
+            {filters ? (
+              <CommunityControl
+                label={
+                  filterCount ? `Filters, ${filterCount} active` : "Filters"
+                }
+                onPress={() => setSection("filters")}
+              >
+                <SlidersHorizontal
+                  size={16}
+                  color={filterCount ? accent : theme.dividerText}
+                />
+                <Text
+                  style={[styles.label, { flex: 1, color: theme.inputText }]}
+                >
+                  Filters
                 </Text>
-                {(["new", "top"] as const).map((value) => {
-                  const Icon = value === "new" ? Clock : TrendingUp;
-                  return (
-                    <CommunityControl
-                      key={value}
-
-                      selected={sort === value}
-
-                      onPress={() => {
-                        onSort(value);
-                        close();
-                      }}
-                    >
-                      <Icon
-                        size={16}
-                        color={sort === value ? accent : theme.dividerText}
-                      />
-                      <Text style={[styles.label, { color: theme.inputText }]}>
-                        {value === "new" ? "New" : "Top"}
-                      </Text>
-                    </CommunityControl>
-                  );
-                })}
-              </>
+                {filterCount ? (
+                  <Text style={[styles.label, { color: accent }]}>
+                    {filterCount}
+                  </Text>
+                ) : null}
+                <ChevronRight size={16} color={theme.dividerText} />
+              </CommunityControl>
             ) : null}
             {communityChatUiEnabled ? (
               <CommunityChannelShortcuts
+                canManage={canManageChannels}
                 activeChannelId={threadId ? undefined : channelId}
                 channels={availableChannels ?? channels}
                 error={status === "error"}
@@ -304,91 +402,72 @@ export function CommunityNavigationDrawer({
                 slug={slug}
               />
             ) : null}
-            {threads.length ? (
+            {active === "chat" ? (
               <View
                 style={[styles.threads, { borderTopColor: theme.cardBorder }]}
               >
                 <Text style={[styles.eyebrow, { color: theme.dividerText }]}>
                   Threads
                 </Text>
-                {threads.map((thread) => (
-                  <CommunityControl
-                    key={thread.room.id}
-                    link
-                    selected={thread.room.id === threadId}
-
-                    onPress={() =>
-                      navigate(
-                        `/a/${slug}/chat/${channelId}/threads/${thread.room.id}`
-                      )
-                    }
+                {threads.length === 0 ? (
+                  <Text
+                    className="font-sofiaProSoft px-3 py-2 text-sm"
+                    style={{ color: theme.dividerText }}
                   >
-                    {thread.room.visibility === "PRIVATE" ? (
-                      <LockKeyhole color={accent} size={16} />
-                    ) : (
-                      <MessageCircle color={accent} size={16} />
-                    )}
-                    <Text
-                      numberOfLines={2}
-                      style={[
-                        styles.channelName,
-                        {
-                          color: theme.inputText,
-                          lineHeight: 18,
-                          paddingVertical: 5,
-                        },
-                      ]}
+                    No threads yet.
+                  </Text>
+                ) : null}
+                {threads.map((thread) => {
+                  const selected = thread.room.id === threadId;
+                  const Icon =
+                    thread.room.visibility === "PRIVATE"
+                      ? LockKeyhole
+                      : MessageCircle;
+                  const color = selected ? accent : theme.dividerText;
+                  return (
+                    <CommunityControl
+                      key={thread.room.id}
+                      link
+                      selected={selected}
+                      onPress={() =>
+                        navigate(
+                          `/a/${slug}/chat/${channelId}/threads/${thread.room.id}`
+                        )
+                      }
                     >
-                      {thread.room.name}
-                    </Text>
-                  </CommunityControl>
-                ))}
+                      <Icon color={color} size={16} />
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          styles.channelName,
+                          {
+                            color,
+                            fontSize: 13,
+                            fontFamily: selected
+                              ? "SofiaProBold"
+                              : "SofiaProMed",
+                            lineHeight: 18,
+                            paddingVertical: 5,
+                          },
+                        ]}
+                      >
+                        {thread.room.name}
+                      </Text>
+                    </CommunityControl>
+                  );
+                })}
               </View>
             ) : null}
-            {about || people ? (
-              <View
-                style={[
-                  styles.links,
-                  {
-                    backgroundColor: isDark ? "#242424" : "#ffffff",
-                    boxShadow: track.shadows,
-                    borderColor: track.border,
-                  },
-                ]}
-              >
-                {about ? (
-                  <CommunityControl
-                    label="About this community"
-
-                    onPress={() => setSection("about")}
-                  >
-                    <Info size={16} color={theme.dividerText} />
-                    <Text style={[styles.label, { color: theme.inputText }]}>
-                      About this community
-                    </Text>
-                    <View style={{ flex: 1 }} />
-                    <ChevronRight size={16} color={theme.dividerText} />
-                  </CommunityControl>
-                ) : null}
-                {people ? (
-                  <CommunityControl
-                    label="People"
-
-                    onPress={() => setSection("people")}
-                  >
-                    <Users size={16} color={theme.dividerText} />
-                    <Text style={[styles.label, { color: theme.inputText }]}>
-                      People
-                    </Text>
-                    <View style={{ flex: 1 }} />
-                    <ChevronRight size={16} color={theme.dividerText} />
-                  </CommunityControl>
-                ) : null}
+            {about || rules || people ? (
+              <View className="mt-4 gap-4 pb-2">
+                {about}
+                {rules}
+                {people}
               </View>
             ) : null}
           </>
         ) : (
-          detailSection
+          filters
         )}
       </ScrollView>
     </View>
@@ -414,7 +493,7 @@ const styles = StyleSheet.create({
     minHeight: 60,
     gap: 8,
   },
-  label: { fontFamily: "SofiaProBold", fontSize: 14 },
+  label: { flexShrink: 1, fontFamily: "SofiaProMed", fontSize: 14 },
   // ScrollView clips the outer bevel when a control touches either edge.
   scroll: { flex: 1, marginHorizontal: -4 },
   scrollContent: { paddingHorizontal: 4, paddingVertical: 3 },
@@ -433,7 +512,6 @@ const styles = StyleSheet.create({
     minHeight: 36,
     borderRadius: 8,
   },
-  links: { marginTop: 16, borderRadius: 16, borderWidth: 1, padding: 3 },
   threads: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 12 },
   title: { fontFamily: "SofiaProBold", fontSize: 14 },
 });

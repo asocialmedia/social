@@ -49,7 +49,7 @@ export function HomeSidebarControl({ following }: { following: boolean }) {
   // Leave horizontal swipes to the feed pager until the drawer is open.
   useSidebarSwipe(open ? host : null, "right", setOpen);
   if (wide) {
-    return <FeedSourceMenu following={following} />;
+    return <FeedSourceMenu home following={following} />;
   }
   return (
     <RightSidebarDrawer

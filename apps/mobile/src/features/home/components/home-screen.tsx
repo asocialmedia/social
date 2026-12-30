@@ -35,7 +35,6 @@ import { useComposerStore } from "@/features/composer/state/composer-store";
 import { FeedList } from "@/features/feed/components/feed-list";
 import { FeedPager } from "@/features/feed/components/feed-pager";
 import { HEADER_BAR_HEIGHT } from "@/features/feed/lib/header-visibility";
-import { hydrateFeedSource } from "@/features/feed/state/feed-source-store";
 import type { HomeTab } from "@/features/feed/state/tab-store";
 import {
   HOME_TABS,
@@ -49,6 +48,7 @@ import {
 import { useUnreadNotificationCount } from "@/features/notifications/state/use-unread-count";
 import { useSearchStore } from "@/features/search/state/search-store";
 import { haptic } from "@/lib/interaction/haptics";
+import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 import { useScreenForeground } from "@/lib/lifecycle/use-screen-foreground";
 import { useAppTheme } from "@/theme";
 
@@ -61,6 +61,7 @@ import { headerSlide, MobileHeader } from "./mobile-header";
 export default function HomeScreen() {
   const { theme } = useAppTheme();
   const isFocused = useScreenForeground();
+  const presented = useStartupPresented();
 
   const { isPending, user } = useSessionContext();
   // A background session refresh keeps the cached account and layout visible.
@@ -77,12 +78,6 @@ export default function HomeScreen() {
   // The bell badge polls here (the header is present on every signed-in
   // surface); the notifications screen reads the same store.
   const unreadCount = useUnreadNotificationCount(user?.id ?? null, showUser);
-  // Hydrate the remembered feed source at home mount, not lazily when the
-  // source menu opens: a late flip from the "all" default remixes the rows
-  // and scrolls every tab to the top mid-read.
-  useEffect(() => {
-    void hydrateFeedSource();
-  }, []);
   // Web's shareable ?tab= URL (client-home reads searchParams): an explicit tab
   // param wins over remembered memory, so asocialmedia://?tab=following lands
   // on Following. The param is one-shot: it is persisted to tab memory and
@@ -299,7 +294,10 @@ export default function HomeScreen() {
                       variant !== def.value && styles.hiddenFeed,
                     ]}
                   >
-                    {isLoggedIn && composerHeight === 0 ? null : (
+                    {(isLoggedIn && composerHeight === 0) ||
+                    (!presented &&
+                      (index !== activeIndex ||
+                        variant !== def.value)) ? null : (
                       <FeedList
                         active={
                           isFocused &&

@@ -59,7 +59,6 @@ export function useProtocolResource<T>(
 ) {
   const ephemeral =
     key.startsWith("community-directory:") ||
-    key.startsWith("profile-chats:") ||
     key.startsWith("lemmy:") ||
     key.startsWith("mastodon-profile:") ||
     key.startsWith("mastodon-parent:") ||

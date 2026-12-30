@@ -59,3 +59,37 @@ test("unfamiliar labels need reciprocal support and expire with the public editi
   installSegment("world", new Map(), anchors, 202);
   expect(semanticNeighbors([root], 203)).toEqual([]);
 });
+
+test("fresh independent captions can corroborate a weak label within the target inventory only", () => {
+  const term = crypto.randomUUID();
+  const anchors = new Map([[term, new Float32Array([1, 0, 0])]]);
+  const examples = ["a", "b", "c"].map((key) => ({
+    author: key,
+    key,
+    tags: [term],
+    text: key,
+  }));
+  const publicRows = new Map(
+    examples.map((row) => [row.key, new Float32Array([0.6, 0.8, 0])])
+  );
+  const items = new Map([
+    ...Array.from(
+      { length: 60 },
+      (_, i) => [String(i), new Float32Array([0, 0, 1])] as const
+    ),
+    ["near", new Float32Array([0.3, 0.954, 0])] as const,
+    ["off-topic", new Float32Array([0, 1, 0])] as const,
+  ]);
+  installSegment("mastodon", items, anchors, 2000);
+  installSegment(
+    "world",
+    publicRows,
+    anchors,
+    1000,
+    examples.map((doc) => ({ ...doc, author: "one" }))
+  );
+  expect(semanticMatches("mastodon", [term], 3000).size).toBe(0);
+  installSegment("world", publicRows, anchors, 1001, examples);
+  expect([...semanticMatches("mastodon", [term], 3000)]).toEqual(["near"]);
+  expect(semanticMatches("mastodon", [term], 151_002).size).toBe(0);
+});

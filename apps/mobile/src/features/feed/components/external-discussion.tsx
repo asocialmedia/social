@@ -15,7 +15,6 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import noCommentsImage from "@/assets/images/nocomments.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { reelsInput } from "@/components/media/gif-picker";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { btnGray, premiumInput, themeText } from "@/components/surface/recipes";
@@ -27,6 +26,7 @@ import {
   eddieThreadStyles,
 } from "@/features/eddies/components/eddie-thread";
 import type { RowHandlers } from "@/features/eddies/components/eddie-thread";
+import { EddieThreadSkeleton } from "@/features/eddies/components/eddie-thread-skeleton";
 import { buildEddieTree } from "@/features/eddies/lib/eddie-tree";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -361,10 +361,8 @@ export function DiscussionView({
           </View>
         ))}
 
-      {status === "loading" ? (
-        <View style={eddieThreadStyles.stateWrap}>
-          <Spinner3D size={24} />
-        </View>
+      {status === "loading" && tree.length === 0 ? (
+        <EddieThreadSkeleton />
       ) : null}
       {status === "error" ? (
         <PostReadNotice
@@ -438,27 +436,22 @@ export function DiscussionView({
         ))}
       </View>
 
-      {hasMore && status === "ready" ? (
+      {loadingMore ? <EddieThreadSkeleton more /> : null}
+      {hasMore && status === "ready" && !loadingMore ? (
         <Pressable
           accessibilityLabel="Load more eddies"
           accessibilityRole="button"
-          accessibilityState={{ disabled: loadingMore }}
-          disabled={loadingMore}
           onPress={onLoadMore}
           style={eddieThreadStyles.previousLink}
         >
-          {loadingMore ? (
-            <Spinner3D size={14} />
-          ) : (
-            <Text
-              style={[
-                eddieThreadStyles.previousText,
-                { color: theme.dividerText },
-              ]}
-            >
-              Load more eddies
-            </Text>
-          )}
+          <Text
+            style={[
+              eddieThreadStyles.previousText,
+              { color: theme.dividerText },
+            ]}
+          >
+            Load more eddies
+          </Text>
         </Pressable>
       ) : null}
 

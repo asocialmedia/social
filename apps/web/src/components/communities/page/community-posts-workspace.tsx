@@ -2,7 +2,6 @@
 
 import type { ComponentProps, ReactNode } from "react";
 
-import CommunityFeed from "./community-feed";
 import CommunityHeader from "./community-header";
 import type { CommunityHeaderMotion } from "./community-hero";
 import { CommunityPostsShell } from "./community-posts-shell";
@@ -13,7 +12,9 @@ type CommunityPostsWorkspaceProps = Omit<
   keyof CommunityHeaderMotion
 > &
   CommunityNavigationProps & {
-    children?: ReactNode;
+    children:
+      | ReactNode
+      | ComponentProps<typeof CommunityPostsShell>["children"];
     mobileTopBar?: ReactNode;
   };
 
@@ -47,16 +48,12 @@ export default function CommunityPostsWorkspace({
         />
       )}
     >
-      {(scrollRef) =>
-        children ??
-        (canReadContent ? (
-          <CommunityFeed
-            rules={community.rules}
-            slug={community.slug}
-            scrollRef={scrollRef}
-          />
-        ) : null)
-      }
+      {(scrollRef) => {
+        if (typeof children !== "function") {
+          return children;
+        }
+        return canReadContent ? children(scrollRef) : null;
+      }}
     </CommunityPostsShell>
   );
 }

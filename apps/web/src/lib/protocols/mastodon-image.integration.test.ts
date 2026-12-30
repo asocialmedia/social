@@ -75,3 +75,36 @@ test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
   },
   12_000
 );
+
+test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
+  "a second Lemmy reader waits for the writer and checks the verdict for its own context",
+  async () => {
+    const { protocolThumbnail } = await import("./guarded-protocol-image");
+    const url = `https://example.org/${crypto.randomUUID()}.png`;
+    const bytes = await sharp(image).jpeg({ quality: 82 }).toBuffer();
+    const reference = `lemmy:${createHash("sha256").update(bytes).digest("hex")}`;
+    const pointer = `asm:lemmy:asset:${createHash("sha256")
+      .update(JSON.stringify([url, false, true]))
+      .digest("hex")}`;
+    const writer = mediaSafetyInput([reference], "writer");
+    const reader = mediaSafetyInput([reference], "reader");
+    const key = `asm:thumbnail:${reference}`;
+    const calls = fetchImage.mock.calls.length;
+    try {
+      await redis.set(`${pointer}:lock`, "1", "EX", 10);
+      await cacheRedis.set(writer.key, "safe", "EX", 10);
+      await cacheRedis.set(reader.key, "explicit", "EX", 10);
+      const waiting = protocolThumbnail("lemmy", url, false, "reader");
+      await Bun.sleep(45);
+      await cacheRedis.set(key, bytes, "EX", 10);
+      await cacheRedis.set(pointer, reference, "EX", 10);
+      expect(await waiting).toEqual({ bytes: null, reason: "explicit" });
+      const approved = await protocolThumbnail("lemmy", url, false, "writer");
+      expect(approved.bytes).toEqual(bytes);
+      expect(fetchImage.mock.calls.length).toBe(calls);
+    } finally {
+      await cacheRedis.del(pointer, key, writer.key, reader.key);
+      await redis.del(`${pointer}:lock`);
+    }
+  }
+);

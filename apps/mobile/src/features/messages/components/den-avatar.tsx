@@ -1,36 +1,54 @@
+import { Image } from "expo-image";
+import { useState } from "react";
 import { Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { denAvatarFaces } from "@/features/messages/lib/den-avatar-faces";
+import {
+  messageImageSource,
+  MESSAGE_IMAGE_CACHE_POLICY,
+} from "@/features/messages/lib/message-image-source";
 import type { MessageConversationData } from "@/features/messages/lib/types";
+import { useMessagesIdentity } from "@/features/messages/state/message-identity";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
-
-import { MessageImage } from "./messages-primitives";
 
 export function DenAvatar({
   conversation,
   size = 40,
+  mediaAuth,
 }: {
   conversation: MessageConversationData;
   size?: number;
+  mediaAuth?: { userId: string; cookie: string } | null;
 }) {
   const { theme } = useAppTheme();
-  if (conversation.avatarMediaId) {
+  const identity = useMessagesIdentity();
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const { avatarMediaId } = conversation;
+  // The sidebar is outside the Messages provider. Use its list credentials as a pair.
+  const source = avatarMediaId
+    ? messageImageSource(
+        `/api/media/${encodeURIComponent(avatarMediaId)}/v/sm-webp.webp`,
+        getApiBaseUrl(),
+        mediaAuth?.userId ?? identity.userId,
+        mediaAuth?.cookie ?? identity.mediaCookie
+      ).source
+    : null;
+  if (source && source.cacheKey !== failedKey) {
     return (
-      <View
+      <Image
+        source={source}
+        recyclingKey={source.cacheKey}
+        cachePolicy={MESSAGE_IMAGE_CACHE_POLICY}
+        contentFit="cover"
+        onError={() => setFailedKey(source.cacheKey ?? null)}
         style={{
           borderRadius: Math.round(size * 0.3),
           height: size,
-          overflow: "hidden",
           width: size,
         }}
-      >
-        <MessageImage
-          source={`${getApiBaseUrl()}/api/media/${conversation.avatarMediaId}/v/sm-webp.webp`}
-          style={{ height: size, width: size }}
-        />
-      </View>
+      />
     );
   }
   // Web's denAvatarFaces: all members ordered by role (owner first) then

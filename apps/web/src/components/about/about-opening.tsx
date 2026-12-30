@@ -24,7 +24,7 @@ export function AboutOpening() {
               <Photo
                 photo={photo}
                 className="hero-tile__frame"
-                eager={index < 6}
+                eager={index === 0}
                 sizes="(max-width: 767px) 42vw, 25vw"
               />
               <figcaption className="photo-label">{label}</figcaption>

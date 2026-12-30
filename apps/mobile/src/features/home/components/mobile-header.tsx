@@ -85,7 +85,7 @@ export function MobileHeader({
   backLabel = "Back to profile",
   hideOnScroll = true,
   onSearchPress,
-  searchOpen = false,
+  searchOpen,
   searchLabel = "Search",
   unreadCount = 0,
   user = null,
@@ -260,92 +260,62 @@ export function MobileHeader({
             ]}
           >
             {user ? (
-              <>
-                <Pressable
-                  accessibilityLabel="Notifications"
-                  accessibilityRole="button"
-                  hitSlop={6}
-                  onPress={() => router.push("/notifications")}
-                >
-                  {({ pressed }) => {
-                    // Web adds `.pill-nav-active` to the bell on /notifications:
-                    // the dock's tonal tint, hairline and lip, plus a filled
-                    // primary glyph.
-                    const onNotifications =
-                      pathname.startsWith("/notifications");
-                    const activeTone = isDark
-                      ? NAV_ACTIVE_DARK
-                      : NAV_ACTIVE_LIGHT;
-                    const bell = (
-                      <Bell
-                        color={
-                          onNotifications ? activeTone.color : theme.passkeyIcon
-                        }
-                        fill={onNotifications ? activeTone.color : "none"}
-                        size={20}
-                      />
-                    );
-                    const badge =
-                      unreadCount > 0 ? (
-                        <View
-                          style={[
-                            styles.badge,
-                            { borderColor: theme.containerBg },
-                          ]}
-                        >
-                          <LinearGradient
-                            colors={["#ff9500", "#e65500"]}
-                            end={{ x: 0.5, y: 1 }}
-                            start={{ x: 0.5, y: 0 }}
-                            style={styles.badgeGradient}
-                          >
-                            <Text style={styles.badgeText}>
-                              {unreadCount > 99 ? "99+" : unreadCount}
-                            </Text>
-                          </LinearGradient>
-                        </View>
-                      ) : null;
-                    if (onNotifications) {
-                      return (
-                        <Gradient3D
-                          colors={activeTone.tint}
-                          shadows={activeTone.shadows}
-                          style={[
-                            styles.iconBtn,
-                            pressed && styles.pressedShift,
-                          ]}
-                        >
-                          {bell}
-                          {badge}
-                        </Gradient3D>
-                      );
-                    }
-                    return (
+              <Pressable
+                accessibilityLabel="Notifications"
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={() => router.push("/notifications")}
+              >
+                {({ pressed }) => {
+                  // Web adds `.pill-nav-active` to the bell on /notifications:
+                  // the dock's tonal tint, hairline and lip, plus a filled
+                  // primary glyph.
+                  const onNotifications = pathname.startsWith("/notifications");
+                  const activeTone = isDark
+                    ? NAV_ACTIVE_DARK
+                    : NAV_ACTIVE_LIGHT;
+                  const bell = (
+                    <Bell
+                      color={
+                        onNotifications ? activeTone.color : theme.passkeyIcon
+                      }
+                      fill={onNotifications ? activeTone.color : "none"}
+                      size={20}
+                    />
+                  );
+                  const badge =
+                    unreadCount > 0 ? (
                       <View
                         style={[
-                          styles.iconBtn,
-                          {
-                            backgroundColor: theme.passkeyBg,
-                            boxShadow: iconShadows,
-                          },
-                          pressed && styles.pressedShift,
+                          styles.badge,
+                          { borderColor: theme.containerBg },
                         ]}
+                      >
+                        <LinearGradient
+                          colors={["#ff9500", "#e65500"]}
+                          end={{ x: 0.5, y: 1 }}
+                          start={{ x: 0.5, y: 0 }}
+                          style={styles.badgeGradient}
+                        >
+                          <Text style={styles.badgeText}>
+                            {unreadCount > 99 ? "99+" : unreadCount}
+                          </Text>
+                        </LinearGradient>
+                      </View>
+                    ) : null;
+                  if (onNotifications) {
+                    return (
+                      <Gradient3D
+                        colors={activeTone.tint}
+                        shadows={activeTone.shadows}
+                        style={[styles.iconBtn, pressed && styles.pressedShift]}
                       >
                         {bell}
                         {badge}
-                      </View>
+                      </Gradient3D>
                     );
-                  }}
-                </Pressable>
-                <Pressable
-                  accessibilityLabel={searchOpen ? "Close search" : searchLabel}
-                  accessibilityRole="button"
-                  hitSlop={6}
-                  onPress={
-                    onSearchPress ?? (() => useSearchStore.getState().open())
                   }
-                >
-                  {({ pressed }) => (
+                  return (
                     <View
                       style={[
                         styles.iconBtn,
@@ -356,15 +326,12 @@ export function MobileHeader({
                         pressed && styles.pressedShift,
                       ]}
                     >
-                      {searchOpen ? (
-                        <X color={theme.passkeyIcon} size={20} />
-                      ) : (
-                        <Search color={theme.passkeyIcon} size={20} />
-                      )}
+                      {bell}
+                      {badge}
                     </View>
-                  )}
-                </Pressable>
-              </>
+                  );
+                }}
+              </Pressable>
             ) : (
               <Pressable
                 accessibilityLabel="Log in"
@@ -388,6 +355,40 @@ export function MobileHeader({
                 )}
               </Pressable>
             )}
+            {user || searchOpen !== undefined ? (
+              <Pressable
+                accessibilityLabel={searchOpen ? "Close search" : searchLabel}
+                accessibilityRole="button"
+                accessibilityState={
+                  searchOpen === undefined
+                    ? undefined
+                    : { expanded: searchOpen }
+                }
+                hitSlop={6}
+                onPress={
+                  onSearchPress ?? (() => useSearchStore.getState().open())
+                }
+              >
+                {({ pressed }) => (
+                  <View
+                    style={[
+                      styles.iconBtn,
+                      {
+                        backgroundColor: theme.passkeyBg,
+                        boxShadow: iconShadows,
+                      },
+                      pressed && styles.pressedShift,
+                    ]}
+                  >
+                    {searchOpen ? (
+                      <X color={theme.passkeyIcon} size={20} />
+                    ) : (
+                      <Search color={theme.passkeyIcon} size={20} />
+                    )}
+                  </View>
+                )}
+              </Pressable>
+            ) : null}
           </View>
         </View>
       </Animated.View>

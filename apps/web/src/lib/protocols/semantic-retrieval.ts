@@ -10,6 +10,7 @@ export type SemanticSource = "world" | "mastodon" | "bluesky";
 type Vector = Float32Array;
 interface Segment {
   until: number;
+  examples: Map<string, Vector[]>;
   rows: Map<string, Vector>;
   anchors: Map<string, Vector>;
 }
@@ -25,11 +26,59 @@ export function installSegment(
   source: SemanticSource,
   rows: Map<string, Vector>,
   anchors: Map<string, Vector>,
-  now: number
+  now: number,
+  documents: readonly PublicDocument[] = []
 ) {
-  segments.set(source, { rows, anchors, until: now + 150_000 });
+  const groups = new Map<string, Map<string, Vector>>();
+  for (const doc of documents) {
+    const vector = rows.get(doc.key);
+    if (!vector || !doc.author) {
+      continue;
+    }
+    for (const name of doc.tags.slice(0, 8)) {
+      const term = canonical(name);
+      const anchor = anchors.get(term);
+      if (!anchor || similarity(anchor, vector) < 0.35) {
+        continue;
+      }
+      const authors = groups.get(term) ?? new Map<string, Vector>();
+      if (authors.size < 12 && !authors.has(doc.author)) {
+        authors.set(doc.author, vector);
+        groups.set(term, authors);
+      }
+    }
+  }
+  const examples = new Map<string, Vector[]>();
+  for (const [term, authors] of groups) {
+    if (authors.size >= 3) {
+      examples.set(term, [...authors.values()]);
+    }
+  }
+  segments.set(source, { rows, anchors, examples, until: now + 150_000 });
   queries.clear();
 }
+function similarity(a: Vector, b: Vector) {
+  if (a.length !== b.length) {
+    return 0;
+  }
+  let total = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    total += a[i] * b[i];
+  }
+  return total;
+}
+
+// A match to a single publisher or author cannot move an item into exploration.
+function corroboratedScore(label: number, vector: Vector, examples: Vector[]) {
+  if (label < 0.25 || examples.length < 3) {
+    return label;
+  }
+  const scores = examples
+    .map((example) => similarity(example, vector))
+    .toSorted((a, b) => b - a);
+  return Math.max(label, (label + scores[2]) / 2);
+}
+
 export function semanticMatches(
   source: SemanticSource,
   interests: readonly string[],
@@ -42,21 +91,34 @@ export function semanticMatches(
   }
   for (const value of interests.slice(0, 8)) {
     const term = canonical(value);
-    const anchor = segment.anchors.get(term);
+    const peers =
+      source === "mastodon"
+        ? [segments.get("bluesky"), segments.get("world")].flatMap((peer) =>
+            peer && peer.until > now && peer.examples.has(term) ? [peer] : []
+          )
+        : [];
+    const anchor = segment.anchors.get(term) ?? peers[0]?.anchors.get(term);
     if (!anchor) {
       continue;
     }
-    const cacheKey = JSON.stringify([source, term, segment.until]);
+    const cacheKey = JSON.stringify([
+      source,
+      term,
+      segment.until,
+      peers.map((peer) => peer.until),
+    ]);
     let matches = queries.get(cacheKey);
     if (!matches) {
       const scores: { key: string; score: number }[] = [];
+      const examples = peers.flatMap((peer) => peer.examples.get(term) ?? []);
       let squares = 0;
       let sum = 0;
       for (const [key, vector] of segment.rows) {
-        let score = 0;
-        for (let i = 0; i < vector.length; i += 1) {
-          score += vector[i] * anchor[i];
-        }
+        const score = corroboratedScore(
+          similarity(vector, anchor),
+          vector,
+          examples
+        );
         sum += score;
         squares += score * score;
         scores.push({ key, score });

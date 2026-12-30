@@ -13,7 +13,7 @@ import {
 } from "@asm/protocols/discovery";
 import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import { worldLeadSlot } from "@asm/ui/lib/world-stories";
-// One tab's feed list: thread-grouped post cards in a FlatList with
+// One tab's feed list: thread-grouped post cards in a FlashList with
 // pull-refresh, infinite scroll, per-tab scroll memory (restores position
 // when switching tabs, like web's useFeedScrollMemory), the new-content
 // pill overlay, and loading/error/empty/end states mirroring web HomeFeed.
@@ -24,6 +24,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -43,7 +44,6 @@ import { scheduleOnRN } from "react-native-worklets";
 import noFeedImage from "@/assets/images/nofeed.png";
 import notFoundImage from "@/assets/images/notfound.png";
 import { AuthPromptCard } from "@/components/auth/auth-prompt-card";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
@@ -59,6 +59,7 @@ import { useNetworkSettings } from "@/features/network/state/use-network-setting
 import { HomeStory, useWorldHome } from "@/features/world/home-story";
 import { haptic } from "@/lib/interaction/haptics";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
+import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 import { useConnectivity } from "@/lib/network/connectivity";
@@ -72,6 +73,7 @@ import {
   createFeedPrefetchQueue,
 } from "../lib/feed-prefetch";
 import type { FeedPrefetchItem } from "../lib/feed-prefetch";
+import { feedDrawDistance, feedRowType } from "../lib/feed-render-window";
 import { incomingFeedRows } from "../lib/feed-rows";
 import { orderByIndex } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
@@ -85,12 +87,16 @@ import {
   resetHeaderScroll,
 } from "../lib/header-visibility";
 import type { FeedMotion } from "../lib/header-visibility";
+import {
+  rememberHomePreview,
+  useHomePreview,
+  previewForScope,
+} from "../lib/home-preview";
 import { hasVideoAttachment } from "../lib/media-kind";
 import { feedImagePixelWidth } from "../lib/media-url";
 import {
   needsTimelineCommit,
   latestWindow,
-  staleLatestHead,
   mixedFeedRows,
   orderedTimelineRows,
   nativePostForRow,
@@ -163,25 +169,8 @@ function feedRowKey(row: HomeRow): string {
   return row.id;
 }
 
-// Recycled rows keep the native views of their own kind: asm cards and
-// Bluesky cards pool separately, so a recycled cell never flashes the wrong
-// card's image while rebinding. Called per row, so it only reads the kind.
-function feedRowType(row: HomeRow): string {
-  if (row.kind !== "bluesky") {
-    return row.kind;
-  }
-  if (row.value.media.length) {
-    return "bluesky-media";
-  }
-  return row.value.externalLink ? "bluesky-link" : "bluesky-text";
-}
-
-// FlashList v2 measures rows automatically (no estimatedItemSize prop);
-// drawDistance extends the render window ahead of hard flings so recycled
-// rows are bound before they enter the viewport instead of popping in blank.
-const HOME_FEED_DRAW_DISTANCE = 500;
-// onEndReached fires this many visible heights before the end of the list.
-const FEED_PREFETCH_SCREENS = 2;
+// Start paging as the forward render window approaches the tail.
+const FEED_PREFETCH_SCREENS = 3.5;
 
 // Toggling disabled during a gesture removes FlashList's native scroll anchor.
 // Keep it mounted and follow new rows only within the head admission threshold.
@@ -345,10 +334,12 @@ export const FeedList = memo(
     variant,
   }: FeedListProps) => {
     const isActive = active ?? enabled;
+    const presented = useStartupPresented();
     const { theme } = useAppTheme();
-    const pixelWidth = feedImagePixelWidth(useWindowDimensions());
+    const viewport = useWindowDimensions();
+    const pixelWidth = feedImagePixelWidth(viewport);
     const { user } = useSessionContext();
-    const network = useNetworkSettings();
+    const network = useNetworkSettings({ homePreview: true });
     const selectedSource = useFeedSourceStore((state) => state.source);
     const source = selectedSource;
     const excluded = useExternalExclusions(userId ?? "guest");
@@ -370,30 +361,23 @@ export const FeedList = memo(
       scope: string;
       posts: typeof external.posts;
     }>();
+    const writableScope =
+      network.ready &&
+      !offline &&
+      isActive &&
+      enabled &&
+      includeBluesky &&
+      source !== "mastodon" &&
+      userId === user?.id
+        ? rowScope
+        : null;
     const historyScope = useRef<string | null>(null);
     useEffect(() => {
-      historyScope.current =
-        network.ready &&
-        !offline &&
-        isActive &&
-        enabled &&
-        includeBluesky &&
-        userId === user?.id
-          ? rowScope
-          : null;
+      historyScope.current = writableScope;
       return () => {
         historyScope.current = null;
       };
-    }, [
-      network.ready,
-      offline,
-      isActive,
-      enabled,
-      includeBluesky,
-      rowScope,
-      userId,
-      user?.id,
-    ]);
+    }, [writableScope]);
     useEffect(() => {
       if (
         !offline ||
@@ -420,7 +404,18 @@ export const FeedList = memo(
       userId,
       user?.id,
     ]);
+    const preview = useHomePreview((state) =>
+      previewForScope(state.head, rowScope)
+    );
     const visibleExternal = useMemo(() => {
+      if (
+        preview &&
+        !external.posts.length &&
+        (external.status === "loading" || external.sourceStatus) &&
+        !(offline && saved?.scope === rowScope && saved.posts.length)
+      ) {
+        return preview;
+      }
       if (
         saved?.scope !== rowScope ||
         (!offline && external.status === "success")
@@ -432,13 +427,21 @@ export const FeedList = memo(
         ...external.posts,
         ...saved.posts.filter((item) => !ids.has(item.id)),
       ];
-    }, [external.posts, external.status, offline, rowScope, saved]);
+    }, [
+      external.posts,
+      external.status,
+      external.sourceStatus,
+      offline,
+      rowScope,
+      saved,
+      preview,
+    ]);
     const externalPosts = useMemo(
       () =>
         filterExternalRecommendations(
           visibleExternal.filter(
             (post) =>
-              network.ready &&
+              (network.ready || network.previewing) &&
               (variant === "following"
                 ? externalNetworkPostAllowed(
                     post,
@@ -457,12 +460,31 @@ export const FeedList = memo(
       [
         visibleExternal,
         excluded,
+        network.previewing,
         network.ready,
         network.settings.preferences,
         network.settings.topicScope,
         variant,
       ]
     );
+    useEffect(() => {
+      if (
+        !writableScope ||
+        external.status !== "success" ||
+        external.sourceStatus ||
+        visibleExternal !== external.posts
+      ) {
+        return;
+      }
+      void rememberHomePreview(writableScope, externalPosts);
+    }, [
+      writableScope,
+      external.status,
+      external.sourceStatus,
+      visibleExternal,
+      external.posts,
+      externalPosts,
+    ]);
     const listRef = useRef<FlashListRef<HomeRow>>(null);
     const previousSource = useRef(source);
     useEffect(() => {
@@ -1343,54 +1365,8 @@ export const FeedList = memo(
     const nativePending =
       includesNativeSource(source) &&
       (status === "loading" || (status === "idle" && enabled));
-    // Only defer an old, partial first paint. Never hide an established
-    // timeline during foreground refresh, pagination or a network failure.
-    const [admittedScope, setAdmittedScope] = useState<string | null>(null);
-    const [opening, setOpening] = useState(() => ({
-      scope: rowScope,
-      at: Date.now(),
-    }));
-    useEffect(() => {
-      if (opening.scope === rowScope) {
-        return;
-      }
-      const timer = setTimeout(() => {
-        setOpening({ scope: rowScope, at: Date.now() });
-        setAdmittedScope(null);
-      }, 0);
-      return () => clearTimeout(timer);
-    }, [opening.scope, rowScope]);
-    const awaitingHead =
-      !offline &&
-      chronologicalHead &&
-      admittedScope !== rowScope &&
-      (externalPending || nativePending) &&
-      (opening.scope !== rowScope || staleLatestHead(rows, opening.at));
+    // feedAvailability gives eligible cached rows priority over pending sources.
     const hasRows = rows.length > 0;
-    useEffect(() => {
-      if (
-        opening.scope !== rowScope ||
-        !mixedLatest ||
-        !isActive ||
-        !hasRows ||
-        admittedScope === rowScope
-      ) {
-        return;
-      }
-      const timer = setTimeout(
-        () => setAdmittedScope(rowScope),
-        awaitingHead ? 4500 : 0
-      );
-      return () => clearTimeout(timer);
-    }, [
-      opening.scope,
-      mixedLatest,
-      isActive,
-      hasRows,
-      admittedScope,
-      rowScope,
-      awaitingHead,
-    ]);
     const preferencesFailed = !network.ready && Boolean(network.error);
     const availability = preferencesFailed
       ? "error"
@@ -1526,7 +1502,7 @@ export const FeedList = memo(
     }, [rows, userId, worldTail, feedComplete]);
     // Coalesce viewability changes without waiting for a fling to stop.
     useEffect(() => {
-      if (!isActive || !enabled || offline) {
+      if (!presented || !isActive || !enabled || offline) {
         prefetch([]);
         return;
       }
@@ -1568,6 +1544,7 @@ export const FeedList = memo(
       enabled,
       offline,
       listRows,
+      presented,
       slots,
       userId,
       pixelWidth,
@@ -1678,11 +1655,7 @@ export const FeedList = memo(
         return null;
       }
       if (showLoader) {
-        return (
-          <View accessibilityLabel="Loading more posts" style={styles.footer}>
-            <Spinner3D size={22} />
-          </View>
-        );
+        return <FeedSkeleton count={2} source={source} />;
       }
       if (sourceFailed && variant !== "following") {
         return (
@@ -1806,7 +1779,7 @@ export const FeedList = memo(
         </FeedState>
       );
     }
-    if (availability === "loading" || awaitingHead) {
+    if (availability === "loading") {
       return (
         <FeedState>
           {listHeader}
@@ -1947,7 +1920,14 @@ export const FeedList = memo(
               }}
               data={listRows}
               maintainVisibleContentPosition={feedAnchor}
-              drawDistance={HOME_FEED_DRAW_DISTANCE}
+              drawDistance={feedDrawDistance(
+                viewport.height,
+                isActive,
+                presented
+              )}
+              // Limit long coasting on Android so momentum cannot outrun card layout.
+              decelerationRate={Platform.OS === "android" ? "fast" : "normal"}
+              maxItemsInRecyclePool={8}
               keyExtractor={feedRowKey}
               getItemType={feedRowType}
               onEndReached={() => {
@@ -1985,8 +1965,6 @@ export const FeedList = memo(
                   void external.fetchNext();
                 }
               }}
-              // Web's infinite-scroll container prefetches about 1600px
-              // ahead; two screens keeps a fast fling off the spinner.
               onEndReachedThreshold={FEED_PREFETCH_SCREENS}
               onScroll={handleScroll}
               onViewableItemsChanged={handleViewableItemsChanged}
@@ -2095,10 +2073,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 56,
-  },
-  footer: {
-    alignItems: "center",
-    paddingVertical: 20,
   },
   group: {
     borderBottomWidth: 1,

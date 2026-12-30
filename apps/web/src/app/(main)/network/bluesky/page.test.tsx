@@ -9,7 +9,7 @@ mock.module("@/lib/seo/public-bluesky-post", () => ({
 mock.module("@/components/protocols/external-post-page", () => ({
   ExternalPostPage: () => null,
 }));
-const { generateMetadata } = await import("./page");
+const { generateMetadata, default: Page } = await import("./page");
 
 test("a missing public preview does not index an empty source or remove the discussion reader", async () => {
   const metadata = await generateMetadata({
@@ -21,10 +21,16 @@ test("a missing public preview does not index an empty source or remove the disc
   expect(metadata.title).toBe("Bluesky post and discussion");
 });
 
-test("invalid remote post addresses return not-found instead of creating indexable empty pages", async () => {
-  await expect(
-    generateMetadata({
-      searchParams: Promise.resolve({ uri: "https://untrusted.test" }),
-    })
-  ).rejects.toThrow();
+test("fallback metadata is not indexable and the reader still rejects an invalid post address", async () => {
+  const props = {
+    searchParams: Promise.resolve({ uri: "https://untrusted.test" }),
+  };
+  expect(await generateMetadata(props)).toMatchObject({
+    robots: { index: false },
+  });
+  const page = Page(props);
+  const reader = page.props.children;
+  await expect(reader.type(reader.props)).rejects.toThrow(
+    "NEXT_HTTP_ERROR_FALLBACK;404"
+  );
 });

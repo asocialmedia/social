@@ -3,7 +3,7 @@ import type { LemmyCommunity } from "@asm/protocols/contracts";
 
 import type { CommunityData, CommunityPage } from "./communities-api";
 
-export const COMMUNITY_PAGE_GUTTER = 32;
+export const COMMUNITY_PAGE_GUTTER = 16;
 export const COMMUNITY_SEARCH_ROW_INDEX = 1;
 export const COMMUNITY_SOURCES = [
   { label: "All", value: "all", description: "ASM and federated communities" },

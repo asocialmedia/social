@@ -29,6 +29,7 @@ import {
 } from "../lib/network-learning";
 import {
   offlineRequestPolicy,
+  readOfflinePolicy,
   saveOfflinePolicy,
 } from "../lib/offline-preferences";
 import { recoverPreferences } from "../lib/preference-recovery";
@@ -46,6 +47,7 @@ export const GUEST_NETWORK_SETTINGS: NetworkSettings = {
 };
 interface NetworkEntry {
   settings?: NetworkSettings;
+  preview?: NetworkSettings;
   // The latest unconfirmed preferences, shown by optimistic readers (the
   // settings screen) while the queued save is in flight, like web's draft.
   draft?: NetworkPreferences;
@@ -76,6 +78,25 @@ export const useNetworkStore = create<{
       },
     })),
 }));
+// This policy may only filter saved Home rows. It cannot authorize requests,
+// mark settings ready, enable explicit content or delay the live settings read.
+export async function preloadHomePolicy(
+  viewer: string,
+  currentViewer: () => string | undefined
+) {
+  const policy = await readOfflinePolicy(viewer);
+  const store = useNetworkStore.getState();
+  const entry = store.entries[viewer];
+  if (
+    policy &&
+    currentViewer() === viewer &&
+    !entry?.settings &&
+    !entry?.error
+  ) {
+    store.patch(viewer, { preview: { ...GUEST_NETWORK_SETTINGS, ...policy } });
+  }
+}
+
 const reads = new Map<string, Promise<void>>();
 export function refreshNetworkSettings(
   viewer: string,
@@ -140,7 +161,7 @@ export function refreshNetworkSettings(
             : "Couldn't load Network settings",
       });
     } finally {
-      store.patch(viewer, { loading: false });
+      store.patch(viewer, { loading: false, preview: undefined });
       reads.delete(viewer);
     }
   })();
@@ -324,7 +345,8 @@ function clearRecentActivity(viewer: string): Promise<boolean> {
 // confirmed preferences so they do not refetch on every tap.
 export function useNetworkSettings({
   optimistic = false,
-}: { optimistic?: boolean } = {}) {
+  homePreview = false,
+}: { optimistic?: boolean; homePreview?: boolean } = {}) {
   const { user } = useSessionContext();
   const viewer = user?.id ?? "guest";
   const entry = useNetworkStore(
@@ -334,8 +356,10 @@ export function useNetworkSettings({
   useEffect(() => {
     void refreshNetworkSettings(viewer);
   }, [viewer]);
+  const preview =
+    homePreview && !entry.error && !entry.settings ? entry.preview : undefined;
   const confirmed = user
-    ? (entry.settings ?? GUEST_NETWORK_SETTINGS)
+    ? (entry.settings ?? preview ?? GUEST_NETWORK_SETTINGS)
     : GUEST_NETWORK_SETTINGS;
   const settings =
     optimistic && user && entry.draft
@@ -364,6 +388,7 @@ export function useNetworkSettings({
     isSaving: entry.saving,
     locale,
     ready: !user || Boolean(entry.settings),
+    previewing: Boolean(user && preview),
     refetch: () => refreshNetworkSettings(viewer, true),
     request,
     save: (preferences: NetworkPreferences) =>

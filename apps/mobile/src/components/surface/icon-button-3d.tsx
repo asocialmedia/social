@@ -13,6 +13,7 @@ import { iconButton, pressedDanger, pressedPill } from "./recipes";
 
 export function IconButton3D({
   accessibilityLabel,
+  expanded,
   danger = false,
   disabled = false,
   icon: Icon,
@@ -21,6 +22,7 @@ export function IconButton3D({
   size = 32,
 }: {
   accessibilityLabel: string;
+  expanded?: boolean;
   danger?: boolean;
   disabled?: boolean;
   icon: ComponentType<{ color?: string; size?: number }>;
@@ -34,7 +36,7 @@ export function IconButton3D({
   return (
     <Pressable
       disabled={disabled}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, expanded }}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       hitSlop={Math.max(0, (48 - size) / 2)}

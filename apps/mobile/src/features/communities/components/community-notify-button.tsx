@@ -1,4 +1,4 @@
-// Web's CommunityNotifyButton: a round 32px `icon-btn-3d` beside Join, showing a
+// Web's CommunityNotifyButton: a round 36px `icon-btn-3d` beside Join, showing a
 // filled Bell when subscribed and a muted BellOff when not, with the active
 // state being the primary text colour (`.icon-btn-3d-active` is exactly
 // `color: hsl(var(--primary))` in both themes). A round icon button rather than a
@@ -82,9 +82,9 @@ const styles = StyleSheet.create({
   chip: {
     alignItems: "center",
     borderRadius: 9999,
-    height: 32,
+    height: 36,
     justifyContent: "center",
-    width: 32,
+    width: 36,
   },
   pressed: {
     transform: [{ translateY: 1 }],

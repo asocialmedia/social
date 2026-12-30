@@ -195,6 +195,45 @@ export async function transcodeClip(bytes: Buffer, directory: string) {
   return { clip, paths, poster: await readFile(paths[0]) };
 }
 
+export async function encodeReviewedPhoto(
+  raw: Buffer,
+  encode = (size: number, quality: number, seconds: number) =>
+    sharp(raw, { limitInputPixels: 16_000_000, failOn: "error" })
+      .rotate()
+      .resize(size, size, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality })
+      .timeout({ seconds })
+      .toBuffer()
+) {
+  const info = await sharp(raw, {
+    limitInputPixels: 16_000_000,
+    failOn: "error",
+  }).metadata();
+  if (!["png", "jpeg", "webp"].includes(info.format) || (info.pages ?? 1) > 1) {
+    throw new Error("Unsupported photo");
+  }
+  // A timed-out libvips pipeline is killed. Rebuild from the same verified
+  // buffer once, without repeating the download or changing the output quality.
+  let bytes: Buffer;
+  try {
+    bytes = await encode(1200, 82, 3);
+  } catch (error) {
+    if (!(
+      error instanceof Error && /^timeout: \d+% complete/iu.test(error.message)
+    )) {
+      throw error;
+    }
+    bytes = await encode(1200, 82, 6);
+  }
+  if (bytes.length > 196_608) {
+    bytes = await encode(640, 68, 3);
+  }
+  if (bytes.length > 196_608) {
+    throw new Error("Oversized photo");
+  }
+  return bytes;
+}
+
 async function preparePhotos(
   input: ReturnType<typeof mediaSafetyInput>,
   directory: string,
@@ -230,33 +269,8 @@ async function preparePhotos(
     ) {
       throw new Error("Invalid raster header");
     }
-    const image = sharp(raw, { limitInputPixels: 16_000_000, failOn: "error" });
-    // oxlint-disable-next-line no-await-in-loop -- Reject non-raster formats before transformation.
-    const info = await image.metadata();
-    if (
-      !["png", "jpeg", "webp"].includes(info.format) ||
-      (info.pages ?? 1) > 1
-    ) {
-      throw new Error("Unsupported photo");
-    }
-    // Downsample detailed photos before classification so the exact assessed bytes fit the proxy.
-    const encode = (size: number, quality: number) =>
-      image
-        .clone()
-        .rotate()
-        .resize(size, size, { fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality })
-        .timeout({ seconds: 3 })
-        .toBuffer();
-    // oxlint-disable-next-line no-await-in-loop -- Keep decoded image memory bounded.
-    let bytes = await encode(1200, 82);
-    if (bytes.length > 196_608) {
-      // oxlint-disable-next-line no-await-in-loop -- Allow one smaller rendition of the same raster.
-      bytes = await encode(640, 68);
-    }
-    if (bytes.length > 196_608) {
-      throw new Error("Oversized photo");
-    }
+    // oxlint-disable-next-line no-await-in-loop -- Decode one bounded raster at a time.
+    const bytes = await encodeReviewedPhoto(raw);
     const output = path.join(directory, `photo-${index}.jpg`);
     // oxlint-disable-next-line no-await-in-loop -- Keep decoded image memory bounded.
     await writeFile(output, bytes);

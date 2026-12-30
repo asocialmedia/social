@@ -21,6 +21,7 @@ export default function SidebarFooterLinks() {
         <Link
           className="hover:text-foreground transition-colors"
           href={href}
+          prefetch={false}
           key={label}
           rel={href.startsWith("http") ? "noopener noreferrer" : undefined}
           target={href.startsWith("http") ? "_blank" : undefined}

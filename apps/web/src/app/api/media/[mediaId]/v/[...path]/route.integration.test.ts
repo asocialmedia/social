@@ -410,3 +410,55 @@ test.each([true, false])(
     }
   }
 );
+
+test("a revalidated master sees new renditions at the same key and pins every URI", async () => {
+  const id = crypto.randomUUID();
+  const key = `derived/v4/${mediaId}/${id}/hls/master.m3u8`;
+  const mimeType = "application/vnd.apple.mpegurl";
+  const master = (headers: Record<string, string> = {}) =>
+    GET(
+      new Request(
+        `https://example.test/api/media/${mediaId}/v/hls/master.m3u8`,
+        { headers }
+      ),
+      { params: Promise.resolve({ mediaId, path: ["hls", "master.m3u8"] }) }
+    );
+  await prisma.orm.public.PostMediaDerivatives.create({
+    key,
+    kind: "hls",
+    mediaId,
+    mimeType,
+    pipelineVersion: "4",
+    variant: "master",
+  });
+  try {
+    const initial = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n360p.m3u8\n";
+    await put(key, initial, mimeType);
+    const first = await master();
+    expect(first.status).toBe(200);
+    expect(await first.text()).toContain(`360p.m3u8?g=v4.${id}`);
+    const tag = first.headers.get("etag") ?? "";
+    expect(tag).toBeTruthy();
+    await put(
+      key,
+      `${initial}#EXT-X-STREAM-INF:BANDWIDTH=2500000\n720p.m3u8\n`,
+      mimeType
+    );
+    const full = await master({ "If-None-Match": tag });
+    expect(full.status).toBe(200);
+    const text = await full.text();
+    expect(text).toContain(`720p.m3u8?g=v4.${id}`);
+    const updated = full.headers.get("etag") ?? "";
+    expect(updated).not.toBe(tag);
+    expect(full.headers.get("cache-control")).toContain("no-cache");
+    const fresh = await master({ "If-None-Match": `"old", W/${updated}` });
+    expect(fresh.status).toBe(304);
+    expect(fresh.headers.has("content-length")).toBe(false);
+    const ranged = await master({ Range: "bytes=0-15" });
+    expect(ranged.status).toBe(200);
+    expect(await ranged.text()).toBe(text);
+    expect(ranged.headers.get("etag")).toBe(updated);
+  } finally {
+    await remove(key);
+  }
+});

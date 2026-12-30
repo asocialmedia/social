@@ -10,6 +10,7 @@ import { useProtocolPages } from "@/features/network/state/use-protocol-pages";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
+import { FeedSkeleton } from "./feed-skeleton";
 import { ManagedPostCard } from "./managed-post-card";
 
 const cursorSchema = z.object({ createdAt: z.string(), id: z.string() });
@@ -80,10 +81,8 @@ export function ExternalResponses({
           }}
         />
       ))}
-      {query.loading ? (
-        <Text className="px-4" style={{ color: theme.dividerText }}>
-          Loading responses…
-        </Text>
+      {(query.loading && !items.length) || query.loadingMore ? (
+        <FeedSkeleton count={1} source="asm" />
       ) : null}
       {!query.loading && !items.length && !query.error ? (
         <Text className="px-4" style={{ color: theme.dividerText }}>
@@ -108,10 +107,9 @@ export function ExternalResponses({
           />
         </>
       ) : null}
-      {query.hasMore ? (
+      {query.hasMore && !query.loadingMore ? (
         <SettingsButton
           label="More responses"
-          disabled={query.loadingMore}
           onPress={() => {
             void query.fetchNext();
           }}

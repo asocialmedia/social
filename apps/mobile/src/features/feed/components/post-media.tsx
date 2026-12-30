@@ -1782,6 +1782,7 @@ function SingleOrGrid({
   if (isVideoMedia(first)) {
     return (
       <VideoTile
+        key={first.id}
         apiBase={apiBase}
         autoPlayEnabled={active}
         media={first}
@@ -1791,7 +1792,7 @@ function SingleOrGrid({
     );
   }
   if (isAudioMedia(first)) {
-    return <AudioRow apiBase={apiBase} media={first} />;
+    return <AudioRow key={first.id} apiBase={apiBase} media={first} />;
   }
   return (
     <SingleImage

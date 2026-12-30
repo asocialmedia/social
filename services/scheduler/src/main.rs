@@ -11,6 +11,7 @@ use common::{BearerTokens, number, protected, serve, token};
 use contracts::{Task, permutation};
 use database::{CLAIM, FINISH};
 use fair::{Gate, Lane};
+use ranking::Rank;
 use redis::aio::ConnectionManager;
 use reqwest::{Client, Url};
 use sha2::{Digest, Sha256};
@@ -283,8 +284,49 @@ async fn bounded(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>,
     }
     Ok(data)
 }
+// Reserve a single CPU slot for a late live worker. Never queue scoring behind
+// another request or let a dropped HTTP future release a running job's permit.
+struct LiveFallback {
+    executor: rayon::ThreadPool,
+    slot: Arc<Semaphore>,
+}
+impl LiveFallback {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            executor: rayon::ThreadPoolBuilder::new().num_threads(1).build()?,
+            slot: Arc::new(Semaphore::new(1)),
+        })
+    }
+
+    async fn score(&self, task: Task, deadline: Instant) -> Result<Vec<usize>, Code> {
+        if Instant::now() >= deadline {
+            return Err(BUSY);
+        }
+        let permit = self.slot.clone().try_acquire_owned().map_err(|_| BUSY)?;
+        let size = task.rows.len();
+        let (send, receive) = tokio::sync::oneshot::channel();
+        self.executor.spawn(move || {
+            let _permit = permit;
+            if !send.is_closed() && Instant::now() < deadline {
+                let result = std::panic::catch_unwind(|| task.rank()).map_err(|_| BUSY);
+                let _ = send.send(result);
+            }
+        });
+        let order = tokio::time::timeout_at(deadline.into(), receive)
+            .await
+            .map_err(|_| BUSY)?
+            .map_err(|_| BUSY)??;
+        if Instant::now() >= deadline || !permutation(&order, size) {
+            return Err(BUSY);
+        }
+        tracing::info!(size, "live ranking recovered locally");
+        Ok(order)
+    }
+}
+
 #[derive(Clone)]
 struct Scheduler {
+    fallback: Arc<LiveFallback>,
     pool: Arc<Pool>,
     redis: ConnectionManager,
     background: bool,
@@ -295,6 +337,8 @@ async fn rank(
     headers: HeaderMap,
     Json(task): Json<Task>,
 ) -> Result<Json<Vec<usize>>, Code> {
+    // Leave time for the lease write and the return trip inside Web's 35 ms budget.
+    let live_deadline = Instant::now() + Duration::from_millis(25);
     if !task.valid() {
         return Err(Code::UNPROCESSABLE_ENTITY);
     }
@@ -331,7 +375,7 @@ async fn rank(
             } else {
                 Lane::Refresh
             };
-            let result = state
+            let mut result = state
                 .pool
                 .order(
                     &body,
@@ -342,6 +386,9 @@ async fn rank(
                     class,
                 )
                 .await;
+            if !state.background && result.is_err() {
+                result = state.fallback.score(task, live_deadline).await;
+            }
             let output = result
                 .as_ref()
                 .ok()
@@ -492,6 +539,7 @@ async fn proxy(State(pool): State<Arc<Pool>>, request: Request) -> Result<Respon
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let state = Scheduler {
+        fallback: Arc::new(LiveFallback::new()?),
         background: false,
         shared: true,
         pool: Pool::new("RECSYS")?,
@@ -569,6 +617,24 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn live_fallback_matches_the_ranker_and_refuses_queued_or_late_work() {
+        let fallback = LiveFallback::new().unwrap();
+        let task: Task = serde_json::from_str(r#"{"config":{"pageSize":4,"maxSingleAuthorShare":1},"rows":[[0,[],[]],[1,[],[]],[2,[],[]],[3,[],[]]]}"#).unwrap();
+        assert!(task.valid());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let held = fallback.slot.try_acquire().unwrap();
+        assert_eq!(fallback.score(task.clone(), deadline).await, Err(BUSY));
+        drop(held);
+        assert_eq!(
+            fallback.score(task.clone(), Instant::now()).await,
+            Err(BUSY)
+        );
+        assert_eq!(
+            fallback.score(task.clone(), deadline).await.unwrap(),
+            task.rank()
+        );
+    }
     #[test]
     fn private_routes_are_scoped_to_ranking_and_exact_service_names() {
         let ok = Url::parse("http://asm-rank-link-beta-abc123:13016").unwrap();

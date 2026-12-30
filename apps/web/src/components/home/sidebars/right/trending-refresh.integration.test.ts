@@ -123,3 +123,15 @@ test("serves the retained Redis snapshot while one refresh is pending", async ()
   expect(await fetchBlueskyTrendingTopics(true)).toEqual([]);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+test("one transient trending gateway response can recover without poisoning the snapshot", async () => {
+  const upstream = mock(() =>
+    Promise.resolve(Response.json({ topics: [{ topic: "recovered" }] }))
+  );
+  upstream.mockResolvedValueOnce(new Response(null, { status: 502 }));
+  useUpstream(upstream);
+  expect(await fetchBlueskyTrendingTopics()).toMatchObject([
+    { topic: "recovered" },
+  ]);
+  expect(upstream).toHaveBeenCalledTimes(2);
+});

@@ -1,7 +1,7 @@
 import { BoundedReadQueue } from "@asm/protocols/discovery";
 
 import { getWebLogger } from "@/lib/otel";
-import { guardedProtocolImage } from "@/lib/protocols/guarded-protocol-image";
+import { protocolThumbnail } from "@/lib/protocols/guarded-protocol-image";
 import { validLemmyMedia } from "@/lib/protocols/lemmy-source";
 import { viewerLemmySource } from "@/lib/protocols/lemmy-viewer";
 
@@ -30,6 +30,7 @@ export async function GET(request: Request) {
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(16_000)]),
   };
   let stage = "queue";
+  let reason: string | undefined;
   try {
     return await images.run(async () => {
       stage = "resolve";
@@ -39,13 +40,15 @@ export async function GET(request: Request) {
         return unavailable();
       }
       stage = "thumbnail";
-      const bytes = await guardedProtocolImage(
+      const thumbnail = await protocolThumbnail(
         "lemmy",
         asset.url,
         asset.slot === "banner",
         asset.slot === "icon" ? undefined : asset.text
       );
+      const { bytes } = thumbnail;
       if (!bytes || context.signal.aborted) {
+        ({ reason } = thumbnail);
         return unavailable();
       }
       stage = "revalidate";
@@ -64,6 +67,7 @@ export async function GET(request: Request) {
     const fields = {
       event: "lemmy.media",
       stage,
+      reason,
       slot: params.get("slot"),
       durationMs: Math.round(performance.now() - started),
       aborted: context.signal.aborted,

@@ -1,33 +1,19 @@
 "use client";
 
-import {
-  DEFAULT_EXPLORE_PEOPLE_LIMIT,
-  explorePeopleResponseSchema,
-  personKey,
-  updatePeopleFollow,
-} from "@asm/protocols/discovery";
+import { personKey } from "@asm/protocols/discovery";
 import type {
-  ExplorePeopleResponse,
   ExplorePeopleSourceFilter,
-  ExplorePerson,
   ExplorePersonSource,
 } from "@asm/protocols/discovery";
 import { Button } from "@asm/ui/shadui/button";
 import { Dialog } from "@asm/ui/shadui/dialog";
 import noSearchImage from "@assets/general/nosearch.png";
-import type { InfiniteData } from "@tanstack/react-query";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, RotateCcw, UserCheck } from "lucide-react";
+import { Clock, RotateCcw, SlidersHorizontal, UserCheck } from "lucide-react";
 import Image from "next/image";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 
-import { useSession } from "@/app/(main)/session-provider";
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
-import { useRequireAuth } from "@/hooks/auth/use-require-auth";
-import { useFeedRecovery } from "@/hooks/feed/use-feed-recovery";
-import { useNetworkSettings } from "@/hooks/feed/use-network-settings";
-import useDebounce from "@/hooks/use-debounce";
 import { cn } from "@/lib/utils";
 
 import { ExplorePeopleCard } from "./explore-people-card";
@@ -35,6 +21,7 @@ import { ExplorePeopleDialog } from "./explore-people-dialog";
 import { ExplorePeopleMasonry } from "./explore-people-masonry";
 import { PeopleSearchField, PeopleSourceMark } from "./explore-people-rail";
 import { ExplorePeopleDirectorySkeleton } from "./explore-people-skeleton";
+import type { ExplorePeopleController } from "./use-explore-people";
 
 const SOURCE_OPTIONS: { label: string; value: ExplorePeopleSourceFilter }[] = [
   { label: "All", value: "all" },
@@ -42,11 +29,6 @@ const SOURCE_OPTIONS: { label: string; value: ExplorePeopleSourceFilter }[] = [
   { label: "Bluesky", value: "bluesky" },
   { label: "Mastodon", value: "mastodon" },
 ];
-
-interface FollowOverride {
-  followers: number;
-  isFollowing: boolean;
-}
 
 function sourceUnavailableLabel(sources: readonly ExplorePersonSource[]) {
   const names = {
@@ -62,306 +44,6 @@ function sourceUnavailableLabel(sources: readonly ExplorePersonSource[]) {
     affected + (sources.length === 1 ? " is" : " are")
   } temporarily unavailable. Showing available results.`;
 }
-
-class DirectoryError extends Error {
-  readonly page: ExplorePeopleResponse;
-  constructor(page: ExplorePeopleResponse) {
-    super("unavailable");
-    this.name = "DirectoryError";
-    this.page = page;
-  }
-}
-
-export function useExplorePeople(enabled: boolean) {
-  const { user: sessionUser } = useSession();
-  const network = useNetworkSettings();
-  const { goToLogin, isLoggedIn } = useRequireAuth();
-
-  const [query, setQuery] = useState("");
-  const debouncedQuery = useDebounce(query.trim(), 300);
-  const [sourceFilter, setSourceFilter] =
-    useState<ExplorePeopleSourceFilter>("all");
-  const [newOnly, setNewOnly] = useState(false);
-  const [followingOnly, setFollowingOnly] = useState(false);
-  const [selectedPerson, setSelectedPerson] = useState<ExplorePerson | null>(
-    null
-  );
-  const queryClient = useQueryClient();
-
-  const queryKey = useMemo(
-    () => [
-      "explore-people",
-      sessionUser?.id ?? "guest",
-      network.scope,
-      debouncedQuery,
-      sourceFilter,
-      newOnly,
-      followingOnly,
-    ],
-    [
-      sessionUser?.id,
-      network.scope,
-      debouncedQuery,
-      sourceFilter,
-      newOnly,
-      followingOnly,
-    ]
-  );
-
-  const preferencesFailed = !network.ready && network.isError;
-  const peopleQuery = useInfiniteQuery({
-    enabled: enabled && network.ready,
-    getNextPageParam: (page: ExplorePeopleResponse) =>
-      page.nextCursor ?? undefined,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams({
-        federated: "1",
-        limit: String(DEFAULT_EXPLORE_PEOPLE_LIMIT),
-        source: sourceFilter,
-      });
-      if (debouncedQuery) {
-        params.set("q", debouncedQuery);
-      }
-      if (newOnly) {
-        params.set("newOnly", "1");
-      }
-      if (followingOnly && isLoggedIn) {
-        params.set("followingOnly", "1");
-      }
-      if (pageParam) {
-        params.set("cursor", pageParam);
-      } else {
-        params.set("includeNewJoins", "1");
-      }
-      const response = await fetch(`/api/explore/people?${params.toString()}`, {
-        cache: "no-store",
-        signal,
-      });
-      if (!response.ok) {
-        const body: unknown = await response.json().catch(() => null);
-        const partial = explorePeopleResponseSchema.safeParse(body);
-        if (!pageParam && partial.success && partial.data.newJoins) {
-          throw new DirectoryError(partial.data);
-        }
-        const code =
-          body && typeof body === "object" && "error" in body
-            ? String(body.error)
-            : "unavailable";
-        throw new Error(code);
-      }
-      return explorePeopleResponseSchema.parse(await response.json());
-    },
-    queryKey,
-    refetchOnWindowFocus: false,
-    retry: (failureCount, error) => {
-      if (
-        error instanceof Error &&
-        ["authentication_required", "invalid_query", "rate_limited"].includes(
-          error.message
-        )
-      ) {
-        return false;
-      }
-      return failureCount < 1;
-    },
-    staleTime: 30_000,
-  });
-
-  const { refetch } = peopleQuery;
-  const warming =
-    peopleQuery.data?.pages[0]?.mastodonPending &&
-    peopleQuery.data.pages.length <= 2;
-  // One delayed retry per active cold query. An unchanged empty response cannot restart the timer.
-  useEffect(() => {
-    if (!enabled || !warming) {
-      return;
-    }
-    const timeout = setTimeout(() => {
-      if (
-        document.visibilityState === "visible" &&
-        queryClient.getQueryState(queryKey)?.fetchStatus === "idle"
-      ) {
-        void refetch({ cancelRefetch: false });
-      }
-    }, 9000);
-    return () => clearTimeout(timeout);
-  }, [enabled, warming, refetch, queryClient, queryKey]);
-
-  useFeedRecovery({
-    enabled:
-      enabled && Boolean(peopleQuery.data) && Boolean(peopleQuery.hasNextPage),
-    failed: peopleQuery.isFetchNextPageError,
-    fetching: peopleQuery.isFetching,
-    resetKey: JSON.stringify(queryKey),
-    retry: () => peopleQuery.fetchNextPage({ cancelRefetch: false }),
-    updatedAt: peopleQuery.dataUpdatedAt,
-  });
-
-  const people = useMemo(() => {
-    const deduped = new Map<string, ExplorePerson>();
-    for (const page of peopleQuery.data?.pages ?? []) {
-      for (const person of page.items) {
-        const key = personKey(person);
-        if (!deduped.has(key)) {
-          deduped.set(key, person);
-        }
-      }
-    }
-    return [...deduped.values()];
-  }, [peopleQuery.data]);
-
-  const unavailableSources = useMemo(() => {
-    const set = new Set<ExplorePersonSource>();
-    for (const page of peopleQuery.data?.pages ?? []) {
-      for (const source of page.unavailableSources) {
-        set.add(source);
-      }
-    }
-    return [...set];
-  }, [peopleQuery.data]);
-
-  const firstPage =
-    peopleQuery.data?.pages[0] ??
-    (peopleQuery.error instanceof DirectoryError
-      ? peopleQuery.error.page
-      : undefined);
-  const newJoins = firstPage?.newJoins ?? [];
-  const newJoinsTotal = firstPage?.newJoinsTotal ?? newJoins.length;
-  const asmCount = people.filter((person) => person.source === "asm").length;
-  const mastodonCount = people.filter(
-    (person) => person.source === "mastodon"
-  ).length;
-  const blueskyCount = people.length - asmCount - mastodonCount;
-
-  const hasActiveFilters =
-    query.trim().length > 0 ||
-    sourceFilter !== "all" ||
-    newOnly ||
-    followingOnly;
-
-  const clearFilters = useCallback(() => {
-    setQuery("");
-    setSourceFilter("all");
-    setNewOnly(false);
-    setFollowingOnly(false);
-  }, []);
-
-  const toggleFollowingFilter = useCallback(() => {
-    if (!isLoggedIn) {
-      goToLogin();
-      return;
-    }
-    setFollowingOnly((value) => !value);
-  }, [goToLogin, isLoggedIn]);
-
-  const previewPerson =
-    selectedPerson &&
-    (people.find((person) => personKey(person) === personKey(selectedPerson)) ??
-      newJoins.find(
-        (person) => personKey(person) === personKey(selectedPerson)
-      ) ??
-      selectedPerson);
-
-  const setFollowState = useCallback(
-    (person: ExplorePerson, next: FollowOverride) => {
-      const key = personKey(person);
-      queryClient.setQueriesData<InfiniteData<ExplorePeopleResponse>>(
-        {
-          queryKey: ["explore-people", sessionUser?.id ?? "guest"],
-          type: "active",
-        },
-        (data) =>
-          data && {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              items: updatePeopleFollow(page.items, key, next),
-              newJoins:
-                page.newJoins && updatePeopleFollow(page.newJoins, key, next),
-            })),
-          }
-      );
-      // A successful unfollow can remove an open preview from the Following results.
-      setSelectedPerson((current) =>
-        current && personKey(current) === key
-          ? {
-              ...current,
-              followers: next.followers,
-              following: next.isFollowing,
-            }
-          : current
-      );
-    },
-    [queryClient, sessionUser?.id]
-  );
-
-  const retry = useCallback(() => {
-    if (!network.ready) {
-      void network.refetch();
-      return;
-    }
-    if (peopleQuery.isFetchNextPageError && peopleQuery.hasNextPage) {
-      void peopleQuery.fetchNextPage({ cancelRefetch: false });
-      return;
-    }
-    void peopleQuery.refetch();
-  }, [network, peopleQuery]);
-
-  return {
-    asmCount,
-    blueskyCount,
-    mastodonCount,
-    clearFilters,
-    debouncedQuery,
-    followingOnly,
-    hasActiveFilters,
-    hasNextPage: Boolean(peopleQuery.hasNextPage),
-    isError: preferencesFailed || peopleQuery.isError,
-    isFetching: peopleQuery.isFetching,
-    isFetchingNextPage: peopleQuery.isFetchingNextPage,
-    isPending: !preferencesFailed && (peopleQuery.isPending || !network.ready),
-    loadMore: () => {
-      if (
-        peopleQuery.hasNextPage &&
-        !peopleQuery.isFetching &&
-        peopleQuery.status !== "error"
-      ) {
-        void peopleQuery.fetchNextPage({ cancelRefetch: false });
-      }
-    },
-    newJoins,
-    newJoinsError:
-      preferencesFailed ||
-      (firstPage?.newJoinsUnavailable ?? (!firstPage && peopleQuery.isError)),
-    newJoinsLoading: !preferencesFailed && peopleQuery.isPending && !firstPage,
-    newJoinsTotal,
-    newOnly,
-    people,
-    previewPerson,
-    query,
-    queryError: preferencesFailed ? network.error : peopleQuery.error,
-    queryKeySignature: JSON.stringify(queryKey),
-    refetchAll: () => {
-      if (network.ready) {
-        void peopleQuery.refetch();
-      } else {
-        void network.refetch();
-      }
-    },
-    retry,
-    setFollowState,
-    setNewOnly,
-    setPreviewPerson: setSelectedPerson,
-    setQuery,
-    setSourceFilter,
-    sourceFilter,
-    toggleFollowingFilter,
-    unavailableSources,
-  };
-}
-
-export type ExplorePeopleController = ReturnType<typeof useExplorePeople>;
 
 export function ExplorePeopleBoard({
   controller,
@@ -396,6 +78,8 @@ export function ExplorePeopleBoard({
     unavailableSources,
   } = controller;
 
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = Number(newOnly) + Number(followingOnly);
   const isRateLimited =
     queryError instanceof Error && queryError.message === "rate_limited";
 
@@ -493,8 +177,30 @@ export function ExplorePeopleBoard({
   return (
     <>
       <div className="@container space-y-4 px-4 pt-4 pb-8">
-        <div className="xl:hidden">
-          <PeopleSearchField onQueryChange={setQuery} query={query} />
+        <div className="flex items-center gap-2.5 xl:hidden">
+          <div className="min-w-0 flex-1">
+            <PeopleSearchField onQueryChange={setQuery} query={query} />
+          </div>
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-label={`People filters${filterCount ? `, ${filterCount} active` : ""}`}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className="icon-btn-3d relative grid size-10 shrink-0 place-items-center @min-[690px]:hidden"
+          >
+            <SlidersHorizontal
+              aria-hidden
+              className={cn(
+                "size-4",
+                (filtersOpen || filterCount > 0) && "text-primary"
+              )}
+            />
+            {filterCount ? (
+              <span className="btn-3d absolute -top-1 -right-1 grid size-4 place-items-center rounded-full! text-[10px] font-semibold">
+                {filterCount}
+              </span>
+            ) : null}
+          </button>
         </div>
 
         <div
@@ -506,7 +212,7 @@ export function ExplorePeopleBoard({
             {people.length} {people.length === 1 ? "person" : "people"} shown
           </output>
 
-          <fieldset className="segmented-3d m-0 grid w-full grid-cols-2 items-center gap-0.5 rounded-2xl! border-0 p-1 @min-[440px]:flex @min-[440px]:rounded-full! @min-[690px]:inline-flex @min-[690px]:w-auto">
+          <fieldset className="segmented-3d m-0 flex w-full min-w-0 items-center gap-0.5 rounded-full! border-0 p-1 @min-[690px]:inline-flex @min-[690px]:w-auto">
             <legend className="sr-only">Filter by network</legend>
             {SOURCE_OPTIONS.map((option) => {
               const active = sourceFilter === option.value;
@@ -515,7 +221,7 @@ export function ExplorePeopleBoard({
                   aria-label={option.label}
                   aria-pressed={active}
                   className={cn(
-                    "focus-visible:ring-ring inline-flex h-8 flex-auto cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-xs leading-none font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none @min-[690px]:flex-none @min-[690px]:px-3",
+                    "focus-visible:ring-ring inline-flex h-8 flex-auto cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-[11px] leading-none font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none @min-[400px]:px-2.5 @min-[400px]:text-xs @min-[690px]:flex-none @min-[690px]:px-3",
                     !active && "pill-3d-hover text-muted-foreground",
                     active && option.value === "all" && "segment-3d",
                     active && option.value === "asm" && "segment-3d-orange",
@@ -531,13 +237,29 @@ export function ExplorePeopleBoard({
                   type="button"
                 >
                   <PeopleSourceMark active={active} source={option.value} />
-                  <span>{option.label}</span>
+                  <span className={cn(!active && "@max-[320px]:sr-only")}>
+                    {option.value === "asm" ? (
+                      <>
+                        <span className="@min-[440px]:hidden">ASM</span>
+                        <span className="hidden @min-[440px]:inline">
+                          {option.label}
+                        </span>
+                      </>
+                    ) : (
+                      option.label
+                    )}
+                  </span>
                 </button>
               );
             })}
           </fieldset>
 
-          <div className="flex flex-wrap items-center gap-1.5 @min-[690px]:shrink-0 @min-[690px]:justify-end">
+          <div
+            className={cn(
+              "flex-wrap items-center gap-1.5 xl:flex @min-[690px]:flex @min-[690px]:shrink-0 @min-[690px]:justify-end",
+              filtersOpen ? "flex" : "hidden"
+            )}
+          >
             <button
               aria-pressed={newOnly}
               className={cn(

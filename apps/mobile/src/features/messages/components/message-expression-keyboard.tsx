@@ -30,6 +30,7 @@ import {
 import addStickerArtwork from "@/assets/images/zeph-add-sticker.webp";
 import { toast } from "@/components/feedback/toast";
 import { GifPicker } from "@/components/media/gif-picker";
+import { premiumInput } from "@/components/surface/recipes";
 import type { KlipyGif } from "@/features/composer/lib/pick-media";
 import {
   downloadGif,
@@ -39,9 +40,9 @@ import { apiJson } from "@/features/media-upload/lib/upload-api";
 import { uploadMedia } from "@/features/media-upload/lib/upload-client";
 import type { PickedMedia } from "@/features/media-upload/state/attachment-store";
 import type { MessagePayload } from "@/features/messages/lib/crypto";
-import { panel3d, reelsInput } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
 
+import { ChatTabs } from "./chat-settings";
 import { MessageTilesSkeleton } from "./messages-skeleton";
 
 type ExpressionTab = "emoji" | "gifs" | "stickers";
@@ -108,6 +109,7 @@ export function MessageExpressionKeyboard({
   canCreate,
   conversationId,
   onCommunitySticker,
+  embedded = false,
   disabled,
   incognitoSessionId,
   onEmoji,
@@ -118,6 +120,7 @@ export function MessageExpressionKeyboard({
   stickersEnabled,
 }: {
   canCreate: boolean;
+  embedded?: boolean;
   disabled: boolean;
   incognitoSessionId?: string;
   onEmoji: (emoji: string) => void;
@@ -139,8 +142,7 @@ export function MessageExpressionKeyboard({
     }
 )) {
   const { isDark, theme } = useAppTheme();
-  const panel = panel3d(isDark);
-  const input = reelsInput(isDark);
+  const input = premiumInput(isDark, false);
   const [catalog, setCatalog] = useState<ReactionCatalog | null>(null);
   const [emojiQuery, setEmojiQuery] = useState("");
   const [emojiGroup, setEmojiGroup] = useState<number>(
@@ -638,53 +640,24 @@ export function MessageExpressionKeyboard({
 
   return (
     <View
-      style={[
-        styles.panel,
-        { height: Math.min(420, viewportHeight * 0.52), overflow: "hidden" },
-        onCommunitySticker
-          ? { borderWidth: 0, padding: 0 }
-          : {
-              backgroundColor: panel.background,
-              borderColor: panel.border,
-              boxShadow: panel.shadows,
-            },
-      ]}
+      style={{
+        height: Math.min(380, viewportHeight * 0.42),
+        overflow: "hidden",
+        gap: 8,
+      }}
     >
-      <View
-        accessibilityLabel="Message expressions"
-        accessibilityRole="tablist"
-        style={[
-          styles.tabs,
-          { backgroundColor: input.background, boxShadow: input.shadows },
-        ]}
-      >
-        {tabs.map((value) => (
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: visibleTab === value }}
-            disabled={disabled && value !== "emoji"}
-            key={value}
-            onPress={() => onTabChange(value)}
-            style={[
-              styles.tab,
-              visibleTab === value && {
-                backgroundColor: panel.background,
-                boxShadow: panel.shadows,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.tabText,
-                { color: visibleTab === value ? textColor : mutedColor },
-              ]}
-            >
-              {EXPRESSION_TAB_LABEL[value]}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
+      {!embedded && (
+        <ChatTabs
+          compact
+          options={tabs.map((key) => ({
+            key,
+            label: EXPRESSION_TAB_LABEL[key],
+            disabled: disabled && key !== "emoji",
+          }))}
+          value={visibleTab}
+          onChange={onTabChange}
+        />
+      )}
       {visibleTab === "emoji" && (
         <View style={{ flex: 1, minHeight: 0 }}>
           <TextInput
@@ -960,13 +933,6 @@ const styles = StyleSheet.create({
     minHeight: 34,
     paddingHorizontal: 8,
   },
-  panel: {
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginBottom: 8,
-    marginHorizontal: 3,
-    padding: 9,
-  },
   pressed: {
     opacity: 0.72,
   },
@@ -1013,24 +979,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     marginBottom: 8,
-  },
-  tab: {
-    alignItems: "center",
-    borderRadius: 11,
-    flex: 1,
-    justifyContent: "center",
-    minHeight: 38,
-  },
-  tabText: {
-    fontSize: 13,
-    fontWeight: "600",
-    textTransform: "capitalize",
-  },
-  tabs: {
-    borderRadius: 13,
-    flexDirection: "row",
-    gap: 3,
-    marginBottom: 8,
-    padding: 3,
   },
 });

@@ -60,6 +60,11 @@ const createNode = (node: ReadWorkerNode, now: () => number) => ({
   blocked: new Map<string, number>(),
   busy: new Map<string, number>(),
   blockedSearches: new Map<string, number>(),
+  routeCost: new Map<string, { at: number; cost: number }>(),
+  slowOrigins: new Map<
+    string,
+    { at: number; operations: Set<string>; resources: Set<string> }
+  >(),
   slowSubjects: new Map<string, { resources: Set<string>; at: number }>(),
   deniedSearches: new Map<string, { resources: Set<string>; at: number }>(),
   generatorBackoff: createGeneratorBackoff(now),
@@ -126,7 +131,7 @@ export function createReadWorkerPool(options: {
     return Math.min(120_000, 10_000 * 2 ** Math.min(failures - 1, 4));
   };
   let next = 0;
-  const read: PublicFetch = async (raw, init) => {
+  const read = async (raw: string, init: RequestInit, inventory: boolean) => {
     const target = publicReadTarget(raw);
     if (
       !target ||
@@ -138,7 +143,18 @@ export function createReadWorkerPool(options: {
     }
     const readNodes = nodes;
     const attempted = new Set<string>();
-    const deadline = now() + (options.requestTimeoutMs ?? 2500);
+    const readBudget = options.requestTimeoutMs ?? 2500;
+    // Only the background inventory has separate sampling and verification
+    // deadlines. Give local verification room after the remote hop. The caller
+    // signal still cancels all work at the enclosing phase deadline.
+    const recovery = inventory && !target.pathname.startsWith("/xrpc/");
+    const budget = recovery
+      ? Math.max(
+          readBudget,
+          Math.min(5000, readBudget + (options.timeoutMs ?? 1800))
+        )
+      : readBudget;
+    const deadline = now() + budget;
     const search =
       target.pathname === "/xrpc/app.bsky.feed.searchPosts" ||
       target.pathname === "/xrpc/app.bsky.feed.searchPostsV2";
@@ -159,7 +175,78 @@ export function createReadWorkerPool(options: {
     const rateLimitScope = publicReadRateLimitScope(target);
     const scheduledSubject =
       mastodon && operation === "mastodon.tag" && operationKey !== resource;
-    const recordSlowSubject = (node: typeof local) => {
+    const sampling =
+      scheduledSubject ||
+      [
+        "mastodon.trends",
+        "mastodon.tags",
+        "mastodon.public",
+        "mastodon.clips",
+      ].includes(operation);
+    const sampler = `${target.origin}/sampling`;
+    // Share evidence between scheduled subjects without retaining their names or IDs.
+    // A batch verification has a different payload and must learn its own route.
+    const route =
+      sampling || operation === "mastodon.batch" ? operationKey : "";
+    const routeCost = (node: typeof local) => {
+      const sample = node.routeCost.get(route);
+      if (!sample) {
+        return 0;
+      }
+      return sample.cost * Math.max(0, 1 - (now() - sample.at) / 120_000);
+    };
+    const observeRoute = (node: typeof local, cost: number) => {
+      if (!route) {
+        return;
+      }
+      const previous = routeCost(node);
+      if (node.routeCost.size >= 256 && !node.routeCost.has(route)) {
+        node.routeCost.delete(node.routeCost.keys().next().value ?? "");
+      }
+      node.routeCost.set(route, {
+        at: now(),
+        cost: cost >= previous ? cost : (previous + cost * 3) / 4,
+      });
+    };
+    const recordSlowRead = (node: typeof local) => {
+      observeRoute(node, 1);
+      if (sampling && (node.blocked.get(sampler) ?? 0) <= now()) {
+        for (const [key, sample] of node.slowOrigins) {
+          if (now() - sample.at >= 30_000) {
+            node.slowOrigins.delete(key);
+          }
+        }
+        const old = node.slowOrigins.get(sampler);
+        const window =
+          old && now() - old.at < 30_000
+            ? old
+            : {
+                at: now(),
+                operations: new Set<string>(),
+                resources: new Set<string>(),
+              };
+        window.operations.add(operation);
+        window.resources.add(resource);
+        node.slowOrigins.set(sampler, window);
+        // Only pause background reads on the affected route after independent failures.
+        if (
+          node.recovering.has(sampler) ||
+          (window.operations.size >= 2 && window.resources.size >= 3)
+        ) {
+          const delay = failureDelay(node, sampler);
+          block(node.blocked, sampler, delay);
+          node.slowOrigins.delete(sampler);
+          options.logger.info(
+            {
+              event: "worker.sampling.pause",
+              origin: target.origin,
+              worker: node.id,
+              delay,
+            },
+            "Pausing slow background reads"
+          );
+        }
+      }
       if (!scheduledSubject) {
         return;
       }
@@ -231,6 +318,9 @@ export function createReadWorkerPool(options: {
       (candidate.blocked.get(operationKey) ?? 0) <= now() &&
       ((search ? candidate.blockedSearches : candidate.blocked).get(resource) ??
         0) <= now() &&
+      (!sampling ||
+        ((candidate.blocked.get(sampler) ?? 0) <= now() &&
+          !candidate.recovering.has(sampler))) &&
       !candidate.recovering.has(operationKey) &&
       !candidate.recovering.has(resource);
     for (
@@ -250,7 +340,11 @@ export function createReadWorkerPool(options: {
           scheduledSubject && slow && now() - slow.at < 30_000
             ? slow.resources.size
             : 0;
-        return candidate.active / (candidate.capacity ?? 8) + penalty;
+        return (
+          candidate.active / (candidate.capacity ?? 8) +
+          penalty +
+          routeCost(candidate)
+        );
       };
       const node =
         (attempt > 0
@@ -284,6 +378,9 @@ export function createReadWorkerPool(options: {
       if (mastodon) {
         node.activeMastodon += 1;
       }
+      if (sampling && node.operationFailures.has(sampler)) {
+        node.recovering.add(sampler);
+      }
       if (node.operationFailures.has(operationKey)) {
         node.recovering.add(operationKey);
       }
@@ -302,12 +399,13 @@ export function createReadWorkerPool(options: {
       };
       try {
         const headers = publicReadHeaders(mastodon ? undefined : init.headers);
-        let url = raw;
+        const subject = mastodonSubjectPages(target);
+        const smallerPage = recovery && attempt > 0 && subject?.full === raw;
+        let url = smallerPage ? subject.legacy : raw;
         if (node.url) {
           // Older readers recognize the 20-row target and ignore the hint.
           // Upgraded readers reconstruct the approved 40-row target locally.
-          const subject = mastodonSubjectPages(target);
-          if (subject?.full === raw) {
+          if (subject?.full === url) {
             url = subject.legacy;
             headers.set(subjectDepthHeader, "40");
           }
@@ -438,7 +536,7 @@ export function createReadWorkerPool(options: {
             !workerBusy &&
             [408, 502, 504].includes(upstreamStatus)
           ) {
-            recordSlowSubject(node);
+            recordSlowRead(node);
           }
           if (trusted) {
             const body = await readJsonBounded(
@@ -490,6 +588,16 @@ export function createReadWorkerPool(options: {
           }
           return { error: "UpstreamRejected" };
         });
+        if (response.ok && route) {
+          // Penalize reads that used most of their time slice. Leave equally
+          // healthy workers in rotation and re-probe idle paths after decay.
+          const fraction = (now() - startedAt) / attemptTimeoutMs;
+          observeRoute(node, Math.min(1, Math.max(0, fraction - 0.25)));
+        }
+        if (sampling) {
+          node.slowOrigins.delete(sampler);
+          node.operationFailures.delete(sampler);
+        }
         node.slowSubjects.delete(operationKey);
         node.operationFailures.delete(operationKey);
         node.operationFailures.delete(resource);
@@ -504,7 +612,7 @@ export function createReadWorkerPool(options: {
           signal.reason.name === "TimeoutError";
         // Keep slow public lookups scoped to the resource while transport failures pause the operation.
         if (timedOut) {
-          recordSlowSubject(node);
+          recordSlowRead(node);
         }
         const resourceTimeout = timedOut && !search;
         const failureKey = resourceTimeout ? resource : operationKey;
@@ -538,6 +646,9 @@ export function createReadWorkerPool(options: {
         node.active -= 1;
         if (mastodon) {
           node.activeMastodon -= 1;
+        }
+        if (sampling) {
+          node.recovering.delete(sampler);
         }
         node.recovering.delete(operationKey);
         node.recovering.delete(resource);
@@ -592,7 +703,8 @@ export function createReadWorkerPool(options: {
     );
   };
   return {
-    fetch: read,
+    fetch: (raw: string, init: RequestInit) => read(raw, init, false),
+    fetchInventory: (raw: string, init: RequestInit) => read(raw, init, true),
     status: () =>
       nodes.map((node) => ({
         active: node.active,

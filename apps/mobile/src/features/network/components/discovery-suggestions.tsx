@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { SidebarSkeleton } from "@/components/feedback/sidebar-skeleton";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
@@ -317,7 +318,15 @@ export function DiscoverySuggestions({
           Who to follow
         </Text>
       )}
-      {query.loading && !query.data ? <Spinner3D size={24} /> : null}
+      {sidebar &&
+      enabled &&
+      !query.data &&
+      (!query.network.ready || query.loading) ? (
+        <SidebarSkeleton section="suggestions" />
+      ) : null}
+      {!sidebar && query.loading && !query.data ? (
+        <Spinner3D size={24} />
+      ) : null}
       {query.error ? (
         <Text selectable style={{ color: theme.dividerText }}>
           {query.error}

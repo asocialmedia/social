@@ -3,12 +3,12 @@ import { expect, test } from "bun:test";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { groupFeedUpdates, toggleUpdateGroup } from "@asm/protocols/discovery";
 
+import { feedDrawDistance, feedRowType } from "./feed-render-window";
 import type { FeedRow } from "./feed-rows";
 import {
   mixedFeedRows,
   needsTimelineCommit,
   latestWindow,
-  staleLatestHead,
   orderedTimelineRows,
   areTimelineRowsIdentical,
   nativePostForRow,
@@ -361,11 +361,7 @@ test("Latest advances the limiting cursor and releases buffered posts in time or
   });
 });
 
-test("an old first paint waits for the second network unless the thread has a fresh reply", () => {
-  const now = Date.parse("2026-10-16T00:00:05Z");
-  expect(staleLatestHead(mixedFeedRows([], [external], "all", true), now)).toBe(
-    true
-  );
+test("a cached Latest thread stays together while another source loads", () => {
   const thread = mixedFeedRows(
     [
       {
@@ -383,9 +379,8 @@ test("an old first paint waits for the second network unless the thread has a fr
     "all",
     true
   );
-  expect(staleLatestHead(thread, now)).toBe(false);
   expect(latestWindow(thread, true, true).rows).toEqual(thread);
-  expect(staleLatestHead([], now)).toBe(false);
+  expect(latestWindow(thread, true, false).rows).toEqual(thread);
 });
 
 const cold = () => mixedFeedRows([], [], "all", true);
@@ -401,4 +396,46 @@ test("repeated cold cache misses settle without scheduling another render", () =
       false
     )
   ).toBe(false);
+});
+
+test("the active feed prepares both fling directions and bounds the cost of hidden tabs and tablets", () => {
+  for (const height of [640, 812, 960, 1024]) {
+    expect(feedDrawDistance(height, true, false)).toBe(0);
+    const distance = feedDrawDistance(height, true, true);
+    expect(distance * 2 * 0.3).toBeGreaterThanOrEqual(height);
+    expect(distance * 2 * 0.7).toBeGreaterThanOrEqual(3 * height);
+    expect(feedDrawDistance(height, false, true)).toBeLessThan(height);
+  }
+  expect(feedDrawDistance(2400, true, true)).toBeLessThanOrEqual(2400);
+});
+
+test("recycled feed cells separate text, images, videos, albums and native cards", () => {
+  const image = {
+    type: "image" as const,
+    url: "https://example.com/photo",
+    alt: "",
+  };
+  const video = { ...image, type: "video" as const };
+  const variants = [[], [image], [video], [image, image]].map(
+    (media, index) => ({ ...external, id: String(index), media })
+  );
+  const native = {
+    hasThreadChild: false,
+    hasThreadParent: false,
+    post: { id: "native", userId: "me", createdAt: external.createdAt },
+  };
+  const rows = mixedFeedRows(
+    [
+      native,
+      {
+        ...native,
+        post: { ...native.post, id: "photo", attachments: [{ id: "img" }] },
+      },
+    ],
+    variants,
+    "all",
+    true
+  );
+  expect(new Set(rows.map(feedRowType)).size).toBe(6);
+  expect(feedRowType({ kind: "world" })).toBe("world");
 });

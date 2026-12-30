@@ -21,10 +21,10 @@ export async function generateMetadata({
   searchParams,
 }: PageProps): Promise<Metadata> {
   const { uri } = await searchParams;
-  if (!externalUriSchema.safeParse(uri).success) {
-    notFound();
-  }
-  const post = await getPublicBlueskyPost(uri);
+  // The page owns the 404. Metadata can also be evaluated in the fallback
+  // render without the original query, where a second throw aborts metadata.
+  const parsed = externalUriSchema.safeParse(uri);
+  const post = parsed.success ? await getPublicBlueskyPost(parsed.data) : null;
   if (!post) {
     return {
       robots: { follow: true, index: false },

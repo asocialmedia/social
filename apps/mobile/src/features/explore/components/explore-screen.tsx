@@ -15,6 +15,8 @@ import {
   Compass,
   Eye,
   Flame,
+  Heart,
+  Play,
   Plus,
   RefreshCw,
 } from "lucide-react-native";
@@ -30,7 +32,7 @@ import {
 import type { Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
-  ActivityIndicator,
+  useWindowDimensions,
   Animated,
   Pressable,
   ScrollView,
@@ -52,15 +54,14 @@ import noMediaImage from "@/assets/images/nomedia.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { HorizontalScroll } from "@/components/surface/horizontal-scroll";
 import { iconButton } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
-import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { FeedPager } from "@/features/feed/components/feed-pager";
-import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { NewContentPill } from "@/features/feed/components/new-content-pill";
 import type { PillAuthor } from "@/features/feed/components/new-content-pill";
 import { FeedMediaScope } from "@/features/feed/components/post-media";
@@ -68,6 +69,13 @@ import { externalPostView } from "@/features/feed/lib/external-post-view";
 import { subscribeFeedReads } from "@/features/feed/lib/feed-events";
 import { findUnseenRankedItems } from "@/features/feed/lib/feed-types";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
+import {
+  advanceHeaderScroll,
+  FEED_HIDE_AFTER,
+  HEADER_BAR_HEIGHT,
+  resetHeaderScroll,
+  setHeaderHidden,
+} from "@/features/feed/lib/header-visibility";
 import { mediaGridImageUrl } from "@/features/feed/lib/media-url";
 import { pillAuthors } from "@/features/feed/lib/pill-authors";
 import {
@@ -79,7 +87,6 @@ import { useExternalExclusions } from "@/features/feed/state/feed-source-store";
 import {
   EXPLORE_TABS,
   resolveExploreTab,
-  resolveExploreDiscoveryTab,
 } from "@/features/feed/state/tab-store";
 import type { ExploreTab } from "@/features/feed/state/tab-store";
 import {
@@ -89,7 +96,10 @@ import {
 import { useBlueskyFeed } from "@/features/feed/state/use-bluesky-feed";
 import { GuestAuthBar } from "@/features/home/components/guest-auth-bar";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
-import { MobileHeader } from "@/features/home/components/mobile-header";
+import {
+  headerSlide,
+  MobileHeader,
+} from "@/features/home/components/mobile-header";
 import { getAuraFlameStyle } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
 import {
@@ -110,8 +120,6 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
   LOGIN_BUTTON_SHADOWS,
   LOGIN_BUTTON_SHADOWS_LIGHT,
-  SURFACE_SHADOWS,
-  SURFACE_SHADOWS_DARK,
   useAppTheme,
 } from "@/theme";
 
@@ -133,11 +141,13 @@ import {
   exploreDisplayStatus,
   peopleDiscoveryStatus,
 } from "../lib/explore-display-status";
+import { interleaveExploreStream } from "../lib/explore-interleave";
 import {
-  interleaveExploreStream,
-  exploreItemSpan,
-} from "../lib/explore-interleave";
-import { exploreFeedTabs, explorePageIndex } from "../lib/explore-navigation";
+  EXPLORE_PAGES,
+  exploreColumns,
+  explorePageIndex,
+} from "../lib/explore-navigation";
+import { gustRailWidth } from "../lib/explore-skeleton-layout";
 import { ExploreBadge } from "./explore-badge";
 import { ExploreFeedControls } from "./explore-feed-controls";
 import { ExploreGuestSearch } from "./explore-guest-search";
@@ -189,7 +199,6 @@ export function ExploreScreen() {
   const showGuestBar = !isPending && !user;
   const memoryReady = useHomeTabMemoryReady();
   const storedExplore = useTabStore((state) => state.explore);
-  const storedDiscovery = useTabStore((state) => state.exploreDiscovery);
   const setExploreTab = useTabStore((state) => state.setExploreTab);
   const tabParam = Array.isArray(params.tab) ? params.tab[0] : params.tab;
   const activeTab = resolveExploreTab(
@@ -198,27 +207,22 @@ export function ExploreScreen() {
     storedExplore,
     memoryReady
   );
-  const discovery = resolveExploreDiscoveryTab(
-    activeTab,
-    Boolean(user),
-    storedDiscovery,
-    memoryReady
-  );
-  const tabs = useMemo(() => exploreFeedTabs(discovery), [discovery]);
   useEffect(() => {
-    if (
-      memoryReady &&
-      (activeTab === "for-you" || activeTab === "trending") &&
-      storedDiscovery?.value !== activeTab
-    ) {
-      setExploreTab(activeTab);
+    if (isFocused) {
+      resetHeaderScroll();
+      return resetHeaderScroll;
     }
-  }, [activeTab, memoryReady, setExploreTab, storedDiscovery?.value]);
+  }, [isFocused]);
+  const followUp = headerSlide.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -HEADER_BAR_HEIGHT],
+  });
   const selectTab = useCallback(
     (next: ExploreTab) => {
       if (!EXPLORE_TABS.has(next)) {
         return;
       }
+      resetHeaderScroll();
       setExploreTab(next);
       router.setParams({ tab: next });
     },
@@ -227,92 +231,58 @@ export function ExploreScreen() {
   const activeIndex = explorePageIndex(activeTab);
   const changeIndex = useCallback(
     (index: number) => {
-      const tab = tabs[index];
+      const tab = EXPLORE_PAGES[index];
       if (tab) {
         selectTab(tab.value);
       }
     },
-    [selectTab, tabs]
+    [selectTab]
   );
   return (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
       <MobileHeader user={mobileHeaderUser} />
-      <ExploreFeedControls
-        active={activeTab}
-        discovery={discovery}
-        onChange={selectTab}
-      />
-      {showGuestBar && activeTab !== "people" ? <ExploreGuestSearch /> : null}
-      {memoryReady ? (
-        <FeedPager
-          activeIndex={activeIndex}
-          onIndexChange={changeIndex}
-          publishOnSettle
-        >
-          {tabs.map((tab, index) => {
-            if (index === 0) {
+      <Animated.View
+        style={{
+          flex: 1,
+          marginBottom: -HEADER_BAR_HEIGHT,
+          transform: [{ translateY: followUp }],
+        }}
+      >
+        <ExploreFeedControls active={activeTab} onChange={selectTab} />
+        {showGuestBar && activeTab !== "people" ? <ExploreGuestSearch /> : null}
+        {memoryReady ? (
+          <FeedPager
+            activeIndex={activeIndex}
+            onIndexChange={changeIndex}
+            publishOnSettle
+          >
+            {EXPLORE_PAGES.map((tab, index) => {
+              if (tab.value === "people") {
+                return (
+                  <ExplorePeopleScreen
+                    key={`people:${user?.id ?? "guest"}`}
+                    isActive={isFocused && index === activeIndex}
+                    enabled={isFocused && Math.abs(index - activeIndex) <= 1}
+                    bottomInset={HEADER_BAR_HEIGHT + (showGuestBar ? 176 : 96)}
+                  />
+                );
+              }
               return (
-                <View
-                  key={`discovery:${user?.id ?? "guest"}`}
-                  style={styles.root}
-                >
-                  {(["for-you", "trending"] as const).map((feed) => (
-                    <View
-                      key={feed}
-                      pointerEvents={feed === discovery ? "auto" : "none"}
-                      accessibilityElementsHidden={feed !== discovery}
-                      importantForAccessibility={
-                        feed === discovery ? "auto" : "no-hide-descendants"
-                      }
-                      style={[
-                        StyleSheet.absoluteFill,
-                        { opacity: feed === discovery ? 1 : 0 },
-                      ]}
-                    >
-                      <ExploreDiscoveryContent
-                        activeTab={feed}
-                        selected={feed === discovery}
-                        isActive={
-                          isFocused && activeIndex === 0 && feed === discovery
-                        }
-                        enabled={
-                          isFocused &&
-                          feed === discovery &&
-                          Math.abs(activeIndex) <= 1
-                        }
-                        selectTab={selectTab}
-                        bottomInset={showGuestBar ? 176 : 96}
-                      />
-                    </View>
-                  ))}
-                </View>
-              );
-            }
-            if (tab.value === "people") {
-              return (
-                <ExplorePeopleScreen
-                  key={`people:${user?.id ?? "guest"}`}
+                <ExploreTabContent
+                  key={`${tab.value}:${user?.id ?? "guest"}`}
+                  activeTab={tab.value}
                   isActive={isFocused && index === activeIndex}
                   enabled={isFocused && Math.abs(index - activeIndex) <= 1}
-                  bottomInset={showGuestBar ? 176 : 96}
+                  selectTab={selectTab}
+                  bottomInset={HEADER_BAR_HEIGHT + (showGuestBar ? 176 : 96)}
                 />
               );
-            }
-            return (
-              <ExploreTabContent
-                key={`${tab.value}:${user?.id ?? "guest"}`}
-                activeTab={tab.value}
-                isActive={isFocused && index === activeIndex}
-                enabled={isFocused && Math.abs(index - activeIndex) <= 1}
-                selectTab={selectTab}
-                bottomInset={showGuestBar ? 176 : 96}
-              />
-            );
-          })}
-        </FeedPager>
-      ) : (
-        <ActivityIndicator color="#f97316" style={styles.root} />
-      )}
+            })}
+          </FeedPager>
+        ) : (
+          <ExploreLoadingSkeleton tab={activeTab} />
+        )}
+      </Animated.View>
       {showGuestBar ? (
         <View
           pointerEvents="box-none"
@@ -373,19 +343,6 @@ const EMPTY_DATA: ExploreData = {
   users: [],
 };
 
-// Do not construct the other discovery feed until it has actually been selected.
-// Once visited, keep its recycler and position for an instant return.
-function ExploreDiscoveryContent({
-  selected,
-  ...props
-}: Parameters<typeof ExploreTabContent>[0] & { selected: boolean }) {
-  const [visited, setVisited] = useState(selected);
-  if (selected && !visited) {
-    setVisited(true);
-  }
-  return visited || selected ? <ExploreTabContent {...props} /> : null;
-}
-
 const ExploreTabContent = memo(
   ({
     activeTab,
@@ -403,6 +360,8 @@ const ExploreTabContent = memo(
     const router = useRouter();
     const { isPending, user } = useSessionContext();
     const viewerId = user?.id;
+    const { width } = useWindowDimensions();
+    const columns = exploreColumns(width, activeTab);
     const { runWithInstallToken } = useInstall();
     const { isDark, theme } = useAppTheme();
     const network = useNetworkSettings();
@@ -614,7 +573,6 @@ const ExploreTabContent = memo(
     const loadingMore = resource.pending === "append";
     const [newItems, setNewItems] = useState<FeedPost[]>([]);
     const scrollViewRef = useRef<FlashListRef<ExploreItem>>(null);
-    const [isScrolledDown, setIsScrolledDown] = useState(false);
     const restoredKey = useRef<string | null>(null);
     const initialOffset = useMemo(
       () => exploreCache.scrollOffset(cacheKey),
@@ -792,12 +750,14 @@ const ExploreTabContent = memo(
     }
     const showNewItems = useCallback(() => {
       remote.acceptNew();
-      if (newItems.length === 0) {
-        return;
+      if (newItems.length > 0) {
+        logInfo("explore.new_shown", {
+          count: newItems.length,
+          tab: activeTab,
+        });
+        exploreCache.prepend(cacheKey, newItems.filter(eligible));
+        setNewItems([]);
       }
-      logInfo("explore.new_shown", { count: newItems.length, tab: activeTab });
-      exploreCache.prepend(cacheKey, newItems.filter(eligible));
-      setNewItems([]);
       scrollViewRef.current?.scrollToOffset({ animated: true, offset: 0 });
     }, [activeTab, cacheKey, newItems, remote, eligible]);
 
@@ -908,8 +868,23 @@ const ExploreTabContent = memo(
       [nativeScrollGesture]
     );
 
+    const [isScrolledDown, setIsScrolledDown] = useState(initialOffset > 16);
     const scrollOffset = useSharedValue(initialOffset);
-    const scrolledDown = useSharedValue(initialOffset > 180);
+    const visibility = useSharedValue({
+      baseline: initialOffset,
+      hidden: false,
+    });
+    useEffect(() => {
+      if (isActive) {
+        visibility.set({ baseline: scrollOffset.get(), hidden: false });
+      }
+    }, [isActive, scrollOffset, visibility]);
+    const publishHeader = useCallback((hidden: boolean) => {
+      if (mediaActive.current) {
+        setHeaderHidden(hidden);
+      }
+    }, []);
+    const scrolledDown = useSharedValue(initialOffset > 16);
     const reportPullOffset = pull.onScrollOffset;
     const endPull = pull.onScrollEndDrag;
     const saveOffset = useCallback(
@@ -931,7 +906,16 @@ const ExploreTabContent = memo(
         const offset = event.contentOffset.y;
         const previous = scrollOffset.get();
         scrollOffset.set(offset);
-        const scrolled = offset > 180;
+        if (isActive) {
+          const state = { ...visibility.get() };
+          const previousHidden = state.hidden;
+          advanceHeaderScroll(state, offset, FEED_HIDE_AFTER);
+          visibility.set(state);
+          if (state.hidden !== previousHidden) {
+            scheduleOnRN(publishHeader, state.hidden);
+          }
+        }
+        const scrolled = offset > 16;
         if (scrolled !== scrolledDown.get()) {
           scrolledDown.set(scrolled);
           scheduleOnRN(setIsScrolledDown, scrolled);
@@ -977,9 +961,6 @@ const ExploreTabContent = memo(
           );
         }
         if (item.kind === "post") {
-          if (item.post.external) {
-            return <BlueskyPostCard post={item.post.external} />;
-          }
           return (
             <ExplorePostCard
               onPress={() =>
@@ -1015,12 +996,17 @@ const ExploreTabContent = memo(
     // The list's cell renderer, stable across renders so FlashList can reuse
     // cells; an inline closure here re-created every visible cell each render.
     const renderCell = useCallback(
-      ({ item }: { item: ExploreItem }) => (
-        <View style={activeTab === "people" ? undefined : styles.gridCell}>
+      ({ item, index }: { item: ExploreItem; index: number }) => (
+        <View
+          style={[
+            styles.gridCell,
+            index < columns && index % 2 === 1 && { paddingTop: 20 },
+          ]}
+        >
           {renderItem({ item })}
         </View>
       ),
-      [activeTab, renderItem]
+      [columns, renderItem]
     );
 
     const showPill =
@@ -1029,6 +1015,18 @@ const ExploreTabContent = memo(
       activeTab !== "people" &&
       !deferredSearch;
 
+    useEffect(() => {
+      if (showPill && isActive && !isScrolledDown) {
+        const frame = requestAnimationFrame(() => {
+          const offset = scrollOffset.get();
+          if (offset >= 0 && offset <= 16) {
+            showNewItems();
+          }
+        });
+        return () => cancelAnimationFrame(frame);
+      }
+    }, [isActive, isScrolledDown, scrollOffset, showNewItems, showPill]);
+
     const submitSearchLearning = useCallback(() => {
       // Web learns the query when the reader submits the people search.
       void learnNetworkSearch(viewerId ?? "guest", search);
@@ -1036,9 +1034,7 @@ const ExploreTabContent = memo(
 
     const header = (
       <View style={{ marginHorizontal: activeTab === "people" ? -16 : -8 }}>
-        {/* Web gives guests only the guest search bar and hides the field on
-            the Gusts tab; signed-in viewers search in place. */}
-        {viewerId && activeTab !== "gusts" ? (
+        {viewerId && width >= 768 && activeTab !== "gusts" ? (
           <ExploreSearchField
             fetching={
               Boolean(deferredSearch) &&
@@ -1050,7 +1046,8 @@ const ExploreTabContent = memo(
             value={search}
           />
         ) : null}
-        {activeTab === "trending" &&
+        {width >= 1280 &&
+        activeTab === "trending" &&
         isActive &&
         network.ready &&
         !deferredSearch ? (
@@ -1089,16 +1086,6 @@ const ExploreTabContent = memo(
             <Text style={{ color: theme.dividerText, fontSize: 12 }}>
               Some network suggestions are temporarily unavailable.
             </Text>
-          </View>
-        ) : null}
-        {showPill && !isScrolledDown ? (
-          <View style={styles.pillRow}>
-            <NewContentPill
-              authors={newItemAuthors}
-              count={newItems.length + remote.newItems.length}
-              floating={false}
-              onPress={showNewItems}
-            />
           </View>
         ) : null}
         {hasGustRail ? (
@@ -1149,26 +1136,31 @@ const ExploreTabContent = memo(
                 </View>
               </Pressable>
             </View>
-            <ScrollView
-              contentContainerStyle={styles.gustRow}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-            >
-              {gusts.map((post) => (
-                <ExploreGustTile
-                  key={post.id}
-                  onPress={() =>
-                    router.push({ params: { id: post.id }, pathname: "/gusts" })
-                  }
-                  post={post}
-                />
-              ))}
-              {loadingGusts &&
-                ["a", "b", "c", "d"]
-                  .slice(gusts.length)
-                  .map((key) => <LoadingGustTile key={key} />)}
-            </ScrollView>
+            <HorizontalScroll>
+              <ScrollView
+                contentContainerStyle={styles.gustRow}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+              >
+                {gusts.map((post) => (
+                  <ExploreGustTile
+                    key={post.id}
+                    onPress={() =>
+                      router.push({
+                        params: { id: post.id },
+                        pathname: "/gusts",
+                      })
+                    }
+                    post={post}
+                  />
+                ))}
+                {loadingGusts &&
+                  ["a", "b", "c", "d"]
+                    .slice(gusts.length)
+                    .map((key) => <LoadingGustTile key={key} />)}
+              </ScrollView>
+            </HorizontalScroll>
           </View>
         ) : null}
         {deferredSearch && communities.length > 0 && activeTab !== "people" ? (
@@ -1297,22 +1289,15 @@ const ExploreTabContent = memo(
                 ref={scrollViewRef}
                 renderScrollComponent={renderScrollComponent}
                 data={empty ? [] : items}
-                masonry={activeTab !== "people"}
-                numColumns={activeTab === "people" ? 1 : 2}
-                overrideItemLayout={(layout, item, _index, columns) => {
-                  layout.span = exploreItemSpan(
-                    item,
-                    activeTab === "gusts",
-                    columns
-                  );
-                }}
+                masonry
+                numColumns={columns}
                 optimizeItemArrangement={false}
                 getItemType={itemType}
                 keyExtractor={itemKey}
                 contentContainerStyle={{
                   paddingBottom: bottomInset,
                   paddingHorizontal: activeTab === "people" ? 16 : 8,
-                  paddingTop: activeTab === "gusts" ? 16 : 0,
+                  paddingTop: hasGustRail ? 0 : 16,
                 }}
                 keyboardShouldPersistTaps="handled"
                 maintainVisibleContentPosition={MAINTAIN_POSITION}
@@ -1374,7 +1359,7 @@ function ExploreGustTile({
   onPress: () => void;
   post: FeedPost;
 }) {
-  const { isDark, theme } = useAppTheme();
+  const { width } = useWindowDimensions();
   const [posterReady, setPosterReady] = useRecyclingState(false, [
     post.id,
     post.external?.revision,
@@ -1387,7 +1372,8 @@ function ExploreGustTile({
     return null;
   }
   const imageUrl = mediaGridImageUrl(getApiBaseUrl(), media);
-  const aura = post.external?.asm?.amplifications ?? post.aura ?? 0;
+  const aura = post.aura ?? 0;
+  const { external } = post;
   const flame = getAuraFlameStyle(aura);
   return (
     <Pressable
@@ -1396,11 +1382,9 @@ function ExploreGustTile({
       onPress={onPress}
       style={({ pressed }) => [
         styles.gustTile,
-        isGrid && styles.gustTileGrid,
+        isGrid ? styles.gustTileGrid : { width: gustRailWidth(width) },
         {
-          backgroundColor: theme.cardBg,
-          borderColor: theme.cardBorder,
-          boxShadow: isDark ? SURFACE_SHADOWS_DARK : SURFACE_SHADOWS,
+          backgroundColor: "#171717",
           opacity: pressed ? 0.88 : 1,
         },
       ]}
@@ -1425,60 +1409,94 @@ function ExploreGustTile({
           />
         </>
       )}
-      <ExploreBadge kind="gust" style={styles.gustBadge} />
+      <ExploreBadge
+        kind="gust"
+        source={external?.source}
+        style={styles.gustBadge}
+      />
+      {external ? (
+        <View
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+          className="items-center justify-center"
+        >
+          <View
+            style={{ filter: [{ dropShadow: "0 1px 3px rgba(0,0,0,0.5)" }] }}
+          >
+            <Play size={32} color="#fff" fill="#fff" />
+          </View>
+        </View>
+      ) : null}
       <LinearGradient
-        colors={["transparent", "rgba(0,0,0,0.92)"]}
-        style={styles.gustOverlay}
+        colors={[
+          "transparent",
+          external ? "rgba(0,0,0,0.5)" : "rgba(0,0,0,0.4)",
+          "rgba(0,0,0,0.9)",
+        ]}
+        style={[styles.gustOverlay, { paddingTop: external ? 32 : 24 }]}
       >
         <AiGeneratedBadge inline media={media} />
         <View style={styles.gustAuthorRow}>
           <UserAvatar size={24} url={post.user?.avatarUrl} />
           <View style={styles.gustAuthorCopy}>
-            <View style={styles.gustAuthorNameRow}>
-              <Text numberOfLines={1} style={styles.gustAuthorName}>
-                {post.user?.displayName ?? post.user?.username ?? "Anonymous"}
-              </Text>
-              <UserBadge
-                badge={post.user?.badge}
-                badges={post.user?.badges}
-                communityRoles={post.user?.communityMemberships}
-              />
-            </View>
-            <Text numberOfLines={1} style={styles.gustUsername}>
-              @{post.user?.username ?? "unknown"}
+            <Text numberOfLines={1} style={styles.gustAuthorName}>
+              {post.user?.displayName || post.user?.username || "Anonymous"}
             </Text>
+            {!external && (
+              <Text numberOfLines={1} style={styles.gustUsername}>
+                @{post.user?.username ?? "unknown"}
+              </Text>
+            )}
           </View>
         </View>
+        {external ? (
+          <Text
+            numberOfLines={1}
+            style={[styles.gustUsername, { marginTop: 4 }]}
+          >
+            @{external.author.handle}
+          </Text>
+        ) : (
+          <UserBadge
+            badge={post.user?.badge}
+            badges={post.user?.badges}
+            communityRoles={post.user?.communityMemberships}
+          />
+        )}
         {post.content ? (
-          <Text numberOfLines={1} style={styles.gustContent}>
+          <Text
+            numberOfLines={isGrid && !external ? 2 : 1}
+            style={styles.gustContent}
+          >
             {post.content}
           </Text>
         ) : null}
         <View style={styles.gustMetrics}>
-          {post.external ? (
+          {external ? (
             <View style={styles.gustMetric}>
-              <ExternalSourceIcon source={post.external.source} reversed />
+              <Heart color="rgba(255,255,255,0.7)" size={12} />
               <Text style={styles.gustMetricText}>
-                {post.external.source === "mastodon" ? "Mastodon" : "Bluesky"}
+                {formatNumber(external.upstreamCounts.likes ?? 0)}
               </Text>
             </View>
           ) : (
-            <View style={styles.gustMetric}>
-              <Eye color="rgba(255,255,255,0.7)" size={12} />
-              <Text style={styles.gustMetricText}>
-                {formatNumber(post.viewCount ?? 0)}
-              </Text>
-            </View>
+            <>
+              <View style={styles.gustMetric}>
+                <Eye color="rgba(255,255,255,0.7)" size={12} />
+                <Text style={styles.gustMetricText}>
+                  {formatNumber(post.viewCount ?? 0)}
+                </Text>
+              </View>
+              <View style={styles.gustMetric}>
+                <Flame
+                  color={flame.color}
+                  fill={flame.filled ? flame.color : "transparent"}
+                  size={12}
+                />
+                <Text style={styles.gustMetricText}>{formatNumber(aura)}</Text>
+              </View>
+            </>
           )}
-          <View style={styles.gustMetric}>
-            {/* Web's getAuraFlameClass tier colour, not a fixed orange. */}
-            <Flame
-              color={flame.color}
-              fill={flame.filled ? flame.color : "transparent"}
-              size={12}
-            />
-            <Text style={styles.gustMetricText}>{formatNumber(aura)}</Text>
-          </View>
         </View>
       </LinearGradient>
     </Pressable>
@@ -1735,18 +1753,16 @@ const styles = StyleSheet.create({
   gustAuthorCopy: { flex: 1, minWidth: 0 },
   gustAuthorName: {
     color: "#ffffff",
-    flex: 1,
     fontFamily: "SofiaProMed",
-    fontSize: 10,
+    fontSize: 12,
   },
-  gustAuthorNameRow: { alignItems: "center", flexDirection: "row", gap: 3 },
   gustAuthorRow: { alignItems: "center", flexDirection: "row", gap: 6 },
   gustBadge: { left: 8, position: "absolute", top: 8 },
   gustContent: {
     color: "rgba(255,255,255,0.8)",
     fontFamily: "SofiaProReg",
-    fontSize: 10,
-    marginTop: 5,
+    fontSize: 11,
+    marginTop: 4,
   },
   gustImage: { height: "100%", position: "absolute", width: "100%" },
   gustMetric: { alignItems: "center", flexDirection: "row", gap: 3 },
@@ -1778,7 +1794,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: "hidden",
     position: "relative",
-    width: 144,
   },
   gustTileGrid: {
     marginBottom: 16,
@@ -1787,7 +1802,7 @@ const styles = StyleSheet.create({
   gustUsername: {
     color: "rgba(255,255,255,0.7)",
     fontFamily: "SofiaProReg",
-    fontSize: 9,
+    fontSize: 10,
     marginTop: 1,
   },
   keyPressed: {
@@ -1816,12 +1831,6 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   peopleHeadingText: { fontFamily: "SofiaProMed", fontSize: 14 },
-  pillRow: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 8,
-    width: "100%",
-  },
   railHeading: {
     alignItems: "center",
     flexDirection: "row",

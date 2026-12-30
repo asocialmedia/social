@@ -10,15 +10,17 @@ import { MessageCircle } from "lucide-react-native";
 import { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { SidebarSkeleton } from "@/components/feedback/sidebar-skeleton";
 import { StatusActionButton } from "@/components/feedback/status-action-button";
-import { ZephLoader } from "@/components/feedback/zeph-loader";
 import { useAppTheme } from "@/theme";
 
 import { buildCommunityChannelShortcuts } from "../lib/community-channel-shortcuts";
+import { CommunityChannelCreate } from "./community-channel-create";
 import { CommunityControl } from "./community-control";
 
 function CommunityChannelShortcuts({
   activeChannelId,
+  canManage,
   channels,
   error,
   loading,
@@ -28,6 +30,7 @@ function CommunityChannelShortcuts({
   slug,
 }: {
   activeChannelId?: string;
+  canManage?: boolean;
   channels: CommunityChatRoom[];
   error: boolean;
   loading: boolean;
@@ -40,15 +43,18 @@ function CommunityChannelShortcuts({
   const shortcuts = buildCommunityChannelShortcuts(slug, channels);
   return (
     <View>
-      <Text
-        accessibilityRole="header"
-        style={[styles.eyebrow, { color: theme.dividerText }]}
-      >
-        Channels{loading || error ? "" : ` · ${shortcuts.length}`}
-      </Text>
-      {loading ? (
-        <ZephLoader variant="general" accessibilityLabel="Loading channels" />
-      ) : null}
+      <View className="flex-row items-center justify-between pr-1">
+        <Text
+          accessibilityRole="header"
+          style={[styles.eyebrow, { color: theme.dividerText }]}
+        >
+          Channels{loading || error ? "" : ` · ${shortcuts.length}`}
+        </Text>
+        {canManage ? (
+          <CommunityChannelCreate slug={slug} onOpenChannel={onOpenChannel} />
+        ) : null}
+      </View>
+      {loading ? <SidebarSkeleton section="channels" /> : null}
       {error ? (
         <View style={styles.error}>
           <Text style={{ color: theme.dividerText }}>
@@ -72,16 +78,15 @@ function CommunityChannelShortcuts({
             onPress={() => onOpenChannel(shortcut.href)}
           >
             <MessageCircle
-              fill={selected ? selectedAccent : "transparent"}
               color={selected ? selectedAccent : theme.dividerText}
-              size={17}
+              size={16}
             />
             <Text
               numberOfLines={1}
               style={[
                 styles.channelName,
                 {
-                  color: theme.inputText,
+                  color: selected ? selectedAccent : theme.dividerText,
                   fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
                 },
               ]}

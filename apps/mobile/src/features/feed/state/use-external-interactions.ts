@@ -109,7 +109,8 @@ export function useExternalInteractions(
   const update = useExternalStates((store) => store.update);
   const state = stored ?? post.asm ?? EMPTY_STATE;
   useEffect(() => {
-    if (post.asm) {
+    // Each card subscribes through several controls. Seed the shared object only once.
+    if (post.asm && useExternalStates.getState().values[key] !== post.asm) {
       update(key, post.asm);
     }
   }, [key, post.asm, update]);

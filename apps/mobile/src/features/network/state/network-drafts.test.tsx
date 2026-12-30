@@ -4,6 +4,10 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
+let policy: string | null = null;
+mock.module("expo-secure-store", () => ({
+  getItemAsync: () => Promise.resolve(policy),
+}));
 mock.module("expo-network", () => ({}));
 mock.module("react-native", () => ({ AppState: { currentState: "active" } }));
 mock.module("@/components/feedback/toast", () => ({ toast: mock(() => {}) }));
@@ -18,6 +22,7 @@ mock.module("@/lib/network/api-env", () => ({
 }));
 const {
   GUEST_NETWORK_SETTINGS,
+  preloadHomePolicy,
   useNetworkSettings,
   useNetworkStore,
   refreshNetworkSettings,
@@ -133,4 +138,38 @@ test("native switches show the newest draft, skip superseded writes and reject s
     }
     await dom.happyDOM.close();
   }
+});
+
+test("the launch policy is separate from confirmed settings and cannot override a live result", async () => {
+  const viewer = "launch-reader";
+  const store = useNetworkStore.getState();
+  policy = JSON.stringify({
+    viewer,
+    fetchedAt: Date.now(),
+    settings: {
+      preferences: {
+        ...GUEST_NETWORK_SETTINGS.preferences,
+        showExplicitContent: true,
+        adultEligible: true,
+      },
+      revision: 7,
+    },
+  });
+  await preloadHomePolicy("someone-else", () => "someone-else");
+  expect(useNetworkStore.getState().entries["someone-else"]).toBeUndefined();
+  await preloadHomePolicy(viewer, () => "switched");
+  expect(useNetworkStore.getState().entries[viewer]).toBeUndefined();
+  await preloadHomePolicy(viewer, () => viewer);
+  const saved = useNetworkStore.getState().entries[viewer];
+  expect(saved?.preview?.revision).toBe(7);
+  expect(saved?.preview?.preferences.showExplicitContent).toBe(false);
+  expect(saved?.settings).toBeUndefined();
+  expect(saved?.updatedAt).toBe(0);
+  const delayed = preloadHomePolicy(viewer, () => viewer);
+  store.patch(viewer, { preview: undefined, settings: GUEST_NETWORK_SETTINGS });
+  await delayed;
+  expect(useNetworkStore.getState().entries[viewer]?.preview).toBeUndefined();
+  store.patch(viewer, { settings: undefined, error: "Unauthorized" });
+  await preloadHomePolicy(viewer, () => viewer);
+  expect(useNetworkStore.getState().entries[viewer]?.preview).toBeUndefined();
 });

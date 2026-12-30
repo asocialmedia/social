@@ -507,7 +507,7 @@ flow(
     ],
     [
       ["Redis TLS proxy", "Queue Redis link", "Lease owner alone can publish"],
-      ["rank", "Local Rust recsys", "Live requests and background fallback"],
+      ["rank", "Local Rust recsys", "Live ranks with local recovery"],
       ["filter", "Seven candidate pools", "Redistribute unused slots"],
       ["filter", "Same ranking policy", "Author, topic and duplicate limits"],
     ],
@@ -548,7 +548,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Rank up to 40 candidates. Prefer unseen posts across tabs. Weak skips reduce rank. Explicit rejections exclude.",
+      "Rank up to 40 candidates. Three independent authors can support a related topic. Explicit rejections exclude.",
     ],
     [
       "purple",
@@ -558,7 +558,7 @@ flow(
     [
       "orange",
       "Worker loss",
-      "An unhealthy worker cools down. The scheduler can retry on a remaining worker without exposing database credentials.",
+      "After a live worker failure, one scheduler slot can score locally. Web checks the order and retains its own fallback.",
     ],
   ]
 );
@@ -603,7 +603,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Check graph scope, visibility and RSS"],
+      ["feed", "Page assembly", "Check scope, visibility and RSS age"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -643,12 +643,12 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Credit updates to their tab. Use local posts if search fails. Recheck rising trends and recover stalled Gusts.",
+      "Native Home shows saved ASM and Bluesky posts while loading, or placeholders on a miss. Credit each tab and recheck rising trends.",
     ],
     [
       "orange",
       "Local checks",
-      "Back off slow tag routes per origin. Recheck withdrawals and viewer policy. Cold models keep lexical reads.",
+      "Prefer fast routes. Retry deep tags at standard depth. Recheck media, topics, viewer policy and withdrawals.",
     ],
   ]
 );

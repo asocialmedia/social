@@ -37,7 +37,7 @@
     },
     "apps/auth": {
       "name": "@asm/auth-app",
-      "version": "1.2.80",
+      "version": "1.2.83",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -73,7 +73,7 @@
     },
     "apps/media": {
       "name": "@asm/media-worker",
-      "version": "1.1.92",
+      "version": "1.1.94",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/db": "workspace:*",
@@ -99,7 +99,7 @@
     },
     "apps/mobile": {
       "name": "@asocialmedia/mobile",
-      "version": "0.6.11",
+      "version": "0.6.28",
       "dependencies": {
         "@asm/auth": "workspace:*",
         "@asm/db": "workspace:*",
@@ -198,7 +198,7 @@
     },
     "apps/protocols": {
       "name": "@asm/protocols-app",
-      "version": "0.3.62",
+      "version": "0.3.67",
       "dependencies": {
         "@asm/logger": "workspace:*",
         "@asm/protocols": "workspace:*",
@@ -220,7 +220,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.14.4",
+      "version": "1.14.26",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -341,7 +341,7 @@
     },
     "packages/auth": {
       "name": "@asm/auth",
-      "version": "1.2.79",
+      "version": "1.2.82",
       "dependencies": {
         "@asm/db": "workspace:*",
         "@asm/logger": "workspace:*",
@@ -444,7 +444,7 @@
     },
     "packages/media": {
       "name": "@asm/media",
-      "version": "1.0.76",
+      "version": "1.0.78",
       "dependencies": {
         "gifenc": "^1.0.3",
         "gifuct-js": "^2.1.2",
@@ -496,7 +496,7 @@
     },
     "packages/protocols": {
       "name": "@asm/protocols",
-      "version": "0.3.62",
+      "version": "0.3.67",
       "dependencies": {
         "@atproto/lex": "0.3.14",
         "@atproto/syntax": "^0.8.0",
@@ -514,7 +514,7 @@
     },
     "packages/ui": {
       "name": "@asm/ui",
-      "version": "1.1.36",
+      "version": "1.1.40",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@radix-ui/react-accordion": "^1.3.4",
@@ -586,7 +586,7 @@
     },
     "services/classifier": {
       "name": "@asm/classifier",
-      "version": "0.1.33",
+      "version": "0.1.34",
       "dependencies": {
         "onnxruntime-node": "1.30.0",
       },

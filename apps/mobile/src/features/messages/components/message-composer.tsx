@@ -8,6 +8,7 @@ import {
   FileText,
   Film,
   ArrowUp,
+  Check,
   ImagePlus,
   Plus,
   Pencil,
@@ -32,6 +33,8 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
 import {
+  ActivityIndicator,
+  BackHandler,
   Image,
   Keyboard,
   Pressable,
@@ -46,7 +49,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
-import { MotionModal } from "@/components/surface/motion-modal";
+import { btnGray, premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
@@ -72,7 +75,7 @@ import { uploadStagedAttachments } from "@/features/messages/lib/message-attachm
 import type { StagedAttachment } from "@/features/messages/lib/message-attachment-upload";
 import {
   panel3d,
-  reelsInput,
+  surface3d,
   sendButton,
 } from "@/features/messages/lib/message-recipes";
 import { useMessagesForeground } from "@/features/messages/state/use-messages-foreground";
@@ -83,6 +86,8 @@ import { useAppTheme } from "@/theme";
 import { readDraft, saveDraft } from "../state/draft-storage";
 import { useMessageTextDraft } from "../state/message-text-draft";
 import { useSharedPostDraft } from "../state/shared-post-draft";
+import { ChatTabs } from "./chat-settings";
+import { ComposerToolButton } from "./composer-tool-button";
 import { MessageExpressionKeyboard } from "./message-expression-keyboard";
 import { MessagePostPreview } from "./message-post-preview";
 
@@ -137,12 +142,24 @@ export const MessageComposer = memo(
     const [keyboardVisible, setKeyboardVisible] = useState(
       Keyboard.isVisible()
     );
-    const [expressionKeyboardOpen, setExpressionKeyboardOpen] = useState(false);
-    const [expressionTab, setExpressionTab] = useState<
-      "emoji" | "gifs" | "stickers"
-    >("emoji");
+    const [activeTool, setActiveTool] = useState<
+      "attach" | "emoji" | "gifs" | "stickers" | null
+    >(null);
+    const [focused, setFocused] = useState(false);
     const [selection, setSelection] = useState({ end: 0, start: 0 });
-    const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
+    const expressionKeyboardOpen = Boolean(
+      activeTool && activeTool !== "attach"
+    );
+    useEffect(() => {
+      if (!activeTool) {
+        return;
+      }
+      const back = BackHandler.addEventListener("hardwareBackPress", () => {
+        setActiveTool(null);
+        return true;
+      });
+      return () => back.remove();
+    }, [activeTool]);
     useEffect(() => {
       const show = Keyboard.addListener("keyboardDidShow", () =>
         setKeyboardVisible(true)
@@ -156,7 +173,9 @@ export const MessageComposer = memo(
       };
     }, []);
     const incognito = Boolean(incognitoSessionId);
-    const input = reelsInput(incognito ? true : isDark);
+    const input = premiumInput(incognito || isDark, focused);
+    const tray = surface3d(incognito || isDark);
+    const toolButton = btnGray(incognito || isDark);
     const button = sendButton(incognito ? true : isDark);
     // The draft the user is typing, and the text the field shows. They differ only
     // while an edit is being loaded, which is why this is not a plain `useState`.
@@ -342,7 +361,7 @@ export const MessageComposer = memo(
 
     const handleGifSelect = useCallback(
       async (gif: Parameters<typeof downloadGif>[0]) => {
-        setExpressionKeyboardOpen(false);
+        setActiveTool(null);
         try {
           const file = await downloadGif(gif);
           if (attachmentsRef.current.length >= MAX_MESSAGE_ATTACHMENTS) {
@@ -576,7 +595,7 @@ export const MessageComposer = memo(
     );
 
     const choosePhotosAndVideos = useCallback(() => {
-      setAttachmentMenuOpen(false);
+      setActiveTool(null);
       if (viewOnceMode) {
         return;
       }
@@ -592,7 +611,7 @@ export const MessageComposer = memo(
     }, [stagePickedFiles, viewOnceMode]);
 
     const chooseFiles = useCallback(() => {
-      setAttachmentMenuOpen(false);
+      setActiveTool(null);
       if (viewOnceMode) {
         return;
       }
@@ -609,7 +628,7 @@ export const MessageComposer = memo(
 
     const attach = useCallback(() => {
       Keyboard.dismiss();
-      setAttachmentMenuOpen(true);
+      setActiveTool((current) => (current === "attach" ? null : "attach"));
     }, []);
 
     const remove = useCallback((id: string) => {
@@ -729,6 +748,29 @@ export const MessageComposer = memo(
     ]);
 
     const atCapacity = attachments.length >= MAX_MESSAGE_ATTACHMENTS;
+    const attachDisabled = Boolean(
+      disabled || atCapacity || sharedPostId || viewOnceMode || editing
+    );
+    const expressionsDisabled = Boolean(disabled || viewOnceMode || editing);
+    const tools = [
+      { key: "attach", label: "Attach", disabled: attachDisabled },
+      { key: "emoji", label: "Emoji", disabled: expressionsDisabled },
+      {
+        key: "gifs",
+        label: "GIFs",
+        disabled: expressionsDisabled || atCapacity,
+      },
+      ...(stickersEnabled
+        ? [
+            {
+              key: "stickers",
+              label: "Stickers",
+              disabled: expressionsDisabled,
+            } as const,
+          ]
+        : []),
+    ] as const;
+    const SendIcon = editing ? Check : ArrowUp;
 
     return (
       <View
@@ -778,237 +820,259 @@ export const MessageComposer = memo(
             text={replyTo.text}
           />
         ) : null}
-        {attachments.length > 0 ? (
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.strip}
-            horizontal
-            keyboardShouldPersistTaps="handled"
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, height: 72 }}
-          >
-            {attachments.map((item) => (
-              <AttachmentTile
-                attachment={item}
-                key={item.id}
-                onRemove={() => remove(item.id)}
-                onEdit={() => {
-                  void editAttachment(item);
-                }}
-              />
-            ))}
-          </ScrollView>
-        ) : null}
-        {expressionKeyboardOpen ? (
-          <MessageExpressionKeyboard
-            canCreate={!incognito && !editing}
-            conversationId={conversationId}
-            disabled={Boolean(disabled) || Boolean(editing) || viewOnceMode}
-            incognitoSessionId={incognitoSessionId}
-            onEmoji={insertEmoji}
-            onGifSelect={handleGifSelect}
-            onSendSticker={handleStickerSend}
-            onTabChange={setExpressionTab}
-            stickersEnabled={stickersEnabled}
-            tab={expressionTab}
-          />
-        ) : null}
-        {sendState.kind === "failed" ? (
-          <Pressable
-            accessibilityLabel="Retry sending message"
-            accessibilityRole="button"
-            onPress={handleSend}
-            style={styles.retryRow}
-          >
-            <Text style={styles.retryText}>
-              Couldn&apos;t send. Tap to try again.
-            </Text>
-          </Pressable>
-        ) : null}
         <View
-          style={[
-            styles.field,
-            {
-              backgroundColor: input.background,
-              borderColor: input.border,
-              boxShadow: input.shadows,
-            },
-          ]}
-        >
-          <Pressable
-            accessibilityLabel="Add attachment"
-            accessibilityRole="button"
-            disabled={
-              disabled ||
-              atCapacity ||
-              Boolean(sharedPostId) ||
-              viewOnceMode ||
-              Boolean(editing)
-            }
-            hitSlop={6}
-            onPress={attach}
-            style={styles.attachButton}
-          >
-            <Plus color={theme.dividerText} size={21} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel={
-              expressionKeyboardOpen
-                ? "Close expression keyboard"
-                : "Open expression keyboard"
-            }
-            accessibilityRole="button"
-            disabled={Boolean(disabled) || viewOnceMode}
-            hitSlop={6}
-            onPress={() => {
-              if (expressionKeyboardOpen) {
-                setExpressionKeyboardOpen(false);
-                return;
-              }
-              Keyboard.dismiss();
-              setExpressionTab("emoji");
-              setExpressionKeyboardOpen(true);
-            }}
-            style={styles.attachButton}
-          >
-            <Smile color={theme.dividerText} size={20} />
-          </Pressable>
-          <TextInput
-            ref={fieldRef}
-            accessibilityLabel="Message"
-            editable={!disabled && !viewOnceMode}
-            multiline
-            onFocus={() => setExpressionKeyboardOpen(false)}
-            onChangeText={(value) => {
-              setDraft(value);
-              if (!incognitoSessionId) {
-                if (value) {
-                  useMessageTextDraft.getState().save(draftKey, value);
-                } else {
-                  useMessageTextDraft.getState().clear(draftKey);
-                  saveDraft(draftKey, "");
+          style={
+            activeTool
+              ? {
+                  padding: 6,
+                  borderRadius: 26,
+                  backgroundColor: tray.background,
+                  borderWidth: 1,
+                  borderColor: tray.border,
+                  boxShadow: tray.shadows,
                 }
-              }
-              if (value.trim().length > 0) {
-                noteTyping();
-              } else {
-                stopTyping();
-              }
-            }}
-            onSelectionChange={(event) =>
-              setSelection(event.nativeEvent.selection)
-            }
-            placeholder={(() => {
-              if (viewOnceMode) {
-                return "View once photo";
-              }
-              if (incognitoSessionId) {
-                return "Message in incognito…";
-              }
-              if (editing) {
-                return "Edit message…";
-              }
-              return `Message${peerName ? ` ${peerName}` : ""}…`;
-            })()}
-            placeholderTextColor={incognito || isDark ? "#6b6b6b" : "#9a9a9a"}
-            style={[
-              styles.fieldInput,
-              { color: incognito || isDark ? "#eeeeee" : "#202020" },
-            ]}
-            selection={selection}
-            value={fieldValue}
-          />
-          <Pressable
-            accessibilityLabel="Send"
-            accessibilityRole="button"
-            disabled={!canSend}
-            hitSlop={8}
-            onPress={handleSend}
-            style={styles.sendWrap}
-          >
-            {({ pressed }) => (
-              <Gradient3D
-                colors={
-                  pressed ? button.pressedGradient : button.restingGradient
-                }
-                radius={9999}
-                shadows={button.shadows}
-                style={[styles.send, !canSend && styles.sendDisabled]}
-              >
-                <ArrowUp
-                  color={canSend ? "#ffffff" : "#ffffff99"}
-                  size={16}
-                  strokeWidth={2.4}
-                />
-              </Gradient3D>
-            )}
-          </Pressable>
-        </View>
-        <MotionModal
-          animationType="slide"
-          onRequestClose={() => setAttachmentMenuOpen(false)}
-          transparent
-          visible={attachmentMenuOpen}
+              : undefined
+          }
         >
-          <Pressable
-            accessibilityLabel="Close attachment menu"
-            onPress={() => setAttachmentMenuOpen(false)}
-            style={styles.attachmentScrim}
-          >
-            <Pressable
-              onPress={(event) => event.stopPropagation()}
-              style={[
-                styles.attachmentSheet,
-                {
-                  backgroundColor: input.background,
-                  borderColor: input.border,
-                  paddingBottom: Math.max(insets.bottom, 16),
-                },
-              ]}
+          {activeTool && (
+            <View
+              style={{
+                paddingHorizontal: 4,
+                paddingTop: 4,
+                paddingBottom: 8,
+                marginBottom: 6,
+                gap: 8,
+                borderBottomWidth: 1,
+                borderBottomColor: theme.dividerLine,
+              }}
             >
-              <Text
-                style={[
-                  styles.attachmentSheetTitle,
-                  { color: isDark ? "#a0a0a0" : "#646464" },
-                ]}
-              >
-                Add to your message
+              <View className="flex-row items-center gap-2">
+                <View className="min-w-0 flex-1">
+                  <ChatTabs
+                    compact
+                    options={tools}
+                    value={activeTool}
+                    onChange={setActiveTool}
+                  />
+                </View>
+                <IconButton3D
+                  accessibilityLabel="Close message tools"
+                  icon={X}
+                  size={36}
+                  onPress={() => setActiveTool(null)}
+                />
+              </View>
+              {activeTool === "attach" ? (
+                <View className="flex-row gap-2">
+                  {[
+                    {
+                      label: "Photos & videos",
+                      icon: ImagePlus,
+                      media: true,
+                    },
+                    { label: "Files", icon: FileText, media: false },
+                  ].map(({ label, icon: Icon, media }) => (
+                    <Pressable
+                      key={label}
+                      accessibilityRole="button"
+                      disabled={attachDisabled}
+                      onPress={() => {
+                        if (media) {
+                          choosePhotosAndVideos();
+                        } else {
+                          chooseFiles();
+                        }
+                      }}
+                      className="min-w-0 flex-1"
+                    >
+                      {({ pressed }) => {
+                        const recipe = pressed
+                          ? toolButton.pressed
+                          : toolButton.resting;
+                        return (
+                          <Gradient3D
+                            radius={12}
+                            colors={recipe.colors}
+                            shadows={recipe.shadows}
+                            style={{
+                              minHeight: 56,
+                              flexDirection: "row",
+                              gap: 8,
+                              paddingHorizontal: 4,
+                              opacity: attachDisabled ? 0.5 : 1,
+                            }}
+                          >
+                            <Icon size={16} color={theme.inputText} />
+                            <Text
+                              style={{
+                                color: theme.inputText,
+                                fontFamily: "SofiaProMed",
+                                fontSize: 12,
+                                flexShrink: 1,
+                              }}
+                            >
+                              {label}
+                            </Text>
+                          </Gradient3D>
+                        );
+                      }}
+                    </Pressable>
+                  ))}
+                </View>
+              ) : (
+                <MessageExpressionKeyboard
+                  canCreate={!incognito && !editing}
+                  conversationId={conversationId}
+                  disabled={
+                    Boolean(disabled) || Boolean(editing) || viewOnceMode
+                  }
+                  incognitoSessionId={incognitoSessionId}
+                  onEmoji={insertEmoji}
+                  onGifSelect={handleGifSelect}
+                  onSendSticker={handleStickerSend}
+                  onTabChange={setActiveTool}
+                  stickersEnabled={stickersEnabled}
+                  tab={activeTool}
+                  embedded
+                />
+              )}
+            </View>
+          )}
+          {attachments.length > 0 ? (
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.strip}
+              horizontal
+              keyboardShouldPersistTaps="handled"
+              showsHorizontalScrollIndicator={false}
+              style={{ flexGrow: 0, height: 72 }}
+            >
+              {attachments.map((item) => (
+                <AttachmentTile
+                  attachment={item}
+                  key={item.id}
+                  onRemove={() => remove(item.id)}
+                  onEdit={() => {
+                    void editAttachment(item);
+                  }}
+                />
+              ))}
+            </ScrollView>
+          ) : null}
+          {sendState.kind === "failed" ? (
+            <Pressable
+              accessibilityLabel="Retry sending message"
+              accessibilityRole="button"
+              onPress={handleSend}
+              style={styles.retryRow}
+            >
+              <Text style={styles.retryText}>
+                Couldn&apos;t send. Tap to try again.
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                disabled={viewOnceMode}
-                onPress={choosePhotosAndVideos}
-                style={styles.attachmentSheetRow}
-              >
-                <ImagePlus color={theme.dividerText} size={19} />
-                <Text
-                  style={[
-                    styles.attachmentSheetLabel,
-                    { color: isDark ? "#f1f1f1" : "#202020" },
-                  ]}
-                >
-                  Photos & videos
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                disabled={viewOnceMode}
-                onPress={chooseFiles}
-                style={styles.attachmentSheetRow}
-              >
-                <FileText color={theme.dividerText} size={19} />
-                <Text
-                  style={[
-                    styles.attachmentSheetLabel,
-                    { color: isDark ? "#f1f1f1" : "#202020" },
-                  ]}
-                >
-                  Files
-                </Text>
-              </Pressable>
             </Pressable>
-          </Pressable>
-        </MotionModal>
+          ) : null}
+          <View
+            style={[
+              styles.field,
+              {
+                backgroundColor: input.background,
+                borderRadius: activeTool ? 20 : 26,
+                boxShadow: input.shadows,
+              },
+            ]}
+          >
+            <ComposerToolButton
+              label="Add attachment"
+              icon={Plus}
+              active={activeTool === "attach"}
+              disabled={attachDisabled}
+              onPress={attach}
+            />
+            <ComposerToolButton
+              label="Open emoji, GIF, and sticker keyboard"
+              icon={Smile}
+              active={expressionKeyboardOpen}
+              disabled={expressionsDisabled}
+              onPress={() => {
+                Keyboard.dismiss();
+                setActiveTool(expressionKeyboardOpen ? null : "emoji");
+              }}
+            />
+            <TextInput
+              ref={fieldRef}
+              accessibilityLabel="Message"
+              editable={!disabled && !viewOnceMode}
+              multiline
+              onFocus={() => {
+                setFocused(true);
+                setActiveTool(null);
+              }}
+              onBlur={() => setFocused(false)}
+              underlineColorAndroid="transparent"
+              selectionColor="#f66b15"
+              onChangeText={(value) => {
+                setDraft(value);
+                if (!incognitoSessionId) {
+                  if (value) {
+                    useMessageTextDraft.getState().save(draftKey, value);
+                  } else {
+                    useMessageTextDraft.getState().clear(draftKey);
+                    saveDraft(draftKey, "");
+                  }
+                }
+                if (value.trim().length > 0) {
+                  noteTyping();
+                } else {
+                  stopTyping();
+                }
+              }}
+              onSelectionChange={(event) =>
+                setSelection(event.nativeEvent.selection)
+              }
+              placeholder={(() => {
+                if (viewOnceMode) {
+                  return "View once photo";
+                }
+                if (incognitoSessionId) {
+                  return "Message in incognito…";
+                }
+                if (editing) {
+                  return "Edit message…";
+                }
+                return `Message${peerName ? ` ${peerName}` : ""}…`;
+              })()}
+              placeholderTextColor={input.placeholder}
+              style={[styles.fieldInput, { color: input.text }]}
+              selection={selection}
+              value={fieldValue}
+            />
+            <Pressable
+              accessibilityLabel={editing ? "Save edit" : "Send message"}
+              accessibilityRole="button"
+              disabled={!canSend}
+              hitSlop={8}
+              onPress={handleSend}
+              style={styles.sendWrap}
+            >
+              {({ pressed }) => (
+                <Gradient3D
+                  colors={
+                    pressed ? button.pressedGradient : button.restingGradient
+                  }
+                  radius={9999}
+                  shadows={button.shadows}
+                  style={[styles.send, !canSend && styles.sendDisabled]}
+                >
+                  {sendState.kind === "sending" ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <SendIcon color="#fff" size={16} strokeWidth={2.4} />
+                  )}
+                </Gradient3D>
+              )}
+            </Pressable>
+          </View>
+        </View>
       </View>
     );
   }
@@ -1256,44 +1320,6 @@ function AttachmentTile({
 }
 
 const styles = StyleSheet.create({
-  attachButton: {
-    alignItems: "center",
-    borderRadius: 9999,
-    height: 32,
-    justifyContent: "center",
-    width: 32,
-  },
-  attachmentScrim: {
-    backgroundColor: "#00000055",
-    flex: 1,
-    justifyContent: "flex-end",
-  },
-  attachmentSheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 4,
-    paddingHorizontal: 18,
-    paddingTop: 18,
-  },
-  attachmentSheetLabel: {
-    fontFamily: "SofiaProMed",
-    fontSize: 15,
-  },
-  attachmentSheetRow: {
-    alignItems: "center",
-    borderRadius: 14,
-    flexDirection: "row",
-    gap: 14,
-    minHeight: 52,
-    paddingHorizontal: 12,
-  },
-  attachmentSheetTitle: {
-    fontFamily: "SofiaProMed",
-    fontSize: 12,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-  },
   contextBar: {
     alignItems: "center",
     borderRadius: 12,
@@ -1333,24 +1359,19 @@ const styles = StyleSheet.create({
     fontSize: 9,
     textAlign: "center",
   },
-  field: {
-    alignItems: "center",
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 8,
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
+  field: { alignItems: "flex-end", padding: 6, flexDirection: "row" },
   fieldInput: {
     flex: 1,
+    minWidth: 0,
     fontFamily: "SofiaProReg",
-    fontSize: 14,
-    maxHeight: 128,
-    minHeight: 32,
+    fontSize: 16,
+    lineHeight: 24,
+    minHeight: 40,
+    maxHeight: 136,
+    marginHorizontal: 8,
     paddingHorizontal: 0,
-    paddingVertical: 4,
+    paddingVertical: 8,
+    includeFontPadding: false,
     textAlignVertical: "center",
   },
   fileTileName: {
@@ -1409,17 +1430,17 @@ const styles = StyleSheet.create({
   },
   send: {
     alignItems: "center",
-    height: 36,
+    height: 40,
     justifyContent: "center",
-    width: 36,
+    width: 40,
   },
   sendDisabled: {
     opacity: 0.5,
   },
   sendWrap: {
-    height: 36,
+    height: 40,
     justifyContent: "center",
-    width: 36,
+    width: 40,
   },
   strip: {
     flexDirection: "row",

@@ -325,3 +325,28 @@ describe("unified search interactions", () => {
     expect(dom.document.activeElement).toBe(input());
   });
 });
+
+test("mobile thread stops inbox polling and restores the same search when returning", async () => {
+  const query = queryClient.getQueryCache().find({
+    queryKey: ["message-conversations", viewer],
+  });
+  expect(query?.isActive()).toBe(true);
+  const renderPane = (layout: "full" | "hidden") => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <ConversationList
+          activeConversationId={layout === "hidden" ? "thread" : null}
+          layout={layout}
+          onSelect={noop}
+          onSelectMessage={onSelectMessage}
+        />
+      </QueryClientProvider>
+    );
+  };
+  const original = input().value;
+  await act(() => renderPane("hidden"));
+  expect(query?.isActive()).toBe(false);
+  await act(() => renderPane("full"));
+  expect(query?.isActive()).toBe(true);
+  expect(input().value).toBe(original);
+});

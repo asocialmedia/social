@@ -33,6 +33,7 @@ import {
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { reportFeedScroll } from "@/features/feed/lib/header-visibility";
+import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
 import { formatNumber } from "@/lib/format/format-number";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
@@ -171,6 +172,7 @@ export function CommunityPrivateLanding({
   const { canReadContent } = preview.permissions;
   useEffect(() => {
     if (canReadContent) {
+      invalidateProtocolResources("community-directory:joined:");
       onAccessGrantedRef.current();
     }
   }, [canReadContent]);

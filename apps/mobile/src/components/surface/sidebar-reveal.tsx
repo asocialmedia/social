@@ -8,18 +8,12 @@ import {
 } from "@asm/ui/lib/sidebar-swipe";
 import type { SidebarSide } from "@asm/ui/lib/sidebar-swipe";
 import { useFocusEffect } from "expo-router";
-import type { ReactNode, ReactElement } from "react";
-import {
-  createContext,
-  useContext,
-  useMemo,
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
+import type { ReactNode } from "react";
+import { useMemo, useCallback, useEffect, useState } from "react";
 import {
   BackHandler,
   Keyboard,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -39,6 +33,8 @@ import { scheduleOnRN } from "react-native-worklets";
 import { sidebarRevealLayout } from "@/lib/interaction/sidebar-reveal";
 import { useAppTheme } from "@/theme";
 
+import { SwipeContext } from "./horizontal-scroll";
+
 export function useSidebarBack(open: boolean, onBack: () => void) {
   useFocusEffect(
     useCallback(() => {
@@ -57,23 +53,7 @@ export function useSidebarBack(open: boolean, onBack: () => void) {
   );
 }
 
-const SwipeContext = createContext<ReturnType<typeof Gesture.Pan> | null>(null);
-
-// Each list has its own native recognizer. It gets first refusal on a drag
-// even when the first or last card is aligned with the edge of the screen.
-export function SidebarHorizontalScroll({
-  children,
-}: {
-  children: ReactElement;
-}) {
-  const swipe = useContext(SwipeContext);
-  const scroll = useMemo(() => {
-    // oxlint-disable-next-line react/capitalized-calls -- Gesture.Native creates a recognizer.
-    const native = Gesture.Native();
-    return swipe ? native.blocksExternalGesture(swipe) : native;
-  }, [swipe]);
-  return <GestureDetector gesture={scroll}>{children}</GestureDetector>;
-}
+export { HorizontalScroll as SidebarHorizontalScroll } from "./horizontal-scroll";
 
 export function SidebarReveal({
   children,
@@ -99,9 +79,15 @@ export function SidebarReveal({
   const [mounted, setMounted] = useState(open);
   const active = open || mounted;
   const handleClose = () => onOpenChange(false);
-  const shadow = isDark
-    ? "0 0 48px 8px rgba(0,0,0,0.65), 0 0 14px 2px rgba(0,0,0,0.6)"
-    : "0 0 48px 5px rgba(0,0,0,0.18), 0 0 12px rgba(0,0,0,0.15)";
+  // Android can draw the two spread shadows as hard bands on a transformed page.
+  const shadow = Platform.select({
+    android: { elevation: isDark ? 24 : 14, shadowColor: "#000000" },
+    default: {
+      boxShadow: isDark
+        ? "0 0 48px 8px rgba(0,0,0,0.65), 0 0 14px 2px rgba(0,0,0,0.6)"
+        : "0 0 48px 5px rgba(0,0,0,0.18), 0 0 12px rgba(0,0,0,0.15)",
+    },
+  });
 
   if (open && !mounted) {
     setMounted(true);
@@ -249,8 +235,8 @@ export function SidebarReveal({
               {
                 flex: 1,
                 backgroundColor: theme.backgroundAlt,
-                boxShadow: active ? shadow : undefined,
               },
+              active && shadow,
             ]}
           >
             <Animated.View

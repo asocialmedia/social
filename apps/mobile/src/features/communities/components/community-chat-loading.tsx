@@ -54,7 +54,7 @@ export function CommunityChatRowsSkeleton() {
   );
 }
 
-function CommunityChatLoading() {
+function CommunityChatLoading({ embedded = false }: { embedded?: boolean }) {
   const { theme } = useAppTheme();
   return (
     <View
@@ -62,14 +62,16 @@ function CommunityChatLoading() {
       accessibilityRole="progressbar"
       style={[styles.root, { backgroundColor: theme.containerBg }]}
     >
-      <View
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
-        style={[styles.header, { borderBottomColor: theme.cardBorder }]}
-      >
-        <SkeletonBlock height={40} radius={12} width={40} />
-        <SkeletonBlock height={20} radius={6} width={160} />
-      </View>
+      {embedded ? null : (
+        <View
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.header, { borderBottomColor: theme.cardBorder }]}
+        >
+          <SkeletonBlock height={40} radius={12} width={40} />
+          <SkeletonBlock height={20} radius={6} width={160} />
+        </View>
+      )}
       <View
         accessible={false}
         importantForAccessibility="no-hide-descendants"

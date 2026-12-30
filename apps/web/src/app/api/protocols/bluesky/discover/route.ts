@@ -720,7 +720,7 @@ export function GET(request: Request) {
     if (rankedViewer && !exploring && mastodon.length) {
       const terms = localTopics;
       const semantic =
-        mode.data === "personalized" && breadth !== "focused"
+        level.data === 0 && breadth !== "focused"
           ? semanticMatches("mastodon", network.selected.interests)
           : new Set<string>();
       semanticCandidates = semantic.size;
@@ -1125,6 +1125,19 @@ export function GET(request: Request) {
         .length,
       exploration,
       semanticCandidates,
+      mastodon_related: mastodon.filter((post) => relatedIds.has(post.id))
+        .length,
+      mastodon_topic: mastodon.filter(
+        (post) =>
+          externalNetworkInterestScore(
+            post,
+            network.selected.interests,
+            network.topicScope
+          ) > 0
+      ).length,
+      mastodon_after_policy: ordinary.filter(
+        (post) => post.source === "mastodon"
+      ).length,
       growth_signals: trendGrowth?.size ?? 0,
       rising_delivered:
         mode.data === "trending"

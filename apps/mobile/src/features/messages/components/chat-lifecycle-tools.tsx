@@ -1,7 +1,7 @@
 import { observeChatTask, runChatTask, throwChatError } from "@asm/messages";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import { Clock3, Download, Shield, Trash2 } from "lucide-react-native";
+import { Clock3, Download, Shield, Trash2, History } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -23,6 +23,7 @@ import { SettingsSwitch } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
 import { useNativeChatLifecycle } from "./chat-lifecycle-state";
+import { ChatSetting } from "./chat-settings";
 import { NativeIncognitoUsageNotice } from "./incognito-usage-notice";
 import { MessageSheet } from "./message-sheet";
 
@@ -49,6 +50,7 @@ export function NativeChatLifecycleTools({
     loadEarlierNotices,
     requestIncognito,
   } = useNativeChatLifecycle();
+  const [history, setHistory] = useState(false);
   const [open, setOpen] = useState(false);
   const [includeMedia, setIncludeMedia] = useState(false);
   const [fromDate, setFromDate] = useState("");
@@ -336,75 +338,78 @@ export function NativeChatLifecycleTools({
       ) : null}
       {conversation?.type === "DEN" ||
       snapshot?.privateDeliveryVersion ? null : (
-        <Pressable
-          accessibilityRole="button"
+        <ChatSetting
+          icon={Shield}
+          label={snapshot?.activeSession ? "End incognito" : "Start incognito"}
           disabled={busy}
           onPress={() =>
             snapshot?.activeSession ? confirm("end") : requestIncognito()
           }
-          style={{
-            alignItems: "center",
-            flexDirection: "row",
-            gap: 12,
-            paddingVertical: 10,
-          }}
-        >
-          <Shield color={theme.inputText} size={20} />
-          <Text style={{ color: theme.inputText }}>
-            {snapshot?.activeSession ? "End incognito" : "Start incognito"}
-          </Text>
-        </Pressable>
+        />
       )}
-      <Pressable
-        accessibilityRole="button"
+      <ChatSetting
+        icon={Clock3}
+        label="Auto-delete messages"
+        value={snapshot?.retentionSeconds ? "24 hours" : "Off"}
         disabled={
           busy ||
           !canManage ||
           Boolean(snapshot?.activeSession || snapshot?.privateDeliveryVersion)
         }
         onPress={() => confirm("retention")}
-        style={{
-          alignItems: "center",
-          flexDirection: "row",
-          gap: 12,
-          opacity: canManage ? 1 : 0.5,
-          paddingVertical: 10,
-        }}
-      >
-        <Clock3 color={theme.inputText} size={20} />
-        <Text style={{ color: theme.inputText }}>
-          Auto-delete · {snapshot?.retentionSeconds ? "24 hours" : "Off"}
-        </Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
+      />
+      <ChatSetting
+        icon={Download}
+        label="Export chat"
         onPress={() => setOpen(true)}
-        style={{
-          alignItems: "center",
-          flexDirection: "row",
-          gap: 12,
-          paddingVertical: 14,
-        }}
+      />
+      {conversation?.type !== "DEN" && snapshot?.notices.length ? (
+        <ChatSetting
+          icon={History}
+          label="Incognito history"
+          onPress={() => setHistory(true)}
+        />
+      ) : null}
+      <MessageSheet
+        title="Incognito history"
+        open={history}
+        onClose={() => setHistory(false)}
       >
-        <Download color={theme.inputText} size={20} />
-        <Text style={{ color: theme.inputText }}>Export chat</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
+        {snapshot?.notices.length ? (
+          <View
+            style={{
+              borderTopColor: theme.dividerLine,
+              borderTopWidth: 1,
+              paddingTop: 16,
+            }}
+          >
+            <Text
+              style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}
+            >
+              Incognito session history
+            </Text>
+            {snapshot.notices.map((session) => (
+              <NativeIncognitoUsageNotice key={session.id} session={session} />
+            ))}
+            {snapshot.nextNoticeCursor ? (
+              <StatusActionButton
+                label="Load earlier sessions"
+                disabled={busy}
+                onPress={() => {
+                  void loadEarlierNotices();
+                }}
+              />
+            ) : null}
+          </View>
+        ) : null}
+      </MessageSheet>
+      <ChatSetting
+        icon={Trash2}
+        label="Delete chat for me"
+        destructive
         disabled={busy || Boolean(snapshot?.activeSession)}
         onPress={() => confirm("clear")}
-        style={{
-          alignItems: "center",
-          borderTopColor: theme.dividerLine,
-          borderTopWidth: 1,
-          flexDirection: "row",
-          gap: 12,
-          paddingVertical: 14,
-        }}
-      >
-        <Trash2 size={20} color="#dc2626" />
-        <Text style={{ color: "#dc2626" }}>Delete chat for me</Text>
-      </Pressable>
+      />
       <MessageSheet
         open={open}
         title="Export chat"
@@ -575,33 +580,6 @@ export function NativeChatLifecycleTools({
             </Text>
           ) : null}
         </View>
-        {snapshot?.notices.length ? (
-          <View
-            style={{
-              borderTopColor: theme.dividerLine,
-              borderTopWidth: 1,
-              paddingTop: 16,
-            }}
-          >
-            <Text
-              style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}
-            >
-              Incognito session history
-            </Text>
-            {snapshot.notices.map((session) => (
-              <NativeIncognitoUsageNotice key={session.id} session={session} />
-            ))}
-            {snapshot.nextNoticeCursor ? (
-              <StatusActionButton
-                label="Load earlier sessions"
-                disabled={busy}
-                onPress={() => {
-                  void loadEarlierNotices();
-                }}
-              />
-            ) : null}
-          </View>
-        ) : null}
         {busy ? <ActivityIndicator /> : null}
       </MessageSheet>
     </>

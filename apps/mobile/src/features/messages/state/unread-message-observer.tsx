@@ -14,7 +14,10 @@ import { readMessageActivityStream } from "@/features/messages/lib/realtime";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { createExpoPoller } from "@/lib/network/expo-poller";
 
-import { startPresenceHeartbeat } from "./conversation-list-store";
+import {
+  conversationListStore,
+  startPresenceHeartbeat,
+} from "./conversation-list-store";
 import { unreadMessageStore } from "./unread-message-store";
 
 // Mounted once above navigation, so every screen shares one stream and poller.
@@ -26,6 +29,9 @@ export function UnreadMessageObserver() {
     let stop = () => {
       // Cleanup is installed once the credential is ready.
     };
+    const unsubscribe = unreadMessageStore.subscribeActivity(
+      conversationListStore.markStale
+    );
     unreadMessageStore.configure(userId);
     if (userId) {
       void (async () => {
@@ -111,6 +117,7 @@ export function UnreadMessageObserver() {
     return () => {
       cancelled = true;
       stop();
+      unsubscribe();
       unreadMessageStore.configure(userId);
     };
   }, [userId]);

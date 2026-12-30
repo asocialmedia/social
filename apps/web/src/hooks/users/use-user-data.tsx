@@ -35,7 +35,7 @@ export const getUserData = cache(async (userId: string) => {
     return null;
   }
 
-  const [userData, blueskyAccount] = await Promise.all([
+  const [userData, blueskyAccount, summary] = await Promise.all([
     getPrivateUserQuery(prisma.orm, userId).where({ id: userId }).first(),
     prisma.orm.public.Accounts.where({
       providerId: "bluesky",
@@ -43,6 +43,7 @@ export const getUserData = cache(async (userId: string) => {
     })
       .select("issuer", "idToken")
       .first(),
+    getUserProfileSummary(prisma.orm, userId, userId),
   ]);
 
   if (!userData) {
@@ -50,7 +51,6 @@ export const getUserData = cache(async (userId: string) => {
   }
 
   const { communityMembers, createdAt, followsFollows, ...scalars } = userData;
-  const summary = await getUserProfileSummary(prisma.orm, userId, userId);
   return {
     ...scalars,
     ...summary,

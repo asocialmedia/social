@@ -117,7 +117,8 @@ interface GuardedResponse {
 async function guardedFetch(
   rawUrl: string,
   maxBytes: number,
-  redirects = MAX_REDIRECTS
+  redirects = MAX_REDIRECTS,
+  accept = "text/html,application/json;q=0.9,*/*;q=0.5"
 ): Promise<GuardedResponse | null> {
   let current = rawUrl;
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
@@ -130,7 +131,7 @@ async function guardedFetch(
     try {
       response = await fetchPublicUrl(guarded.fetchUrl, {
         headers: {
-          accept: "text/html,application/json;q=0.9,*/*;q=0.5",
+          accept,
           // Spoofed only as far as required to receive og metadata that
           // sites gate on the user agent string.
           "accept-language": "en-US,en;q=0.9",
@@ -482,7 +483,12 @@ export async function fetchEmbedImage(
   rawUrl: string,
   redirects = MAX_REDIRECTS
 ): Promise<{ body: Uint8Array<ArrayBuffer>; contentType: string } | null> {
-  const response = await guardedFetch(rawUrl, IMAGE_MAX_BYTES + 1, redirects);
+  const response = await guardedFetch(
+    rawUrl,
+    IMAGE_MAX_BYTES + 1,
+    redirects,
+    "image/avif,image/webp,image/png,image/jpeg,image/gif"
+  );
   if (!response) {
     return null;
   }

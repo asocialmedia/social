@@ -1,8 +1,9 @@
 // Web's JoinButton: the compact 3D pill reading Join / Joined / Requested.
 // Ported 1:1 - the orange `btn-3d` gradient while the action is still available,
-// the neutral `btn-3d-gray` once it is spent, an h-8 pill at px-3.5 with
+// the neutral `btn-3d-gray` once it is spent, an h-9 pill at px-3.5 with
 // text-xs, and web's own toasts. Owners never see it (they cannot leave their
 // own community) and the server enforces the same rule.
+import { Check } from "lucide-react-native";
 import { Pressable, StyleSheet, Text } from "react-native";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
@@ -46,11 +47,13 @@ function joinAccessibilityLabel(state: JoinState): string {
 }
 
 export function CommunityJoinButton({
+  expanded = false,
   isLoggedIn,
   membershipState,
   onRequireLogin,
   style,
 }: {
+  expanded?: boolean;
   isLoggedIn: boolean;
   membershipState: CommunityMembership;
   onRequireLogin: () => void;
@@ -94,20 +97,34 @@ export function CommunityJoinButton({
             colors={pressed ? ORANGE_PRESSED : ORANGE_RESTING}
             radius={9999}
             shadows={pressed ? BTN_3D_ACTIVE : BTN_3D}
-            style={[styles.pill, pressed && styles.pressed]}
+            style={[
+              styles.pill,
+              expanded && styles.expanded,
+              pressed && styles.pressed,
+            ]}
           >
-            <Text style={styles.labelPrimary}>{label}</Text>
+            <Text style={[styles.labelPrimary, expanded && { fontSize: 14 }]}>
+              {label}
+            </Text>
           </Gradient3D>
         ) : (
           <Gradient3D
             colors={pressed ? gray.pressed.colors : gray.resting.colors}
             radius={9999}
             shadows={pressed ? gray.pressed.shadows : gray.resting.shadows}
-            style={[styles.pill, pressed && styles.pressed]}
+            style={[
+              styles.pill,
+              expanded && styles.expanded,
+              pressed && styles.pressed,
+            ]}
           >
+            {expanded && state === "active" ? (
+              <Check size={16} color={gray.resting.text} strokeWidth={2.5} />
+            ) : null}
             <Text
               style={[
                 styles.labelGray,
+                expanded && { fontSize: 14 },
                 // The white emboss only reads on the light pill; on the dark
                 // one it haloed white text.
                 isDark ? styles.labelGrayDark : null,
@@ -151,8 +168,11 @@ const styles = StyleSheet.create({
     textShadowColor: "rgba(0, 0, 0, 0.2)",
     textShadowOffset: { height: 1, width: 0 },
   },
+  expanded: { minHeight: 40, flexDirection: "row", gap: 6 },
   pill: {
-    height: 32,
+    minHeight: 36,
+    alignItems: "center",
+    justifyContent: "center",
     paddingHorizontal: 14,
   },
   pressed: {

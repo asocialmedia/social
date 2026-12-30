@@ -12,6 +12,8 @@ import { getWebLogger } from "@/lib/otel";
 
 import { parseFeed } from "./parser";
 import { worldPromotionPost } from "./promotion";
+import { readXml, urls } from "./publisher-input";
+import { releaseIssue } from "./release-issue";
 import { sections } from "./sections";
 import { boundedStories, sources } from "./stories";
 import type { Outlet, WorldStory } from "./stories";
@@ -37,72 +39,12 @@ export function issueInterval(times: number[], section: boolean, now: number) {
   );
 }
 
-const urls = {
-  guardian: "https://www.theguardian.com/world/rss",
-  toi: "https://timesofindia.indiatimes.com/rssfeedstopstories.cms",
-  verge: "https://www.theverge.com/rss/index.xml",
-  wired: "https://www.wired.com/feed/rss",
-  insider: "https://feeds.businessinsider.com/custom/all",
-  wsj: "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
-  ign: "https://feeds.feedburner.com/ign/articles",
-  animecorner: "https://animecorner.me/feed/",
-  anitrendz: "https://anitrendz.net/news/feed/",
-  anime: "https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us",
-  eurogamer: "https://www.eurogamer.net/feed",
-  variety: "https://variety.com/feed/",
-  atlantic: "https://www.theatlantic.com/feed/all/",
-  bbc: "https://feeds.bbci.co.uk/news/world/rss.xml",
-  nasa: "https://www.nasa.gov/feed/",
-  science: "https://www.sciencedaily.com/rss/all.xml",
-  lobsters: "https://lobste.rs/rss",
-  hackernews: "https://hnrss.org/frontpage",
-  arstechnica: "https://feeds.arstechnica.com/arstechnica/index",
-  mittech: "https://www.technologyreview.com/feed/",
-  quanta: "https://www.quantamagazine.org/feed/",
-  dezeen: "https://www.dezeen.com/feed/",
-  colossal: "https://www.thisiscolossal.com/feed/",
-  pitchfork: "https://pitchfork.com/feed/feed-news/rss",
-  bandcamp: "https://daily.bandcamp.com/feed",
-  lithub: "https://lithub.com/feed/",
-  aeon: "https://aeon.co/feed.rss",
-  atlasobscura: "https://www.atlasobscura.com/feeds/latest",
-  thehindu: "https://www.thehindu.com/news/national/feeder/default.rss",
-  npr: "https://feeds.npr.org/1001/rss.xml",
-  grist: "https://grist.org/feed/",
-  petapixel: "https://petapixel.com/feed/",
-  krebs: "https://krebsonsecurity.com/feed/",
-  bbcsport: "https://feeds.bbci.co.uk/sport/rss.xml",
-};
-
 interface Snapshot {
   stories: WorldStory[];
   checked: number;
   refresh: number;
   failures: number;
   headers: Record<string, string>;
-}
-
-async function readXml(response: Response) {
-  const reader = response.body?.getReader();
-  if (!reader) {
-    throw new Error("Empty feed");
-  }
-  const decoder = new TextDecoder();
-  let xml = "";
-  let bytes = 0;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- Read sequentially so the byte limit applies before buffering more data.
-    const chunk = await reader.read();
-    if (chunk.done) {
-      return xml + decoder.decode();
-    }
-    bytes += chunk.value.length;
-    if (bytes > 3_000_000) {
-      reader.cancel().catch(() => null);
-      throw new Error("Oversized feed");
-    }
-    xml += decoder.decode(chunk.value, { stream: true });
-  }
 }
 
 async function refresh(
@@ -116,18 +58,54 @@ async function refresh(
   let status = 0;
   let stage = "request";
   try {
-    const response = await request(url, {
-      cache: "no-store",
-      redirect: "error",
-      headers: {
-        ...previous.headers,
-        Accept:
-          "application/rss+xml,application/atom+xml,application/xml,text/xml,*/*;q=0.1",
-        "User-Agent": "Asocialmedia/1.0 (+https://asocialmedia.cc)",
-      },
-      signal: AbortSignal.timeout(6500),
-    });
-    ({ status } = response);
+    const signal = AbortSignal.timeout(6500);
+    const fetchIssue = (address: string) =>
+      request(address, {
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          ...(address === url ? previous.headers : {}),
+          Accept:
+            "application/rss+xml,application/atom+xml,application/xml,text/xml,*/*;q=0.1",
+          "User-Agent": "Asocialmedia/1.0 (+https://asocialmedia.cc)",
+        },
+        signal,
+      });
+    let response = await fetchIssue(url);
+    let alternate = false;
+    const address = new URL(url);
+    if (
+      [502, 503, 504].includes(response.status) &&
+      !response.headers.has("retry-after") &&
+      address.searchParams.has("count")
+    ) {
+      // The same section can still serve its default issue when the larger
+      // requested page hits an upstream gateway limit.
+      await response.body?.cancel();
+      address.searchParams.delete("count");
+      alternate = true;
+      response = await fetchIssue(address.href);
+    }
+    const html = /^\s*(?:<!doctype html\b|<html\b)/iu;
+    const body = (result: Response) => {
+      ({ status } = result);
+      stage = result.ok ? "read" : "request";
+      return result.ok ? readXml(result) : "";
+    };
+    let xml = await body(response);
+    if (
+      !alternate &&
+      html.test(xml) &&
+      !response.headers.has("retry-after") &&
+      address.pathname.endsWith("/feed")
+    ) {
+      // Retry only the publisher's own directory form. Never follow an
+      // address embedded in an HTML response or accept it as feed content.
+      address.pathname += "/";
+      alternate = true;
+      response = await fetchIssue(address.href);
+      xml = await body(response);
+    }
     const checked = Date.now();
     const maxAge = Number(
       /(?:^|,)\s*max-age=(?<seconds>\d+)/i.exec(
@@ -163,9 +141,7 @@ async function refresh(
       await response.body?.cancel();
       throw new Error("Feed unavailable");
     }
-    stage = "read";
-    const xml = await readXml(response);
-    if (/^\s*(?:<!doctype html\b|<html\b)/iu.test(xml)) {
+    if (html.test(xml)) {
       stage = "html";
       throw new Error("Publisher returned an HTML page");
     }
@@ -177,11 +153,17 @@ async function refresh(
     const headers: Record<string, string> = {};
     const etag = response.headers.get("etag");
     const modified = response.headers.get("last-modified");
-    if (etag) {
+    if (etag && !alternate) {
       headers["If-None-Match"] = etag;
     }
-    if (modified) {
+    if (modified && !alternate) {
       headers["If-Modified-Since"] = modified;
+    }
+    if (alternate) {
+      getWebLogger()?.info(
+        { event: "world.publisher.recovered", source, count: stories.length },
+        "Recovered publisher edition"
+      );
     }
     // Keep earlier issues after they leave the publisher’s short RSS window.
     const older = previous.stories.filter(
@@ -649,8 +631,19 @@ export async function worldFeed(
     ),
     supplement(schedule, wait === true),
   ]);
+  const now = Date.now();
+  const available = await Promise.all(
+    snapshots.map(async (snapshot, index) => {
+      if (snapshot.stories.length && snapshot.checked + day > now) {
+        return snapshot;
+      }
+      // Never change validators, shared leases or retry times using a build snapshot.
+      const issue = await releaseIssue(sources[index], now);
+      return issue ? { ...snapshot, ...issue } : snapshot;
+    })
+  );
   return {
-    stories: inventory.update(snapshots, extra),
+    stories: inventory.update(available, extra, now),
     restoring: snapshots.includes(missing),
     delayed: sources.filter((_, index) => snapshots[index].failures > 0),
   };

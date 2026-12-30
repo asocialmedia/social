@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
+import { navigationPill } from "@/components/surface/navigation-pill";
 import {
   ORANGE_GRADIENT,
   orangeSurfaceShadows,
@@ -38,17 +39,23 @@ export function CommunityControl({
         shadows:
           "inset 0 0 0 1px rgba(255,255,255,0.7), inset 0 1.5px 2px rgba(255,255,255,0.9), inset 0 -1px 2px rgba(0,0,0,0.04), 0 0 0 1px rgba(0,0,0,0.14), 0 1px 2px rgba(0,0,0,0.08)",
       };
-  const active =
-    selected && kind !== "row"
-      ? { colors: ORANGE_GRADIENT, shadows: orangeSurfaceShadows(isDark) }
-      : raised;
+  const pill = navigationPill(isDark);
+  let active: {
+    colors: readonly [string, string, ...string[]];
+    shadows: string;
+  } = raised;
+  if (kind === "row") {
+    active = { colors: pill.tint, shadows: pill.shadows };
+  } else if (selected) {
+    active = { colors: ORANGE_GRADIENT, shadows: orangeSurfaceShadows(isDark) };
+  }
   return (
     <Pressable
       accessibilityRole={link ? "link" : "button"}
       accessibilityLabel={label}
       accessibilityState={{ selected }}
       onPress={onPress}
-      hitSlop={kind === "choice" ? 4 : 0}
+      hitSlop={kind === "reaction" ? 0 : 3}
       style={styles[kind]}
     >
       {({ pressed }) => (
@@ -72,10 +79,10 @@ export function CommunityControl({
 const styles = StyleSheet.create({
   content: { flexDirection: "row", alignItems: "center", gap: 10, minWidth: 0 },
   row: {
-    minHeight: 44,
+    minHeight: 36,
     justifyContent: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     marginVertical: 1,
   },
   choice: { minHeight: 34, paddingHorizontal: 12, justifyContent: "center" },

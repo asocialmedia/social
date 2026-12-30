@@ -396,7 +396,7 @@ export function WorldCard({
 
       {sharing ? (
         <ArticleShareSheet
-          article={{ url, caption, thumbnail }}
+          article={{ url, caption, thumbnail, publisher: name }}
           onClose={() => setSharing(false)}
         />
       ) : null}

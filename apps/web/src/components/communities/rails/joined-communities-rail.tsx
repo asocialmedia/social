@@ -51,6 +51,7 @@ export function JoinedCommunitiesRail({
         const hasUnread = unreadIds.has(community.id);
         return (
           <Link
+            prefetch={false}
             onNavigate={onNavigate}
             aria-current={isActive ? "location" : undefined}
             className={cn(

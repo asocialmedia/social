@@ -1814,3 +1814,107 @@ test("repeated slow scheduled subjects pause only that seed's tag route and reco
   expect((await pool.fetch(tags[4] ?? fullSubject, {})).ok).toBe(true);
   expect(calls).toHaveLength(5);
 });
+
+test("mixed sampling failures pause one route, keep detail reads live and allow one recovery probe", async () => {
+  const names = Array.from({ length: 5 }, () =>
+    crypto.randomUUID().replaceAll("-", "")
+  );
+  approvePublicSubjects("mastodon.social", names, names);
+  const tags = names.map((tag) => fullSubject.replace("anime", tag));
+  let now = Date.now();
+  let calls = 0;
+  const probe = Promise.withResolvers<Response>();
+  const pool = createReadWorkerPool({
+    nodes: [],
+    logger: logger(),
+    now: () => now,
+    fetch: async () => {
+      calls += 1;
+      if (calls === 6) {
+        return probe.promise;
+      }
+      return Response.json([], { status: calls <= 3 ? 504 : 200 });
+    },
+  });
+  const api = "https://mastodon.social/api/v1";
+  expect((await pool.fetch(tags[0] ?? fullSubject, {})).status).toBe(504);
+  expect((await pool.fetch(`${api}/trends/tags?limit=10`, {})).status).toBe(
+    504
+  );
+  expect((await pool.fetch(tags[1] ?? fullSubject, {})).status).toBe(504);
+  expect((await pool.fetch(tags[2] ?? fullSubject, {})).status).toBe(503);
+  expect((await pool.fetch(`${api}/statuses/42`, {})).ok).toBe(true);
+  expect(
+    (
+      await pool.fetch(
+        "https://mastodon.online/api/v1/trends/tags?limit=10",
+        {}
+      )
+    ).ok
+  ).toBe(true);
+  expect(calls).toBe(5);
+  now += 11_000;
+  const recovering = pool.fetch(tags[2] ?? fullSubject, {});
+  expect((await pool.fetch(tags[3] ?? fullSubject, {})).status).toBe(503);
+  probe.resolve(Response.json([]));
+  expect((await recovering).ok).toBe(true);
+  expect((await pool.fetch(tags[4] ?? fullSubject, {})).ok).toBe(true);
+  expect(calls).toBe(7);
+});
+
+test("a slow successful batch yields to spare capacity without penalizing profiles or starving recovery", async () => {
+  let now = Date.now();
+  const calls: string[] = [];
+  const pool = createReadWorkerPool({
+    nodes: [node],
+    logger: logger(),
+    now: () => now,
+    fetch: async (raw) => {
+      const remote = raw.startsWith(node.url);
+      calls.push(remote ? "remote" : "local");
+      now += remote ? 100 : 2000;
+      return response([]);
+    },
+  });
+  const batch = "https://mastodon.social/api/v1/statuses?id%5B%5D=42";
+  await pool.fetch(batch, {});
+  await pool.fetch(batch, {});
+  await pool.fetch(batch, {});
+  await pool.fetch("https://mastodon.social/api/v1/statuses/42", {});
+  expect(calls).toEqual(["local", "remote", "remote", "local"]);
+  now += 120_001;
+  await pool.fetch(batch, {});
+  await pool.fetch(batch, {});
+  expect(calls.slice(-2)).toEqual(["remote", "local"]);
+});
+
+test("only inventory can recover a failed deep read at standard depth within the phase budget", async () => {
+  approvePublicSubjects("mastodon.social", ["anime"], ["anime"]);
+  let now = 0;
+  const calls: string[] = [];
+  const pool = createReadWorkerPool({
+    nodes: [node],
+    logger: logger(),
+    now: () => now,
+    timeoutMs: 1800,
+    requestTimeoutMs: 3500,
+    fetch: async (raw) => {
+      calls.push(raw);
+      if (raw.startsWith(node.url)) {
+        now += 1800;
+        return response([], 504);
+      }
+      return response([]);
+    },
+  });
+  await pool.fetch(profile, {});
+  const result = await pool.fetchInventory(fullSubject, {});
+  expect(result.ok).toBe(true);
+  expect(calls).toHaveLength(3);
+  expect(calls.at(-1)).toBe(legacySubject);
+  const cancelled = AbortSignal.abort();
+  await expect(
+    pool.fetchInventory(fullSubject, { signal: cancelled })
+  ).rejects.toThrow();
+  expect(calls).toHaveLength(3);
+});

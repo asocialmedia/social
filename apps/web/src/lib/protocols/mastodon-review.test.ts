@@ -35,13 +35,13 @@ test("background review reserves space for endorsed clips without admitting expi
     upstreamCounts: { likes, quotes: 0, replies: 0, reposts: 0 },
   });
   const rows = [
-    sample("a", "image"),
+    { ...sample("a", "image"), countersObservedAt: now - 61_000 },
     sample("b", "image"),
     sample("c", "image"),
     sample("d", "video"),
     sample("e", "video"),
     sample("f", "video", 1),
-    { ...sample("g", "video", 2), countersObservedAt: now - 36_000 },
+    { ...sample("g", "video", 2), countersObservedAt: now - 65_000 },
     { ...sample("h", "video", 10), source: "bluesky" as const },
   ];
   expect(reviewCandidates(rows, now).map((post) => post.id)).toEqual([

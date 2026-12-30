@@ -73,6 +73,9 @@ mock.module("@/features/feed/components/feed-skeleton", () => ({
 }));
 mock.module("lucide-react-native", () => ({
   Activity: Surface,
+  Users: Surface,
+  Share2: Surface,
+  ArrowUp: Surface,
   ChevronLeft: Surface,
   ChevronRight: Surface,
   Clock: Surface,
@@ -240,6 +243,32 @@ test("the reveal notice suppresses private descendants and guest images require 
 
 const { CommunitySourceMenu, CommunitySourceBadge } =
   await import("./community-source");
+const { CommunityDetailHeader } = await import("./community-detail-header");
+
+test("community actions follow the name and membership details below the avatar", () => {
+  const html = renderToStaticMarkup(
+    <CommunityDetailHeader
+      accentColor="ember"
+      avatar="Avatar"
+      banner="Banner"
+      name="General"
+      handle="a/general"
+      actions="Create post"
+    >
+      4 members
+    </CommunityDetailHeader>
+  );
+  let text = "";
+  new HTMLRewriter()
+    .onDocument({
+      text(chunk) {
+        text += chunk.text;
+      },
+    })
+    .transform(html);
+  expect(text.trim()).toBe("BannerAvatarGenerala/general4 membersCreate post");
+});
+
 const { LemmyCommunityCard, LemmyCommunityHeader } =
   await import("./lemmy-community-card");
 const { LemmyPostCard, LemmyReply } = await import("./lemmy-post");
@@ -310,6 +339,8 @@ test("Lemmy uses the native community toolbar and keeps external counts and read
     "Visit on Lemmy",
     community.handle,
     "1.2k subscribers",
+    "126 active this month",
+    "Open original post",
     "About and rules",
     "Active",
     "Hot",

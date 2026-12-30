@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 
 import { Window } from "happy-dom";
 
-import { createMediaHoldGesture, findHeldMedia } from "./media-hold-gesture";
+import {
+  createMediaHoldGesture,
+  findHeldMedia,
+  trackMediaPointer,
+} from "./media-hold-gesture";
 import { mediaHoldPreviewLayout } from "./media-hold-layout";
 
 function noop() {
@@ -152,5 +156,40 @@ test("floating media preserves its aspect and stays above the sheet across mobil
           : bounds.width / bounds.height
       );
     }
+  }
+});
+
+test("global tracking ends with the matching release, without consuming other fingers", () => {
+  const dom = new Window();
+  const originals = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries({
+    window: dom,
+    document: dom.document,
+  })) {
+    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+  }
+  try {
+    const f = fixture();
+    f.gesture.start(7, 0, 0, f.open);
+    const stop = trackMediaPointer(f.gesture, 7);
+    dom.dispatchEvent(new dom.PointerEvent("pointerup", { pointerId: 8 }));
+    expect(f.gesture.isPending()).toBe(true);
+    dom.dispatchEvent(new dom.PointerEvent("pointerup", { pointerId: 7 }));
+    expect(f.gesture.isPending()).toBe(false);
+    f.gesture.start(7, 0, 0, f.open);
+    dom.dispatchEvent(new dom.Event("scroll"));
+    expect(f.gesture.isPending()).toBe(true);
+    stop();
+    f.gesture.cancel();
+  } finally {
+    for (const [key, descriptor] of originals) {
+      if (descriptor) {
+        Object.defineProperty(globalThis, key, descriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, key);
+      }
+    }
+    dom.close();
   }
 });

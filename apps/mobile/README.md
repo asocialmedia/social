@@ -47,4 +47,8 @@ Open the development app on that same device and connect to `http://127.0.0.1:80
 
 Shell settings and SDK installations are machine-local and are not committed.
 
-GitHub releases publish ARM64 APKs for phones and x86_64 APKs for this emulator. Choose the file ending in `-x86_64.apk`; `asocialmedia-latest.apk` is ARM64.
+## Check a release on the emulator
+
+The GitHub release download `asocialmedia-latest.apk` targets ARM64. An x86_64 emulator can run it if Android lists `arm64-v8a` in `adb shell getprop ro.product.cpu.abilist`. For native x86_64 execution, use the `mobile-apk-x86_64` artifact from the CI workflow's `emulator_apk` dispatch.
+
+After installing the APK, run `ANDROID_SERIAL=emulator-5554 bun scripts/smoke/native-startup-smoke.ts` from `apps/mobile`. The check cold-starts the app and waits for interactive controls without clearing stored data.
