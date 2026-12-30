@@ -26,8 +26,8 @@ test("feedback verification reasons and terminal outcomes each reconcile to the 
   expect(summary).toEqual({
     unsupportedEvents: 1,
     shortDwells: 1,
-    unverifiedReceipts: 1,
-    staleReceipts: 1,
+    unverifiedEvents: 1,
+    staleEvents: 1,
     verifiedExternal: 1,
     verifiedNative: 2,
     attempts: 7,
@@ -45,7 +45,7 @@ test("an all-external batch has no denominator for native decision coverage", ()
     attempts: 2,
     verifiedNative: 0,
     verifiedExternal: 2,
-    unverifiedReceipts: 0,
+    unverifiedEvents: 0,
     ignored: 1,
   });
 });

@@ -318,7 +318,7 @@ export async function POST(request: Request) {
     return {
       deletedPostIds,
       attempts: attempts.length,
-      recoveredReceipts: recovered.size,
+      recoveredEvents: recovered.size,
       impressionAttempts: attempts.filter(
         (event) => event.eventType === "IMPRESSION"
       ).length,
@@ -337,7 +337,7 @@ export async function POST(request: Request) {
     attempts,
     withRequest,
     joined,
-    recoveredReceipts,
+    recoveredEvents,
     impressionAttempts,
     impressionJoins,
   } = await insertEvents(acceptedEvents);
@@ -364,7 +364,7 @@ export async function POST(request: Request) {
       event: "recommendations.accepted",
       platform:
         request.headers.get("x-asm-client") === "mobile" ? "mobile" : "other",
-      recoveredReceipts,
+      recoveredEvents,
       impressionAttempts,
       impressionJoins,
       attempts,

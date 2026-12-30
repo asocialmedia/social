@@ -31,8 +31,8 @@ export function networkFeedbackSummary(
   return {
     unsupportedEvents: reasons.unsupported,
     shortDwells: reasons.shortDwell,
-    unverifiedReceipts: reasons.unverified,
-    staleReceipts: reasons.stale,
+    unverifiedEvents: reasons.unverified,
+    staleEvents: reasons.stale,
     verifiedExternal: reasons.external,
     verifiedNative: reasons.native,
     attempts: outcomes.length,
