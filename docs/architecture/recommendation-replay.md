@@ -51,6 +51,104 @@ The benchmark times ten warmed repetitions per generated context per policy. Rep
 
 Run the review command a second time with `--key` in a restricted location. Keep the join separate from the shuffled sheet. Pool the first 20 from each arm and a sample of deeper permitted results per source. Use the overlap marker for independent second judgments. Generated descriptions exercise the workflow only. For a real study obtain consent, hide rank and variant, preserve necessary provenance, and record relevance from 0 to 3, distinctness, new information, immediate usefulness and a negative reason. Report disagreements, unjudged coverage and paired differences by independent context. The primary outcome is the count of distinct previously unseen stories graded at least 2 in the first 20. Missing visibility, missing judgments and unexposed actions cannot be imputed as negatives.
 
-Public view claims and recommendation events have separate semantics. The [view queue](README.md#native-post-views) reconciles counts. A self-view or duplicate may acknowledge a claim without an increment. Native recommendation events use a different best-effort queue. The server resolves a viewer-scoped request and position when possible. Legacy impressions fall back to a day key. External observations do not have equivalent per-revision joins. Replaying those writes could duplicate signals or cross a session boundary.
+Public view claims and recommendation events have separate semantics. The [view queue](README.md#native-post-views) reconciles counts. A self-view or duplicate may acknowledge a claim without an increment. Native recommendation events use a separate memory queue. Home and Gusts include the observed viewer on ASM submissions. Each mounted queue retains at most 500 waiting events for up to 15 minutes of retry eligibility, sends 50 at a time and times out POST requests after ten seconds. Network errors, throttling, 408 and server errors back off while active. Leaving the surface makes one final drain without retries. Restart loses pending signals. No signed network receipts or new preference history are persisted by this change. Roll out the compatible server handler first. Older servers ignore the viewer field. The server resolves a viewer-scoped request and position when possible. Legacy impressions fall back to a day key. External observations do not have equivalent per-revision joins. Replaying those writes could duplicate signals or cross a session boundary.
+
+The separate [native signed queue](../../apps/mobile/src/features/network/lib/network-learning.ts) retains at most 50 waiting observations in memory in addition to one active batch. It retries transient failures automatically for up to 15 minutes. Throttling delays are respected within the observation lifetime. Returning to the same account starts a new generation. Older replies cannot requeue work. A restart still drops this queue.
 
 Before any online comparison require protected revision and exposure joins, exact control parity for the intended surface, independent reviewer coverage, a tested rollback artifact and an authorized audience. Establish assignment stability, sample balance and missingness in A/A first. Keep the shadow read-only, deadline bounded and disposable. Stop for wrong identity, explicit exclusion failure, stale safety, duplicate effects, cursor regression or material losses in coverage, speed or judged relevance. Until those gates pass, rollback consists of running the control command and discarding derived reports. No production cache or worker restart is required.
+
+## Web feedback delivery
+
+A logged-in [tracker](../../apps/web/src/components/recommendations/recommendation-tracker.tsx) samples foreground engagement every 250 ms at 60% of the smaller of card and viewport height. This intersection check alone cannot prove attention or exclude every overlay. Network actions require signed receipts and the server checks the authenticated audience, age, profile and revision. ASM events omit those receipts and send an expected viewer. Older clients may omit the viewer. The session always determines the writer.
+
+The browser keeps up to 500 observations per endpoint in memory for at most 15 minutes of retry eligibility. It rechecks collection settings and sends up to 50 rows at a time with a ten-second timeout. A transport failure, 408, 429 or server error retains only that endpoint’s batch with increasing delay. Other errors are terminal. A valid legacy aggregate closes the batch, including ignored rows. Missing or inconsistent success bodies stay pending. A viewer change discards pending work and fences late responses. Navigation and process death can still lose events. Signed tokens and viewing history are never written to disk by this queue.
+
+Web and native clients request ordered outcomes from the [network handler](../../apps/web/src/app/api/network/events/route.ts) with `receiptVersion: 1`. Only `retry` stays queued. An accepted write, unchanged state and ignored input are terminal. A delivery acknowledgement still describes best-effort history. A failed write delays its matching undo in that batch. There is no cross-tab ordering guarantee. Older requests get the original aggregate or a 503 on a write failure. A viewer mismatch returns 409 before learning.
+
+For signed-in [native inventory](../../apps/web/src/lib/recommendations/network-native-feed.ts), the 15-minute receipt binds the post and viewer to the current profile revision, Home or Explore mode, post or Gust, creation or latest edit time and zero-based slot in the v15 snapshot. This is the native order before hydration gaps, cached removals and client mixing. The version identifies the pipeline. It cannot distinguish a remote score from a local fallback. Existing receipts remain valid and the extra evidence is dropped first on overflow. No cursor identifier is shared. A verified impression contributes to aggregate diagnostics only. The signed path neither assigns experiments nor changes the legacy impression key. Repeated attempts can appear more than once.
+
+The [ASM endpoint](../../apps/web/src/app/api/recommendations/events/route.ts) keeps existing impression keys by exposure or UTC day. Other observations with a valid event ID use that ID within the viewer, post and resolved request or a separate unattributed bucket. This protects retries within the same bucket. An attribution outage across retries may change the bucket. Missing IDs, day rollover, accepted counts and signed network effects carry no exactly-once guarantee. No change to public claims, rewards or ranking weights. Deploy server compatibility first and retain it when reverting the browser. Old clients still lack the viewer guard.
+
+## Counter comparison
+
+Run `bun scripts/testing/replay-counter-benchmark.ts` and `bun test scripts/testing/replay-relative.test.ts`. The [reference calculation](../../scripts/testing/replay-relative.ts) uses only the earlier generated edition, at its own cutoff. It excludes withdrawn, restricted, unsupported, unsafe and stale examples and the subject’s item and story. It keeps at most one reference per synthetic story and actor in each source, format and log-age bucket. Age ends at the observation time. Duplicate samples at one time collapse and conflicts abstain. Counter corrections and intervals shorter than a minute have no pace estimate.
+
+The diagnostic reports the observed count and pace against mean log counts and midrank percentiles, with support. Pace uses a one-hour denominator offset. The confidence factor is sample size divided by sample size plus eight. A bounded hyperbolic tangent of each residual can improve or reduce rank by less than one position per signal. These are illustrative sensitivity settings. There is no audience, exposure or author calibration. Missing support contributes zero. Stable ties retain control order. This benchmark reorders only the control’s ranked candidates before page bounds, separately for personalized and Trending. It compares chronology and popularity at the same stage. No Latest changes, new eligibility or production switches. The production diagrams stay unchanged.
+
+## Score the generated review sheet
+
+Run `bun scripts/testing/replay-judgments.ts primary.json second.json` from the root on restricted copies of the generated holdout sheet. The second file is optional. Use integer grades from zero to three, true or false for distinctness, new information and usefulness, and a short reason for grades below two. Leave missing judgments null. Never put account details in reasons. Do not give reviewers the join key. The [scorer](../../scripts/testing/replay-judgments.ts) rejects repeated tokens, changed descriptions, altered context and incomplete grades. It reports only aggregate results per generated persona and the number of differing grades on overlapping reviews.
+
+The top 20 score counts unique fixture story groups with a grade of at least two outside the visible history. Missing history or any unjudged head position leaves it unknown. Only contexts with both scores enter a paired difference. Pooled recall counts relevant items in the head over all relevant items reviewed in that context. nDCG uses exponential gains and the ideal pooled top ten. Both require a completely judged pool with positive denominators. First relevant rank is a position, with no elapsed-time estimate. Fixture story IDs determine grouping, independent of reviewer flags. These hand-authored scenarios cannot supply population uncertainty or lift estimates. An untouched sheet should yield zero scored pairs and null means. No production path or diagram changes.
+
+## Supply and prepared orders
+
+Run these simulation checks from the repository root. They use generated public rows and a frozen clock. A Linux user and network namespace blocks outside access. No production route, scheduler or cache imports these experiments. The serving diagrams describe the unchanged control.
+
+```sh
+unshare -Urn bun test scripts/testing/replay-*.test.ts
+unshare -Urn bun scripts/testing/replay-supply.ts
+unshare -Urn bun scripts/testing/replay-prepared.ts
+bun x tsc --project scripts/tsconfig.json
+```
+
+The [supply comparison](../../scripts/testing/replay-supply.ts) runs 48 turns with two workers and a ceiling of three synthetic work units per turn. One rotating baseline and one adaptive arm sample the same generated public outcomes. The adaptive arm requires corroboration, a ready route and positive finite cost. It charges failures. At most one pick per origin can enter a turn. Sample and verification histories stay separate. Eligible stories earn credit once per operation, using the first observation time with deterministic route ties. The estimate decays prior work and story evidence over 15 minutes, adds one story over four units as a prior and a small uncertainty bonus. At most one stale or unsupported route has priority as a probe. Compare costs, failures and yield together. Unpaired choices have no observed outcome under a single logged scheduler. Never extrapolate this simulated comparison to an unobserved live route.
+
+The [prepared order](../../scripts/testing/replay-prepared.ts) contains synthetic scope versions, time and unique revision keys. It expires at 15 minutes and never caches permission. Current inventory, expiry, tombstones, exact revision, media approval and a caller-supplied policy gate every slot, including continuation reads. Bind continuations to one order and consume rejected slots. An invalid order or cursor returns no rows. Callers must use fresh authorized retrieval on a miss. The checksum detects fixture damage only. Never accept it as authorization. The local preparation pool coalesces simultaneous work, sheds excess requests, evicts the oldest entry and discards late writes across invalidation. It is outside the serving path.
+
+The outage script samples one synthetic head every ten seconds from zero through ten minutes without new source arrivals. It changes moderation after one minute and blocks an actor after two. It also expires inventory and media, then admits a newly verified story at recovery. Withheld and returned counts are occurrences across correlated requests. Timings cover local order parsing, reconciliation and filtering only. Separate tests cover gaps, mixed revisions, expiry, cursor continuity, eviction and rejected fills. Production permission checks, database response times and real process restarts need independent verification.
+
+## Synthetic assignment and join check
+
+Run `bun run test --integration` with the disposable test runner to include [the A/A check](../../scripts/testing/assignment.integration.test.ts). The suite requires the integration container guard. It compares the real 50% allocator in both traversal orders for 8,192 generated identifiers. Reject any instability or a two-cell equal-share chi-square statistic of at least 10.828 (one degree of freedom, about 0.001 significance). The first 128 synthetic readers receive exactly the same single-post control slate. Check version, source, position and assignment on each receipt. Wrong readers and wrong posts must never resolve. Evict every 32nd receipt and require exactly those four missing joins.
+
+This detects errors in assignment and receipt resolution under controlled loss. It cannot measure client opportunity, production sample balance, missing actions, retention or lift. Actual assignment remains governed by the existing deployment settings and audience controls.
+
+## Combined offline comparison
+
+Run `unshare -Urn bun scripts/testing/replay-shadow.ts` and `unshare -Urn bun test scripts/testing/replay-*.test.ts`. The [comparison](../../scripts/testing/replay-shadow.ts) keeps a separate fixture control, three modes, eight cohorts, a complete parity rerun, four isolated stage changes and a combined arm. The stage switches are off unless supplied to the local runner. They are absent from live serving. There are no new production queues, profile writes or diagram changes.
+
+For You can apply recent intent to the existing synthetic history, fuse ranked lists, adjust for earlier counter observations, then apply story and author similarity before the same page bounds. Prepared continuations consume original slots with a current eligibility check. Latest and Trending must reproduce the control. Each comparison checks matching decisions, the eligible ranked set, fallback, prepared delivery and the unchanged modes. Inspect page fill and story deltas separately. A parity pass on a challenger allows intentional reorderings. Exact replay of the control compares the complete result.
+
+Control finishes first. One process-local slot admits a comparison with a 100 ms cooperative deadline. A concurrent run, cancellation, exhausted budget, incomplete upstream snapshot or changed audience, mode or edition returns control without a proposed page. A running synchronous operation can overrun the budget before the next check. The tool never makes an extra live feed request. Use only generated fixtures with the matching earlier reference edition. This does not measure live shadow overhead. Do not treat more distinct stories as evidence of reader utility.
+
+## Route measurements
+
+Run `unshare -Urn bun scripts/testing/feed-route-matrix.ts` to enumerate the two routers, or pass a private JSON file as the first argument to group observations. Use a separate file per release pair, device class and test window. Keep all paths at the router template level. The following is a generated example.
+
+```json
+[
+  {
+    "platform": "web",
+    "route": "/world",
+    "phase": "before",
+    "scenario": "direct",
+    "viewer": "guest",
+    "cache": "unknown",
+    "network": "normal",
+    "probe": "document",
+    "result": "html",
+    "ttfbMs": 170
+  },
+  {
+    "platform": "mobile",
+    "route": "/",
+    "phase": "after",
+    "scenario": "direct",
+    "viewer": "signed-in",
+    "cache": "warm",
+    "network": "normal",
+    "probe": "device",
+    "result": "content",
+    "firstDrawMs": 1310
+  }
+]
+```
+
+The [input schema](../../scripts/testing/feed-route-matrix.ts) rejects unrecognized routes, query strings, extra fields and invalid platform or scenario combinations. A missing URI on a Bluesky or Mastodon detail page can produce a streamed not-found page with HTTP 200. Record that as `missing-input` and `not-found`. Keep guest document reads separate from browser navigation and device interactions. Include failed attempts even when no duration is available. Each metric uses only its own observed samples and nearest-rank percentiles. Outcomes include all attempts in the group. Inspect failures separately before interpreting timings. Never infer useful content or interaction time from HTTP success, first draw or a completed automation call. A sampled route can still lack coverage for most cases.
+
+## Semantic retrieval after policy checks
+
+Run `unshare -Urn bun scripts/testing/replay-retrieval.ts` in a dedicated process. The [diagnostic](../../scripts/testing/replay-retrieval.ts) installs only generated public vectors, edits one revision, then compares the same lexical control with and without matches from the current production matcher. The CLI replaces local segments and uses a frozen clock. It never loads a model. The language case tests declared-language eligibility only.
+
+In 56 orthogonal synthetic examples the result cap is eight. Seven strong examples match, one revision is stale and four are excluded by language, hiding, feedback and suppression. Two additional eligible examples reach the first 20. Raising one more similarity to the same value eliminates every match. In 213 examples, 29 strong vectors yield 15 matches and ten extra eligible items in the single-language case. None of the ten reaches the first 20. Thirty strong vectors yield zero matches. The captured hybrid never broadens Focused or overrides an avoided topic. Another fixture tests peer support with a missing local anchor, repeated examples from the same author, independent authors, a weak match and an expired peer. These counts measure sensitivity to synthetic evidence. They give no estimate of how frequently the situation occurs or which ordering people prefer. Keep live thresholds unchanged pending representative judgments.

@@ -200,6 +200,7 @@ describe("mutations", () => {
   test("an empty event batch never hits the network", async () => {
     const baseFetch = mock(() => Promise.resolve(jsonResponse({})));
     await submitRecommendationEvents([], {
+      viewerId: "owner",
       apiBase: "",
       baseFetch: baseFetch as unknown as typeof fetch,
     });
@@ -259,4 +260,26 @@ test("Mastodon Gusts keep the canonical deep link and play the approved ASM deri
   expect(gustVideoUrl("https://example.org", resource)).toBe(
     `https://example.org${resource}`
   );
+});
+
+test("feedback identifies the reader who observed the post", async () => {
+  const events = [
+    {
+      eventType: "DWELL" as const,
+      postId: "p1",
+      durationMs: 6000,
+      eventId: "event-one",
+    },
+  ];
+  let body: unknown;
+  const baseFetch = ((_url: string, init?: RequestInit) => {
+    body = JSON.parse(String(init?.body));
+    return Promise.resolve(jsonResponse({ accepted: 1 }));
+  }) as unknown as typeof fetch;
+  await submitRecommendationEvents(events, {
+    apiBase: "",
+    viewerId: "owner",
+    baseFetch,
+  });
+  expect(body).toEqual({ events, viewerId: "owner" });
 });

@@ -89,3 +89,19 @@ Run `cd apps/mobile && bun test src/features/feed/lib/{feed-api,view-batcher}.te
 ### Local recommendation comparisons
 
 Use [offline recommendation replay](recommendation-replay.md) for first-loss accounting and paired synthetic comparisons. For the isolated World directory benchmark set `ASM_WORLD_BENCH=1` in the integration runner. Keep cold reads, continuation pages, prepared hits and actual client visibility separate.
+
+### Web feedback retries
+
+Run `bun test apps/web/src/lib/recommendations/feedback-delivery.test.ts` and include `apps/web/src/app/api/recommendations/events/route.integration.test.ts` in the disposable integration suite. Lose one endpoint reply, throttle the other, switch accounts mid-flight, revoke collection and expire the batch. Check that no successful endpoint is called twice and concurrent retries of the same unattributed dwell create one row. Verify legacy submissions separately. Compare [join coverage](../../scripts/observability/dashboards/README.md#recommendation-joins) with public view outcomes only as separate populations.
+
+### Native feedback retries
+
+Use the [mobile queue tests](../../apps/mobile/README.md#recommendation-delivery) with the viewer mismatch integration test above. A delayed submission must retain its viewer and event ID. Recheck the final drain on screen teardown, timeout after commit, denied identity and restart loss separately from the public view queue. Reverting the APK leaves the server compatible with older submissions.
+
+### Signed feedback outcomes
+
+Run the network preferences and events integration suite with the native social and focused feed fixtures. Verify a mismatched reader produces 409 and a mixed batch preserves receipt order. When the disposable signal hash has an invalid type, both the write and its undo must remain pending. A signed impression alone must leave the interest signal count unchanged. Check aggregate signed coverage separately from native request IDs.
+
+### World Trending work per request
+
+Run `bun test --env-file=.env.test apps/web/src/lib/world/ranking.test.ts` and enable `ASM_WORLD_BENCH=1` in the disposable integration suite. The reference test compares the full article scoring and coverage path with the shorter edition pass, including identical timestamps, repeated headlines and URLs, rejected votes, partial verification and withdrawal. Require identical keys and scores. The 12,000-story timing fixture uses one cold and twelve warm reads per sort, each followed by a continuation. Compare both halves, retain the raw samples when profiling and report local CPU measurements separately from live API latency.

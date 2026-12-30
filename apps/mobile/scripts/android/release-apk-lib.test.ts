@@ -6,6 +6,7 @@ import {
   SHIPPING_ABI,
 } from "../../plugins/with-android-abi-splits";
 import {
+  assertApkLibraries,
   describeApkTarget,
   describeMissingReleaseApk,
   publishesLatestAlias,
@@ -172,5 +173,41 @@ describe("releaseGradleArgs", () => {
       expect(args).toContain("-Pexpo.camera.barcode-scanner-enabled=false");
       expect(args).toContain("-Pexpo.camera.document-scanner-enabled=false");
     }
+  });
+});
+
+describe("release native module set", () => {
+  const libs = [
+    "NitroCompressor",
+    "NitroModules",
+    "expo-modules-v2",
+    "expo-modules-worklets",
+    "gesturehandler",
+    "reanimated",
+    "rnscreens",
+    "worklets",
+    "reactnative",
+    "hermesvm",
+    "appmodules",
+  ];
+  const files = libs.map((lib) => `lib/x86_64/lib${lib}.so`);
+  it("rejects a correctly named split missing a module compiled only for the other ABI", () => {
+    expect(() => assertApkLibraries("x86_64", files)).not.toThrow();
+    for (const file of files) {
+      expect(() =>
+        assertApkLibraries(
+          "x86_64",
+          files.filter((item) => item !== file)
+        )
+      ).toThrow(file);
+    }
+  });
+  it("never accepts an ARM library in an emulator APK", () => {
+    expect(() =>
+      assertApkLibraries("x86_64", [
+        ...files,
+        "lib/arm64-v8a/libNitroCompressor.so",
+      ])
+    ).toThrow();
   });
 });

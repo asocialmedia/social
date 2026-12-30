@@ -226,6 +226,14 @@ describe("isBookmarkedByUser + getUserVote", () => {
 });
 
 describe("ViewBatcher", () => {
+  test("a zero count is still a per-post acknowledgement", async () => {
+    const batcher = new ViewBatcher(() => Promise.resolve({ a: 0, b: 1 }));
+    batcher.mark("a", { apiBase: "http://x", viewerId: "reader" });
+    batcher.mark("b", { apiBase: "http://x", viewerId: "reader" });
+    expect(await batcher.flush()).toEqual({ a: 0, b: 1 });
+    expect(batcher.size).toBe(0);
+  });
+
   test("buffers marks and flushes once", async () => {
     const calls: string[][] = [];
     const batcher = new ViewBatcher(async (ids: string[]) => {
@@ -237,7 +245,7 @@ describe("ViewBatcher", () => {
     batcher.mark("a", { apiBase: "http://x", viewerId: "reader" });
     batcher.mark("b", { apiBase: "http://x", viewerId: "reader" });
     expect(batcher.size).toBe(2);
-    await batcher.flush();
+    expect(await batcher.flush()).toEqual({ a: 1, b: 1 });
     expect(calls).toEqual([["a", "b"]]);
     expect(batcher.size).toBe(0);
   });
@@ -313,9 +321,13 @@ describe("ViewBatcher drain + retry", () => {
       batcher.mark(`p${index}`, { apiBase: "http://x", viewerId: "reader" });
     }
     await batcher.flush();
-    await Bun.sleep(1500);
-    const total = seen.flat().length;
-    expect(total).toBe(105);
+    expect(batcher.size).toBe(5);
+    await batcher.flush();
+    expect(seen.map((ids) => ids.length)).toEqual([100, 5]);
+    expect(seen.flat()).toEqual(
+      Array.from({ length: 105 }, (_, index) => `p${index}`)
+    );
+    expect(batcher.size).toBe(0);
   });
 
   test("requeues a failed batch, then drops after repeated failures", async () => {

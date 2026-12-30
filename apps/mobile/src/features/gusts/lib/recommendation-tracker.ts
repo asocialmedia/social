@@ -26,7 +26,12 @@ export const systemClock: TrackerClock = {
 };
 
 export class RecommendationQueue {
-  private pending: RecommendationEvent[] = [];
+  private pending: { event: RecommendationEvent; at: number }[] = [];
+  private failures = 0;
+  private sending = false;
+  private closed = false;
+  private finishing = false;
+  private requested = false;
   private timer: Timer | null = null;
   private readonly clock: TrackerClock;
   private readonly send: (events: RecommendationEvent[]) => Promise<void>;
@@ -50,61 +55,127 @@ export class RecommendationQueue {
     secondPostId?: string,
     requestId?: string
   ) {
-    this.pending.push(
-      typeof durationMsOrSecondType === "number"
-        ? {
-            durationMs: Math.max(0, Math.round(durationMsOrSecondType)),
-            eventType,
-            postId,
-            requestId,
-          }
-        : { eventType, postId, ...(requestId ? { requestId } : {}) }
-    );
-    if (requestId) {
-      const event = this.pending.at(-1);
-      if (event) {
-        event.eventId = `${this.clock.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-      }
-    }
-    if (
-      typeof durationMsOrSecondType === "string" &&
-      typeof secondPostId === "string"
-    ) {
-      this.pending.push({
-        eventType: durationMsOrSecondType,
-        postId: secondPostId,
-      });
-    }
-    if (this.pending.length >= MAX_QUEUE) {
-      void this.flush();
+    if (this.closed || this.finishing) {
       return;
     }
-    if (!this.timer) {
-      this.timer = this.clock.setTimeout(() => {
-        void this.flush();
-      }, FLUSH_DELAY_MS);
+    const at = this.clock.now();
+    const enqueue = (event: RecommendationEvent) => {
+      if (event.eventType !== "IMPRESSION") {
+        event.eventId = `${at.toString(36)}-${Math.random().toString(36).slice(2)}`;
+      }
+      this.pending.push({ at, event });
+    };
+    enqueue({
+      eventType,
+      postId,
+      ...(requestId ? { requestId } : {}),
+      ...(typeof durationMsOrSecondType === "number"
+        ? { durationMs: Math.max(0, Math.round(durationMsOrSecondType)) }
+        : {}),
+    });
+    if (typeof durationMsOrSecondType === "string" && secondPostId) {
+      enqueue({ eventType: durationMsOrSecondType, postId: secondPostId });
     }
+    this.pending = this.pending.slice(-500);
+    if (this.pending.length >= MAX_QUEUE && !this.failures) {
+      void this.flush();
+    } else {
+      this.schedule();
+    }
+  }
+
+  private schedule() {
+    if (
+      this.timer !== null ||
+      this.closed ||
+      this.sending ||
+      !this.pending.length
+    ) {
+      return;
+    }
+    this.timer = this.clock.setTimeout(
+      () => {
+        this.timer = null;
+        void this.flush();
+      },
+      FLUSH_DELAY_MS * 2 ** Math.min(5, this.failures)
+    );
   }
 
   get size(): number {
     return this.pending.length;
   }
 
-  // Signals are best-effort: a failed batch is dropped rather than retried,
-  // so a flaky network can never pile up an unbounded queue.
-  async flush(): Promise<void> {
-    if (this.timer) {
+  // Drain already collected work once when a surface leaves. Never retry
+  // a failed batch after teardown or mix it with the next reader's queue.
+  finish() {
+    this.finishing = true;
+    void this.flush();
+  }
+
+  close() {
+    this.closed = true;
+    this.pending = [];
+    if (this.timer !== null) {
       this.clock.clearTimeout(this.timer);
-      this.timer = null;
     }
-    if (this.pending.length === 0) {
+    this.timer = null;
+  }
+
+  async flush(): Promise<void> {
+    if (this.closed) {
+      return;
+    }
+    if (this.sending) {
+      this.requested = true;
+      return;
+    }
+    if (this.timer !== null) {
+      this.clock.clearTimeout(this.timer);
+    }
+    this.timer = null;
+    const now = this.clock.now();
+    this.pending = this.pending.filter(
+      ({ at }) => at <= now && now - at < 15 * 60_000
+    );
+    if (!this.pending.length) {
+      if (this.finishing) {
+        this.close();
+      }
       return;
     }
     const batch = this.pending.splice(0, MAX_QUEUE);
+    this.sending = true;
     try {
-      await this.send(batch);
-    } catch {
-      // Dropped on purpose; see above.
+      await this.send(batch.map(({ event }) => event));
+      this.failures = 0;
+    } catch (error) {
+      const status =
+        error && typeof error === "object" && "status" in error
+          ? error.status
+          : undefined;
+      if (
+        !this.closed &&
+        !this.finishing &&
+        (typeof status !== "number" ||
+          status >= 500 ||
+          status === 408 ||
+          status === 429)
+      ) {
+        this.pending = [...batch, ...this.pending].slice(-500);
+        this.failures += 1;
+      } else {
+        this.failures = 0;
+      }
+    } finally {
+      this.sending = false;
+      const drain = this.finishing || (this.requested && !this.failures);
+      this.requested = false;
+      if (drain) {
+        void this.flush();
+      } else {
+        this.schedule();
+      }
     }
   }
 }

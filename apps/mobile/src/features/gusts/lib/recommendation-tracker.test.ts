@@ -62,7 +62,7 @@ describe("RecommendationQueue", () => {
     expect(batches).toEqual([
       [
         { eventType: "IMPRESSION", postId: "p1" },
-        { eventType: "VIEW_START", postId: "p1" },
+        { eventType: "VIEW_START", postId: "p1", eventId: expect.any(String) },
       ],
     ]);
   });
@@ -79,13 +79,53 @@ describe("RecommendationQueue", () => {
     expect(queue.size).toBe(0);
   });
 
-  test("drops a failed batch instead of growing forever", async () => {
+  test("lost responses retry with stable event IDs until the active reader leaves", async () => {
+    const { clock, advance } = fakeClock();
+    const attempts: RecommendationEvent[][] = [];
+    const queue = new RecommendationQueue((events) => {
+      attempts.push(events);
+      return Promise.reject(new Error("offline"));
+    }, clock);
+    queue.push("DWELL", "p1", 1200);
+    await queue.flush();
+    expect(queue.size).toBe(1);
+    await queue.flush();
+    expect(attempts[0][0].eventId).toBeTruthy();
+    expect(attempts[0]).toEqual(attempts[1]);
+    advance(15 * 60_000);
+    await queue.flush();
+    expect(queue.size).toBe(0);
+    expect(attempts).toHaveLength(2);
+  });
+
+  test("rejects stale responses and prevents parallel sends", async () => {
+    const { clock, advance } = fakeClock();
+    let attempts = 0;
+    const pending = Promise.withResolvers<undefined>();
+    const queue = new RecommendationQueue(() => {
+      attempts += 1;
+      return pending.promise;
+    }, clock);
+    queue.push("DWELL", "old", 6000);
+    const sent = queue.flush();
+    queue.push("DWELL", "second", 9000);
+    await queue.flush();
+    expect(attempts).toBe(1);
+    queue.close();
+    pending.reject(new Error("offline"));
+    await sent;
+    advance(60_000);
+    expect(queue.size).toBe(0);
+    expect(attempts).toBe(1);
+  });
+
+  test("wrong-reader rejection is terminal", async () => {
     const { clock } = fakeClock();
     const queue = new RecommendationQueue(
-      () => Promise.reject(new Error("offline")),
+      () => Promise.reject(Object.assign(new Error("viewer"), { status: 409 })),
       clock
     );
-    queue.push("DWELL", "p1", 1200);
+    queue.push("IMPRESSION", "post");
     await queue.flush();
     expect(queue.size).toBe(0);
   });
@@ -135,4 +175,26 @@ describe("GustViewSession", () => {
       batches.flat().some((event) => event.eventType === "VIEW_COMPLETE")
     ).toBe(false);
   });
+});
+
+test("finishing drains the last events behind an outstanding request once", async () => {
+  const { clock, advance } = fakeClock();
+  const recorded: string[][] = [];
+  const first = Promise.withResolvers<undefined>();
+  const queue = new RecommendationQueue((events) => {
+    recorded.push(events.map((item) => item.postId));
+    return recorded.length === 1
+      ? first.promise
+      : Promise.reject(new Error("offline"));
+  }, clock);
+  queue.push("IMPRESSION", "first");
+  const sending = queue.flush();
+  queue.push("DWELL", "second", 4000);
+  queue.finish();
+  queue.push("DWELL", "late", 8000);
+  first.resolve(undefined);
+  await sending;
+  advance(60_000);
+  expect(recorded).toEqual([["first"], ["second"]]);
+  expect(queue.size).toBe(0);
 });

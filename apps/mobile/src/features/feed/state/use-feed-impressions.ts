@@ -30,9 +30,11 @@ export function useFeedImpressions(
     if (!active || !viewerId) {
       return;
     }
+    const apiBase = getApiBaseUrl();
     const queue = new RecommendationQueue(async (events) =>
       submitRecommendationEvents(events, {
-        apiBase: getApiBaseUrl(),
+        apiBase,
+        viewerId,
         cookie: await authClient.getCookie(),
       })
     );
@@ -109,7 +111,7 @@ export function useFeedImpressions(
       for (const item of sessions.values()) {
         item.session.stop(false);
       }
-      void queue.flush();
+      queue.finish();
     };
   }, [active, visible, viewerId]);
 }

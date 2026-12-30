@@ -110,7 +110,10 @@ export async function POST(request: Request) {
     windowSeconds: 60,
   });
   if (!rate.allowed) {
-    logger.warn({ userId }, "recommendation event rate limit exceeded");
+    logger.warn(
+      { event: "recommendations.rate_limited" },
+      "recommendation event rate limit exceeded"
+    );
     return Response.json(
       { error: "Too many recommendation events" },
       {
@@ -121,6 +124,10 @@ export async function POST(request: Request) {
   }
 
   const body = (await request.json().catch(() => null)) as unknown;
+  // A queued batch may arrive after the browser switched accounts.
+  if (isRecord(body) && "viewerId" in body && body.viewerId !== userId) {
+    return Response.json({ error: "Viewer changed" }, { status: 409 });
+  }
   const rawEvents =
     isRecord(body) && Array.isArray(body.events) ? body.events : [];
   if (rawEvents.length === 0 || rawEvents.length > MAX_EVENTS_PER_REQUEST) {
@@ -207,8 +214,9 @@ export async function POST(request: Request) {
       let dedupeKey: string | null = null;
       if (event.eventType === "IMPRESSION") {
         dedupeKey = `impression:${userId}:${event.postId}:${exposureKey(event)}`;
-      } else if (rankingContext && event.eventId) {
-        dedupeKey = `event:${userId}:${event.postId}:${rankingContext.requestId}:${event.eventId}`;
+      } else if (event.eventId) {
+        // A retry without an exposure must not turn into a second dwell.
+        dedupeKey = `event:${userId}:${event.postId}:${rankingContext?.requestId ?? "unattributed"}:${event.eventId}`;
       }
       const createdAt = toPrismaDateTime(new Date());
       const attribution = rankingContext
@@ -265,10 +273,22 @@ export async function POST(request: Request) {
       return null;
     };
 
-    return new Set(await Promise.all(deduped.map(insertEvent)));
+    const deletedPostIds = new Set(await Promise.all(deduped.map(insertEvent)));
+    const attempts = deduped.filter(
+      (event) => !deletedPostIds.has(event.postId)
+    );
+    return {
+      deletedPostIds,
+      attempts: attempts.length,
+      withRequest: attempts.filter((event) => event.requestId).length,
+      joined: attempts.filter((event) =>
+        contexts.get(`${event.requestId ?? ""}:${event.postId}`)
+      ).length,
+    };
   };
 
-  const deletedPostIds = await insertEvents(acceptedEvents);
+  const { deletedPostIds, attempts, withRequest, joined } =
+    await insertEvents(acceptedEvents);
   acceptedEvents = acceptedEvents.filter(
     (event) => !deletedPostIds.has(event.postId)
   );
@@ -289,7 +309,10 @@ export async function POST(request: Request) {
       droppedCount: events.length - acceptedEvents.length,
       eventCount: acceptedEvents.length,
       eventCounts,
-      userId,
+      event: "recommendations.accepted",
+      attempts,
+      withRequest,
+      joined,
     },
     "recommendation events accepted"
   );

@@ -16,7 +16,7 @@ Auth warms the state Redis connection at startup. The shared counter remains aut
 | [Federated communities](lemmy.md) and [read path](federated-communities.svg) | How web and mobile cache and rank Lemmy directories, save private bookmarks, share links, draft ASM posts and preview comments while preserving ASM membership, moderation and Aura |
 | [Mastodon](mastodon.md) | How WebFinger, live search, OAuth, discussion recovery and withdrawals work across servers |
 | [Recommendations](recommendation-system.svg) | How direct and related matches reach ranking and how Web checks the worker result |
-| [Offline recommendation replay](recommendation-replay.md) | Generated V2 decisions, control checks, inventory fences, review and rollout gates |
+| [Offline recommendation replay](recommendation-replay.md) | Generated V2 decisions, control checks, inventory fences, [counter comparisons](recommendation-replay.md#counter-comparison), [judgment scoring](recommendation-replay.md#score-the-generated-review-sheet) and rollout gates |
 | [Ordinary messages](encrypted-messages.svg) | Where key recovery and search indexing apply to existing history |
 | [Private delivery](private-delivery.svg) | How devices enroll, members approve the switch and the relay handles new messages |
 
@@ -51,6 +51,8 @@ The [Mastodon sampler](mastodon.md) detects local timeline availability, adjusts
 ### Public retrieval and feed updates
 
 A public topic association can surface an author’s declared label. A prose mention alone needs support from the reader’s learned topics or independent semantic evidence. Among related results the page prefers new creators and admits one entry per creator. A topical hashtag among multiple unrelated tags gets less credit than a match in an authored caption, a useful link title or a verified semantic match. Country affinity comes from localized region names and regional language declarations. City guesses and author bios carry no regional weight.
+
+Native Home and Gusts bind [queued ASM feedback](../../apps/mobile/src/features/gusts/lib/recommendation-tracker.ts) to the reader and origin that opened the surface. The signed receipt for a network-native ASM post can carry its pre-merge position and edit time. The Web handler checks the audience and profile revision before counting it in aggregate diagnostics. It never turns an impression into an interest signal. Web [feedback delivery](../../apps/web/src/lib/recommendations/feedback-delivery.ts) retries ASM separately and retains unresolved signed rows in order. The native [network queue](../../apps/mobile/src/features/network/lib/observation-queue.ts) checks each signed result and schedules retries without requiring more scrolling. Both queues discard pending work on identity change. The server rejects a supplied viewer that differs from the authenticated reader. [Check acknowledgements and attribution](recommendation-replay.md#web-feedback-delivery) independently of displayed views.
 
 A swipe contributes a decaying ranking penalty. In local discovery, skips alone need the accumulated weight of an intentional rejection to veto a nearby subject. Deliberate feedback and avoided topics still exclude related candidates immediately. This exception never expands the terms sent to a remote service. Focused feeds and Latest stay within the chosen scope.
 
@@ -99,6 +101,8 @@ Before choosing a ranked page, Protocols discounts dense hashtag lists and gives
 ## Publishers and trending
 
 Bandcamp requests advertise only XML feed formats. An HTML page can trigger one same-publisher directory retry and never enters the story parser. A large Hacker News section that stalls for four seconds before headers can retry the default issue within the original 6.5-second budget. Alternate issues do not supply validators for the original URL.
+
+[World Trending](../../apps/web/src/lib/world/ranking.ts) rebuilds corroboration from the recent edition on each read. It uses the same filtered and deduplicated chronological pool as Latest, skipping a second identity scan and unused ranking payloads. Publisher evidence still passes current verification, including on continuations. Standalone [coverage calculations](../../apps/web/src/lib/world/coverage.ts) deduplicate their own input. This reuse ends within the request. It introduces no saved permission, score, cursor or new cache.
 
 World tracks the active outlet, category, topic and media windows with counters indexed by validated group IDs. A selected headline updates the expiry of similar candidates once. Only nonempty headline hashes advance that window. The scorer keeps the same penalties and tie order.
 

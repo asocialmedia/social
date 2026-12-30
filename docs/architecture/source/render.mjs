@@ -348,7 +348,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "person",
           "blue",
           "Viewer feedback",
-          "Actions update future candidates",
+          "Signed slots and per-row retries",
         ],
       ]
     : [
@@ -636,7 +636,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Native Home shows saved ASM and Bluesky posts or post skeletons on a cache miss. Credit each tab and recheck rising trends.",
+      "Native Home shows cached ASM and Bluesky posts or skeletons. Credit each tab. Recheck trends and signed feedback rows.",
     ],
     [
       "orange",
