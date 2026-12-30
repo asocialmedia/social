@@ -369,21 +369,14 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Home timeline",
           "ASM and verified network posts",
         ],
-        [
-          1075,
-          1025,
-          "sync",
-          "purple",
-          "Fresh head check",
-          "Events and polling",
-        ],
+        [1075, 1025, "sync", "purple", "Fresh head check", "Buffer new posts"],
         [
           1310,
           1025,
           "Notification worker",
           "orange",
           "New posts pill",
-          "Return to latest posts",
+          "Tap or pull on mobile",
         ],
       ];
   const shifted = lines.map(([p, c, d]) => [
@@ -643,7 +636,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Native Home opens with saved ASM and Bluesky posts or a spinner on a cache miss. Credit each tab and recheck rising trends.",
+      "Native Home shows saved ASM and Bluesky posts or post skeletons on a cache miss. Credit each tab and recheck rising trends.",
     ],
     [
       "orange",

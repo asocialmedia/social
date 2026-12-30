@@ -76,18 +76,26 @@ export function flattenUniquePosts(pages: FeedPost[][]): FeedPost[] {
 }
 
 // Silent revalidation keeps the reader's older pages and pagination cursor.
-export function reconcileFeedHead(
-  pages: FeedPost[][],
-  head: FeedPost[]
-): FeedPost[][] {
+export function stageFeedHead(pages: FeedPost[][], head: FeedPost[]) {
   const fresh = new Map(head.map((post) => [post.id, post]));
   const known = new Set(pages.flat().map((post) => post.id));
   const retained = pages.map((page) =>
     page.map((post) => fresh.get(post.id) ?? post)
   );
-  const first = retained[0] ?? [];
   const unseen = [...fresh.values()].filter((post) => !known.has(post.id));
-  return [[...unseen, ...first], ...retained.slice(1)];
+  return { pages: retained, unseen };
+}
+
+// Only a cold preview can combine the two before the list is mounted.
+export function reconcileFeedHead(
+  pages: FeedPost[][],
+  head: FeedPost[]
+): FeedPost[][] {
+  const staged = stageFeedHead(pages, head);
+  return [
+    [...staged.unseen, ...(staged.pages[0] ?? [])],
+    ...staged.pages.slice(1),
+  ];
 }
 
 // A published post belongs at the head of the Latest tab, and the reader should

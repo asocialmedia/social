@@ -11,14 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 // restores from SecureStore-backed memory (logged-in users default to For
 // you, guests to Latest), Following prompts guests to log in, and every tab
 // keeps its own cached pages and scroll position.
-import {
-  ActivityIndicator,
-  Animated,
-  Easing,
-  Platform,
-  StyleSheet,
-  View,
-} from "react-native";
+import { Animated, Easing, Platform, StyleSheet, View } from "react-native";
 import Reanimated, {
   useAnimatedStyle,
   useSharedValue,
@@ -34,6 +27,7 @@ import { PostEditor } from "@/features/composer/components/post-editor";
 import { useComposerStore } from "@/features/composer/state/composer-store";
 import { FeedList } from "@/features/feed/components/feed-list";
 import { FeedPager } from "@/features/feed/components/feed-pager";
+import { FeedSkeleton } from "@/features/feed/components/feed-skeleton";
 import { HEADER_BAR_HEIGHT } from "@/features/feed/lib/header-visibility";
 import type { HomeTab } from "@/features/feed/state/tab-store";
 import {
@@ -57,6 +51,17 @@ import { HomeFeedControls } from "./home-feed-controls";
 import { HomeRightSidebar } from "./home-right-sidebar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { headerSlide, MobileHeader } from "./mobile-header";
+
+// Moving a ScrollView's parent changes the local touch coordinates on Android.
+// Only the controls and floating notices follow the bar. The pager never moves.
+const followUp = headerSlide.interpolate({
+  inputRange: [0, 1],
+  outputRange: [0, -HEADER_BAR_HEIGHT],
+});
+const noticeOffset = headerSlide.interpolate({
+  inputRange: [0, 1],
+  outputRange: [HEADER_BAR_HEIGHT, 0],
+});
 
 export default function HomeScreen() {
   const { theme } = useAppTheme();
@@ -120,7 +125,12 @@ export default function HomeScreen() {
   const composerScrollOffset = useSharedValue(0);
   const composerStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateY: -Math.min(composerHeight, composerScrollOffset.get()) },
+      {
+        translateY: -Math.min(
+          HEADER_BAR_HEIGHT + composerHeight,
+          composerScrollOffset.get()
+        ),
+      },
     ],
   }));
   const composerOpen = useComposerStore((state) => state.isOpen);
@@ -177,17 +187,6 @@ export default function HomeScreen() {
     [discovery, setHomeTab, tab, user?.id]
   );
 
-  // Hide-on-scroll follow: tabs + feed translate by the bar height on the
-  // same shared native value as the bar itself, so everything stays in
-  // sync at 60fps with zero layout work. The content extends by the bar
-  // height below the fold so translating up does not leave a blank strip
-  // below the feed. No matching paddingBottom here: that would pull the
-  // feed's bottom edge back up and bring the strip right back. FeedList's
-  // own content padding keeps the last post reachable while the bar shows.
-  const followUp = headerSlide.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -HEADER_BAR_HEIGHT],
-  });
   // One editor survives every feed switch. Lists reserve its measured space;
   // the active list moves it on the UI thread, independently of horizontal paging.
 
@@ -198,8 +197,16 @@ export default function HomeScreen() {
   // A storage timeout may release startup before the tab read settles.
   if (!memoryReady) {
     return (
-      <View style={[styles.memoryWait, { backgroundColor: theme.containerBg }]}>
-        <ActivityIndicator color={theme.inputText} />
+      <View
+        style={[
+          styles.content,
+          {
+            backgroundColor: theme.containerBg,
+            paddingTop: insets.top + HEADER_BAR_HEIGHT,
+          },
+        ]}
+      >
+        <FeedSkeleton count={4} />
       </View>
     );
   }
@@ -218,31 +225,24 @@ export default function HomeScreen() {
       }
     >
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-        <MobileHeader
-          onSearchPress={() => useSearchStore.getState().open()}
-          unreadCount={unreadCount}
-          user={
-            showUser && user
-              ? {
-                  avatarUrl: user.image ?? null,
-                  id: user.id,
-                  image: user.image ?? null,
-                  username: user.username ?? user.name,
-                }
-              : null
-          }
-        />
         <Animated.View
-          style={[
-            styles.content,
-            {
-              // The content extends by the bar height below the fold so
-              // translating up does not leave a blank strip below the feed.
-              marginBottom: -HEADER_BAR_HEIGHT,
-              transform: [{ translateY: followUp }],
-            },
-          ]}
+          style={[styles.controls, { transform: [{ translateY: followUp }] }]}
         >
+          <MobileHeader
+            hideOnScroll={false}
+            onSearchPress={() => useSearchStore.getState().open()}
+            unreadCount={unreadCount}
+            user={
+              showUser && user
+                ? {
+                    avatarUrl: user.image ?? null,
+                    id: user.id,
+                    image: user.image ?? null,
+                    username: user.username ?? user.name,
+                  }
+                : null
+            }
+          />
           <HomeFeedControls
             active={tab}
             discovery={discovery}
@@ -250,81 +250,90 @@ export default function HomeScreen() {
             onOpenSidebar={() => setSidebarOpen(true)}
             userId={user?.id}
           />
-          <FeedPager
-            activeIndex={activeIndex}
-            onIndexChange={handleIndexChange}
-            overlay={
-              isLoggedIn && !composerOpen ? (
-                <Reanimated.View
-                  collapsable={false}
-                  onLayout={(event) =>
-                    setComposerHeight(event.nativeEvent.layout.height)
-                  }
-                  style={[styles.composer, composerStyle]}
-                >
-                  <PostEditor key={user?.id} variant="feed" />
-                </Reanimated.View>
-              ) : null
-            }
-          >
-            {tabs.map((def, index) => (
-              // Neighbour tabs preload their data in the background so
-              // switching lands on cached rows instead of a skeleton; only
-              // the visible tab autoplays video and publishes viewability.
-              // Public tabs fetch immediately as guest instead of waiting for
-              // the session: first paint wins, and the session upgrade
-              // re-keys (guest to user) and refetches with identity.
-              <View
-                collapsable={false}
-                key={index === 0 ? "discovery" : def.value}
-                style={styles.content}
-              >
-                {(index === 0
-                  ? (["personalized", "trending"] as const)
-                  : [def.value]
-                ).map((variant) => (
-                  <View
-                    key={variant}
-                    collapsable={false}
-                    style={[
-                      styles.content,
-                      variant !== def.value && styles.hiddenFeed,
-                    ]}
-                  >
-                    {(isLoggedIn && composerHeight === 0) ||
-                    (!presented &&
-                      (index !== activeIndex ||
-                        variant !== def.value)) ? null : (
-                      <FeedList
-                        active={
-                          isFocused &&
-                          index === activeIndex &&
-                          variant === def.value
-                        }
-                        bottomInset={feedBottomPad}
-                        enabled={
-                          isFocused &&
-                          variant === def.value &&
-                          Math.abs(index - activeIndex) <= 1 &&
-                          // For you and Following are account-only; a guest sees the
-                          // sign-in prompt in FeedList instead, and nothing is fetched.
-                          (variant === "following" || variant === "personalized"
-                            ? isLoggedIn
-                            : true)
-                        }
-                        headerHeight={isLoggedIn ? composerHeight : 0}
-                        headerScrollOffset={composerScrollOffset}
-                        key={`${variant}:${user?.id ?? "guest"}`}
-                        userId={user?.id}
-                        variant={variant}
-                      />
-                    )}
-                  </View>
-                ))}
-              </View>
-            ))}
-          </FeedPager>
         </Animated.View>
+        <View
+          pointerEvents="none"
+          style={[
+            styles.statusInset,
+            { height: insets.top, backgroundColor: theme.containerBg },
+          ]}
+        />
+        <FeedPager
+          activeIndex={activeIndex}
+          onIndexChange={handleIndexChange}
+          overlay={
+            isLoggedIn && !composerOpen ? (
+              <Reanimated.View
+                collapsable={false}
+                onLayout={(event) =>
+                  setComposerHeight(event.nativeEvent.layout.height)
+                }
+                style={[styles.composer, composerStyle]}
+              >
+                <PostEditor key={user?.id} variant="feed" />
+              </Reanimated.View>
+            ) : null
+          }
+        >
+          {tabs.map((def, index) => (
+            // Neighbour tabs preload their data in the background so
+            // switching lands on cached rows instead of a skeleton; only
+            // the visible tab autoplays video and publishes viewability.
+            // Public tabs fetch immediately as guest instead of waiting for
+            // the session: first paint wins, and the session upgrade
+            // re-keys (guest to user) and refetches with identity.
+            <View
+              collapsable={false}
+              key={index === 0 ? "discovery" : def.value}
+              style={styles.content}
+            >
+              {(index === 0
+                ? (["personalized", "trending"] as const)
+                : [def.value]
+              ).map((variant) => (
+                <View
+                  key={variant}
+                  collapsable={false}
+                  style={[
+                    styles.content,
+                    variant !== def.value && styles.hiddenFeed,
+                  ]}
+                >
+                  {(isLoggedIn && composerHeight === 0) ||
+                  (!presented &&
+                    (index !== activeIndex || variant !== def.value)) ? null : (
+                    <FeedList
+                      active={
+                        isFocused &&
+                        index === activeIndex &&
+                        variant === def.value
+                      }
+                      bottomInset={feedBottomPad}
+                      enabled={
+                        isFocused &&
+                        variant === def.value &&
+                        Math.abs(index - activeIndex) <= 1 &&
+                        // For you and Following are account-only; a guest sees the
+                        // sign-in prompt in FeedList instead, and nothing is fetched.
+                        (variant === "following" || variant === "personalized"
+                          ? isLoggedIn
+                          : true)
+                      }
+                      headerHeight={
+                        HEADER_BAR_HEIGHT + (isLoggedIn ? composerHeight : 0)
+                      }
+                      noticeOffset={noticeOffset}
+                      headerScrollOffset={composerScrollOffset}
+                      key={`${variant}:${user?.id ?? "guest"}`}
+                      userId={user?.id}
+                      variant={variant}
+                    />
+                  )}
+                </View>
+              ))}
+            </View>
+          ))}
+        </FeedPager>
         {showGuestBar ? (
           <Animated.View
             onLayout={(event) => {
@@ -358,17 +367,23 @@ const styles = StyleSheet.create({
     left: 0,
     position: "absolute",
     right: 0,
-    top: 0,
+    top: HEADER_BAR_HEIGHT,
     zIndex: 1,
   },
   content: {
     flex: 1,
   },
   hiddenFeed: { display: "none" },
-  memoryWait: {
-    alignItems: "center",
-    flex: 1,
-    justifyContent: "center",
+  controls: {
+    marginBottom: -HEADER_BAR_HEIGHT,
+    zIndex: 10,
+  },
+  statusInset: {
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+    zIndex: 11,
   },
   root: {
     flex: 1,

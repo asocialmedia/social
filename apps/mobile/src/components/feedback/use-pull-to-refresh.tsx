@@ -55,6 +55,7 @@ function createPullGestures(refs: {
   pullRef: RefObject<number>;
   pullUpdateRef: RefObject<((distance: number) => void) | null>;
   refreshRef: RefObject<() => void>;
+  aboveRef: RefObject<StartAbove | undefined>;
   onReverseDrag?: (distance: number) => void;
   refreshingRef: RefObject<boolean>;
   scrollOffsetRef: RefObject<number>;
@@ -62,6 +63,7 @@ function createPullGestures(refs: {
 }) {
   let baseline: number | null = null;
   let reportedReverse = false;
+  let above: ReturnType<StartAbove>;
   const offset = () => refs.scrollOffset?.get() ?? refs.scrollOffsetRef.current;
   const resetPull = () => {
     baseline = null;
@@ -78,9 +80,13 @@ function createPullGestures(refs: {
     .simultaneousWithExternalGesture(nativeScroll)
     .onBegin(() => {
       reportedReverse = false;
+      above = undefined;
       resetPull();
     })
     .onUpdate((event) => {
+      if (above) {
+        return;
+      }
       if (
         !reportedReverse &&
         refs.onReverseDrag &&
@@ -102,6 +108,14 @@ function createPullGestures(refs: {
         baseline = event.translationY;
       }
       const distance = pullDistance(event.translationY, baseline);
+      if (distance > SHOW_SLIP && refs.aboveRef.current) {
+        above = refs.aboveRef.current();
+        if (above) {
+          refs.pullShift.setValue(0);
+          refs.pullRef.current = 0;
+          return;
+        }
+      }
       if (Math.abs(distance - refs.pullRef.current) > 1) {
         refs.pullRef.current = distance;
         refs.pullUpdateRef.current?.(distance);
@@ -109,6 +123,16 @@ function createPullGestures(refs: {
       }
     })
     .onFinalize((event, success) => {
+      if (above) {
+        const distance = pullDistance(event.translationY, baseline ?? 0);
+        const finish = above;
+        above = undefined;
+        baseline = null;
+        if (success && distance > SHOW_SLIP) {
+          finish(distance > PULL_THRESHOLD ? "newest" : "previous");
+        }
+        return;
+      }
       if (
         !reportedReverse &&
         success &&
@@ -157,8 +181,13 @@ export interface PullToRefresh {
   loader: React.ReactElement;
 }
 
+// The list can extend above its old first row during a drag. Returning a
+// callback gives that gesture exclusive ownership through release.
+type StartAbove = () => ((target: "previous" | "newest") => void) | undefined;
+
 export function usePullToRefresh({
   failed,
+  onPullAbove,
   onRefresh,
   onReverseDrag,
   offsetTop,
@@ -169,6 +198,7 @@ export function usePullToRefresh({
 }: {
   // The refresh that just finished failed: the pill says so.
   failed: boolean;
+  onPullAbove?: StartAbove;
   onRefresh: () => void;
   onReverseDrag?: (distance: number) => void;
   // Where the chip rests. Screens that start under a notch or punch-hole pass
@@ -193,6 +223,8 @@ export function usePullToRefresh({
   const scrollOffsetRef = useRef(0);
   const refreshingRef = useRef(refreshing);
   const refreshRef = useRef(onRefresh);
+  const aboveRef = useRef(onPullAbove);
+  const bounceAbove = useRef<ReturnType<StartAbove>>(undefined);
   // Crossing the top edge changes pull eligibility, but must never replace
   // the recognizer that currently owns the native scroll/fling.
   const nativeScroll = useMemo(() => createNativeScrollGesture(), []);
@@ -206,12 +238,14 @@ export function usePullToRefresh({
   }, [refreshing]);
   useEffect(() => {
     refreshRef.current = onRefresh;
-  }, [onRefresh]);
+    aboveRef.current = onPullAbove;
+  }, [onRefresh, onPullAbove]);
 
   const gestures = useMemo(
     () =>
       // oxlint-disable-next-line react/refs -- gesture creation retains refs for touch callbacks, never reads them during render
       createPullGestures({
+        aboveRef,
         enabled: Platform.OS === "android",
         nativeScroll,
         onReverseDrag,
@@ -224,6 +258,7 @@ export function usePullToRefresh({
         scrollOffsetRef,
       }),
     [
+      aboveRef,
       nativeScroll,
       onReverseDrag,
       pullRef,
@@ -247,6 +282,13 @@ export function usePullToRefresh({
       }
       if (!refreshing && offsetY < 0) {
         const distance = -offsetY;
+        if (distance > SHOW_SLIP && !bounceAbove.current) {
+          bounceAbove.current = aboveRef.current?.();
+        }
+        if (bounceAbove.current) {
+          pullRef.current = distance;
+          return;
+        }
         if (Math.abs(distance - pullRef.current) > 1) {
           pullRef.current = distance;
           pullUpdateRef.current?.(distance);
@@ -269,9 +311,14 @@ export function usePullToRefresh({
     if (Platform.OS !== "ios") {
       return;
     }
-    if (!refreshing && pullRef.current > PULL_THRESHOLD) {
+    if (!refreshing && bounceAbove.current && pullRef.current > SHOW_SLIP) {
+      bounceAbove.current(
+        pullRef.current > PULL_THRESHOLD ? "newest" : "previous"
+      );
+    } else if (!refreshing && pullRef.current > PULL_THRESHOLD) {
       refreshRef.current();
     }
+    bounceAbove.current = undefined;
     pullRef.current = 0;
     pullUpdateRef.current?.(0);
   }, [pullRef, pullUpdateRef, refreshing]);

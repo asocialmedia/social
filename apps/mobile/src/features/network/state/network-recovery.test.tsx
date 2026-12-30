@@ -60,7 +60,8 @@ mock.module("expo-file-system", () => ({
   Paths: { document: "memory" },
 }));
 const { useFeedTab } = await import("../../feed/state/use-feed");
-const { feedCache } = await import("../../feed/state/feed-store");
+const { feedCache, feedHeadExpired } =
+  await import("../../feed/state/feed-store");
 const { useProtocolPages } = await import("./use-protocol-pages");
 const { useRecentNetworkSearches } =
   await import("../../search/state/use-recent-network-searches");
@@ -152,6 +153,76 @@ test("a saved policy can paint native posts without enabling live feed reads", a
   }
 });
 
+test.each(["top", "drag", "anchor"])(
+  "the opening native read only completes an untouched preview at the top (%s)",
+  async (position) => {
+    const key = "personalized:opening-viewer:test:en";
+    const response = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<boolean>();
+    const fetchFeed = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        () => {
+          started.resolve(true);
+          return response.promise;
+        },
+        { preconnect: fetch.preconnect }
+      )
+    );
+    feedCache.applyPage(key, [post("saved")], "tail", {}, false);
+    if (position === "anchor") {
+      feedCache.rememberAnchor(key, "saved");
+    }
+    network.ready = true;
+    let dragged = false;
+    const canOpenAtTop = () => !dragged;
+    let feed: ReturnType<typeof useFeedTab> | undefined;
+    function Probe() {
+      const value = useFeedTab({
+        canOpenAtTop,
+        enabled: true,
+        userId: "opening-viewer",
+        variant: "personalized",
+      });
+      useEffect(() => {
+        feed = value;
+      }, [value]);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(() => root.render(<Probe />));
+      await act(async () => {
+        await started.promise;
+      });
+      expect(fetchFeed).toHaveBeenCalledTimes(1);
+      dragged = position === "drag";
+      await act(async () => {
+        response.resolve(
+          Response.json({
+            posts: [post("opening"), post("saved")],
+            nextCursor: "new-cursor",
+          })
+        );
+        await Bun.sleep(5);
+      });
+      const atTop = position === "top";
+      expect(feed?.posts.map((item) => item.id)).toEqual(
+        atTop ? ["opening", "saved"] : ["saved"]
+      );
+      expect(feed?.newItems.map((item) => item.id)).toEqual(
+        atTop ? [] : ["opening"]
+      );
+      expect(feedCache.get(key).cursor).toBe("tail");
+      expect(feed?.status).toBe("success");
+    } finally {
+      await act(() => root.unmount());
+      network.ready = false;
+      fetchFeed.mockRestore();
+      feedCache.clear();
+    }
+  }
+);
+
 test("native feed foreground refresh retains deep rows and uses the previous tail", async () => {
   const key = "personalized:foreground-viewer:test:en";
   const requests: (string | null)[] = [];
@@ -215,11 +286,25 @@ test("native feed foreground refresh retains deep rows and uses the previous tai
     await act(async () => {
       feedCache.patch(key, { fetchedAt: Date.now() - feedHeadFreshMs });
       head = [post("arrival"), post("buffered"), post("deep")];
-      const arrived = waitForPost("arrival");
+      const refreshed = Promise.withResolvers<boolean>();
+      const unsubscribe = feedCache.subscribe(() => {
+        if (!feedHeadExpired(feedCache.get(key).fetchedAt, Date.now())) {
+          unsubscribe();
+          refreshed.resolve(true);
+        }
+      });
       for (const listener of foreground) {
         listener();
       }
-      await arrived;
+      await refreshed.promise;
+    });
+    expect(feed?.posts.map((item) => item.id)).toEqual(["first", "deep"]);
+    expect(feed?.newItems.map((item) => item.id)).toEqual([
+      "arrival",
+      "buffered",
+    ]);
+    await act(() => {
+      feed?.showNewPosts();
     });
     expect(feed?.posts.map((item) => item.id)).toEqual([
       "arrival",
