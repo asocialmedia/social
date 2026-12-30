@@ -186,6 +186,9 @@ const FEED_PREFETCH_SCREENS = 3.5;
 // Toggling disabled during a gesture removes FlashList's native scroll anchor.
 // Retain layout corrections without issuing animated jumps near the top.
 const feedAnchor = { disabled: false };
+const freeScroll = { disabled: true };
+const RETURN_IDLE = -1;
+const RETURN_PENDING = -2;
 const AnimatedFeedList = createAnimatedComponent(FlashList<HomeRow>);
 
 // Guest prompt copy (web client-home AuthPromptCard) and empty-feed copy
@@ -714,7 +717,8 @@ export const FeedList = memo(
     // FlashList scrollToIndex teleports to within two screens of its target.
     // Drive the underlying scroller so the recycler sees the entire return.
     const returnRef = useAnimatedRef<typeof FlashList<HomeRow>>();
-    const returnOffset = useSharedValue(-1);
+    const returnOffset = useSharedValue(RETURN_IDLE);
+    const [returning, setReturning] = useState(false);
     const reduceMotion = useReducedMotion();
     useDerivedValue(() => {
       const y = returnOffset.get();
@@ -741,13 +745,22 @@ export const FeedList = memo(
         });
         return;
       }
+      // A layout correction during this glide can pull the reader back down
+      // when Latest switches to chronological order at the top.
+      setReturning(true);
       returnRef(list);
       returnOffset.set(start);
       returnOffset.set(
-        withTiming(0, {
-          duration: feedReturnDuration(start, list.getWindowSize().height),
-          easing: feedReturnEasing,
-        })
+        withTiming(
+          0,
+          {
+            duration: feedReturnDuration(start, list.getWindowSize().height),
+            easing: feedReturnEasing,
+          },
+          () => {
+            scheduleOnRN(setReturning, false);
+          }
+        )
       );
     }, [
       cacheKey,
@@ -794,7 +807,7 @@ export const FeedList = memo(
         setVisiblePostIds(stored);
         setAutoplayPostId(latestAutoplayRef.current);
         return () => {
-          returnOffset.set(-1);
+          returnOffset.set(RETURN_IDLE);
           enabledRef.current = false;
           setFeedMediaActive(memoryKey, false);
           scrollActive.set(false);
@@ -1087,7 +1100,7 @@ export const FeedList = memo(
     };
     const handleScroll = useAnimatedScrollHandler({
       onBeginDrag: (event) => {
-        returnOffset.set(-1);
+        returnOffset.set(RETURN_IDLE);
         userDragged.set(true);
         revealedByPan.set(false);
         motion.set(nextFeedMotion(motion.get(), "beginDrag"));
@@ -1328,10 +1341,10 @@ export const FeedList = memo(
       acceptWorld();
       // Read the anchored position after the new rows commit. A new drag or
       // leaving this feed cancels both the pending request and the animation.
-      returnOffset.set(-2);
+      returnOffset.set(RETURN_PENDING);
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          if (returnOffset.get() === -2) {
+          if (returnOffset.get() === RETURN_PENDING) {
             returnToTop();
           }
         });
@@ -2074,7 +2087,9 @@ export const FeedList = memo(
                 paddingBottom: bottomInset,
               }}
               data={listRows}
-              maintainVisibleContentPosition={feedAnchor}
+              maintainVisibleContentPosition={
+                returning ? freeScroll : feedAnchor
+              }
               drawDistance={feedDrawDistance(
                 viewport.height,
                 isActive,
