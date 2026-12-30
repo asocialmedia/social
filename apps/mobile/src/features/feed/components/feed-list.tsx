@@ -92,7 +92,12 @@ import {
   useHomePreview,
   previewForScope,
 } from "../lib/home-preview";
-import { homePullAction, postsAbove } from "../lib/home-pull";
+import {
+  homePullAction,
+  postsAbove,
+  remainingHomeNotice,
+} from "../lib/home-pull";
+import type { HomeNotice } from "../lib/home-pull";
 import { hasVideoAttachment } from "../lib/media-kind";
 import { feedImagePixelWidth } from "../lib/media-url";
 import {
@@ -798,11 +803,14 @@ export const FeedList = memo(
       [markNativeViews, userId]
     );
 
-    const [unread, setUnread] = useState<{
-      scope: string;
-      native: FeedPost[];
-      external: FeedPost[];
-    } | null>(null);
+    const [unread, setUnread] = useState<HomeNotice<FeedPost> | null>(null);
+    // A prepend can replace row zero without changing any viewable indices.
+    // Acknowledge the loaded head independently of the analytics dwell timer.
+    const reachedLoadedHead = useCallback(() => {
+      if (enabledRef.current) {
+        setUnread((notice) => (notice?.scope === rowScope ? null : notice));
+      }
+    }, [rowScope]);
     const prefetchStart = useRef(0);
     const schedulePrefetch = useRef<(() => void) | null>(null);
     const prefetch = useMemo(
@@ -882,27 +890,9 @@ export const FeedList = memo(
           }
         }
         if (enabledRef.current && ids.size) {
-          setUnread((previous) => {
-            if (!previous) {
-              return previous;
-            }
-            if (ordered.some((token) => token.index === 0)) {
-              return null;
-            }
-            const native = previous.native.filter((post) => !ids.has(post.id));
-            const remote = previous.external.filter(
-              (post) => !ids.has(post.id)
-            );
-            if (
-              native.length === previous.native.length &&
-              remote.length === previous.external.length
-            ) {
-              return previous;
-            }
-            return native.length || remote.length
-              ? { ...previous, native, external: remote }
-              : null;
-          });
+          setUnread((previous) =>
+            remainingHomeNotice(previous, ids, ordered[0]?.index === 0)
+          );
         }
         latestNativeRef.current = nativeIds;
         publishVisibleIds(ids, autoplayPostId);
@@ -943,30 +933,40 @@ export const FeedList = memo(
         });
         const oldHead = listRef.current?.props.data?.[0]?.id;
         acceptFeedHead();
+        // Android can clamp the whole drag at zero while FlashList measures
+        // the prepend. Only complete the step if the finger didn't pass it.
+        const revealPrevious = async () => {
+          const list = listRef.current;
+          if (!enabledRef.current || !list || !oldHead) {
+            return;
+          }
+          const anchor =
+            list.props.data?.findIndex((row) => row.id === oldHead) ?? -1;
+          const index = anchor - 1;
+          if (index < 0 || list.getFirstVisibleIndex() < index) {
+            return;
+          }
+          await list.scrollToIndex({
+            animated: true,
+            index,
+            viewOffset: index === 0 ? -list.getFirstItemOffset() : 0,
+          });
+          if (
+            index === 0 &&
+            listRef.current === list &&
+            list.getAbsoluteLastScrollOffset() < 16
+          ) {
+            reachedLoadedHead();
+          }
+        };
         return (target) => {
           if (target === "newest") {
             jumpToNewest();
             return;
           }
-          // Android can clamp the whole drag at zero while FlashList measures
-          // the prepend. Only complete the step if the finger didn't pass it.
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
-              const list = listRef.current;
-              if (!enabledRef.current || !list || !oldHead) {
-                return;
-              }
-              const anchor =
-                list.props.data?.findIndex((row) => row.id === oldHead) ?? -1;
-              const index = anchor - 1;
-              if (index < 0 || list.getFirstVisibleIndex() < index) {
-                return;
-              }
-              void list.scrollToIndex({
-                animated: true,
-                index,
-                viewOffset: index === 0 ? -list.getFirstItemOffset() : 0,
-              });
+              void revealPrevious();
             });
           });
         };
@@ -2089,6 +2089,8 @@ export const FeedList = memo(
                 }
               }}
               onEndReachedThreshold={FEED_PREFETCH_SCREENS}
+              onStartReached={reachedLoadedHead}
+              onStartReachedThreshold={0.02}
               onScroll={handleScroll}
               onViewableItemsChanged={handleViewableItemsChanged}
               ref={listRef}

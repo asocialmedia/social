@@ -1,7 +1,7 @@
 // The asocialmedia discussion on a Bluesky post: composer, eddie tree,
 // "Load more eddies", and the own-eddie delete flow. Native twin of web's
-// protocols/external-discussion.tsx, used by the external post page and the
-// gust eddies sheet. Readers can retry replies independently of the source.
+// protocols/external-discussion.tsx, shared by feed cards, post details and
+// Gusts. Readers can retry replies independently of the source.
 import type { ExternalPost } from "@asm/protocols/contracts";
 import type { ExternalComment } from "@asm/protocols/discovery";
 import { randomUUID } from "expo-crypto";
@@ -59,7 +59,7 @@ export interface ExternalDiscussionProps {
   status?: "error" | "loading" | "ready";
   uri: string;
   // "reels" is the gust drawer: the reels-input field and no top border.
-  variant?: "page" | "reels";
+  variant?: "page" | "reels" | "feed";
 }
 
 export function ExternalDiscussion(props: ExternalDiscussionProps) {
@@ -141,6 +141,10 @@ export function DiscussionView({
     (comment) => comment.source === "mastodon"
   ).length;
   const tree = buildEddieTree(externalCommentsToFeed(comments));
+  // Expand whole threads in small batches inside a recycled feed row.
+  const [threadLimit, setThreadLimit] = useState(3);
+  const buffered = variant === "feed" && tree.length > threadLimit;
+  const visible = buffered ? tree.slice(0, threadLimit) : tree;
 
   const submit = async () => {
     if (await create(content, requestId.current, parent?.id)) {
@@ -411,7 +415,7 @@ export function DiscussionView({
       ) : null}
 
       <View style={eddieThreadStyles.listWrap}>
-        {tree.map((node, index) => (
+        {visible.map((node, index) => (
           <View
             key={node.comment.id}
             style={[
@@ -426,7 +430,7 @@ export function DiscussionView({
               apiBase={apiBase}
               handlers={handlers}
               inlineReplyFor={null}
-              isLast={index === tree.length - 1}
+              isLast={index === visible.length - 1}
               node={node}
               onCloseInlineReply={noop}
               postId={uri}
@@ -437,11 +441,18 @@ export function DiscussionView({
       </View>
 
       {loadingMore ? <EddieThreadSkeleton more /> : null}
-      {hasMore && status === "ready" && !loadingMore ? (
+      {(buffered || hasMore) && status === "ready" && !loadingMore ? (
         <Pressable
           accessibilityLabel="Load more eddies"
           accessibilityRole="button"
-          onPress={onLoadMore}
+          onPress={() => {
+            if (variant === "feed") {
+              setThreadLimit(visible.length + 3);
+            }
+            if (!buffered) {
+              onLoadMore();
+            }
+          }}
           style={eddieThreadStyles.previousLink}
         >
           <Text

@@ -26,8 +26,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { reelsPanel } from "@/components/media/gif-picker";
 import { themeText } from "@/components/surface/recipes";
 import { EddieThread } from "@/features/eddies/components/eddie-thread";
-import { ExternalDiscussion } from "@/features/feed/components/external-discussion";
-import { useExternalDiscussion } from "@/features/feed/state/use-external-discussion";
+import { ExternalPostDiscussion } from "@/features/feed/components/external-post-discussion";
 import { haptic } from "@/lib/interaction/haptics";
 import { keyboardScreenTop } from "@/lib/layout/keyboard-overlap";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
@@ -45,34 +44,6 @@ const SPRING = { dampingRatio: 1, duration: 280, overshootClamping: true };
 
 function dismissKeyboard() {
   Keyboard.dismiss();
-}
-
-// An external Gust’s asocialmedia discussion, shown in the same sheet the way
-// web's GustsCommentsDrawer swaps Comments for ExternalDiscussion.
-function ExternalGustDiscussion({
-  post,
-}: {
-  post: Pick<ExternalPost, "asm" | "id">;
-}) {
-  const discussion = useExternalDiscussion(post.id);
-  return (
-    <ExternalDiscussion
-      asm={post.asm}
-      partial={discussion.partial}
-      comments={discussion.comments}
-      onVoteConfirmed={discussion.handleVoteConfirmed}
-      hasMore={discussion.hasMore}
-      loadingMore={discussion.loadingMore}
-      onChanged={() => discussion.reload()}
-      onLoadMore={() => {
-        void discussion.loadMore();
-      }}
-      onRetry={() => discussion.retry()}
-      status={discussion.status}
-      uri={post.id}
-      variant="reels"
-    />
-  );
 }
 
 interface SheetProps {
@@ -336,7 +307,7 @@ function OpenGustEddiesSheet({
             style={styles.scroll}
           >
             {external ? (
-              <ExternalGustDiscussion post={external} />
+              <ExternalPostDiscussion post={external} variant="reels" />
             ) : (
               <EddieThread
                 restriction={restriction}

@@ -90,9 +90,13 @@ mock.module("./home-right-sidebar", () => ({ HomeRightSidebar: () => null }));
 mock.module("./mobile-bottom-nav", () => ({ MobileBottomNav: () => null }));
 mock.module("./mobile-header", () => ({
   headerSlide: { interpolate: () => 0 },
-  MobileHeader: ({ hideOnScroll }: { hideOnScroll: boolean }) => (
-    <header data-slide={String(hideOnScroll)} />
-  ),
+  MobileHeader: ({
+    children,
+    hideOnScroll,
+  }: {
+    children: ReactNode;
+    hideOnScroll: boolean;
+  }) => <header data-slide={String(hideOnScroll)}>{children}</header>,
 }));
 
 const { default: HomeScreen } = await import("./home-screen");
@@ -101,7 +105,7 @@ test("the collapsing Android header never moves the pager under a held finger", 
   memoryReady = true;
   const html = renderToStaticMarkup(<HomeScreen />);
   expect(html).toContain(
-    '<section><header data-slide="false"></header><nav></nav></section>'
+    '<section><header data-slide="false"><nav></nav></header></section>'
   );
   expect(html).toContain('<main data-spacer="56">');
   expect(html.indexOf("<main")).toBeGreaterThan(html.indexOf("</section>"));

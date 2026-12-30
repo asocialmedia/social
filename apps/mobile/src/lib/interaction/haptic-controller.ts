@@ -1,5 +1,6 @@
 export type HapticFeedback =
   | "selection"
+  | "drawer"
   | "hold"
   | "success"
   | "error"

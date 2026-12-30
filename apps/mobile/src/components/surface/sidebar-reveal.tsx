@@ -33,7 +33,14 @@ import { scheduleOnRN } from "react-native-worklets";
 import { sidebarRevealLayout } from "@/lib/interaction/sidebar-reveal";
 import { useAppTheme } from "@/theme";
 
-import { SwipeContext } from "./horizontal-scroll";
+import { PagerSidebarContext, SwipeContext } from "./horizontal-scroll";
+import {
+  RightSidebarOpenContext,
+  SidebarMotionContext,
+} from "./sidebar-motion";
+
+const PAGE_RADIUS = 40;
+const OUTER_EDGE = StyleSheet.hairlineWidth;
 
 export function useSidebarBack(open: boolean, onBack: () => void) {
   useFocusEffect(
@@ -62,6 +69,8 @@ export function SidebarReveal({
   sidebar,
   onOpenChange,
   enabled = true,
+  preload = false,
+  openFromPager = false,
 }: {
   children: ReactNode;
   open: boolean;
@@ -69,6 +78,8 @@ export function SidebarReveal({
   sidebar: ReactNode;
   onOpenChange: (open: boolean) => void;
   enabled?: boolean;
+  preload?: boolean;
+  openFromPager?: boolean;
 }) {
   const { theme, isDark } = useAppTheme();
   const { width } = useWindowDimensions();
@@ -76,8 +87,9 @@ export function SidebarReveal({
   const progress = useSharedValue(0);
   const dragging = useSharedValue(false);
   const reduceMotion = useReducedMotion();
-  const [mounted, setMounted] = useState(open);
-  const active = open || mounted;
+  const [phase, setPhase] = useState<"closed" | "moving" | "open">("closed");
+  const active = open || phase !== "closed";
+  const cacheFeed = preload && !reduceMotion && phase === "moving";
   const handleClose = () => onOpenChange(false);
   // Android can draw the two spread shadows as hard bands on a transformed page.
   const shadow = Platform.select({
@@ -89,8 +101,8 @@ export function SidebarReveal({
     },
   });
 
-  if (open && !mounted) {
-    setMounted(true);
+  if ((open && phase === "closed") || (!open && phase === "open")) {
+    setPhase("moving");
   }
 
   const settle = useCallback(
@@ -104,8 +116,8 @@ export function SidebarReveal({
             easing: Easing.bezier(0.22, 1, 0.36, 1),
           },
           (finished) => {
-            if (finished && !target) {
-              scheduleOnRN(setMounted, false);
+            if (finished) {
+              scheduleOnRN(setPhase, target ? "open" : "closed");
             }
           }
         )
@@ -121,6 +133,41 @@ export function SidebarReveal({
     settle(open);
   }, [open, settle]);
 
+  const drag = useMemo(
+    () => ({
+      begin: () => {
+        "worklet";
+        dragging.set(true);
+        cancelAnimation(progress);
+        if (!reduceMotion) {
+          scheduleOnRN(setPhase, "moving");
+        }
+      },
+      update: (distance: number) => {
+        "worklet";
+        if (!reduceMotion) {
+          progress.set(sidebarSwipeProgress(open, distance, drawerWidth));
+        }
+      },
+      finish: (distance: number, velocity: number, success: boolean) => {
+        "worklet";
+        if (!dragging.get()) {
+          return;
+        }
+        dragging.set(false);
+        if (
+          success &&
+          shouldCommitSidebarSwipe(distance, velocity, drawerWidth)
+        ) {
+          scheduleOnRN(onOpenChange, !open);
+        } else {
+          settle(open);
+        }
+      },
+    }),
+    [dragging, drawerWidth, onOpenChange, open, progress, reduceMotion, settle]
+  );
+
   const swipe = useMemo(() => {
     const direction = sidebarSwipeDirection(side, open);
     // oxlint-disable-next-line react/capitalized-calls -- Gesture.Pan creates a recognizer.
@@ -131,40 +178,17 @@ export function SidebarReveal({
       .failOffsetX(-direction * SIDEBAR_SWIPE_LOCK)
       .failOffsetY([-SIDEBAR_VERTICAL_LIMIT, SIDEBAR_VERTICAL_LIMIT])
       .onStart(() => {
-        dragging.set(true);
-        cancelAnimation(progress);
-        if (!open && !reduceMotion) {
-          scheduleOnRN(setMounted, true);
-        }
+        drag.begin();
       })
       .onUpdate((event) => {
-        if (!reduceMotion) {
-          progress.set(
-            sidebarSwipeProgress(
-              open,
-              event.translationX * direction,
-              drawerWidth
-            )
-          );
-        }
+        drag.update(event.translationX * direction);
       })
       .onFinalize((event, success) => {
-        if (!dragging.get()) {
-          return;
-        }
-        dragging.set(false);
-        if (
-          success &&
-          shouldCommitSidebarSwipe(
-            event.translationX * direction,
-            event.velocityX * direction,
-            drawerWidth
-          )
-        ) {
-          scheduleOnRN(onOpenChange, !open);
-        } else {
-          settle(open);
-        }
+        drag.finish(
+          event.translationX * direction,
+          event.velocityX * direction,
+          success
+        );
       });
     if (open) {
       return pan.hitSlop(0);
@@ -174,17 +198,7 @@ export function SidebarReveal({
         ? { left: 0, width: SIDEBAR_SWIPE_EDGE }
         : { right: 0, width: SIDEBAR_SWIPE_EDGE }
     );
-  }, [
-    dragging,
-    drawerWidth,
-    enabled,
-    onOpenChange,
-    open,
-    progress,
-    reduceMotion,
-    settle,
-    side,
-  ]);
+  }, [drag, enabled, open, side]);
 
   const pageStyle = useAnimatedStyle(() => ({
     transform: [
@@ -192,10 +206,14 @@ export function SidebarReveal({
       { scale: 1 - (1 - scale) * progress.get() },
     ],
   }));
+  // Clip the wrapper so rounding the page never invalidates its cached contents.
   const rounding = useAnimatedStyle(() => ({
-    borderRadius: 40 * progress.get(),
+    borderRadius: PAGE_RADIUS * progress.get(),
   }));
   const veilStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const lipStyle = useAnimatedStyle(() => ({
+    borderRadius: Math.max(0, PAGE_RADIUS * progress.get() - OUTER_EDGE),
+  }));
   const drawerStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: (side === "left" ? -18 : 18) * (1 - progress.get()) },
@@ -209,13 +227,19 @@ export function SidebarReveal({
           className="flex-1 overflow-hidden"
           style={{ backgroundColor: theme.containerBg }}
         >
-          {active ? (
+          {active || preload ? (
             <Animated.View
-              accessibilityViewIsModal
+              accessibilityViewIsModal={active}
+              accessibilityElementsHidden={!active}
+              importantForAccessibility={
+                active ? "auto" : "no-hide-descendants"
+              }
               onAccessibilityEscape={handleClose}
               pointerEvents={open ? "auto" : "none"}
               style={[
-                drawerStyle,
+                // The profile cover extends beyond the drawer under the curved
+                // feed edge. Keep it mounted and avoid clipping it to a texture.
+                !preload && drawerStyle,
                 {
                   position: "absolute",
                   top: 0,
@@ -225,7 +249,9 @@ export function SidebarReveal({
                 },
               ]}
             >
-              {sidebar}
+              <SidebarMotionContext.Provider value={phase === "moving"}>
+                {sidebar}
+              </SidebarMotionContext.Provider>
             </Animated.View>
           ) : null}
           <Animated.View
@@ -236,18 +262,30 @@ export function SidebarReveal({
                 flex: 1,
                 backgroundColor: theme.backgroundAlt,
               },
+              preload && { overflow: "hidden" },
               active && shadow,
             ]}
           >
             <Animated.View
+              renderToHardwareTextureAndroid={cacheFeed}
               accessibilityElementsHidden={active}
               importantForAccessibility={
                 active ? "no-hide-descendants" : "auto"
               }
               pointerEvents={active ? "none" : "auto"}
-              style={[rounding, { flex: 1, overflow: "hidden" }]}
+              style={[!preload && rounding, { flex: 1, overflow: "hidden" }]}
             >
-              {children}
+              {side === "left" ? (
+                <PagerSidebarContext.Provider
+                  value={openFromPager && !open ? drag : null}
+                >
+                  {children}
+                </PagerSidebarContext.Provider>
+              ) : (
+                <RightSidebarOpenContext.Provider value={open}>
+                  {children}
+                </RightSidebarOpenContext.Provider>
+              )}
             </Animated.View>
             {active ? (
               <Animated.View
@@ -255,28 +293,32 @@ export function SidebarReveal({
                   StyleSheet.absoluteFill,
                   rounding,
                   veilStyle,
-                  { overflow: "hidden" },
+                  {
+                    overflow: "hidden",
+                    borderWidth: OUTER_EDGE,
+                    borderColor: theme.cardBorder,
+                    backgroundColor: isDark
+                      ? "rgba(175,180,192,0.16)"
+                      : "rgba(255,255,255,0.46)",
+                  },
                 ]}
               >
                 <Pressable
                   accessibilityLabel="Close sidebar"
                   accessibilityRole="button"
                   onPress={handleClose}
-                  style={{
-                    ...StyleSheet.absoluteFill,
-                    borderRadius: 40,
-                    borderWidth: 1,
-                    borderColor: isDark
-                      ? "rgba(0,0,0,0.8)"
-                      : "rgba(0,0,0,0.14)",
-                    backgroundColor: isDark
-                      ? "rgba(175,180,192,0.16)"
-                      : "rgba(255,255,255,0.46)",
-                    boxShadow: isDark
-                      ? "inset 0 0 0 1px rgba(255,255,255,0.32), inset 0 2px 5px rgba(255,255,255,0.12)"
-                      : "inset 0 0 0 1px rgba(255,255,255,0.9)",
-                  }}
-                />
+                  style={StyleSheet.absoluteFill}
+                >
+                  {/* A native inner stroke keeps the bevel above the tint without a full-screen inset shadow. */}
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      StyleSheet.absoluteFill,
+                      lipStyle,
+                      { borderWidth: 1, borderColor: theme.cardInnerLip },
+                    ]}
+                  />
+                </Pressable>
               </Animated.View>
             ) : null}
           </Animated.View>

@@ -4,7 +4,7 @@ import {
   homeFeedTabs,
 } from "@asm/ui/lib/home-feed-controls";
 import type { DiscoveryFleetFeed } from "@asm/ui/lib/home-feed-controls";
-import { ChevronDown, Flame, Sparkles, PanelRight } from "lucide-react-native";
+import { ChevronDown, Flame, Sparkles } from "lucide-react-native";
 import type { LucideProps } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
@@ -17,13 +17,17 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { SidebarButton } from "@/components/surface/sidebar-button";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { FeedTabs } from "@/features/feed/components/feed-tabs";
 import { MoreMenu } from "@/features/feed/components/more-menu";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
 import { feedCache } from "@/features/feed/state/feed-store";
 import type { HomeTab } from "@/features/feed/state/tab-store";
+import {
+  HEADER_ACTION_SIZE,
+  HEADER_HORIZONTAL_PADDING,
+} from "@/features/home/lib/header-layout";
 import { fetchProfileUserList } from "@/features/profile/lib/profile-api";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -154,9 +158,7 @@ export function HomeFeedControls({
   const discoveryText = discoveryTextLayouts[discovery];
   const tabs = homeFeedTabs(discovery);
   return (
-    // Web's phone header: `grid-cols-[2.75rem_minmax(0,1fr)_2.75rem]`, an empty
-    // 44px column balancing the sidebar button, so the tabs stay centred on
-    // the screen rather than on the space the button leaves.
+    // Mirror the Search column on the left to keep the tabs centered.
     <View
       renderToHardwareTextureAndroid
       style={[
@@ -168,7 +170,7 @@ export function HomeFeedControls({
       ]}
     >
       <View style={styles.side} />
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View collapsable={false} style={styles.tabs}>
         <FeedTabs<HomeTab>
           active={active}
           bordered={false}
@@ -254,12 +256,9 @@ export function HomeFeedControls({
         />
       </View>
       <View style={styles.side}>
-        <IconButton3D
-          icon={PanelRight}
-          inset
+        <SidebarButton
           accessibilityLabel="Home sidebar"
-          size={36}
-          iconSize={16}
+          size={HEADER_ACTION_SIZE}
           onPress={onOpenSidebar}
         />
       </View>
@@ -291,9 +290,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderBottomWidth: 1,
     flexDirection: "row",
+    paddingHorizontal: HEADER_HORIZONTAL_PADDING,
     position: "relative",
     zIndex: 10,
   },
-  side: { alignItems: "center", justifyContent: "center", width: 44 },
+  // Leave space for the ring and hit slop outside the raised tab strip.
+  side: { alignItems: "flex-end", width: HEADER_ACTION_SIZE + 6 },
+  tabs: { flex: 1, minWidth: 0 },
   stack: { flexDirection: "row", marginLeft: 3 },
 });

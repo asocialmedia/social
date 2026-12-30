@@ -1,7 +1,7 @@
 import type { LemmyCommunity } from "@asm/protocols/contracts";
 import { lemmyMarkdown, splitLemmySidebar } from "@asm/protocols/contracts";
 import { LinearGradient } from "expo-linear-gradient";
-import { BookOpen, ChevronDown, PanelRight } from "lucide-react-native";
+import { BookOpen, ChevronDown } from "lucide-react-native";
 import { useState } from "react";
 import {
   Pressable,
@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 
-import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { SidebarButton } from "@/components/surface/sidebar-button";
 import { SettingsCard } from "@/features/settings/components/settings-ui";
 import { formatNumber } from "@/lib/format/format-number";
 import { useAppTheme } from "@/theme";
@@ -242,14 +242,7 @@ export function LemmySidebarButton({ onOpen }: { onOpen: () => void }) {
   const wide = useLemmySidebar();
   return wide ? null : (
     <View className="mr-[8px] ml-[4px]">
-      <IconButton3D
-        icon={PanelRight}
-        inset
-        size={36}
-        iconSize={16}
-        accessibilityLabel="About and rules"
-        onPress={onOpen}
-      />
+      <SidebarButton accessibilityLabel="About and rules" onPress={onOpen} />
     </View>
   );
 }

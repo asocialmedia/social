@@ -29,7 +29,6 @@ export function BlueskyUnavailable({
       radius={16}
       shadows={blueskySurfaceShadows(isDark, source)}
     >
-      <View pointerEvents="none" style={styles.lip} />
       <ExternalSourceIcon source={source} reversed size={32} />
       <View style={styles.body} accessibilityLiveRegion="polite">
         <Text style={styles.title}>{provider} post unavailable</Text>
@@ -75,13 +74,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     padding: 14,
-  },
-  lip: {
-    position: "absolute",
-    inset: 3,
-    borderRadius: 13,
-    borderColor: "rgba(255,255,255,0.4)",
-    borderWidth: 1,
   },
   body: { flex: 1, gap: 4 },
   title: { fontFamily: "SofiaProBold", fontSize: 14, color: "white" },

@@ -242,14 +242,15 @@ export default function HomeScreen() {
                   }
                 : null
             }
-          />
-          <HomeFeedControls
-            active={tab}
-            discovery={discovery}
-            onChange={handleTabChange}
-            onOpenSidebar={() => setSidebarOpen(true)}
-            userId={user?.id}
-          />
+          >
+            <HomeFeedControls
+              active={tab}
+              discovery={discovery}
+              onChange={handleTabChange}
+              onOpenSidebar={() => setSidebarOpen(true)}
+              userId={user?.id}
+            />
+          </MobileHeader>
         </Animated.View>
         <View
           pointerEvents="none"
@@ -259,6 +260,7 @@ export default function HomeScreen() {
           ]}
         />
         <FeedPager
+          revealSidebar={tab === "personalized" && !sidebarOpen}
           activeIndex={activeIndex}
           onIndexChange={handleIndexChange}
           overlay={

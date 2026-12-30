@@ -60,6 +60,7 @@ import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { CommunityAttribution } from "./community-attribution";
 import { ExternalAddress } from "./external-address";
 import { useExternalAuthorPreview } from "./external-author-preview";
+import { ExternalPostDiscussion } from "./external-post-discussion";
 import { MastodonIcon } from "./mastodon-icon";
 import type { MenuAnchor } from "./more-menu";
 import {
@@ -180,7 +181,11 @@ export const PostCard = memo(
     ) : null;
     const router = useRouter();
     const prefetchProfile = usePrefetchProfile();
-    const [showComments, setShowComments] = useRecyclingState(false, [post.id]);
+    const [showComments, setShowComments] = useRecyclingState(false, [
+      post.id,
+      viewerId,
+    ]);
+    const toggleComments = () => setShowComments((value) => !value);
 
     const apiBase = getApiBaseUrl();
     const author = post.user;
@@ -774,7 +779,8 @@ export const PostCard = memo(
                   <ExternalPostActions
                     key={post.external.id}
                     post={post.external}
-                    onDiscussion={openDetail}
+                    discussionExpanded={showComments}
+                    onDiscussion={toggleComments}
                     onShare={() => onShare(post)}
                   />
                 ) : (
@@ -790,7 +796,7 @@ export const PostCard = memo(
                     />
                     <CommentButton
                       count={commentCount}
-                      onPress={() => setShowComments((value) => !value)}
+                      onPress={toggleComments}
                     />
                     {world?.respond ?? (
                       <RespondButton count={responseCount} post={post} />
@@ -827,7 +833,10 @@ export const PostCard = memo(
 
         {/* Eddies own the full card width below the body (web's FeedComments
           sits outside the padded content column, not indented by the rail). */}
-        {showComments
+        {showComments && post.external ? (
+          <ExternalPostDiscussion post={post.external} variant="feed" />
+        ) : null}
+        {showComments && !post.external
           ? (world?.discussion ?? (
               <PostComments
                 restriction={replyRestriction(post, viewerId)}

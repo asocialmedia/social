@@ -479,12 +479,19 @@ export function BookmarkAction({
 
 interface CountButtonProps {
   count: number;
+  expanded?: boolean;
   icon: ReactNode;
   label: string;
   onPress?: () => void;
 }
 
-export function CountButton({ count, icon, label, onPress }: CountButtonProps) {
+export function CountButton({
+  count,
+  expanded,
+  icon,
+  label,
+  onPress,
+}: CountButtonProps) {
   const body = (
     <View style={styles.countBtn}>
       {icon}
@@ -502,8 +509,12 @@ export function CountButton({ count, icon, label, onPress }: CountButtonProps) {
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
       hitSlop={6}
-      onPress={onPress}
+      onPress={(event) => {
+        event.stopPropagation();
+        onPress();
+      }}
     >
       {body}
     </Pressable>

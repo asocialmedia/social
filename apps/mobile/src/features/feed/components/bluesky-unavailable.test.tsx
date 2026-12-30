@@ -11,7 +11,13 @@ mock.module("react-native", () => ({
   Pressable: () => <button type="button">Action</button>,
   StyleSheet: { create: (styles: unknown) => styles },
   Text: Container,
-  View: Container,
+  View: ({
+    children,
+    style,
+  }: {
+    children?: ReactNode;
+    style?: { borderWidth?: number };
+  }) => <div data-border={style?.borderWidth}>{children}</div>,
 }));
 mock.module("lucide-react-native", () => ({ RotateCw: () => null }));
 mock.module("@/components/surface/gradient-3d", () => ({
@@ -38,6 +44,7 @@ for (const source of ["bluesky", "mastodon"] as const) {
         : "Mastodon post unavailable"
     );
     expect(html).toContain("removed or made private");
+    expect(html).not.toContain("data-border");
     expect(html).not.toContain("<button");
   });
 }
