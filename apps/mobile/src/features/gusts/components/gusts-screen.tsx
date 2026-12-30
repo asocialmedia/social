@@ -412,13 +412,20 @@ export function GustsScreen() {
   }, [feed, posts.length, safeIndex]);
 
   // Signals for the active gust: views, history, recommendation dwell.
-  const queueRef = useRef<RecommendationQueue | null>(null);
+  const queueRef = useRef<{
+    viewerId: string;
+    queue: RecommendationQueue;
+  } | null>(null);
 
   useEffect(() => {
+    if (!viewerId) {
+      return;
+    }
     const queue = new RecommendationQueue(async (events) => {
       try {
         await submitRecommendationEvents(events, {
-          apiBase: getApiBaseUrl(),
+          apiBase,
+          viewerId,
           cookie: await authClient.getCookie(),
         });
       } catch (error) {
@@ -426,12 +433,12 @@ export function GustsScreen() {
         throw error;
       }
     });
-    queueRef.current = queue;
+    queueRef.current = { viewerId, queue };
     return () => {
-      void queue.flush();
+      queue.finish();
       queueRef.current = null;
     };
-  }, []);
+  }, [apiBase, viewerId]);
 
   useEffect(() => {
     if (!viewerId || !activeId || activeId.startsWith("at://") || !focused) {
@@ -776,7 +783,10 @@ export function GustsScreen() {
         );
         return;
       }
-      queueRef.current?.push(
+      if (queueRef.current?.viewerId !== viewerId) {
+        return;
+      }
+      queueRef.current.queue.push(
         event.eventType,
         post.id,
         event.durationMs,

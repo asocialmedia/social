@@ -52,3 +52,7 @@ Shell settings and SDK installations are machine-local and are not committed.
 The GitHub release download `asocialmedia-latest.apk` targets ARM64. An x86_64 emulator can run it if Android lists `arm64-v8a` in `adb shell getprop ro.product.cpu.abilist`. For native x86_64 execution, use the `mobile-apk-x86_64` artifact from the CI workflow's `emulator_apk` dispatch.
 
 After installing the APK, run `ANDROID_SERIAL=emulator-5554 bun scripts/smoke/native-startup-smoke.ts` from `apps/mobile`. The check cold-starts the app and waits for interactive controls without clearing stored data.
+
+### Recommendation delivery
+
+Run `bun test src/features/gusts/lib/{recommendation-tracker,gusts-api}.test.ts src/features/feed/lib/{view-batcher,feed-api}.test.ts` here. In a disposable session verify a failed send followed by success, a pending request during navigation and a reader change. Home and Gusts send the original reader with ASM feedback. A 409 ends the attempt. Keep the [compatible Web handler](../../docs/architecture/recommendation-replay.md#web-feedback-delivery) installed. Public view snapshots survive ordinary restarts separately. The recommendation queue stays in memory.

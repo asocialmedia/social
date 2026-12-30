@@ -93,3 +93,7 @@ Use [offline recommendation replay](recommendation-replay.md) for first-loss acc
 ### Web feedback retries
 
 Run `bun test apps/web/src/lib/recommendations/feedback-delivery.test.ts` and include `apps/web/src/app/api/recommendations/events/route.integration.test.ts` in the disposable integration suite. Lose one endpoint reply, throttle the other, switch accounts mid-flight, revoke collection and expire the batch. Check that no successful endpoint is called twice and concurrent retries of the same unattributed dwell create one row. Verify legacy submissions separately. Compare [join coverage](../../scripts/observability/dashboards/README.md#recommendation-joins) with public view outcomes only as separate populations.
+
+### Native feedback retries
+
+Use the [mobile queue tests](../../apps/mobile/README.md#recommendation-delivery) with the viewer mismatch integration test above. A delayed submission must retain its viewer and event ID. Recheck the final drain on screen teardown, timeout after commit, denied identity and restart loss separately from the public view queue. Reverting the APK leaves the server compatible with older submissions.
