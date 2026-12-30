@@ -24,7 +24,7 @@ Each client sends 20 distinct messages. The first two warm up one send per strat
 Both commands above passed all eight benchmark tests with 1,559 assertions per run. Gradle and the emulator were stopped. Desktop indexing remained active. Values are medians in milliseconds with the observed range in parentheses.
 
 | Client | Added delay per request | Read settings each send | Reuse verified settings | Read and decrypt 20 |
-| --- | ---: | ---: | ---: | ---: |
+| --- | --: | --: | --: | --: |
 | Mobile under Bun | 0 ms | 40.69 (37.58–48.97) | 41.35 (36.74–48.71) | 12.72 (8.87–19.80) |
 | Mobile under Bun | 50 ms | 195.14 (193.34–208.46) | 141.60 (135.55–156.90) | 63.75 (59.58–103.31) |
 | Chrome | 0 ms | 47.00 (36.50–64.70) | 38.10 (31.60–73.60) | 12.90 (9.50–26.60) |
@@ -43,6 +43,14 @@ bun apps/mobile/scripts/smoke/native-scroll-frames.ts
 ```
 
 Use `--inverted` for an inverted message thread and unset `ASM_SMOKE_PACKAGE` for the official app. The script resets Android's frame counters and performs two pairs of opposing 380 ms swipes. It checks foreground focus before each swipe. Verify that content moves on the selected screen. Frame percentiles describe rendering over this window, including settling and other animations. They do not measure the interval from a touch to its first visible response.
+
+### Emulator verification
+
+The x86_64 emulator used four virtual cores, 3,584 MiB of RAM and host graphics. The build had finished before these samples. Desktop disk contention was still present. These observations describe this emulator only.
+
+- On the signed-in 0.6.42 ARM64 release under translation, a Home swipe run recorded 17 janky frames out of 140 (12.14%), with a 28 ms median and 32 ms p95. Three runs in the same populated chat recorded 4/214, 4/205 and 4/204 janky frames. Median and p95 were 16 ms in each chat run. Startup and navigation frames were excluded.
+- Opening that chat displayed the existing JPEG between 1.32 and 1.90 seconds after the tap, then between 0.71 and 1.34 seconds on immediate reopen. Each interval spans the last negative screenshot and the first matching capture. The image was already present on the server. Cache state was uncontrolled.
+- The separate x86_64 release-mode APK used the messaging fixes through `630476c46` with a local test signature. Android reported 1,985 ms to initial display after installation and 980 ms on a subsequent process cold start. The startup smoke test found enabled controls. These signed-out observations cannot establish a change in authenticated chat performance.
 
 ## Verified settings and acknowledgement
 
