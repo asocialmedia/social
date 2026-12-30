@@ -130,3 +130,7 @@ The opt-in run simulates a publisher returning 503 for ten wall-clock minutes. I
 ### Delayed thumbnail decisions
 
 Run `apps/web/src/lib/world/thumbnails.integration.test.ts` in the disposable integration suite. The test expires the safe verdict for an existing image while keeping the bytes. Six simultaneous requests wait for a delayed explicit verdict and must all return empty. A later safe decision releases the same bytes without another download. A changed byte digest still blocks the image. The test supplies the verdicts in Redis and does not measure classifier accuracy or provider latency.
+
+### World preview status
+
+Run the World thumbnail integration test with disposable Redis and the safety queue. Check that a pending or expired verdict leaves the preview unknown, a denied verdict hides it and only a current safe verdict marks it ready. Repeat a story in one page, vary its text and tamper with the bytes. Verify ordering, a single acquisition and no unsafe response. Compare successful and withheld image requests by sort alongside page latency. A withheld image alone does not establish whether a publisher failed or review is pending.

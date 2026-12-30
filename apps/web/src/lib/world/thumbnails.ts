@@ -72,16 +72,17 @@ async function acquire(story: WorldStory, key: string, interactive: boolean) {
   return reference;
 }
 
+function thumbnailSafetyInput(story: WorldStory, reference: string) {
+  return mediaSafetyInput([reference], `${story.title}\n${story.summary}`);
+}
+
 async function assess(story: WorldStory, key: string, interactive: boolean) {
   const reference =
     (await cacheRedis.get(key)) ?? (await acquire(story, key, interactive));
   if (!reference || !/^world:[a-f0-9]{64}$/u.test(reference)) {
     return null;
   }
-  const input = mediaSafetyInput(
-    [reference],
-    `${story.title}\n${story.summary}`
-  );
+  const input = thumbnailSafetyInput(story, reference);
   const verdicts = await externalMediaVerdicts([input], { enqueueLimit: 1 });
   let verdict = verdicts.get(input.key);
   if (interactive && !verdict) {
@@ -142,18 +143,32 @@ export async function worldImageStatuses(
   if (!stories.length) {
     return [];
   }
+  const deadline = AbortSignal.timeout(300);
   const cached = await abortable(
     cacheRedis.mget(...stories.map(pointer)),
-    AbortSignal.timeout(300)
+    deadline
   ).catch(() => stories.map(() => null));
-  return cached.map((value) => {
-    if (typeof value === "string" && /^world:[a-f0-9]{64}$/u.test(value)) {
+  const keys = cached.map((reference, index) =>
+    reference && /^world:[a-f0-9]{64}$/u.test(reference)
+      ? thumbnailSafetyInput(stories[index], reference).key
+      : null
+  );
+  const unique = [...new Set(keys.filter((key) => key !== null))];
+  const verdicts = new Map<string, string | null>();
+  if (unique.length && !deadline.aborted) {
+    const values = await abortable(cacheRedis.mget(...unique), deadline).catch(
+      () => []
+    );
+    for (const [index, value] of values.entries()) {
+      verdicts.set(unique[index], value);
+    }
+  }
+  return keys.map((key, index) => {
+    const verdict = key && verdicts.get(key);
+    if (verdict === "safe") {
       return "ready";
     }
-    if (value === "missing") {
-      return "missing";
-    }
-    return "unknown";
+    return verdict || cached[index] === "missing" ? "missing" : "unknown";
   });
 }
 

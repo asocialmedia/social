@@ -22,7 +22,7 @@ mock.module("@/lib/link-embeds/server", () => ({
   fetchEmbedImage: fetchImage,
   resolveLinkEmbed: () => null,
 }));
-const { worldThumbnail } = await import("./thumbnails");
+const { worldThumbnail, worldImageStatuses } = await import("./thumbnails");
 afterAll(async () => {
   await closeQueueConnections();
   redis.disconnect();
@@ -60,13 +60,19 @@ test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
     try {
       expect(job?.data.images).toEqual([reference]);
       expect(JSON.stringify(job?.data)).not.toContain("example.org");
+      expect(await worldImageStatuses([item])).toEqual(["unknown"]);
       await cacheRedis.set(input.key, "explicit", "EX", 60);
+      expect(await worldImageStatuses([item])).toEqual(["missing"]);
       expect(await worldThumbnail(item)).toBeNull();
       await cacheRedis.set(input.key, "safe", "EX", 60);
+      expect(
+        await worldImageStatuses([item, { ...item, title: "different" }, item])
+      ).toEqual(["ready", "unknown", "ready"]);
       expect(await worldThumbnail(item)).toEqual(bytes);
       expect(await cacheRedis.pexpire(input.key, 20)).toBe(1);
       await Bun.sleep(60);
       expect(await cacheRedis.exists(input.key)).toBe(0);
+      expect(await worldImageStatuses([item])).toEqual(["unknown"]);
       const pending = Promise.all(
         Array.from({ length: 6 }, () => worldThumbnail(item))
       );

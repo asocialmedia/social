@@ -641,7 +641,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Pause failing reads. Check RSS snapshots and expiry. Recheck media, policy and withdrawals.",
+      "Pause failing reads. Check RSS expiry and image verdicts. Recheck policy and withdrawals.",
     ],
   ]
 );
