@@ -105,3 +105,14 @@ Run the network preferences and events integration suite with the native social 
 ### World Trending work per request
 
 Run `bun test --env-file=.env.test apps/web/src/lib/world/ranking.test.ts` and enable `ASM_WORLD_BENCH=1` in the disposable integration suite. The reference test compares the full article scoring and coverage path with the shorter edition pass, including identical timestamps, repeated headlines and URLs, rejected votes, partial verification and withdrawal. Require identical keys and scores. The 12,000-story timing fixture uses one cold and twelve warm reads per sort, each followed by a continuation. Compare both halves, retain the raw samples when profiling and report local CPU measurements separately from live API latency.
+
+### Ranking restart drill
+
+On Linux with unprivileged user and network namespaces, Python 3, iproute2, redis-server and redis-cli, run the following from the repository root.
+
+```sh
+cargo build --release --locked -p asm-scheduler -p asm-recsys
+bash scripts/testing/ranking-restart.sh
+```
+
+The [drill](../../scripts/testing/ranking-restart.sh) starts an isolated Redis process, two schedulers and one worker on loopback. Only generated numeric rows and temporary credentials enter that network. It stops the ranker and checks that the scheduler returns the control permutation for a new live request while preparation reports 503. It restarts the ranker, pauses it during a separate preparation and stops the scheduler holding that lease. The other scheduler must respect the lease, serve fresh live work and recover preparation after expiry. Both schedulers then handle a burst of matching requests. The timings include polling and local process startup. They do not measure production availability or HTTP router failover.

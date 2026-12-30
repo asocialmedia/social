@@ -26,7 +26,7 @@ The [private delivery guide](private-delivery.md) explains which history remains
 
 ## Feed delivery and freshness
 
-The scheduler gives live ranking workers 15 ms. If the worker call fails, one dedicated CPU slot can run the same Rust scorer within 25 ms of entering the handler. It skips recovery when busy or out of time. The scheduler validates the permutation before sharing it. Web retains its 35 ms local fallback. Preparation jobs never compete for the recovery slot.
+The scheduler gives live ranking workers 15 ms. If the worker call fails, one dedicated CPU slot can run the same Rust scorer within 25 ms of entering the handler. It skips recovery when busy or out of time. The scheduler validates the permutation before sharing it. Web retains its 35 ms local fallback. Preparation jobs never compete for the recovery slot. The [restart drill](feed-and-upload-checks.md#ranking-restart-drill) checks the live fallback and a preparation lease abandoned by its owner.
 
 Deploy the Protocols coordinator with a [start-first handoff](external-sources.md#coordinator-handoff). During overlap, either healthy instance can serve public reads. Only the current Redis lease holder runs each ingestion loop.
 
