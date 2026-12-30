@@ -41,7 +41,9 @@ import PostMoreButton from "@/components/posts/actions/post-more-button";
 import ExplicitContentGate from "@/components/posts/content/explicit-content-gate";
 import ModeratedNotice from "@/components/posts/content/moderated-notice";
 import PostLinkedContent from "@/components/posts/content/post-linked-content";
-import ViewTracker from "@/components/posts/effects/view-counter";
+import ViewTracker, {
+  usePostViewCount,
+} from "@/components/posts/effects/view-counter";
 import { ExternalAuthorTooltip } from "@/components/protocols/external-author-tooltip";
 import {
   ExternalBookmarkButton,
@@ -150,6 +152,10 @@ const GustPlayer: React.FC<GustCardProps> = ({
 }) => {
   const { user } = useSession();
   const { external } = post;
+  const views = usePostViewCount(
+    external ? null : post.id,
+    post.viewCount ?? 0
+  );
   const sourceVideo = external?.media.find((media) => media.type === "video");
   const attachments = getPostAttachments(post);
   const videoMedia = attachments.find((m) => m.type === "VIDEO");
@@ -638,7 +644,10 @@ const GustPlayer: React.FC<GustCardProps> = ({
     fittedWidth > 0 ? Math.max(0.001, previewWidth / fittedWidth) : 1;
 
   return (
-    <div className="relative flex h-full w-full items-start justify-center">
+    <div
+      data-view-surface
+      className="relative flex h-full w-full items-start justify-center"
+    >
       <div
         data-eddies-open={commentsOpen}
         ref={frameRef}
@@ -963,9 +972,7 @@ const GustPlayer: React.FC<GustCardProps> = ({
           {external ? null : (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-white/85 drop-shadow">
               <Eye className="size-4" />
-              <span className="tabular-nums">
-                {formatNumber(post.viewCount)}
-              </span>
+              <span className="tabular-nums">{formatNumber(views)}</span>
               <span className="text-white/60">views</span>
             </div>
           )}

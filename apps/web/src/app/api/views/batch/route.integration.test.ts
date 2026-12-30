@@ -206,3 +206,31 @@ test("a temporary session loss leaves an identified view retryable", async () =>
   expect(replay.status).toBe(200);
   expect(await posts.first({ id: post.id })).toMatchObject({ viewCount: 2 });
 });
+
+test("web and native share one claim and explicitly retire unavailable rows", async () => {
+  const post = await create(1);
+  const hidden = await create(9);
+  await posts.where({ id: hidden.id }).updateFirst({ moderated: true });
+  const send = (client: string) =>
+    POST(
+      new Request(url, {
+        method: "POST",
+        body: JSON.stringify({
+          client,
+          viewerId: viewer,
+          postIds: [post.id, hidden.id, post.id],
+        }),
+      })
+    );
+  const responses = await Promise.all([send("native"), send("web")]);
+  for (const result of await Promise.all(
+    responses.map((response) => response.json())
+  )) {
+    expect(result).toEqual({
+      success: true,
+      results: { [post.id]: 2 },
+      unavailableIds: [hidden.id],
+    });
+  }
+  expect(await posts.first({ id: post.id })).toMatchObject({ viewCount: 2 });
+});

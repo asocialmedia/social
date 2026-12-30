@@ -58,7 +58,7 @@ export function createViewOutbox(
     let acknowledged = false;
     try {
       const response = await fetch("/api/views/batch", {
-        body: JSON.stringify({ postIds, viewerId }),
+        body: JSON.stringify({ client: "web", postIds, viewerId }),
         headers: { "Content-Type": "application/json" },
         keepalive: true,
         method: "POST",
@@ -67,10 +67,27 @@ export function createViewOutbox(
       if (response.ok) {
         const body = (await response.json()) as {
           results?: Record<string, number>;
+          unavailableIds?: unknown;
         };
         if (!stopped && body.results) {
-          confirm(body.results);
-          acknowledged = true;
+          const unavailable = new Set(
+            Array.isArray(body.unavailableIds) ? body.unavailableIds : []
+          );
+          const confirmed: Record<string, number> = {};
+          for (const id of postIds) {
+            const count = body.results[id];
+            if (Number.isSafeInteger(count) && count >= 0) {
+              confirmed[id] = count;
+            }
+          }
+          confirm(confirmed);
+          for (const id of postIds) {
+            if (Object.hasOwn(confirmed, id) || unavailable.has(id)) {
+              pending.delete(id);
+            }
+          }
+          persist();
+          acknowledged = postIds.every((id) => !pending.has(id));
         }
       } else if (
         response.status < 500 &&
@@ -133,6 +150,12 @@ export function createViewOutbox(
       void flush();
     }
   };
+  const onVisibility = () => {
+    if (window.document.hidden) {
+      onHide();
+    }
+  };
+  window.document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pagehide", onHide);
   return {
     mark(id: string) {
@@ -151,6 +174,7 @@ export function createViewOutbox(
     stop() {
       stopped = true;
       clearTimeout(timer);
+      window.document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);
     },
   };

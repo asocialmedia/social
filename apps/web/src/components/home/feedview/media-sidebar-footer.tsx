@@ -21,6 +21,7 @@ import { useState } from "react";
 import AuraVoteButton from "@/components/posts/actions/aura-vote-button";
 import BookmarkButton from "@/components/posts/actions/bookmark-button";
 import ExplicitContentGate from "@/components/posts/content/explicit-content-gate";
+import { usePostViewCount } from "@/components/posts/effects/view-counter";
 import {
   ExternalBookmarkButton,
   ExternalShareButton,
@@ -142,6 +143,10 @@ export function MediaSidebarFooter({
   shareThumbnail?: string;
 }) {
   const date = new Date(post.createdAt);
+  const views = usePostViewCount(
+    post.external ? null : post.id,
+    post.viewCount ?? 0
+  );
   const strip =
     media.length > 1 && !post.moderated ? (
       <MediaStrip
@@ -181,7 +186,7 @@ export function MediaSidebarFooter({
           {post.external ? null : (
             <span className="inline-flex items-center gap-1" title="Views">
               <Eye className="size-3.5" />
-              {formatNumber(post.viewCount)}
+              {formatNumber(views)}
             </span>
           )}
           {strip ? (

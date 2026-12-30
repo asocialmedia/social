@@ -57,7 +57,8 @@ export default function ViewTracker({ postId, viewerId }: ViewTrackerProps) {
     ) {
       return;
     }
-    const target = marker.closest("article[data-post-id]") ?? marker;
+    const target =
+      marker.closest("article[data-post-id], [data-view-surface]") ?? marker;
     sharedObserver ??= new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {

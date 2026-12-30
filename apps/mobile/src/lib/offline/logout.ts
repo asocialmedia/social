@@ -12,7 +12,7 @@ export function resetViewerCaches() {
   }
 }
 export function isViewerSnapshot(name: string) {
-  return /^asm-(?:feed-cache-v1|scheduled-feed-head-v1|viewed-home-v1-[\w-]+|messages-ciphertext-v1-[\w-]+|post-details-v1|popup-profiles-v2|explore-v1|hackernews-v1)\.json$/.test(
+  return /^asm-(?:pending-views-v1|feed-cache-v1|scheduled-feed-head-v1|viewed-home-v1-[\w-]+|messages-ciphertext-v1-[\w-]+|post-details-v1|popup-profiles-v2|explore-v1|hackernews-v1)\.json$/.test(
     name
   );
 }

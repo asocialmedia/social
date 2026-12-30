@@ -638,7 +638,7 @@ flow(
     [
       "green",
       "Media safety",
-      "Delay galleries until all downloads fit. Keep unreviewed media hidden. PostgreSQL deduplicates view claims.",
+      "Reserve gallery capacity. Hide unreviewed media. Clients retry views. PostgreSQL deduplicates claims.",
     ],
     [
       "blue",

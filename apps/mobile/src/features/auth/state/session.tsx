@@ -219,8 +219,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ?.id;
   useEddieSession(authenticatedUserId);
   useEffect(() => {
-    viewBatcher.syncViewer(authenticatedUserId);
-  }, [authenticatedUserId]);
+    if (authenticatedUserId) {
+      void viewBatcher.resume({
+        apiBase: getApiBaseUrl(),
+        getCookie: () => authClient.getCookie(),
+        viewerId: authenticatedUserId,
+      });
+    } else if (!isPending) {
+      viewBatcher.syncViewer(undefined);
+    }
+  }, [authenticatedUserId, isPending]);
   useEffect(() => {
     if (!authenticatedUserId) {
       return;

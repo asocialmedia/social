@@ -256,3 +256,45 @@ test("pending mobile observations are bounded and expire during prolonged outage
   expect(batches).toEqual([["new"]]);
   expect(batcher.size).toBe(0);
 });
+
+test("a cold process resumes only fresh observations with the same API and account", async () => {
+  let now = 0;
+  const { batches, submit } = recorder();
+  let snapshot: Awaited<
+    ReturnType<import("./view-snapshot").ViewStorage["read"]>
+  >;
+  const storage: import("./view-snapshot").ViewStorage = {
+    read: () => Promise.resolve(snapshot),
+    write: (data) => {
+      snapshot = data;
+      return Promise.resolve();
+    },
+  };
+  const options = { storage, now: () => now };
+  const first = new ViewBatcher(
+    () => Promise.reject(new Error("offline")),
+    options
+  );
+  first.mark("expired", OPTIONS);
+  now = 15 * 60_000;
+  first.mark("pending", OPTIONS);
+  await first.flush();
+  await Bun.sleep(1);
+  const saved = snapshot;
+  expect(saved?.rows).toEqual([["pending", now]]);
+  first.reset();
+  await Bun.sleep(1);
+  expect(snapshot).toBeUndefined();
+  const replay = async (viewer: typeof OPTIONS) => {
+    snapshot = saved;
+    const next = new ViewBatcher(submit, options);
+    await next.resume(viewer);
+    await next.flush();
+    await Bun.sleep(1);
+    expect(snapshot).toBeUndefined();
+  };
+  await replay({ ...OPTIONS, viewerId: "other" });
+  await replay({ ...OPTIONS, apiBase: "other" });
+  await replay(OPTIONS);
+  expect(batches).toEqual([["pending"]]);
+});
