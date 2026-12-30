@@ -14,7 +14,10 @@ const restrictionKey = (identity: string) =>
 
 export async function viewerLemmySource() {
   const session = await getSessionFromApi();
-  const viewer = session?.user.id;
+  return lemmySourceForViewer(session?.user.id);
+}
+
+export async function lemmySourceForViewer(viewer: string | undefined) {
   const [settings, blocked] = await Promise.all([
     viewer ? readNetworkPreferences(viewer) : null,
     externalBlockIds(viewer),
@@ -22,7 +25,7 @@ export async function viewerLemmySource() {
   const showExplicitContent = Boolean(
     settings?.preferences.showExplicitContent
   );
-  return lemmySource({
+  const source = lemmySource({
     showExplicitContent,
     avoidedTopics: settings?.preferences.avoidedTopics ?? [],
     async hidden(ids, mature = new Set<string>()) {
@@ -64,4 +67,5 @@ export async function viewerLemmySource() {
       await redis.set(restrictionKey(identity), "withdrawn", "EX", 90);
     },
   });
+  return { ...source, viewer };
 }

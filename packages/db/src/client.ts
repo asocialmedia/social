@@ -1023,6 +1023,7 @@ export interface ConversationListPage {
 }
 
 export interface BookmarkCountInfo {
+  lemmyCount: number;
   totalCount: number;
   gustCount: number;
   hnCount: number;

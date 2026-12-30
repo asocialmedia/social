@@ -1,9 +1,11 @@
+import { prisma } from "@asm/db";
 import { lemmyTopComments } from "@asm/protocols/contracts";
 import type {
   LemmyCommentPreview,
   LemmyDirectory,
   LemmyDiscussion,
   LemmyFeed,
+  LemmyPost,
 } from "@asm/protocols/contracts";
 import { z } from "zod";
 
@@ -27,6 +29,21 @@ const query = z.union([
 ]);
 const missing = () =>
   Response.json({ error: "Content unavailable" }, { status: 404 });
+
+async function withBookmarks(posts: LemmyPost[], viewer?: string) {
+  if (!viewer || !posts.length) {
+    return posts;
+  }
+  const saved = await prisma.orm.public.LemmyBookmark.where({ userId: viewer })
+    .where((row) => row.postId.in(posts.map((post) => post.id)))
+    .select("id", "postId")
+    .all();
+  const ids = new Map(saved.map((row) => [row.postId, row.id]));
+  return posts.map((post) => ({
+    ...post,
+    bookmarkId: ids.get(post.id) ?? null,
+  }));
+}
 
 export function GET(request: Request) {
   return protocolRoute(request, "lemmy", async () => {
@@ -56,9 +73,10 @@ export function GET(request: Request) {
           comments: lemmyTopComments(comments),
         } satisfies LemmyCommentPreview);
       }
+      const [post] = await withBookmarks([root.post], source.viewer);
       return Response.json({
         community: root.community,
-        post: root.post,
+        post: post ?? root.post,
         comments,
         partial: Boolean(thread.partial),
       } satisfies LemmyDiscussion);
@@ -89,9 +107,12 @@ export function GET(request: Request) {
     }
     return Response.json({
       community: header.community,
-      posts: page.items
-        .map((item) => source.card(item))
-        .flatMap((item) => (item.kind === "post" ? [item.post] : [])),
+      posts: await withBookmarks(
+        page.items
+          .map((item) => source.card(item))
+          .flatMap((item) => (item.kind === "post" ? [item.post] : [])),
+        source.viewer
+      ),
       nextCursor: page.cursor,
     } satisfies LemmyFeed);
   });

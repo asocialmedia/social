@@ -668,8 +668,8 @@ draw(
       197,
       "PostgreSQL",
       "blue",
-      "Native directory",
-      "Membership, Aura and roles",
+      "ASM storage",
+      "Membership and private bookmarks",
     ],
     [
       185,
@@ -725,6 +725,7 @@ draw(
     ["212,197 533,197", "green"],
     ["185,265 185,353", "green"],
     ["533,380 212,380", "blue"],
+    ["560,353 560,265", "blue"],
     ["907,380 587,380", "purple"],
     ["934,265 934,353", "purple"],
     ["185,449 185,544", "green"],
@@ -736,6 +737,7 @@ draw(
   [
     [371, 187, "ASM request", "green"],
     [370, 370, "Visible cards", "blue"],
+    [560, 313, "Verified saves", "blue"],
     [747, 370, "Public records", "purple"],
     [934, 313, "Lists and details", "purple"],
     [185, 496, "Deduplicate posts", "green"],
@@ -748,7 +750,7 @@ draw(
     [
       "green",
       "Source isolation",
-      "The directory is viewer scoped. Sharing opens the ASM composer with a public link. Lemmy stays read-only.",
+      "ASM stores private bookmarks and rechecks each saved post. Sharing opens the composer. Lemmy stays read-only.",
     ],
     [
       "blue",
