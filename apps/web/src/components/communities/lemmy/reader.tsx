@@ -277,7 +277,7 @@ function CommunityFeed({ reference }: { reference: string }) {
               }
               actions={
                 <motion.div
-                  className="pointer-events-auto relative z-30 flex items-center gap-2"
+                  className="pointer-events-auto relative z-30 col-span-full ml-auto flex items-center gap-2 justify-self-end"
                   style={detailsStyle}
                 >
                   <VisitCommunity community={community} />

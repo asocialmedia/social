@@ -35,6 +35,9 @@ import { FEED_QUERY_BEHAVIOR } from "@/lib/posts/feed-cache";
 const BookmarkedGusts = dynamic(() => import("./bookmarked-gusts"), {
   loading: () => <FeedViewSkeleton />,
 });
+const LemmyTabBody = dynamic(() => import("./lemmy-tab-body"), {
+  loading: () => <FeedViewSkeleton />,
+});
 const WorldTabBody = dynamic(() => import("./world-tab-body"), {
   loading: () => <FeedViewSkeleton />,
 });
@@ -47,12 +50,13 @@ interface HnBookmarksResponse {
 interface BookmarksProps {
   gustBookmarkCount: number;
   hnBookmarkCount: number;
+  lemmyBookmarkCount: number;
   postBookmarkCount: number;
   viewerId: string;
 }
 
 // Swipe order mirrors the rendered tab strip order.
-const TAB_ORDER = ["posts", "gusts", "world", "amplify"];
+const TAB_ORDER = ["posts", "gusts", "lemmy", "world", "amplify"];
 
 function BookmarkBadge({ count }: { count: number }) {
   return (
@@ -128,6 +132,7 @@ function FleetsTabBody({
 const Bookmarks: React.FC<BookmarksProps> = ({
   gustBookmarkCount,
   hnBookmarkCount,
+  lemmyBookmarkCount,
   postBookmarkCount,
   viewerId,
 }) => {
@@ -156,12 +161,14 @@ const Bookmarks: React.FC<BookmarksProps> = ({
   const { data: liveCounts } = useBookmarkCount({
     gustCount: gustBookmarkCount,
     hnCount: hnBookmarkCount,
+    lemmyCount: lemmyBookmarkCount,
     postCount: postBookmarkCount,
-    totalCount: postBookmarkCount + hnBookmarkCount,
+    totalCount: postBookmarkCount + hnBookmarkCount + lemmyBookmarkCount,
   });
   const amplified = activeTab === "amplify";
   const postsTabCount = liveCounts?.postCount ?? postBookmarkCount;
   const gustTabCount = liveCounts?.gustCount ?? gustBookmarkCount;
+  const lemmyTabCount = liveCounts?.lemmyCount ?? lemmyBookmarkCount;
   const hnTabCount = liveCounts?.hnCount ?? hnBookmarkCount;
 
   const {
@@ -239,6 +246,7 @@ const Bookmarks: React.FC<BookmarksProps> = ({
   const sidebarCounts = {
     gustBookmarkCount: gustTabCount,
     hnBookmarkCount: hnTabCount,
+    lemmyBookmarkCount: lemmyTabCount,
     postBookmarkCount: postsTabCount,
   };
   if (!viewerId) {
@@ -296,6 +304,16 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                   <span className="whitespace-nowrap">Gusts</span>
                   {gustTabCount > 0 ? (
                     <BookmarkBadge count={gustTabCount} />
+                  ) : null}
+                </AnimatedTabTrigger>
+                <AnimatedTabTrigger
+                  active={activeTab === "lemmy"}
+                  layoutId="bookmarks-tab-indicator"
+                  value="lemmy"
+                >
+                  <span className="whitespace-nowrap">Lemmy</span>
+                  {lemmyTabCount > 0 ? (
+                    <BookmarkBadge count={lemmyTabCount} />
                   ) : null}
                 </AnimatedTabTrigger>
                 <AnimatedTabTrigger
@@ -358,6 +376,9 @@ const Bookmarks: React.FC<BookmarksProps> = ({
                 <BookmarkedGusts viewerId={viewerId} />
               </TabsContent>
 
+              <TabsContent className="mt-0 pb-12" value="lemmy">
+                <LemmyTabBody viewerId={viewerId} />
+              </TabsContent>
               <TabsContent className="mt-0 pb-12" value="world">
                 <WorldTabBody
                   isFetchingNext={isFetchingNextHn}

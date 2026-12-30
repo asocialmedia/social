@@ -16,15 +16,17 @@ function summary(posts: number, gusts: number, hn: number) {
     <BookmarksSidebar
       postBookmarkCount={posts}
       gustBookmarkCount={gusts}
+      lemmyBookmarkCount={0}
       hnBookmarkCount={hn}
     />
   );
 }
 
-test("bookmark totals include all three categories while the strip skips empty segments", () => {
+test("bookmark totals include all categories while the strip skips empty segments", () => {
   const html = summary(9, 0, 3);
   expect(html).toContain('title="12"');
   expect(html).toContain("Gusts");
+  expect(html).toContain("Lemmy");
   expect(html).toContain("flex:9");
   expect(html).toContain("flex:3");
   expect(html).not.toContain("flex:0");
@@ -39,6 +41,7 @@ test("the compact Bookmarks sidebar exposes a drawer trigger below desktop width
       activeTab="posts"
       onSelect={mock()}
       gustBookmarkCount={0}
+      lemmyBookmarkCount={0}
       hnBookmarkCount={2}
       postBookmarkCount={5}
     />

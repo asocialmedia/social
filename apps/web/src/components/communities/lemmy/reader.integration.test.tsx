@@ -681,6 +681,9 @@ test("sharing a discussion opens the global composer with the canonical URL with
   await render("post=ref1", () =>
     Response.json({ community, post, comments: [], partial: false })
   );
+  const share = dom.document.querySelector('button[title="Share to feed"]');
+  expect(share?.querySelector(".sr-only")?.textContent).toBe("Share to feed");
+  expect(share?.querySelector("svg")).toBeTruthy();
   await click("Share to feed");
   expect(useComposerStore.getState()).toMatchObject({
     lemmyUrl: post.id,
@@ -693,4 +696,46 @@ test("sharing a discussion opens the global composer with the canonical URL with
   expect(requests).toEqual(["GET /api/protocols/lemmy?post=ref1"]);
   useComposerStore.getState().closeComposer();
   expect(useComposerStore.getState().lemmyUrl).toBeNull();
+});
+
+test("the Lemmy control saves and removes a discussion without casting a vote", async () => {
+  await render("post=ref1", () =>
+    Response.json({ community, post, comments: [], partial: false })
+  );
+  const score = dom.document.querySelector<HTMLButtonElement>(
+    'button[aria-label^="Lemmy score"]'
+  );
+  expect(score?.disabled).toBe(true);
+  const writes: unknown[] = [];
+  globalThis.fetch = mock(
+    (input: string | URL | Request, init?: RequestInit) => {
+      writes.push([
+        String(input),
+        init?.method,
+        JSON.parse(String(init?.body)),
+      ]);
+      return Promise.resolve(
+        init?.method === "POST"
+          ? Response.json({ id: "saved" })
+          : new Response(null, { status: 204 })
+      );
+    }
+  ) as typeof fetch;
+  const toggle = async (name: string) => {
+    const button = dom.document.querySelector<HTMLButtonElement>(
+      `button[aria-label="${name}"]`
+    );
+    expect(button).toBeTruthy();
+    await act(() => button?.click());
+    await settle();
+  };
+  await toggle("Bookmark post");
+  await toggle("Remove bookmark");
+  expect(writes).toEqual([
+    ["/api/protocols/lemmy/bookmarks", "POST", { ref: post.ref }],
+    ["/api/protocols/lemmy/bookmarks", "DELETE", { id: "saved" }],
+  ]);
+  expect(
+    dom.document.querySelector('button[aria-label="Bookmark post"]')
+  ).toBeTruthy();
 });

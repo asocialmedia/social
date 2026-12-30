@@ -38,7 +38,7 @@ async function readLemmy<T>(
 }
 
 // A preference or viewer change must also retire any locally revealed content.
-function useLemmyScope() {
+export function useLemmyScope() {
   const network = useNetworkSettings();
   return {
     viewer: network.viewer,

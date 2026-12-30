@@ -1,10 +1,17 @@
 "use client";
 
-import { lemmyLink, lemmyMarkdown, lemmyPath } from "@asm/protocols/contracts";
+import { lemmyMarkdown, lemmyPath } from "@asm/protocols/contracts";
 import type { LemmyDiscussion, LemmyPost } from "@asm/protocols/contracts";
 import { Button } from "@asm/ui/shadui/button";
 import { Card } from "@asm/ui/shadui/card";
-import { ArrowUpRight, MessageSquare, Share2, ShieldAlert } from "lucide-react";
+import {
+  ArrowBigUp,
+  Bookmark,
+  ExternalLink,
+  MessageSquare,
+  Share2,
+  ShieldAlert,
+} from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -19,6 +26,7 @@ import { communityAccentStyle } from "@/lib/communities/accent";
 import { cn, formatNumber, formatRelativeDate } from "@/lib/utils";
 import { useComposerStore } from "@/store/composer-store";
 
+import { LemmyBookmarkButton } from "./bookmark-button";
 import { LemmyCommentPeek } from "./comment-peek";
 import { CommunityNotice } from "./community";
 import { LemmyEddies } from "./eddies";
@@ -58,45 +66,108 @@ export function MatureNotice({
   );
 }
 
-function Byline({
-  item,
-}: {
-  item: Pick<LemmyPost, "author" | "published" | "score">;
-}) {
+function Byline({ item }: { item: Pick<LemmyPost, "author" | "published"> }) {
   return (
-    <div className="min-w-0">
-      <div className="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
-        <bdi className="text-foreground truncate font-semibold">
-          {item.author}
-        </bdi>
-        <span className="text-muted-foreground">·</span>
-        <time
-          className="text-muted-foreground shrink-0"
-          dateTime={item.published}
-        >
-          {formatRelativeDate(item.published)}
-        </time>
-      </div>
-      <span className="text-muted-foreground text-xs tabular-nums">
-        {formatNumber(item.score)} {item.score === 1 ? "point" : "points"}
-      </span>
+    <div className="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
+      <bdi className="text-foreground truncate font-semibold">
+        {item.author}
+      </bdi>
+      <span className="text-muted-foreground">·</span>
+      <time
+        className="text-muted-foreground shrink-0"
+        dateTime={item.published}
+      >
+        {formatRelativeDate(item.published)}
+      </time>
     </div>
   );
 }
 
-export function SourceLink({ href }: { href: string }) {
-  const link = externalUrl(href);
-  return link ? (
-    <a
-      className={cn(FEED_POST_ACTION, "max-w-full")}
-      href={link.href}
-      rel={externalRel}
-      target="_blank"
-    >
-      <span className="truncate">Open on {link.hostname}</span>
-      <ArrowUpRight aria-hidden className="size-4 shrink-0" />
-    </a>
-  ) : null;
+const iconAction = cn(FEED_POST_ACTION, "w-7 px-0 sm:w-7.5 sm:px-0");
+
+function LemmyPostActions({
+  post,
+  discussionHref,
+  matureCommunity,
+}: {
+  post: LemmyPost;
+  discussionHref?: string;
+  matureCommunity: boolean;
+}) {
+  const { user } = useSession();
+  const share = useComposerStore((state) => state.shareLemmy);
+  const source = externalUrl(post.id);
+  const score = `${formatNumber(post.score)} ${post.score === 1 ? "point" : "points"}`;
+  const comments = `${formatNumber(post.comments)} ${post.comments === 1 ? "comment" : "comments"}`;
+  return (
+    <div className="text-muted-foreground -mx-1 flex items-center justify-between text-xs font-medium whitespace-nowrap tabular-nums sm:text-[13px]">
+      <div className="flex items-center gap-4">
+        <span className="inline-flex items-center gap-1.5 pl-1" title={score}>
+          <button
+            type="button"
+            disabled
+            aria-label={`Lemmy score, ${score}`}
+            className="btn-3d-gray text-muted-foreground inline-flex size-7 cursor-default items-center justify-center sm:size-7.5"
+          >
+            <ArrowBigUp aria-hidden className="size-4 sm:size-4.5" />
+          </button>
+          <span aria-hidden>{formatNumber(post.score)}</span>
+        </span>
+        {discussionHref ? (
+          <Link
+            className={FEED_POST_ACTION}
+            aria-label={comments}
+            title={comments}
+            href={discussionHref}
+            prefetch={false}
+          >
+            <MessageSquare
+              aria-hidden
+              className={cn("size-4", post.comments > 0 && "fill-current")}
+            />
+            {formatNumber(post.comments)}
+          </Link>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-3">
+        {source && user && !post.nsfw && !matureCommunity ? (
+          <button
+            type="button"
+            className={iconAction}
+            title="Share to feed"
+            onClick={() => share(source.href)}
+          >
+            <Share2 aria-hidden className="size-4" />
+            <span className="sr-only">Share to feed</span>
+          </button>
+        ) : null}
+        {source ? (
+          <a
+            className={iconAction}
+            href={source.href}
+            aria-label={`Open on ${source.hostname}`}
+            title={`Open on ${source.hostname}`}
+            rel={externalRel}
+            target="_blank"
+          >
+            <ExternalLink aria-hidden className="size-4" />
+          </a>
+        ) : null}
+        {user ? (
+          <LemmyBookmarkButton post={post} viewer={user.id} />
+        ) : (
+          <Link
+            href={`/login?next=${encodeURIComponent(lemmyPath("post", post.ref))}`}
+            aria-label="Sign in to bookmark"
+            className={iconAction}
+            prefetch={false}
+          >
+            <Bookmark className="size-4 sm:size-4.5" aria-hidden />
+          </Link>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function LemmyPostCard({
@@ -109,10 +180,6 @@ export function LemmyPostCard({
   detail?: boolean;
 }) {
   const href = lemmyPath("post", post.ref);
-  const { user } = useSession();
-  const original =
-    user && !post.nsfw && !matureCommunity ? lemmyLink(post.id) : null;
-  const share = useComposerStore((state) => state.shareLemmy);
   return (
     <article className="animate-in fade-in [animation-duration:300ms] motion-reduce:animate-none">
       <FeedPostSurface
@@ -153,26 +220,11 @@ export function LemmyPostCard({
             )}
             {detail && post.body ? <LemmyMarkdown text={post.body} /> : null}
             <PostPreview post={post} />
-            <div className="-mx-1 flex flex-wrap items-center justify-between gap-2">
-              {detail ? null : (
-                <Link className={FEED_POST_ACTION} href={href} prefetch={false}>
-                  <MessageSquare aria-hidden className="size-4" />
-                  {formatNumber(post.comments)}{" "}
-                  {post.comments === 1 ? "comment" : "comments"}
-                </Link>
-              )}
-              {original ? (
-                <button
-                  type="button"
-                  className={FEED_POST_ACTION}
-                  onClick={() => share(original)}
-                >
-                  <Share2 aria-hidden className="size-4" />
-                  Share to feed
-                </button>
-              ) : null}
-              <SourceLink href={post.id} />
-            </div>
+            <LemmyPostActions
+              post={post}
+              discussionHref={detail ? undefined : href}
+              matureCommunity={matureCommunity}
+            />
             {!detail && post.comments > 0 && (
               <LemmyCommentPeek post={post} matureCommunity={matureCommunity} />
             )}
