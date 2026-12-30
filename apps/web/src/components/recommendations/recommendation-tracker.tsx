@@ -17,6 +17,7 @@ import { allowRecommendationEvent } from "@/lib/privacy-preferences";
 import { recordFeedRenderTiming } from "@/lib/recommendations/feed-render-timing";
 import { createFeedbackDelivery } from "@/lib/recommendations/feedback-delivery";
 import type { FeedbackEvent } from "@/lib/recommendations/feedback-delivery";
+import { createBrowserJournal } from "@/lib/recommendations/feedback-journal";
 
 type RecommendationEventType = FeedbackEvent["eventType"];
 const networkReceipts = new Map<
@@ -39,12 +40,38 @@ const delivery = createFeedbackDelivery(
   allowRecommendationEvent,
   () => window.dispatchEvent(new Event("network:learned"))
 );
-export function selectFeedbackViewer(viewerId?: string) {
-  delivery.setViewer(viewerId);
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let owner: string | undefined;
+export function selectFeedbackViewer(viewerId?: string, login?: string) {
+  const next = viewerId ? JSON.stringify([viewerId, login]) : undefined;
+  if (next === owner) {
+    return;
+  }
+  owner = next;
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+  }
+  flushTimer = null;
   networkReceipts.clear();
+  const journal =
+    next &&
+    login &&
+    typeof indexedDB !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    navigator.locks
+      ? createBrowserJournal(next)
+      : undefined;
+  const loaded = delivery.setViewer(viewerId, journal);
+  if (loaded) {
+    void loaded.then(() => {
+      if (next === owner && delivery.size()) {
+        return scheduleFlush();
+      }
+      return null;
+    });
+  }
 }
 
-let flushTimer: ReturnType<typeof setTimeout> | null = null;
 async function flushEvents() {
   await delivery.flush();
   if (delivery.size() > 0) {
@@ -104,6 +131,18 @@ export function clearRecommendationNotInterested(postId: string): void {
 }
 
 if (typeof window !== "undefined") {
+  window.addEventListener("asm:feedback-stop", () => selectFeedbackViewer());
+  window.addEventListener("storage", (event) => {
+    if (event.key === "asm:feedback-stop") {
+      selectFeedbackViewer();
+    }
+    if (event.key === "asm:privacy:recommendations" || event.key === null) {
+      delivery.prune();
+    }
+  });
+  window.addEventListener("online", () => {
+    void flushEvents();
+  });
   window.addEventListener("asm:privacy-changed", () => {
     delivery.prune();
   });
