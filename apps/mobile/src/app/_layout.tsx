@@ -29,12 +29,16 @@ import { PushRegistrar } from "@/features/notifications/components/push-registra
 import { loadInstallToken } from "@/lib/installation/install-credentials";
 import { installFetchInterceptor } from "@/lib/installation/install-fetch";
 import { postEnterAnimation } from "@/lib/interaction/navigation-motion";
+import type { ResumeState } from "@/lib/lifecycle/app-resume";
 import { ResumeGate, ResumeSaver } from "@/lib/lifecycle/resume-gate";
 import {
   StartupPresentedContext,
   StartupResumePathContext,
 } from "@/lib/lifecycle/startup-context";
-import { prepareNativeStartup } from "@/lib/lifecycle/startup-native";
+import {
+  prepareNativeStartup,
+  warmRemainingCaches,
+} from "@/lib/lifecycle/startup-native";
 import { initTelemetry } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { OfflineSync } from "@/lib/offline/sync";
@@ -70,7 +74,10 @@ const SupportGate = lazy(async () => {
 export const unstable_settings = { anchor: "index" };
 
 void SplashScreen.preventAutoHideAsync();
-SplashScreen.setOptions({ duration: 180, fade: true });
+SplashScreen.setOptions({ duration: 80, fade: true });
+// Start disk reads while the router and fonts initialize. Headless workers
+// never render this layout and do not need to load screen state.
+const launch = prepareNativeStartup();
 // Defers non-critical launch work past first paint. InteractionManager is
 // deprecated in RN 0.86 (it warns on every launch), so this uses
 // requestIdleCallback with a setTimeout fallback instead.
@@ -102,13 +109,9 @@ export default function RootLayout() {
     Platform.OS === "ios" ? "default" : "slide_from_right";
 
   const [loaded, error] = useFonts({
-    SofiaPro: sofiaProReg,
     SofiaProBold: sofiaProBold,
     SofiaProMed: sofiaProMed,
     SofiaProReg: sofiaProReg,
-    "SofiaProSoft-Bold": sofiaProBold,
-    "SofiaProSoft-Medium": sofiaProMed,
-    "SofiaProSoft-Regular": sofiaProReg,
   });
 
   useEffect(() => {
@@ -121,16 +124,9 @@ export default function RootLayout() {
   // request escapes without it.
   useEffect(() => {
     installFetchInterceptor(getApiBaseUrl());
-    return runAfterIdle(() => {
-      initTelemetry();
-      void loadInstallToken();
-    });
   }, []);
 
-  const [localReady, setLocalReady] = useState(false);
-  const [startupResumePath, setStartupResumePath] = useState<string | null>(
-    null
-  );
+  const [resume, setResume] = useState<ResumeState | null>();
   const [fontFallback, setFontFallback] = useState(false);
   const [routeReady, setRouteReady] = useState(false);
   const [presented, setPresented] = useState(false);
@@ -139,10 +135,9 @@ export default function RootLayout() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const resumePath = await prepareNativeStartup();
+      const route = await launch;
       if (!cancelled) {
-        setStartupResumePath(resumePath);
-        setLocalReady(true);
+        setResume(route);
       }
     })();
     return () => {
@@ -163,10 +158,15 @@ export default function RootLayout() {
     if (!presented) {
       return;
     }
-    return runAfterIdle(() => setDeferredReady(true));
+    return runAfterIdle(() => {
+      initTelemetry();
+      void loadInstallToken();
+      warmRemainingCaches();
+      setDeferredReady(true);
+    });
   }, [presented]);
 
-  if (!localReady || (!loaded && !error && !fontFallback)) {
+  if (resume === undefined || (!loaded && !error && !fontFallback)) {
     return null;
   }
 
@@ -187,8 +187,12 @@ export default function RootLayout() {
           <InstallProvider>
             <SessionProvider>
               <StartupPresentedContext.Provider value={presented}>
-                <StartupResumePathContext.Provider value={startupResumePath}>
-                  <ResumeGate onReady={markRouteReady} />
+                <StartupResumePathContext.Provider
+                  value={resume?.pathname ?? "/"}
+                >
+                  {routeReady ? null : (
+                    <ResumeGate resume={resume} onReady={markRouteReady} />
+                  )}
                   <ResumeSaver />
                   {/* Launch-time support check. The app it replaced downloaded a
                 release APK and launched the system installer, which Play Store
@@ -204,9 +208,9 @@ export default function RootLayout() {
                 provider so it can react to sign-in/out. */}
                   <PushRegistrar />
                   <NetworkSettingsSync />
-                  <MastodonSync />
-                  <OfflineSync />
-                  <ExternalAuthorPreview />
+                  {deferredReady ? <MastodonSync /> : null}
+                  {deferredReady ? <OfflineSync /> : null}
+                  {deferredReady ? <ExternalAuthorPreview /> : null}
                   {/* Real-time session revocation listener (SSE stream). Terminates
                 the local session immediately if revoked remotely or on 401. */}
                   <SessionRevocationGuard />

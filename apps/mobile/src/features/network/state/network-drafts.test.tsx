@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 
+import { networkPreferenceScope } from "@asm/protocols/discovery";
 import { Window } from "happy-dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -161,8 +162,18 @@ test("the launch policy is separate from confirmed settings and cannot override 
   expect(useNetworkStore.getState().entries[viewer]).toBeUndefined();
   await preloadHomePolicy(viewer, () => viewer);
   const saved = useNetworkStore.getState().entries[viewer];
-  expect(saved?.preview?.revision).toBe(7);
-  expect(saved?.preview?.preferences.showExplicitContent).toBe(false);
+  expect(saved?.preview?.settings.revision).toBe(7);
+  expect(saved?.preview?.settings.preferences.showExplicitContent).toBe(false);
+  expect(saved?.preview?.settings.preferences.adultEligible).toBeUndefined();
+  expect(saved?.preview?.cacheScope).toBe(
+    networkPreferenceScope({
+      preferences: {
+        ...GUEST_NETWORK_SETTINGS.preferences,
+        showExplicitContent: true,
+      },
+      revision: 7,
+    })
+  );
   expect(saved?.settings).toBeUndefined();
   expect(saved?.updatedAt).toBe(0);
   const delayed = preloadHomePolicy(viewer, () => viewer);

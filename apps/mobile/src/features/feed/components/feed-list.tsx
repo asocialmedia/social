@@ -24,6 +24,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
+  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -355,7 +356,7 @@ export const FeedList = memo(
       variant === "following",
       { mixed: source === "all", mastodonOnly: source === "mastodon" }
     );
-    const rowScope = `${variant}:${userId ?? "guest"}:${network.scope}:${source}:${network.locale}`;
+    const rowScope = `${variant}:${userId ?? "guest"}:${network.previewScope ?? network.scope}:${source}:${network.locale}`;
     const { offline, restores } = useConnectivity();
     const [saved, setSaved] = useState<{
       scope: string;
@@ -1783,7 +1784,11 @@ export const FeedList = memo(
       return (
         <FeedState>
           {listHeader}
-          <FeedSkeleton count={3} source={source} />
+          <ActivityIndicator
+            accessibilityLabel="Loading posts"
+            color={theme.inputText}
+            style={styles.loadingPosts}
+          />
           {waitingForBluesky && !external.refreshing ? (
             <LoadMoreButton label="Retry feed" onPress={retryExternal} />
           ) : null}
@@ -2034,6 +2039,7 @@ export function clearFeedScrollMemory(): void {
 }
 
 const styles = StyleSheet.create({
+  loadingPosts: { marginTop: 24 },
   centerWrap: {
     alignItems: "center",
     flex: 1,

@@ -67,12 +67,11 @@ test("a warm return dismisses the native overlay without replaying startup or re
     expect(hide).not.toHaveBeenCalled();
     await act(() => root.render(<StartupGate ready onPresented={presented} />));
     await act(async () => {
-      for (let pass = 0; pass < 2; pass += 1) {
-        const callbacks = [...frames.values()];
-        frames.clear();
-        for (const callback of callbacks) {
-          callback(0);
-        }
+      expect(frames.size).toBe(1);
+      const callbacks = [...frames.values()];
+      frames.clear();
+      for (const callback of callbacks) {
+        callback(0);
       }
       await Promise.resolve();
     });

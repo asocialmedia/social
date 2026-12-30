@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  launchCaches,
   prepareStartup,
   resumeHref,
   shouldMountHome,
@@ -19,7 +20,17 @@ test("a visited Home stays mounted to retain its draft and scroll state", () => 
   expect(shouldMountHome(false, true, false, null)).toBe(true);
 });
 
-test("launch waits for every local cache, tolerates failure and never waits on network", async () => {
+test("cold launch prioritizes only snapshots needed by the restored screen", () => {
+  expect([...launchCaches("/")]).toEqual(["home"]);
+  expect([...launchCaches("/posts/42")]).toEqual(["feed", "post"]);
+  expect([...launchCaches("/users/alice")]).toEqual(["profile"]);
+  expect([...launchCaches("/discover")]).toEqual(["explore"]);
+  expect([...launchCaches("/hackernews")]).toEqual(["hn"]);
+  expect([...launchCaches("/settings")]).toEqual([]);
+  expect([...launchCaches("/messages")]).toEqual([]);
+});
+
+test("launch waits for the selected local caches, tolerates failure and never waits on network", async () => {
   const { promise: pending, resolve: release } =
     Promise.withResolvers<undefined>();
   let finished = false;

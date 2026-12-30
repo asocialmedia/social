@@ -643,7 +643,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Native Home shows saved ASM and Bluesky posts while loading, or placeholders on a miss. Credit each tab and recheck rising trends.",
+      "Native Home opens with saved ASM and Bluesky posts or a spinner on a cache miss. Credit each tab and recheck rising trends.",
     ],
     [
       "orange",

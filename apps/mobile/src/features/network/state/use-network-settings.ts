@@ -29,7 +29,7 @@ import {
 } from "../lib/network-learning";
 import {
   offlineRequestPolicy,
-  readOfflinePolicy,
+  readHomePreviewPolicy,
   saveOfflinePolicy,
 } from "../lib/offline-preferences";
 import { recoverPreferences } from "../lib/preference-recovery";
@@ -47,7 +47,7 @@ export const GUEST_NETWORK_SETTINGS: NetworkSettings = {
 };
 interface NetworkEntry {
   settings?: NetworkSettings;
-  preview?: NetworkSettings;
+  preview?: { cacheScope: string; settings: NetworkSettings };
   // The latest unconfirmed preferences, shown by optimistic readers (the
   // settings screen) while the queued save is in flight, like web's draft.
   draft?: NetworkPreferences;
@@ -84,7 +84,7 @@ export async function preloadHomePolicy(
   viewer: string,
   currentViewer: () => string | undefined
 ) {
-  const policy = await readOfflinePolicy(viewer);
+  const policy = await readHomePreviewPolicy(viewer);
   const store = useNetworkStore.getState();
   const entry = store.entries[viewer];
   if (
@@ -93,7 +93,12 @@ export async function preloadHomePolicy(
     !entry?.settings &&
     !entry?.error
   ) {
-    store.patch(viewer, { preview: { ...GUEST_NETWORK_SETTINGS, ...policy } });
+    store.patch(viewer, {
+      preview: {
+        cacheScope: policy.cacheScope,
+        settings: { ...GUEST_NETWORK_SETTINGS, ...policy.settings },
+      },
+    });
   }
 }
 
@@ -359,7 +364,7 @@ export function useNetworkSettings({
   const preview =
     homePreview && !entry.error && !entry.settings ? entry.preview : undefined;
   const confirmed = user
-    ? (entry.settings ?? preview ?? GUEST_NETWORK_SETTINGS)
+    ? (entry.settings ?? preview?.settings ?? GUEST_NETWORK_SETTINGS)
     : GUEST_NETWORK_SETTINGS;
   const settings =
     optimistic && user && entry.draft
@@ -389,6 +394,8 @@ export function useNetworkSettings({
     locale,
     ready: !user || Boolean(entry.settings),
     previewing: Boolean(user && preview),
+    previewScope:
+      user && preview ? `${preview.cacheScope}:${generation}` : undefined,
     refetch: () => refreshNetworkSettings(viewer, true),
     request,
     save: (preferences: NetworkPreferences) =>
@@ -402,6 +409,21 @@ export function useNetworkSettings({
 export function NetworkSettingsSync() {
   const { viewer } = useNetworkSettings();
   const entry = useNetworkStore((state) => state.entries[viewer]);
+  // Better Auth may finish restoring the viewer after the first disk read.
+  // Recover their preview alongside the live read without waiting on a response.
+  useEffect(() => {
+    if (
+      viewer !== "guest" &&
+      !entry?.preview &&
+      !entry?.settings &&
+      !entry?.error
+    ) {
+      void preloadHomePolicy(
+        viewer,
+        () => authClient.$store.atoms.session.get().data?.user?.id
+      );
+    }
+  }, [viewer, entry?.preview, entry?.settings, entry?.error]);
   useEffect(() => {
     if (viewer !== "guest" && entry?.settings && entry.updatedAt > 0) {
       void saveOfflinePolicy(viewer, entry.settings, entry.updatedAt);

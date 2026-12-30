@@ -195,10 +195,7 @@ export default function HomeScreen() {
   // tab and then jumping to the remembered one slides the whole pager over,
   // which reads as a glitch.
   //
-  // The splash does NOT cover this beat -- StartupGate returns null and hides
-  // the native splash as soon as fonts settle, well before the persisted tab
-  // finishes rehydrating. An empty View here is a blank screen, so show the
-  // themed spinner until the flag flips.
+  // A storage timeout may release startup before the tab read settles.
   if (!memoryReady) {
     return (
       <View style={[styles.memoryWait, { backgroundColor: theme.containerBg }]}>
