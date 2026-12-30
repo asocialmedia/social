@@ -35,7 +35,12 @@ import {
 import { GestureDetector } from "react-native-gesture-handler";
 import {
   createAnimatedComponent,
+  scrollTo,
+  useAnimatedRef,
   useAnimatedScrollHandler,
+  useDerivedValue,
+  useReducedMotion,
+  withTiming,
   useSharedValue,
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
@@ -74,6 +79,7 @@ import {
 } from "../lib/feed-prefetch";
 import type { FeedPrefetchItem } from "../lib/feed-prefetch";
 import { feedDrawDistance, feedRowType } from "../lib/feed-render-window";
+import { feedReturnDuration, feedReturnEasing } from "../lib/feed-return";
 import { incomingFeedRows } from "../lib/feed-rows";
 import { orderByIndex } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
@@ -705,6 +711,54 @@ export const FeedList = memo(
       headerScrollOffset,
     ]);
 
+    // FlashList scrollToIndex teleports to within two screens of its target.
+    // Drive the underlying scroller so the recycler sees the entire return.
+    const returnRef = useAnimatedRef<typeof FlashList<HomeRow>>();
+    const returnOffset = useSharedValue(-1);
+    const reduceMotion = useReducedMotion();
+    useDerivedValue(() => {
+      const y = returnOffset.get();
+      if (y >= 0) {
+        scrollTo(returnRef, 0, y, false);
+      }
+    });
+    const returnToTop = useCallback(() => {
+      const list = listRef.current;
+      if (!list || !enabledRef.current) {
+        return;
+      }
+      scrollMemory.delete(memoryKey);
+      feedCache.rememberAnchor(cacheKey, undefined);
+      const start = Math.max(0, scrollOffset.get());
+      scrollVisibility.set({ baseline: start, hidden: false });
+      setHeaderHidden(false);
+      const scroller = list.getNativeScrollRef();
+      if (reduceMotion || !scroller) {
+        void list.scrollToIndex({
+          animated: false,
+          index: 0,
+          viewOffset: -list.getFirstItemOffset(),
+        });
+        return;
+      }
+      returnRef(list);
+      returnOffset.set(start);
+      returnOffset.set(
+        withTiming(0, {
+          duration: feedReturnDuration(start, list.getWindowSize().height),
+          easing: feedReturnEasing,
+        })
+      );
+    }, [
+      cacheKey,
+      memoryKey,
+      reduceMotion,
+      returnOffset,
+      returnRef,
+      scrollOffset,
+      scrollVisibility,
+    ]);
+
     // Requests that arrive while this feed is already on screen: the variant's
     // own (a publish landing in Latest) or the dock's "home" reselect, which
     // web's reselectFeedNavigation answers by taking the visible feed to the top.
@@ -716,21 +770,9 @@ export const FeedList = memo(
         if (!consumeFeedTop(variant) && !consumeFeedTop("home")) {
           return;
         }
-        setAtHead(true);
-        scrollMemory.delete(memoryKey);
-        feedCache.rememberAnchor(cacheKey, undefined);
-        scrollOffset.set(0);
-        headerScrollOffset?.set(0);
-        listRef.current?.scrollToOffset({ animated: true, offset: 0 });
+        returnToTop();
       });
-    }, [
-      cacheKey,
-      isActive,
-      memoryKey,
-      variant,
-      scrollOffset,
-      headerScrollOffset,
-    ]);
+    }, [isActive, returnToTop, variant]);
 
     // A freshly shown tab starts with the header visible; its own scroll
     // takes over hiding from there. Becoming active always publishes the
@@ -752,6 +794,7 @@ export const FeedList = memo(
         setVisiblePostIds(stored);
         setAutoplayPostId(latestAutoplayRef.current);
         return () => {
+          returnOffset.set(-1);
           enabledRef.current = false;
           setFeedMediaActive(memoryKey, false);
           scrollActive.set(false);
@@ -764,6 +807,7 @@ export const FeedList = memo(
       isActive,
       markNativeViews,
       memoryKey,
+      returnOffset,
       scrollActive,
       scrollOffset,
       scrollVisibility,
@@ -1043,6 +1087,7 @@ export const FeedList = memo(
     };
     const handleScroll = useAnimatedScrollHandler({
       onBeginDrag: (event) => {
+        returnOffset.set(-1);
         userDragged.set(true);
         revealedByPan.set(false);
         motion.set(nextFeedMotion(motion.get(), "beginDrag"));
@@ -1084,7 +1129,7 @@ export const FeedList = memo(
           if (next.hidden !== state.hidden) {
             scheduleOnRN(publishHidden, next.hidden);
           }
-          if (motion.get() === "idle") {
+          if (motion.get() === "idle" && returnOffset.get() <= 0) {
             scheduleOnRN(saveOffset, offset);
           }
           const nearTop = offset < 16;
@@ -1279,29 +1324,15 @@ export const FeedList = memo(
         return;
       }
       setUnread(null);
-      scrollMemory.delete(memoryKey);
-      feedCache.rememberAnchor(cacheKey, undefined);
       haptic();
       acceptWorld();
-      // Web's revealFeedHead (83655878): commit the new head
-      // first, then scroll, so maintainVisibleContentPosition
-      // cannot re-anchor and cancel the jump.
+      // Read the anchored position after the new rows commit. A new drag or
+      // leaving this feed cancels both the pending request and the animation.
+      returnOffset.set(-2);
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          setAtHead(true);
-          scrollOffset.set(0);
-          headerScrollOffset?.set(0);
-          scrollVisibility.set({ baseline: 0, hidden: false });
-          publishHidden(false);
-          // Prepare the first cells before a long jump. A raw offset jump can
-          // expose an empty viewport while FlashList recycles the distant rows.
-          const list = listRef.current;
-          if (list) {
-            void list.scrollToIndex({
-              animated: false,
-              index: 0,
-              viewOffset: -list.getFirstItemOffset(),
-            });
+          if (returnOffset.get() === -2) {
+            returnToTop();
           }
         });
       });
