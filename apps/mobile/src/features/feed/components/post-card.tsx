@@ -10,6 +10,9 @@ import type { GestureResponderEvent } from "react-native";
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { ExternalAiBadge } from "@/features/feed/components/ai-generated-badge";
+import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
+import { MastodonWarning } from "@/features/feed/components/mastodon-warning";
 // Feed post card: 1:1 native port of web's feed PostCard
 // (home/feedview/post-card.tsx). Same rows in the same order: community
 // attribution, avatar rail with thread connector, header (name + badge +
@@ -20,10 +23,7 @@ import { ExternalAiBadge } from "@/features/feed/components/ai-generated-badge";
 // Card taps open the post detail screen (/posts/[postId]), mirroring web's
 // card-wide navigation. Profile identity controls explicitly stop the press
 // event before routing to /users/[username], so they never open the post.
-import { BlueskyUnavailable } from "@/features/feed/components/bluesky-unavailable";
-import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
-import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
-import { MastodonWarning } from "@/features/feed/components/mastodon-warning";
+import { UnavailableQuote } from "@/features/feed/components/unavailable-quote";
 import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
 import { POST_PILL_GAP } from "@/features/home/lib/inline-content";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
@@ -62,6 +62,7 @@ import { CommunityAttribution } from "./community-attribution";
 import { ExternalAddress } from "./external-address";
 import { useExternalAuthorPreview } from "./external-author-preview";
 import { ExternalPostDiscussion } from "./external-post-discussion";
+import { InlineEddies } from "./inline-eddies";
 import { MastodonIcon } from "./mastodon-icon";
 import type { MenuAnchor } from "./more-menu";
 import {
@@ -182,11 +183,12 @@ export const PostCard = memo(
     ) : null;
     const router = useRouter();
     const prefetchProfile = usePrefetchProfile();
-    const [showComments, setShowComments] = useRecyclingState(false, [
-      post.id,
-      viewerId,
-    ]);
-    const toggleComments = () => setShowComments((value) => !value);
+    const [discussion, setDiscussion] = useRecyclingState<
+      "closed" | "open" | "closing"
+    >("closed", [post.id, viewerId]);
+    const showComments = discussion === "open";
+    const toggleComments = () =>
+      setDiscussion((state) => (state === "open" ? "closing" : "open"));
 
     const apiBase = getApiBaseUrl();
     const author = post.user;
@@ -331,7 +333,7 @@ export const PostCard = memo(
     const cacheRow =
       !hasMediaOrEmbeds &&
       !worldEmbed &&
-      !showComments &&
+      discussion === "closed" &&
       !post.external?.quote &&
       !post.parentPostId &&
       !post.recommendationSources?.length &&
@@ -771,7 +773,15 @@ export const PostCard = memo(
                   ) : null}
                   {post.external?.unavailableQuote ? (
                     <View className="mt-3">
-                      <BlueskyUnavailable source={post.external.source} />
+                      <UnavailableQuote
+                        key={JSON.stringify([
+                          viewerId,
+                          post.external.id,
+                          post.external.revision,
+                        ])}
+                        post={post}
+                        source={post.external}
+                      />
                     </View>
                   ) : null}
                 </>
@@ -836,19 +846,27 @@ export const PostCard = memo(
 
         {/* Eddies own the full card width below the body (web's FeedComments
           sits outside the padded content column, not indented by the rail). */}
-        {showComments && post.external ? (
-          <ExternalPostDiscussion post={post.external} variant="feed" />
-        ) : null}
-        {showComments && !post.external
-          ? (world?.discussion ?? (
-              <PostComments
-                restriction={replyRestriction(post, viewerId)}
-                postId={post.id}
-                tight={hasThreadChild}
-                viewerId={viewerId}
-              />
-            ))
-          : null}
+        {discussion === "closed" ? null : (
+          <InlineEddies
+            open={showComments}
+            onClosed={() =>
+              setDiscussion((state) => (state === "closing" ? "closed" : state))
+            }
+          >
+            {post.external ? (
+              <ExternalPostDiscussion post={post.external} variant="feed" />
+            ) : (
+              (world?.discussion ?? (
+                <PostComments
+                  restriction={replyRestriction(post, viewerId)}
+                  postId={post.id}
+                  tight={hasThreadChild}
+                  viewerId={viewerId}
+                />
+              ))
+            )}
+          </InlineEddies>
+        )}
       </View>
     );
   }

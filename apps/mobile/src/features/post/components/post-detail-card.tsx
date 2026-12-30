@@ -5,13 +5,6 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
-// Detail variant of the feed PostCard: native port of web PostCard with
-// detail=true (mobile action bar). Lives here instead of post-card.tsx so the
-// home feed files stay untouched for the parallel visual-quirks pass.
-// Same rows, detail arrangement: community attribution, big two-row header
-// (40px avatar, name + badge + date / handle), expanded content, meta chips,
-// media column behind the explicit gate, and the mobile action bar.
-import { BlueskyUnavailable } from "@/features/feed/components/bluesky-unavailable";
 import {
   ExternalBookmarkAction,
   ExternalPostActions,
@@ -39,6 +32,13 @@ import {
   MediaGallery,
   ModeratedNotice,
 } from "@/features/feed/components/post-media";
+// Detail variant of the feed PostCard: native port of web PostCard with
+// detail=true (mobile action bar). Lives here instead of post-card.tsx so the
+// home feed files stay untouched for the parallel visual-quirks pass.
+// Same rows, detail arrangement: community attribution, big two-row header
+// (40px avatar, name + badge + date / handle), expanded content, meta chips,
+// media column behind the explicit gate, and the mobile action bar.
+import { UnavailableQuote } from "@/features/feed/components/unavailable-quote";
 import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
 import { getPostRailColor } from "@/features/feed/lib/feed-rail";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
@@ -555,7 +555,15 @@ function DetailBody({
       ) : null}
       {post.external?.unavailableQuote ? (
         <View className="mt-3">
-          <BlueskyUnavailable source={post.external.source} />
+          <UnavailableQuote
+            key={JSON.stringify([
+              viewerId,
+              post.external.id,
+              post.external.revision,
+            ])}
+            post={post}
+            source={post.external}
+          />
         </View>
       ) : null}
       {post.external ? (

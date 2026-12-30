@@ -82,6 +82,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
     return cached ? { post: cached } : null;
   });
   const [error, setError] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
   const profile = useBlueskyProfile(
@@ -218,13 +219,16 @@ function ExternalPostContent({ uri }: { uri: string }) {
           <View style={{ margin: 16 }}>
             <BlueskyUnavailable
               source={externalProvider(uri)}
-              onRetry={
+              retrying={retrying}
+              message={
                 error
-                  ? () => {
-                      void load();
-                    }
-                  : undefined
+                  ? "Couldn’t load the original."
+                  : "It may be private or removed."
               }
+              onRetry={() => {
+                setRetrying(true);
+                void load().finally(() => setRetrying(false));
+              }}
             />
           </View>
         ) : null}
