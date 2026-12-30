@@ -246,10 +246,11 @@ export function EddieRow({
   const [safetyAnchor, setSafetyAnchor] = useState<MenuAnchor | null>(null);
   const [safety, setSafety] = useState<string | null>(null);
   const isOwn = Boolean(viewerId && commentUser?.id === viewerId);
-  const isMastodon = comment.id.startsWith("https://");
+  const isMastodon =
+    comment.source === "mastodon" || comment.id.startsWith("https://");
   const isUpstream =
     isMastodon ||
-    (comment as { source?: string }).source === "bluesky" ||
+    comment.source === "bluesky" ||
     comment.id.startsWith("at://") ||
     Boolean(commentUser?.id?.startsWith("did:"));
   const isExternal =
@@ -268,6 +269,7 @@ export function EddieRow({
       onLayoutRow={onLayoutRow}
       depth={depth}
       isLast={isLast}
+      mastodon={isMastodon}
       hasReplies={hasChildren || replying}
       avatar={
         <Pressable
@@ -279,6 +281,7 @@ export function EddieRow({
           }
         >
           <UserAvatar
+            fallbackName={isMastodon && !showDeletedLabel ? name : undefined}
             radius={12}
             size={COMMENT_AVATAR_SIZE}
             url={commentUser?.avatarUrl}
@@ -390,7 +393,7 @@ export function EddieRow({
         </Text>
       ) : null}
       {!isDeleted && comment.content ? (
-        <View style={styles.commentBio}>
+        <View style={isMastodon ? styles.mastodonBio : styles.commentBio}>
           <BioContent
             apiBase={apiBase}
             bio={comment.content}
@@ -946,6 +949,9 @@ const styles = StyleSheet.create({
   },
   commentBio: {
     marginTop: 4,
+  },
+  mastodonBio: {
+    marginTop: 8,
   },
   commentDate: {
     flexShrink: 0,

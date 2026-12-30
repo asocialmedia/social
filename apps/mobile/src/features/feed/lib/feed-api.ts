@@ -5,6 +5,7 @@
 // and baseFetch come from the caller, mirroring profile-data.ts.
 
 import { isFeedPromotion } from "@asm/protocols/discovery";
+import type { ExternalComment } from "@asm/protocols/discovery";
 
 import type { NetworkRequestContext } from "@/features/network/lib/network-query";
 import { appendNetworkQuery } from "@/features/network/lib/network-query";
@@ -345,6 +346,7 @@ export async function submitBookmark(
 }
 
 export interface FeedComment {
+  source?: ExternalComment["source"];
   accountDeleted?: boolean;
   _count?: { votes?: number };
   attachments?: {

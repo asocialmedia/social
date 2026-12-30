@@ -35,6 +35,7 @@ import { useAppTheme } from "@/theme";
 import { externalCommentsToFeed } from "../lib/external-comments";
 import type { VoteInfo } from "../lib/feed-api";
 import { useExternalInteractions } from "../state/use-external-interactions";
+import { MastodonRepliesHeader } from "./mastodon-replies-header";
 import { MoreMenu } from "./more-menu";
 import type { MenuAnchor } from "./more-menu";
 import { PostReadNotice } from "./post-read-notice";
@@ -376,11 +377,7 @@ export function DiscussionView({
         />
       ) : null}
       {status === "ready" && upstream > 0 ? (
-        <Text
-          style={[eddieThreadStyles.stateText, { color: theme.dividerText }]}
-        >
-          {`${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Use the heart to reply on Mastodon`}
-        </Text>
+        <MastodonRepliesHeader count={upstream} />
       ) : null}
       {status === "ready" && partial ? (
         <View style={eddieThreadStyles.stateWrap}>
@@ -416,16 +413,16 @@ export function DiscussionView({
 
       <View style={eddieThreadStyles.listWrap}>
         {visible.map((node, index) => (
-          <View
-            key={node.comment.id}
-            style={[
-              index > 0 && eddieThreadStyles.divider,
-              index > 0 && {
-                borderTopColor: theme.cardBorder,
-                borderTopWidth: StyleSheet.hairlineWidth,
-              },
-            ]}
-          >
+          <View key={node.comment.id}>
+            {index > 0 ? (
+              <View
+                className={upstream > 0 ? "mx-4" : undefined}
+                style={{
+                  height: StyleSheet.hairlineWidth,
+                  backgroundColor: theme.cardBorder,
+                }}
+              />
+            ) : null}
             <EddieRow
               apiBase={apiBase}
               handlers={handlers}
