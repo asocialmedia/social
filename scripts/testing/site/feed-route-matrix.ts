@@ -37,6 +37,7 @@ const observation = measurements
       "html",
       "redirect",
       "content",
+      "fallback",
       "not-found",
       "denied",
       "unavailable",
@@ -45,7 +46,11 @@ const observation = measurements
   })
   .refine((row) => {
     if ((row.platform === "mobile") !== (row.probe === "device")) return false;
-    if (row.probe === "document" && row.result === "content") return false;
+    if (
+      row.probe === "document" &&
+      (row.result === "content" || row.result === "fallback")
+    )
+      return false;
     if (row.probe !== "document" && row.result === "html") return false;
     return (
       row.result === "content" ||
@@ -54,6 +59,38 @@ const observation = measurements
   });
 type Observation = z.infer<typeof observation>;
 type Metric = keyof z.infer<typeof measurements>;
+
+function caseEvidence(cases: string[], rows: Observation[]) {
+  const evidence = {
+    attempted: [] as string[],
+    unmeasured: [] as string[],
+    documentOnly: [] as string[],
+    fallbackOnly: [] as string[],
+    content: [] as string[],
+    other: [] as string[],
+  };
+  for (const scenario of cases) {
+    const attempts = rows.filter((row) => row.scenario === scenario);
+    if (!attempts.length) {
+      evidence.unmeasured.push(scenario);
+      continue;
+    }
+    evidence.attempted.push(scenario);
+    if (attempts.every((row) => row.probe === "document")) {
+      evidence.documentOnly.push(scenario);
+    } else if (attempts.every((row) => row.result === "fallback")) {
+      evidence.fallbackOnly.push(scenario);
+    } else if (
+      ["direct", "deep-link", "return", "success"].includes(scenario) &&
+      attempts.some((row) => row.result === "content")
+    ) {
+      evidence.content.push(scenario);
+    } else {
+      evidence.other.push(scenario);
+    }
+  }
+  return evidence;
+}
 
 function summarize(rows: Observation[]) {
   if (!rows.length) return null;
@@ -142,12 +179,18 @@ export async function routeMatrix(input: unknown = []) {
       groups.delete(key);
       if (rows.some((row) => !cases.includes(row.scenario)))
         throw new Error("Unsupported route scenario");
+      const before = rows.filter((row) => row.phase === "before");
+      const after = rows.filter((row) => row.phase === "after");
       return {
         ...entry,
         dynamic,
         cases,
-        before: summarize(rows.filter((row) => row.phase === "before")),
-        after: summarize(rows.filter((row) => row.phase === "after")),
+        before: summarize(before),
+        after: summarize(after),
+        evidence: {
+          before: caseEvidence(cases, before),
+          after: caseEvidence(cases, after),
+        },
         status: rows.length ? "sampled" : "unmeasured",
       };
     });

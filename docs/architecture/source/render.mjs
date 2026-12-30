@@ -410,7 +410,12 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
       [358, 1015, "Repeat penalty", "green"],
       [725, 1015, "Balanced order", "blue"],
       [1100, 1015, "Engagement", "blue"],
-      [725, 1124, "Check retries. Count signed Gust views separately.", "cyan"]
+      [
+        725,
+        1124,
+        "Check retries, receipt failures and signed Gust views.",
+        "cyan",
+      ]
     );
   } else {
     shifted.push(
@@ -641,7 +646,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Trace clip exclusions. Recheck shared previews, RSS expiry, policy and withdrawals.",
+      "Render two Web rows early. Back off invalid previews. Check RSS expiry, policy and withdrawals.",
     ],
   ]
 );

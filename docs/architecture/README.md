@@ -34,6 +34,8 @@ Dens use their grouped activity alert. Direct messages use a separate generic al
 
 ## Feed delivery and freshness
 
+Web renders the first two native or network groups in the mixed feed without waiting for the browser to detect their proximity to the viewport. They retain layout, style and paint containment. Later groups use automatic content visibility and an estimated height until measured. Prepending a new head transfers eager rendering to the new first two groups. This does not qualify a view or change the eligibility, source order, lazy media rules or exposure observer.
+
 The scheduler gives live ranking workers 15 ms. If the worker call fails, one dedicated CPU slot can run the same Rust scorer within 25 ms of entering the handler. It skips recovery when busy or out of time. The scheduler validates the permutation before sharing it. Web retains its 35 ms local fallback. Preparation jobs never compete for the recovery slot. The [restart drill](feed-and-upload-checks.md#ranking-restart-drill) checks the live fallback and a preparation lease abandoned by its owner.
 
 Deploy the Protocols coordinator with a [start-first handoff](external-sources.md#coordinator-handoff). During overlap, either healthy instance can serve public reads. Only the current Redis lease holder runs each ingestion loop.
@@ -60,9 +62,13 @@ The [Mastodon sampler](mastodon.md) detects local timeline availability, adjusts
 
 ASM uses a server-issued exposure to attribute an impression or dwell. If a retry arrives after Redis loses that context, Web checks the exact prior PostgreSQL event key for this reader, post and event type. A match acknowledges prior storage without creating a second event or reviving the exposure. A request ID alone cannot assign a ranking position or create a new per-request deduplication key.
 
+Web counts the first reported verification failure in each rejected network observation. The [receipt checks](feedback-reconciliation.md) separate expiry, age, audience, invalid input, interruption and unknown failures. A signed receipt that no longer matches a current profile or preference revision is stale. These aggregate diagnostics do not alter acceptance, retries, ranking or public views.
+
 Network feedback records the signal and its time index in Redis before setting the duplicate marker. A failed signal write leaves the event retryable. A repeated request after a lost response returns unchanged for a committed event. The [feedback reconciliation checks](feedback-reconciliation.md) distinguish durable observations, learning signals and public view claims.
 
 A public topic association can surface an author’s declared label. A prose mention alone needs support from the reader’s learned topics or independent semantic evidence. Among related results the page prefers new creators and admits one entry per creator. A topical hashtag among multiple unrelated tags gets less credit than a match in an authored caption, a useful link title or a verified semantic match. Country affinity comes from localized region names and regional language declarations. City guesses and author bios carry no regional weight.
+
+When a native Gust receives a replacement recommendation receipt for the same viewer and post, the player flushes elapsed watch time to the previous receipt without generating a swipe. The replacement qualifies its own impression. The separate public view claim remains tied to the active post.
 
 The mobile Gust player sends a qualified native impression to the ASM queue and, when the post carries a signed network receipt, also to the network queue. Each queue handles its own acknowledgements. The signed endpoint checks the viewer and current preference revision and counts the impression without a learning write. The player keeps native dwell and playback in their original channel and external posts in the signed channel. A signed decision cannot stand in for a legacy request ID.
 
@@ -131,6 +137,8 @@ World edition 2 adds Anime Corner and Anime Trending. Web and mobile send the ed
 World reuses derived features only for the same frozen publisher input. A change to the source, key, title, summary, URL or image rebuilds the input. Disclosure tags are checked on every read. For groups of up to 512 compatible stories, one Redis command reads current promotion decisions. Viewer campaign dismissals require per-story reads. Redis slot conflicts fall back to the per-story path within the same 100 ms deadline. Neither a missing decision nor a viewer outcome is cached in the publisher input.
 
 An interactive preview joins an acquisition in the same Web process. When another process owns the download lock, Web rechecks the shared pointer up to four times over 1.2 seconds inside the existing ten-second deadline. A missing marker ends the lookup. An invalid pointer can be repaired subject to the usual download budget. Background calls and budget denials never poll for a peer. Web still verifies current text and image safety, size and digest before returning bytes.
+
+When the image decoder identifies invalid input or an image above the pixel limit, Web records the transform failure and marks that story revision missing for ten minutes. This write cannot replace a peer’s existing pointer. Changed story keys, titles, summaries or image URLs get a fresh lookup. If a publisher repairs the same URL without changing any of those fields, the preview can remain absent until the marker expires. Timeouts and unknown exceptions remain retryable after the transfer lock.
 
 World checks cached thumbnail references and their current text-and-image verdicts in two batched reads sharing a 300 ms deadline. Only a safe verdict marks a preview ready. A known denial or missing image suppresses the preview. Missing or expired assessments and cache outages leave the status unknown so a visible request can retry. The status check never schedules inference. The image endpoint still checks the verdict and verifies the byte digest before responding.
 

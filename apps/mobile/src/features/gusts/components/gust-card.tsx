@@ -1,4 +1,3 @@
-import { EngagementSession } from "@asm/media";
 import type { EngagementEvent } from "@asm/media";
 import { watchMastodonClip } from "@asm/protocols/discovery";
 import { GUST_SPEED_BOOST } from "@asm/ui/lib/gust-speed";
@@ -90,6 +89,8 @@ import { haptic } from "@/lib/interaction/haptics";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { useOfflinePreferences } from "@/lib/offline/preferences";
 
+import { bindGustEngagement } from "../lib/gust-observation";
+import type { GustEngagement } from "../lib/gust-observation";
 import { gustVideo, gustVideoUrl } from "../lib/gusts-api";
 import { createPlaybackClock } from "../lib/playback-clock";
 import { gustPreviewGeometry } from "../lib/preview-geometry";
@@ -319,22 +320,22 @@ function GustPlayer({
     : null;
   const hasFrame = source !== null && frameSource === source;
 
-  const recommendationCallback = useRef(onRecommendationEvent);
+  const engagement = useRef<GustEngagement | undefined>(undefined);
   useEffect(() => {
-    recommendationCallback.current = onRecommendationEvent;
-  }, [onRecommendationEvent]);
-  const engagement = useRef<EngagementSession | null>(null);
-  useEffect(() => {
-    const session = new EngagementSession(
-      (event) => recommendationCallback.current?.(event),
-      post.id
+    engagement.current = bindGustEngagement(
+      engagement.current,
+      viewerId,
+      post,
+      onRecommendationEvent
     );
-    engagement.current = session;
-    return () => {
-      session.stop();
-      engagement.current = null;
-    };
-  }, [post.id]);
+  }, [viewerId, post, onRecommendationEvent]);
+  useEffect(
+    () => () => {
+      engagement.current?.session.stop();
+      engagement.current = undefined;
+    },
+    []
+  );
   const playbackSample = useRef({
     buffering: false,
     duration: 0,
@@ -346,7 +347,11 @@ function GustPlayer({
     visible: false,
   });
   useEffect(() => {
-    if (engagement.current?.postId !== post.id) {
+    if (
+      engagement.current?.postId !== post.id ||
+      engagement.current.token !== post.networkRecommendationToken ||
+      engagement.current.requestId !== post.recommendation?.requestId
+    ) {
       return;
     }
     playbackSample.current = {
@@ -358,14 +363,16 @@ function GustPlayer({
       playing: isPlaying,
       visible: isActive && revealed && !suspended && Boolean(viewerId),
     };
-    engagement.current?.sample(playbackSample.current, Date.now());
+    engagement.current?.session.sample(playbackSample.current, Date.now());
     if (!isActive || suspended || !appActive) {
-      engagement.current?.stop(isActive === false);
+      engagement.current?.session.stop(isActive === false);
     }
   }, [
     appActive,
     duration,
     post.id,
+    post.networkRecommendationToken,
+    post.recommendation?.requestId,
     isActive,
     isPlaying,
     revealed,
@@ -383,7 +390,8 @@ function GustPlayer({
       return;
     }
     const timer = setInterval(
-      () => engagement.current?.sample(playbackSample.current, Date.now()),
+      () =>
+        engagement.current?.session.sample(playbackSample.current, Date.now()),
       250
     );
     return () => clearInterval(timer);
@@ -392,7 +400,7 @@ function GustPlayer({
   useEventListener(player, "timeUpdate", (payload) => {
     clock.set(payload.currentTime);
     playbackSample.current.position = payload.currentTime;
-    engagement.current?.sample(playbackSample.current, Date.now());
+    engagement.current?.session.sample(playbackSample.current, Date.now());
   });
   useEventListener(player, "sourceLoad", (payload) => {
     const size = payload.availableVideoTracks.find(

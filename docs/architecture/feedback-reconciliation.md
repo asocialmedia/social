@@ -37,3 +37,18 @@ The 16 of 16 joined impressions across two batches are deterministic fixture res
 In the [event route test](../../apps/web/src/app/api/recommendations/events/route.integration.test.ts), commit an impression and a dwell, discard the response, remove the exposure and last-impression keys, then repeat both observations concurrently. The two original rows keep their ranking context. An unrelated dwell ID and an unknown impression request still use the unattributed fallback. The lookup is batched over unresolved keyed events from the current request, up to 50. It reads only the existing deduplication key, post and event type. There is no reader history scan, retention extension or schema change.
 
 This recovery needs a completed attributed write before the retry. It cannot reconstruct an exposure that disappeared before the first write. Retrying a client event with no request ID still follows the existing fallback policy. A recovered acknowledgement is neither a fresh write attempt nor a newly attributed impression.
+
+## Reconcile rejected network receipts
+
+For a single release, compare the sum of the following counters with `unverifiedEvents` in each `network.feedback` batch. Exclude old batches without the breakdown. The verifier reports a single failure, so a receipt with several problems contributes once.
+
+| Field | First failure reported |
+| --- | --- |
+| `expiredEvents` | Expiration time passed |
+| `tooOldEvents` | Issued time exceeds the maximum age for the purpose |
+| `audienceMismatches` | Audience check failed for this session |
+| `invalidEvents` | Signature, format, algorithm, other claim or payload validation failed |
+| `interruptedVerifications` | Explicit abort or timeout |
+| `unknownVerificationErrors` | Other verification failures, including unexpected local errors |
+
+These are subsets of the existing unverified count. Never add them again to the attempt total. A valid signature with an obsolete profile revision belongs to `staleEvents`. The batch reply and retry policy are unchanged. Investigate audience mismatches with synthetic session switches and expired receipts with a controlled clock. Keep rejected payloads, claims, identifiers and error messages out of logs.

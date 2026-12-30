@@ -55,6 +55,25 @@ function normalizePointer(value: string | null) {
     : null;
 }
 
+// Sharp reports these input failures without error codes. Leave unrecognized
+// exceptions and processing timeouts retryable after the normal transfer lock.
+const invalidInputs = new Set([
+  "Input buffer contains unsupported image format",
+  "Input buffer has corrupt header:",
+  "vipspng: libpng read error",
+  "VipsJpeg: premature end of JPEG image",
+]);
+
+function rejectedInput(error: unknown) {
+  if (!(error instanceof Error)) {
+    return null;
+  }
+  if (error.message === "Input image exceeds pixel limit") {
+    return "pixel_limit";
+  }
+  return invalidInputs.has(error.message) ? "invalid_input" : null;
+}
+
 async function acquire(story: WorldStory, key: string, read: ThumbnailRead) {
   const budget = `asm:world:downloads:${Math.floor(Date.now() / 60_000)}`;
   read.stage = "admission";
@@ -94,12 +113,30 @@ async function acquire(story: WorldStory, key: string, read: ThumbnailRead) {
     return null;
   }
   read.stage = "transform";
-  const bytes = await sharp(image.body, { limitInputPixels: 16_000_000 })
-    .rotate()
-    .resize(768, 768, { fit: "inside", withoutEnlargement: true })
-    .jpeg({ quality: 78 })
-    .timeout({ seconds: 3 })
-    .toBuffer();
+  let bytes: Buffer;
+  try {
+    bytes = await sharp(image.body, { limitInputPixels: 16_000_000 })
+      .rotate()
+      .resize(768, 768, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 78 })
+      .timeout({ seconds: 3 })
+      .toBuffer();
+  } catch (error) {
+    const cause = rejectedInput(error);
+    if (!cause || read.deadline.aborted) {
+      throw error;
+    }
+    counter.add(1, {
+      outcome: "error",
+      stage: "transform",
+      cause,
+      interactive: read.interactive,
+    });
+    // A delayed rejection must never replace a pointer published by a peer.
+    read.stage = "store";
+    await cacheRedis.set(key, "missing", "EX", 600, "NX");
+    return null;
+  }
   read.stage = "store";
   if (bytes.length > 196_608) {
     counter.add(1, { outcome: "oversize" });

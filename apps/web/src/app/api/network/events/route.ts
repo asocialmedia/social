@@ -8,7 +8,10 @@ import { createLogger } from "@asm/logger";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
-import { networkFeedbackSummary } from "@/lib/recommendations/network-feedback-summary";
+import {
+  networkFeedbackSummary,
+  verificationFailure,
+} from "@/lib/recommendations/network-feedback-summary";
 import type {
   FeedbackOutcome,
   Verification,
@@ -94,9 +97,11 @@ export async function POST(request: Request) {
         session.user.id,
         event.networkToken,
         eventType === "FEED_DELIVERED" ? "delivery" : "learning"
-      ).catch(() => null);
+      ).catch((error: unknown) => {
+        checks[index] = verificationFailure(error);
+        return null;
+      });
       if (!receipt) {
-        checks[index] = "unverified";
         return null;
       }
       if (

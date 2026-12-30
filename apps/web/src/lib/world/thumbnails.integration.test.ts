@@ -1,4 +1,4 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 
 import {
@@ -36,7 +36,8 @@ mock.module("@opentelemetry/api", () => ({
     }),
   },
 }));
-const { worldThumbnail, worldImageStatuses } = await import("./thumbnails");
+const { worldThumbnail, worldImageStatuses, warmWorldThumbnails } =
+  await import("./thumbnails");
 afterAll(async () => {
   await closeQueueConnections();
   redis.disconnect();
@@ -232,13 +233,106 @@ test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
   }
 );
 
+for (const fixture of [
+  {
+    name: "unsupported input",
+    cause: "invalid_input",
+    body: () => Buffer.from("not an image"),
+  },
+  {
+    name: "corrupt PNG header",
+    cause: "invalid_input",
+    body: () => image.subarray(0, 20),
+  },
+  {
+    name: "over-limit dimensions",
+    cause: "pixel_limit",
+    body: () =>
+      sharp({
+        create: {
+          width: 4096,
+          height: 4096,
+          channels: 3,
+          background: "#2563ab",
+        },
+      })
+        .png()
+        .toBuffer(),
+  },
+]) {
+  test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
+    `background previews suppress repeated transfers of ${fixture.name} for one revision`,
+    async () => {
+      const { item, key } = await previewFixture();
+      outcomes.length = 0;
+      fetchImage.mockClear();
+      fetchImage.mockImplementationOnce(async () => ({
+        body: await fixture.body(),
+      }));
+      try {
+        await warmWorldThumbnails([item]);
+        await redis.del(`${key}:lock`);
+        await warmWorldThumbnails([item]);
+        expect(fetchImage).toHaveBeenCalledTimes(1);
+        expect(await cacheRedis.get(key)).toBe("missing");
+        const ttl = await cacheRedis.ttl(key);
+        expect(ttl).toBeGreaterThan(0);
+        expect(ttl).toBeLessThanOrEqual(600);
+        expect(
+          await worldImageStatuses([
+            item,
+            { ...item, image: "https://example.org/new.png" },
+          ])
+        ).toEqual(["missing", "unknown"]);
+        expect(outcomes).toEqual([
+          {
+            value: 1,
+            attributes: {
+              outcome: "error",
+              stage: "transform",
+              cause: fixture.cause,
+              interactive: false,
+            },
+          },
+        ]);
+      } finally {
+        await cacheRedis.del(key);
+        await redis.del(`${key}:lock`);
+      }
+    }
+  );
+}
+
 test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
-  "an invalid image reports only a bounded transform failure",
+  "late transform rejection preserves a peer's pointer and its current review decision",
   async () => {
-    const { item, key } = await previewFixture();
+    const { item, key, input, reference } = await previewFixture();
+    fetchImage.mockImplementationOnce(async () => {
+      await cacheRedis.set(key, reference, "EX", 60);
+      await cacheRedis.set(input.key, "explicit", "EX", 60);
+      return { body: Buffer.from("invalid") };
+    });
+    try {
+      expect(await worldThumbnail(item, false)).toBeNull();
+      expect(await cacheRedis.get(key)).toBe(reference);
+      expect(await worldThumbnail(item)).toBeNull();
+    } finally {
+      await cacheRedis.del(key, input.key);
+      await redis.del(`${key}:lock`);
+    }
+  }
+);
+
+test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
+  "a transient transform failure remains retryable after the transfer lock expires",
+  async () => {
+    const { item, key, input, bytes, reference } = await previewFixture();
     outcomes.length = 0;
-    fetchImage.mockImplementationOnce(() =>
-      Promise.resolve({ body: Buffer.from("not an image") })
+    fetchImage.mockClear();
+    const convert = spyOn(sharp.prototype, "toBuffer").mockImplementationOnce(
+      () => {
+        throw new Error("timeout: 40% complete");
+      }
     );
     try {
       expect(await worldThumbnail(item)).toBeNull();
@@ -254,7 +348,13 @@ test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
         },
       ]);
       expect(await cacheRedis.exists(key)).toBe(0);
+      await redis.del(`${key}:lock`);
+      await cacheRedis.set(input.key, "safe", "EX", 60);
+      expect(await worldThumbnail(item)).toEqual(bytes);
+      expect(fetchImage).toHaveBeenCalledTimes(2);
     } finally {
+      convert.mockRestore();
+      await cacheRedis.del(key, input.key, `asm:thumbnail:${reference}`);
       await redis.del(`${key}:lock`);
     }
   }

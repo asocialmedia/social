@@ -446,3 +446,35 @@ test("each independent mixed row owns its bottom border and joined replies share
   expect(row(reply.id)).toBe(row(first.id));
   expect(row(source.id)).not.toBe(row(`${source.id}-other`));
 });
+
+test("the leading native and network groups render immediately while the tail stays deferred", async () => {
+  const feed = createFeed();
+  const key = ["post-feed", "latest"];
+  const native = [post("first"), post("older"), post("oldest")];
+  const render = (posts: ReturnType<typeof post>[], remote: ExternalPost) =>
+    feed.render(posts, key, false, { external: [remote], source: "all" });
+  const checkRows = () => {
+    const rows = [...feed.host.querySelectorAll("[data-post-id]")].map(
+      (element) => element.parentElement?.className
+    );
+    expect(rows.length).toBeGreaterThan(2);
+    for (const row of rows.slice(0, 2)) {
+      expect(row).not.toContain("content-visibility:auto");
+      expect(row).toContain("contain:layout_style_paint");
+    }
+    for (const row of rows.slice(2)) {
+      expect(row).toContain("content-visibility:auto");
+      expect(row).toContain("contain-intrinsic-block-size:auto_400px");
+    }
+  };
+  await render(native, source);
+  expect(feed.ids()).toContain(source.id);
+  checkRows();
+  const head = { ...source, id: `${source.id  }-new` };
+  await feed.render([post("fresh"), ...native], key, false, {
+    external: [head, source],
+    source: "all",
+  });
+  expect(new Set(feed.ids().slice(0, 2))).toEqual(new Set(["fresh", head.id]));
+  checkRows();
+});

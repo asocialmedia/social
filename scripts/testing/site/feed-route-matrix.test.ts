@@ -82,3 +82,90 @@ test("rejects private paths, extra fields, inconsistent platforms and unsupporte
     await expect(routeMatrix([{ ...sample, ...invalid }])).rejects.toThrow();
   }
 });
+
+test("counts scenarios once per phase and keeps document-only, failed and unmeasured cases distinct", async () => {
+  const before = { ...sample, phase: "before" };
+  const rows = await routeMatrix([
+    before,
+    before,
+    { ...before, scenario: "return", probe: "browser", result: "failure" },
+    sample,
+    { ...sample, probe: "browser", result: "content" },
+    { ...sample, probe: "browser", result: "failure" },
+  ]);
+  const world = rows.find(
+    (row) => row.platform === "web" && row.route === "/world"
+  );
+  expect(world?.evidence).toEqual({
+    before: {
+      attempted: ["direct", "return"],
+      documentOnly: ["direct"],
+      fallbackOnly: [],
+      content: [],
+      other: ["return"],
+      unmeasured: ["deep-link"],
+    },
+    after: {
+      attempted: ["direct"],
+      documentOnly: [],
+      fallbackOnly: [],
+      content: ["direct"],
+      other: [],
+      unmeasured: ["deep-link", "return"],
+    },
+  });
+  const mobile = rows.find(
+    (row) => row.platform === "mobile" && row.route === "/world"
+  );
+  expect(mobile?.evidence.after.unmeasured).toEqual(mobile?.cases);
+  expect(mobile?.evidence.after.attempted).toEqual([]);
+});
+
+test("a mobile link guard can return Home without measuring the intended post", async () => {
+  const guard = {
+    ...sample,
+    platform: "mobile",
+    route: "/external-post",
+    scenario: "deep-link",
+    probe: "device",
+    result: "fallback",
+  };
+  const rows = await routeMatrix([guard, guard]);
+  const post = rows.find(
+    (row) => row.platform === "mobile" && row.route === guard.route
+  );
+  expect(post?.evidence.after).toMatchObject({
+    attempted: ["deep-link"],
+    fallbackOnly: ["deep-link"],
+    content: [],
+    unmeasured: ["direct", "return"],
+  });
+  expect(post?.after?.[0]?.outcomes).toEqual({ fallback: 2 });
+  for (const invalid of [
+    { ...sample, result: "fallback" },
+    { ...guard, usefulMs: 1 },
+    { ...guard, interactiveMs: 1 },
+  ]) {
+    await expect(routeMatrix([invalid])).rejects.toThrow();
+  }
+});
+
+test("content rendered for a negative fixture cannot establish successful destination coverage", async () => {
+  const rows = await routeMatrix([
+    {
+      ...sample,
+      route: "/network/bluesky",
+      scenario: "missing-input",
+      probe: "browser",
+      result: "content",
+    },
+  ]);
+  const post = rows.find(
+    (row) => row.platform === "web" && row.route === "/network/bluesky"
+  );
+  expect(post?.evidence.after).toMatchObject({
+    attempted: ["missing-input"],
+    content: [],
+    other: ["missing-input"],
+  });
+});

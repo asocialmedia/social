@@ -1,8 +1,10 @@
 import { expect, mock, test } from "bun:test";
 
 import { EngagementSession } from "@asm/media";
+import type { EngagementEvent } from "@asm/media";
 
-import { reportGustObservation } from "./gust-observation";
+import { reportGustObservation, bindGustEngagement } from "./gust-observation";
+import type { GustEngagement } from "./gust-observation";
 
 function queues() {
   return {
@@ -121,4 +123,90 @@ test("guests cannot enqueue either observation", () => {
   }
   expect(native).not.toHaveBeenCalled();
   expect(signed).not.toHaveBeenCalled();
+});
+
+function sampleGust(binding: GustEngagement, ms: number) {
+  binding.session.sample(
+    {
+      video: true,
+      visible: true,
+      foreground: true,
+      playing: true,
+      position: ms / 1000,
+      duration: 10,
+    },
+    ms
+  );
+}
+
+test("a refreshed Gust receipt cannot inherit visibility or dwell from the same post", () => {
+  const { native, signed } = queues();
+  const bind = (token: string, prior?: GustEngagement) => {
+    const post = { ...gust, networkRecommendationToken: token };
+    return bindGustEngagement(prior, "viewer", post, (event) =>
+      reportGustObservation("viewer", post, event, native, signed)
+    );
+  };
+  const initial = bind("first");
+  sampleGust(initial, 0);
+  sampleGust(initial, 750);
+  const second = bind("second", initial);
+  sampleGust(second, 750);
+  sampleGust(second, 1000);
+  expect(signed).not.toHaveBeenCalled();
+  const stable = bind("second", second);
+  expect(stable.session).toBe(second.session);
+  sampleGust(stable, 1750);
+  const third = bind("third", stable);
+  expect(native.mock.calls.filter(([, kind]) => kind === "SKIP")).toHaveLength(
+    0
+  );
+  sampleGust(third, 1750);
+  sampleGust(third, 2750);
+  sampleGust(third, 3750);
+  third.session.stop();
+  expect(
+    signed.mock.calls.map(([, post]) => post.networkRecommendationToken)
+  ).toEqual(["second", "third"]);
+  expect(
+    native.mock.calls
+      .filter(([, kind]) => kind === "DWELL")
+      .map((call) => call[3])
+  ).toEqual([1000, 2000]);
+});
+
+test("a request rotation flushes elapsed watch time to the original reader and request", () => {
+  const { native, signed } = queues();
+  const bind = (viewer: string, requestId: string, prior?: GustEngagement) => {
+    const post = { ...gust, recommendation: { requestId } };
+    return bindGustEngagement(prior, viewer, post, (event) =>
+      reportGustObservation(viewer, post, event, native, signed)
+    );
+  };
+  const first = bind("reader-one", "first");
+  sampleGust(first, 0);
+  sampleGust(first, 1500);
+  const next = bind("reader-one", "second", first);
+  sampleGust(next, 1500);
+  sampleGust(next, 2250);
+  const other = bind("reader-two", "second", next);
+  sampleGust(other, 2250);
+  sampleGust(other, 2500);
+  other.session.stop();
+  expect(native.mock.calls.filter(([, kind]) => kind === "DWELL")).toEqual([
+    ["reader-one", "DWELL", gust.id, 1500, undefined, "first"],
+  ]);
+  expect(signed).toHaveBeenCalledTimes(1);
+});
+
+test("changing readers on a short watch never signals a skip", () => {
+  const emit = mock<(event: EngagementEvent) => void>(() => {});
+  const first = bindGustEngagement(undefined, "first", gust, emit);
+  sampleGust(first, 0);
+  sampleGust(first, 1100);
+  bindGustEngagement(first, "other", gust, emit);
+  expect(emit).not.toHaveBeenCalledWith({
+    eventType: "SKIP",
+    durationMs: 1100,
+  });
 });
