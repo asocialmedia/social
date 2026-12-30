@@ -103,7 +103,7 @@ export function splitApkFileName(abi: string): string {
 // `enable false` and assembleRelease `enable true`. The check looks for
 // "bundle" rather than "assemble" so a mixed invocation containing both still
 // disables the split and the bundle step cannot fail.
-const SPLITS_BLOCK = `    splits {
+const LEGACY_SPLITS = `    splits {
         abi {
             enable !gradle.startParameter.taskNames.any { it.toLowerCase().contains("bundle") }
             reset()
@@ -112,6 +112,18 @@ const SPLITS_BLOCK = `    splits {
         }
     }
 `;
+
+// Native dependencies compile only the selected architectures. Emitting any
+// other split produces an installable APK that fails during process startup.
+const SPLITS_BLOCK = LEGACY_SPLITS.replace(
+  / {12}include .*/,
+  `            def asmSupportedAbis = [${ANDROID_SPLIT_ABIS.map((abi) => `'${abi}'`).join(", ")}]
+            def asmRequestedAbis = project.findProperty("reactNativeArchitectures")?.split(",")?.collect { it.trim() } ?: asmSupportedAbis
+            if (!asmSupportedAbis.containsAll(asmRequestedAbis)) {
+                throw new GradleException("Unsupported React Native architecture")
+            }
+            include(*asmRequestedAbis)`
+);
 
 // Anchor on a block the Expo template always emits inside android {}. Injecting
 // immediately before it keeps the result valid Groovy: a new sibling entry in
@@ -138,6 +150,10 @@ const withAndroidAbiSplits: ConfigPlugin = (config) => {
 
     // Idempotent: prebuild can run repeatedly against a directory that was not
     // cleaned, and a second copy would be a nested-splits syntax error.
+    if (results.contents.includes(LEGACY_SPLITS)) {
+      results.contents = results.contents.replace(LEGACY_SPLITS, SPLITS_BLOCK);
+      return next;
+    }
     if (results.contents.includes("universalApk")) {
       return next;
     }

@@ -53,10 +53,30 @@ describe("withAndroidAbiSplits", () => {
     const result = await applyMod(template);
     expect(result).toContain("splits {");
     expect(result).toContain(
-      "include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'"
+      'project.findProperty("reactNativeArchitectures")'
     );
+    expect(result).toContain("include(*asmRequestedAbis)");
+    expect(result).not.toContain("include 'armeabi-v7a'");
     // The emulator ABIs must stay in the list, just in their own APK.
     expect(result).toContain("'x86_64'");
+  });
+
+  it("upgrades the old unconditional split in a generated project", async () => {
+    const legacy = template.replace(
+      "    packagingOptions {",
+      `    splits {
+        abi {
+            enable !gradle.startParameter.taskNames.any { it.toLowerCase().contains("bundle") }
+            reset()
+            include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+            universalApk false
+        }
+    }
+    packagingOptions {`
+    );
+    const updated = await applyMod(legacy);
+    expect(updated).toEqual(await applyMod(template));
+    expect(await applyMod(updated)).toEqual(updated);
   });
 
   it("keeps every release ABI so no device loses support", async () => {
