@@ -10,8 +10,6 @@ import type { GestureResponderEvent } from "react-native";
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { ExternalAiBadge } from "@/features/feed/components/ai-generated-badge";
-import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
-import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 // Feed post card: 1:1 native port of web's feed PostCard
 // (home/feedview/post-card.tsx). Same rows in the same order: community
 // attribution, avatar rail with thread connector, header (name + badge +
@@ -22,6 +20,9 @@ import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 // Card taps open the post detail screen (/posts/[postId]), mirroring web's
 // card-wide navigation. Profile identity controls explicitly stop the press
 // event before routing to /users/[username], so they never open the post.
+import { BlueskyUnavailable } from "@/features/feed/components/bluesky-unavailable";
+import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
+import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { MastodonWarning } from "@/features/feed/components/mastodon-warning";
 import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
@@ -761,9 +762,9 @@ export const PostCard = memo(
                     />
                   ) : null}
                   {post.external?.unavailableQuote ? (
-                    <Text style={{ color: theme.dividerText }}>
-                      Quoted post unavailable
-                    </Text>
+                    <View className="mt-3">
+                      <BlueskyUnavailable source={post.external.source} />
+                    </View>
                   ) : null}
                 </>
               )}
