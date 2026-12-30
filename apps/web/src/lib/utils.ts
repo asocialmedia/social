@@ -1,8 +1,9 @@
 import { clientLog } from "@asm/config/debug";
 import { clsx } from "clsx";
 import type { ClassValue } from "clsx";
-import { formatDate, isSameDay, isSameYear, subDays } from "date-fns";
 import { twMerge } from "tailwind-merge";
+
+import { calendarLabel, messageDay } from "@/lib/calendar-label";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -56,9 +57,9 @@ export function formatRelativeDate(from: Date | string) {
       return `${Math.floor(diffMinutes / 60)}h`;
     }
     if (currentDate.getFullYear() === dateObj.getFullYear()) {
-      return formatDate(dateObj, "MMM d");
+      return calendarLabel(dateObj, "MMM d");
     }
-    return formatDate(dateObj, "MMM d, yyyy");
+    return calendarLabel(dateObj, "MMM d, yyyy");
   } catch (error) {
     clientLog.error("Error formatting date:", error, "Input was:", from);
     return "Invalid date";
@@ -84,18 +85,7 @@ export function formatMessageDateTime(
     if (Number.isNaN(date.getTime())) {
       return "";
     }
-    const current = new Date();
-    const time = formatDate(date, "h:mm a");
-    if (isSameDay(date, current)) {
-      return `Today at ${time}`;
-    }
-    if (isSameDay(date, subDays(current, 1))) {
-      return `Yesterday at ${time}`;
-    }
-    if (isSameYear(date, current)) {
-      return `${formatDate(date, "MMM d")} at ${time}`;
-    }
-    return `${formatDate(date, "MMM d, yyyy")} at ${time}`;
+    return `${messageDay(date, new Date())} at ${calendarLabel(date, "h:mm a")}`;
   } catch {
     return "";
   }
@@ -132,9 +122,9 @@ export function formatSearchTime(date?: Date | string | number | null): string {
       return `searched ${diffDays}d ago`;
     }
     if (currentDate.getFullYear() === dateObj.getFullYear()) {
-      return `searched on ${formatDate(dateObj, "MMM d")}`;
+      return `searched on ${calendarLabel(dateObj, "MMM d")}`;
     }
-    return `searched on ${formatDate(dateObj, "MMM d, yyyy")}`;
+    return `searched on ${calendarLabel(dateObj, "MMM d, yyyy")}`;
   } catch {
     return "";
   }

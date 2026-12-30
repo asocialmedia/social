@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@asm/ui/shadui/button";
-import { formatDate } from "date-fns";
 import {
   CalendarDays,
   Check,
@@ -27,6 +26,7 @@ import {
   ExternalShareButton,
   ExternalVoteButton,
 } from "@/components/protocols/external-post-controls";
+import { calendarLabel } from "@/lib/calendar-label";
 import { isBookmarkedByUser } from "@/lib/posts/post-normalize";
 import { getPostMediaPath, getPostPath } from "@/lib/posts/post-url";
 import type { PresentedPost } from "@/lib/posts/presentation";
@@ -174,12 +174,14 @@ export function MediaSidebarFooter({
           <span className="inline-flex items-center gap-1.5">
             <CalendarDays aria-hidden className="size-3.5" />
             <span suppressHydrationWarning>
-              {formatDate(date, "d MMM yyyy")}
+              {calendarLabel(date, "d MMM yyyy")}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Clock3 aria-hidden className="size-3.5" />
-            <span suppressHydrationWarning>{formatDate(date, "h:mm a")}</span>
+            <span suppressHydrationWarning>
+              {calendarLabel(date, "h:mm a")}
+            </span>
           </span>
         </time>
         <div className="ml-auto flex items-center gap-2">

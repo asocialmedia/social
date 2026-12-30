@@ -1,4 +1,4 @@
-import { format, isSameDay, isSameYear, subDays } from "date-fns";
+import { calendarLabel, messageDay } from "@/lib/calendar-label";
 
 // Message grouping and timestamp policy for 1:1 chats, kept pure so the rules
 // are unit-tested independently of rendering and the virtualizer.
@@ -124,15 +124,12 @@ export function formatTimeDivider(
     return null;
   }
   const date = new Date(time);
-  const timeLabel = format(date, "h:mm a");
-  if (isSameDay(date, now)) {
+  const timeLabel = calendarLabel(date, "h:mm a");
+  const day = messageDay(date, now);
+  if (day === "Today") {
     return timeLabel;
   }
-  if (isSameDay(date, subDays(now, 1))) {
-    return `Yesterday ${timeLabel}`;
-  }
-  if (isSameYear(date, now)) {
-    return `${format(date, "MMM d")}, ${timeLabel}`;
-  }
-  return `${format(date, "MMM d, yyyy")}, ${timeLabel}`;
+  return day === "Yesterday"
+    ? `Yesterday ${timeLabel}`
+    : `${day}, ${timeLabel}`;
 }

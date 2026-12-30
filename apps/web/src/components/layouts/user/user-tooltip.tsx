@@ -7,7 +7,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@asm/ui/shadui/tooltip";
-import { formatDate } from "date-fns";
 import { Flame, UserPlus, Users } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -18,6 +17,7 @@ import { useState, useSyncExternalStore } from "react";
 import { useSession } from "@/app/(main)/session-provider";
 import { PostInlineContent } from "@/components/posts/content/post-inline-content";
 import { getAuraFlameClass } from "@/lib/aura/aura";
+import { calendarLabel } from "@/lib/calendar-label";
 import { getUserCount } from "@/lib/types";
 import { profilePath } from "@/lib/users/profile-path";
 import { cn, formatNumber } from "@/lib/utils";
@@ -179,7 +179,7 @@ export default function UserTooltip({ children, user }: UserTooltipProps) {
               </Link>
 
               <span className="text-muted-foreground text-xs">
-                Joined {formatDate(new Date(user.createdAt), "MMM yyyy")}
+                Joined {calendarLabel(new Date(user.createdAt), "MMM yyyy")}
               </span>
 
               {user.bio ? (

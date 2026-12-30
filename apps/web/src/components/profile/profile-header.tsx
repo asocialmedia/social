@@ -9,7 +9,6 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@asm/ui/shadui/dialog";
-import { formatDate } from "date-fns";
 import {
   CalendarDays,
   Flame,
@@ -48,6 +47,7 @@ import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import type { PrivateUserData } from "@/hooks/users/use-user-data";
 import { useUserDataQuery } from "@/hooks/users/use-user-data-query";
 import { getAuraFlameClass } from "@/lib/aura/aura";
+import { calendarLabel } from "@/lib/calendar-label";
 import { getUserCount } from "@/lib/types";
 import { profilePath } from "@/lib/users/profile-path";
 import { formatNumber } from "@/lib/utils";
@@ -172,7 +172,10 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   };
 
   const [bannerFailed, setBannerFailed] = useState(false);
-  const joinedDate = formatDate(new Date(liveUserData.createdAt), "MMMM yyyy");
+  const joinedDate = calendarLabel(
+    new Date(liveUserData.createdAt),
+    "MMMM yyyy"
+  );
   const socialLinks = getSocialLinks(liveUserData);
 
   // The edit dialog needs the owner's private avatarKey/bannerKey, so it only

@@ -3,7 +3,6 @@
 import type { CommunityData } from "@asm/db";
 import { useCommunityImage } from "@asm/ui/hooks/use-community-image";
 import { Badge } from "@asm/ui/shadui/badge";
-import { formatDate } from "date-fns";
 import { ArrowUpRight, Flame, LayoutGrid, Users } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -11,6 +10,7 @@ import type { ReactNode } from "react";
 
 import { AsmMark } from "@/components/protocols/source-options";
 import { getAuraFlameClass } from "@/lib/aura/aura";
+import { calendarLabel } from "@/lib/calendar-label";
 import { communityAccentStyle } from "@/lib/communities/accent";
 import { formatCommunityAge } from "@/lib/communities/age";
 import { cn, formatNumber } from "@/lib/utils";
@@ -230,7 +230,7 @@ export default function CommunityCard({
               it lands. */}
       <span
         className="ml-auto shrink-0 pl-2 text-xs whitespace-nowrap"
-        title={formatDate(new Date(community.createdAt), "MMMM d, yyyy")}
+        title={calendarLabel(new Date(community.createdAt), "MMMM d, yyyy")}
       >
         {formatCommunityAge(community.createdAt)}
       </span>
