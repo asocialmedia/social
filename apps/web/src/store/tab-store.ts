@@ -5,6 +5,7 @@ import type { StateStorage } from "zustand/middleware";
 
 export type HomeTab = "following" | "latest" | "personalized" | "trending";
 export type ExploreTab = "for-you" | "gusts" | "people" | "trending";
+export type ExploreDiscoveryTab = Extract<ExploreTab, "for-you" | "trending">;
 export type ProfileTab =
   | "posts"
   | "gusts"
@@ -51,6 +52,10 @@ export const HOME_TABS: ReadonlySet<HomeTab> = new Set([
   "personalized",
   "trending",
 ]);
+const EXPLORE_DISCOVERY_TABS: ReadonlySet<ExploreDiscoveryTab> = new Set([
+  "for-you",
+  "trending",
+]);
 export const EXPLORE_TABS: ReadonlySet<ExploreTab> = new Set([
   "for-you",
   "gusts",
@@ -95,6 +100,7 @@ export interface TimestampedTab<T> {
 
 interface TabMemorySnapshot {
   explore: TimestampedTab<ExploreTab> | null;
+  exploreDiscovery: TimestampedTab<ExploreDiscoveryTab> | null;
   home: TimestampedTab<HomeTab> | null;
   profileByUserId: Record<string, TimestampedTab<ProfileTab>>;
 }
@@ -110,6 +116,7 @@ interface TabMemoryState extends TabMemorySnapshot {
 
 const EMPTY_SNAPSHOT: TabMemorySnapshot = {
   explore: null,
+  exploreDiscovery: null,
   home: null,
   profileByUserId: {},
 };
@@ -149,9 +156,8 @@ function sanitizeSnapshot(persisted: unknown, now: number): TabMemorySnapshot {
   if (typeof persisted !== "object" || persisted === null) {
     return { ...EMPTY_SNAPSHOT, profileByUserId: {} };
   }
-  const { explore, home, profileByUserId } = persisted as Partial<
-    Record<keyof TabMemorySnapshot, unknown>
-  >;
+  const { explore, exploreDiscovery, home, profileByUserId } =
+    persisted as Partial<Record<keyof TabMemorySnapshot, unknown>>;
   const cleanProfiles: Record<string, TimestampedTab<ProfileTab>> = {};
   if (typeof profileByUserId === "object" && profileByUserId !== null) {
     for (const [userId, entry] of Object.entries(profileByUserId)) {
@@ -163,6 +169,9 @@ function sanitizeSnapshot(persisted: unknown, now: number): TabMemorySnapshot {
   }
   return {
     explore: asFreshTab(explore, EXPLORE_TABS, now),
+    exploreDiscovery:
+      asFreshTab(exploreDiscovery, EXPLORE_DISCOVERY_TABS, now) ??
+      asFreshTab(explore, EXPLORE_DISCOVERY_TABS, now),
     home: asFreshTab(home, HOME_TABS, now),
     profileByUserId: cleanProfiles,
   };
@@ -196,6 +205,11 @@ export const useTabStore = create<TabMemoryState>()(
             state.explore && isFresh(state.explore.updatedAt, now)
               ? state.explore
               : null;
+          const exploreDiscovery =
+            state.exploreDiscovery &&
+            isFresh(state.exploreDiscovery.updatedAt, now)
+              ? state.exploreDiscovery
+              : null;
           let profilesChanged = false;
           const profileByUserId: Record<
             string,
@@ -214,15 +228,23 @@ export const useTabStore = create<TabMemoryState>()(
           if (
             home === state.home &&
             explore === state.explore &&
+            exploreDiscovery === state.exploreDiscovery &&
             !profilesChanged
           ) {
             return state;
           }
-          return { explore, home, profileByUserId };
+          return { explore, exploreDiscovery, home, profileByUserId };
         }),
       resetTabMemory: () => set({ ...EMPTY_SNAPSHOT, profileByUserId: {} }),
-      setExploreTab: (tab) =>
-        set({ explore: { updatedAt: Date.now(), value: tab } }),
+      setExploreTab: (tab) => {
+        const updatedAt = Date.now();
+        set((state) => ({
+          explore: { updatedAt, value: tab },
+          exploreDiscovery: isTabValue(EXPLORE_DISCOVERY_TABS, tab)
+            ? { updatedAt, value: tab }
+            : state.exploreDiscovery,
+        }));
+      },
       setHomeTab: (tab) => set({ home: { updatedAt: Date.now(), value: tab } }),
       setProfileTab: (userId, tab) =>
         set((state) => ({
@@ -245,6 +267,7 @@ export const useTabStore = create<TabMemoryState>()(
       },
       partialize: (state) => ({
         explore: state.explore,
+        exploreDiscovery: state.exploreDiscovery,
         home: state.home,
         profileByUserId: state.profileByUserId,
       }),
@@ -335,8 +358,7 @@ export function resolveHomeTab(
   );
 }
 
-// Guests only get Trending/Gusts memory; a remembered For you/People from a
-// logged-in session falls back to Trending instead of a login wall.
+// Guests can restore every Explore tab except the personalized feed.
 export function resolveExploreTab(
   tabParam: string | null,
   isLoggedIn: boolean,
@@ -352,6 +374,21 @@ export function resolveExploreTab(
     return remembered;
   }
   return isLoggedIn ? "for-you" : "trending";
+}
+
+export function resolveExploreDiscoveryTab(
+  active: ExploreTab,
+  isLoggedIn: boolean,
+  stored: TimestampedTab<ExploreDiscoveryTab> | null | undefined,
+  ready: boolean
+): ExploreDiscoveryTab {
+  if (active === "for-you" || active === "trending") {
+    return active;
+  }
+  return (
+    readStored(stored, EXPLORE_DISCOVERY_TABS, ready) ??
+    (isLoggedIn ? "for-you" : "trending")
+  );
 }
 
 // Profile memory is keyed per user id. Guests fall back to Posts unless the

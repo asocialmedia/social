@@ -681,7 +681,7 @@ export const ExplorePeopleScreen = memo(
               style={styles.stateButton}
             >
               <Text style={[styles.stateButtonText, { color: gray.text }]}>
-                Load more people
+                Retry
               </Text>
             </Gradient3D>
           </Pressable>
@@ -728,7 +728,7 @@ export const ExplorePeopleScreen = memo(
                 }
               }}
               onScrollEndDrag={handleScrollEndDrag}
-              optimizeItemArrangement
+              optimizeItemArrangement={false}
               renderItem={renderItem}
               renderScrollComponent={renderScrollComponent}
               scrollEventThrottle={16}

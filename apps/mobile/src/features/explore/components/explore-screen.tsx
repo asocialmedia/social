@@ -1389,7 +1389,7 @@ const ExploreTabContent = memo(
                 drawDistance={exploreDrawDistance(height, isActive)}
                 masonry
                 numColumns={columns}
-                optimizeItemArrangement
+                optimizeItemArrangement={false}
                 getItemType={itemType}
                 keyExtractor={itemKey}
                 contentContainerStyle={{

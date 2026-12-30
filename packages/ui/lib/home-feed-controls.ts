@@ -32,6 +32,17 @@ export function homeFeedTabs(discovery: DiscoveryFleetFeed) {
   ] as const;
 }
 
+export function explorePages(discovery: "for-you" | "trending") {
+  const { current } = discoveryFeedOptions(
+    discovery === "for-you" ? "personalized" : discovery
+  );
+  return [
+    { label: current.label, value: discovery },
+    { label: "Gusts", value: "gusts" },
+    { label: "People", value: "people" },
+  ] as const;
+}
+
 export function discoveryFeedPress<T extends string>(
   active: string,
   selected: T

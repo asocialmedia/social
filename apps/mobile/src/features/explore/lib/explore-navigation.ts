@@ -1,20 +1,6 @@
-import { discoveryFeedOptions } from "@asm/ui/lib/home-feed-controls";
+import type { ExploreTab } from "@/features/feed/state/tab-store";
 
-import type {
-  ExploreDiscoveryTab,
-  ExploreTab,
-} from "@/features/feed/state/tab-store";
-
-export function explorePages(discovery: ExploreDiscoveryTab) {
-  const { current } = discoveryFeedOptions(
-    discovery === "for-you" ? "personalized" : discovery
-  );
-  return [
-    { label: current.label, value: discovery },
-    { label: "Gusts", value: "gusts" },
-    { label: "People", value: "people" },
-  ] as const;
-}
+export { explorePages } from "@asm/ui/lib/home-feed-controls";
 
 // Web measures the grid after two 16px page gutters, with a 16px gap.
 export function exploreColumns(width: number, tab: ExploreTab) {

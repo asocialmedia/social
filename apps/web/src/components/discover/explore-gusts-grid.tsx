@@ -50,6 +50,7 @@ export const ExploreGustsGrid: React.FC = () => {
     hasNextPage,
     isFetching,
     isFetchingNextPage,
+    isFetchNextPageError,
     status,
     refetch,
     dataUpdatedAt,
@@ -125,21 +126,14 @@ export const ExploreGustsGrid: React.FC = () => {
     [posts, externalPosts]
   );
 
-  const handleBottomReached = useCallback(
-    (manual = false) => {
-      if (hasNextPage && !isFetching && (manual || status !== "error")) {
-        void fetchNextPage({ cancelRefetch: false });
-      }
-      if (
-        remote.hasNextPage &&
-        !remote.isFetching &&
-        (manual || !remote.isError)
-      ) {
-        void remote.fetchNextPage({ cancelRefetch: false });
-      }
-    },
-    [fetchNextPage, hasNextPage, isFetching, remote, status]
-  );
+  const handleBottomReached = useCallback(() => {
+    if (hasNextPage && !isFetching && status !== "error") {
+      void fetchNextPage({ cancelRefetch: false });
+    }
+    if (remote.hasNextPage && !remote.isFetching && !remote.isError) {
+      void remote.fetchNextPage({ cancelRefetch: false });
+    }
+  }, [fetchNextPage, hasNextPage, isFetching, remote, status]);
 
   const handleCreateGust = useCallback(() => {
     if (!user) {
@@ -148,18 +142,6 @@ export const ExploreGustsGrid: React.FC = () => {
     }
     window.location.href = "/gusts?create=true";
   }, [goToLogin, user]);
-
-  const manualContinuation =
-    (hasNextPage || remote.hasNextPage) &&
-    (status === "error" || remote.isError) &&
-    !isFetching &&
-    !remote.isFetching ? (
-      <div className="flex justify-center p-4">
-        <Button variant="premium" onClick={() => handleBottomReached(true)}>
-          Load more Gusts
-        </Button>
-      </div>
-    ) : null;
 
   if (!network.ready && network.isError) {
     return (
@@ -179,16 +161,13 @@ export const ExploreGustsGrid: React.FC = () => {
 
   if ((status === "error" || remote.isError) && !mixed.length) {
     return (
-      <div>
-        <FeedErrorState
-          message="Couldn’t load Gusts right now. Please try again."
-          onRetry={() => {
-            void refetch();
-            void remote.refetch();
-          }}
-        />
-        {manualContinuation}
-      </div>
+      <FeedErrorState
+        message="Couldn’t load Gusts right now. Please try again."
+        onRetry={() => {
+          void refetch();
+          void remote.refetch();
+        }}
+      />
     );
   }
 
@@ -290,7 +269,9 @@ export const ExploreGustsGrid: React.FC = () => {
                   void remote.refetch();
                 }
               }
-              if (status === "error") {
+              if (isFetchNextPageError) {
+                void fetchNextPage({ cancelRefetch: false });
+              } else if (status === "error") {
                 void refetch();
               }
             }}
@@ -302,7 +283,6 @@ export const ExploreGustsGrid: React.FC = () => {
             <Spinner3D className="size-6" />
           </div>
         ) : null}
-        {manualContinuation}
       </InfiniteScrollContainer>
     </div>
   );
