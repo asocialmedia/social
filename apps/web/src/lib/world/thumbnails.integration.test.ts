@@ -22,6 +22,20 @@ mock.module("@/lib/link-embeds/server", () => ({
   fetchEmbedImage: fetchImage,
   resolveLinkEmbed: () => null,
 }));
+const outcomes: unknown[] = [];
+mock.module("@opentelemetry/api", () => ({
+  metrics: {
+    getMeter: () => ({
+      createCounter: (name: string) => ({
+        add: (value: number, attributes: unknown) => {
+          if (name === "asm.world.thumbnails") {
+            outcomes.push({ value, attributes });
+          }
+        },
+      }),
+    }),
+  },
+}));
 const { worldThumbnail, worldImageStatuses } = await import("./thumbnails");
 afterAll(async () => {
   await closeQueueConnections();
@@ -142,6 +156,130 @@ test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
     } finally {
       pending.resolve({ body: image });
       await cacheRedis.del(input.key, `asm:thumbnail:${reference}`);
+    }
+  }
+);
+
+async function previewFixture() {
+  const item = {
+    key: "d".repeat(64),
+    source: "bbc" as const,
+    url: "https://example.org/replicas",
+    title: crypto.randomUUID(),
+    summary: "fixture",
+    tags: [],
+    published: Date.now(),
+    author: "Publisher",
+    image: "https://example.org/photo.png",
+  };
+  const bytes = await sharp(image).jpeg({ quality: 78 }).toBuffer();
+  const reference = `world:${createHash("sha256").update(bytes).digest("hex")}`;
+  const input = mediaSafetyInput([reference], `${item.title}\n${item.summary}`);
+  const revision = JSON.stringify([
+    item.key,
+    item.image,
+    item.title,
+    item.summary,
+  ]);
+  const key = `asm:world:thumbnail:v1:${createHash("sha256").update(revision).digest("hex")}`;
+  return { item, bytes, reference, input, key };
+}
+
+test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
+  "a remote lock permits a bounded pointer wait without a second download or trusting its verdict",
+  async () => {
+    const { item, bytes, reference, input, key } = await previewFixture();
+    const lock = `${key}:lock`;
+    const stored = `asm:thumbnail:${reference}`;
+    fetchImage.mockClear();
+    await redis.set(lock, "peer", "EX", 15);
+    await cacheRedis.set(stored, bytes, "EX", 60);
+    async function publishAfterReadStarts(verdict: string) {
+      await cacheRedis.del(key);
+      const pending = worldThumbnail(item);
+      await Bun.sleep(40);
+      await cacheRedis.set(input.key, verdict, "EX", 60);
+      await cacheRedis.set(key, reference, "EX", 60);
+      return pending;
+    }
+    try {
+      expect(await publishAfterReadStarts("safe")).toEqual(bytes);
+      expect(await publishAfterReadStarts("explicit")).toBeNull();
+      expect(fetchImage).not.toHaveBeenCalled();
+      expect(await redis.get(lock)).toBe("peer");
+    } finally {
+      await cacheRedis.del(key, input.key, stored);
+      await redis.del(lock);
+    }
+  }
+);
+
+test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
+  "a corrupt pointer can be repaired through normal bounded acquisition",
+  async () => {
+    const { item, bytes, reference, input, key } = await previewFixture();
+    fetchImage.mockClear();
+    await cacheRedis.set(key, "corrupt", "EX", 60);
+    await cacheRedis.set(input.key, "safe", "EX", 60);
+    try {
+      expect(await worldThumbnail(item)).toEqual(bytes);
+      expect(fetchImage).toHaveBeenCalledTimes(1);
+      expect(await cacheRedis.get(key)).toBe(reference);
+    } finally {
+      await cacheRedis.del(key, input.key, `asm:thumbnail:${reference}`);
+      await redis.del(`${key}:lock`);
+    }
+  }
+);
+
+test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
+  "an invalid image reports only a bounded transform failure",
+  async () => {
+    const { item, key } = await previewFixture();
+    outcomes.length = 0;
+    fetchImage.mockImplementationOnce(() =>
+      Promise.resolve({ body: Buffer.from("not an image") })
+    );
+    try {
+      expect(await worldThumbnail(item)).toBeNull();
+      expect(outcomes).toEqual([
+        {
+          value: 1,
+          attributes: {
+            outcome: "error",
+            stage: "transform",
+            cause: "exception",
+            interactive: true,
+          },
+        },
+      ]);
+      expect(await cacheRedis.exists(key)).toBe(0);
+    } finally {
+      await redis.del(`${key}:lock`);
+    }
+  }
+);
+
+test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
+  "an abandoned lock defers a visible request without another acquisition, and negative pointers stay terminal",
+  async () => {
+    const { item, key } = await previewFixture();
+    const lock = `${key}:lock`;
+    fetchImage.mockClear();
+    outcomes.length = 0;
+    await redis.set(lock, "peer", "EX", 15);
+    try {
+      expect(await worldThumbnail(item)).toBeNull();
+      expect(outcomes).toEqual([
+        { value: 1, attributes: { outcome: "deferred" } },
+      ]);
+      await redis.del(lock);
+      await cacheRedis.set(key, "missing", "EX", 60);
+      expect(await worldThumbnail(item)).toBeNull();
+      expect(fetchImage).not.toHaveBeenCalled();
+    } finally {
+      await cacheRedis.del(key);
+      await redis.del(lock);
     }
   }
 );

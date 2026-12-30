@@ -84,6 +84,7 @@ import {
   advanceGustNavigation,
   initialGustNavigation,
 } from "../lib/gust-navigation";
+import { reportGustObservation } from "../lib/gust-observation";
 import { failedGustSources, showGustFeedError } from "../lib/gust-sources";
 import {
   gustShareUrl,
@@ -755,25 +756,12 @@ export function GustsScreen() {
   // memoised); the other mounted cards and their players stay untouched.
   const handleRecommendation = useCallback(
     (post: FeedPost, event: GustEngagementEvent) => {
-      if (post.external) {
-        trackNetworkObservation(
-          viewerId ?? "guest",
-          post,
-          event.eventType,
-          event.durationMs
-        );
-        return;
-      }
-      if (!viewerId) {
-        return;
-      }
-      trackNativeObservation(
+      reportGustObservation(
         viewerId,
-        event.eventType,
-        post.id,
-        event.durationMs,
-        undefined,
-        post.recommendation?.requestId
+        post,
+        event,
+        trackNativeObservation,
+        trackNetworkObservation
       );
     },
     [viewerId]
