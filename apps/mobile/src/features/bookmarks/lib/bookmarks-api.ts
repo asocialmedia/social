@@ -1,3 +1,4 @@
+import type { LemmyBookmarkPage } from "@asm/protocols/contracts";
 import type { LibraryAvailability } from "@asm/protocols/discovery";
 
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
@@ -119,7 +120,27 @@ export async function fetchBookmarkedHn(
   return parseHnStories(await readJson(response));
 }
 
+export async function fetchLemmyBookmarks(
+  options: ApiCallOptions,
+  cursor?: string
+): Promise<LemmyBookmarkPage> {
+  const params = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  const response = await get(
+    `/api/protocols/lemmy/bookmarks${params}`,
+    options
+  );
+  if (!response.ok) {
+    throw new Error(`Lemmy bookmarks request failed (${response.status})`);
+  }
+  const page: LemmyBookmarkPage = await response.json();
+  if (!Array.isArray(page?.items)) {
+    throw new TypeError("Invalid Lemmy bookmarks");
+  }
+  return page;
+}
+
 export interface BookmarkCounts {
+  lemmyCount: number;
   gustCount: number;
   hnCount: number;
   postCount: number;
@@ -134,6 +155,7 @@ function countOf(value: unknown): number {
 export function parseBookmarkCounts(payload: unknown): BookmarkCounts {
   const row = objectOf(payload) ?? {};
   return {
+    lemmyCount: countOf(row.lemmyCount),
     gustCount: countOf(row.gustCount),
     hnCount: countOf(row.hnCount),
     postCount: countOf(row.postCount),
@@ -151,7 +173,7 @@ export async function fetchBookmarkCounts(
   return parseBookmarkCounts(await readJson(response));
 }
 
-export type BookmarkTab = "gusts" | "world" | "likes" | "posts";
+export type BookmarkTab = "lemmy" | "gusts" | "world" | "likes" | "posts";
 
 // Web's per-tab empty and error copy (bookmarks.tsx, bookmarked-gusts.tsx,
 // bookmarks.tsx). Posts and World show the illustration, gusts and
@@ -160,6 +182,12 @@ export const BOOKMARK_TAB_COPY: Record<
   BookmarkTab,
   { description: string; error: string; illustrated: boolean; title: string }
 > = {
+  lemmy: {
+    description: "Bookmark posts from Lemmy communities to read them later.",
+    error: "Couldn’t load Lemmy bookmarks.",
+    illustrated: true,
+    title: "No bookmarked Lemmy posts yet.",
+  },
   gusts: {
     description: "Gusts you bookmark will show up here.",
     error: "An error occurred while loading bookmarked gusts.",
@@ -199,6 +227,9 @@ export function bookmarkTabCount(
   }
   if (tab === "gusts") {
     return counts.gustCount;
+  }
+  if (tab === "lemmy") {
+    return counts.lemmyCount;
   }
   if (tab === "world") {
     return counts.hnCount;

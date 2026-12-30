@@ -1,98 +1,120 @@
-import { lemmyLink } from "@asm/protocols/contracts";
+import { lemmyLink, lemmyMarkdown } from "@asm/protocols/contracts";
 import type {
   LemmyComment,
   LemmyPost,
   LemmyReplyNode,
 } from "@asm/protocols/contracts";
 import { useRouter } from "expo-router";
-import {
-  ExternalLink,
-  MessageCircle,
-  Share2,
-  ArrowUp,
-} from "lucide-react-native";
+import { ArrowBigUp, ExternalLink, MessageSquare } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 
-import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { UserAvatar } from "@/components/avatar/user-avatar";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import { btnSurface, themeText } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
 import { useComposerStore } from "@/features/composer/state/composer-store";
 import { EddieRowLayout } from "@/features/eddies/components/eddie-row-layout";
 import { COMMENT_AVATAR_SIZE } from "@/features/eddies/lib/eddie-rail";
-import { postCardStyles as styles } from "@/features/feed/components/post-card";
-import { PostLinkEmbeds } from "@/features/feed/components/post-link-embeds";
+import {
+  CountButton,
+  ShareButton,
+} from "@/features/feed/components/post-actions";
+import { LinkEmbedCard } from "@/features/feed/components/post-link-embeds";
 import { formatRelativeDate } from "@/features/feed/lib/feed-types";
-import { linkFallbackLabel } from "@/features/feed/lib/link-embeds";
+import { formatNumber } from "@/lib/format/format-number";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { resolveCommunityAccentColor } from "../lib/community-accents";
 import type { useLemmyViewer } from "../state/use-lemmy";
 import { useScopedLemmy } from "../state/use-lemmy";
+import { LemmyBookmarkButton } from "./lemmy-bookmark-button";
 import { LemmyImage, LemmyText } from "./lemmy-content";
 
+function points(score: number) {
+  return `${formatNumber(score)} ${score === 1 ? "point" : "points"}`;
+}
+
 function Byline({ item }: { item: LemmyComment | LemmyPost }) {
-  const { theme } = useAppTheme();
+  const { isDark } = useAppTheme();
+  const { foreground, muted } = themeText(isDark);
   return (
-    <View style={styles.headerLeft}>
-      <View style={styles.authorIdentity}>
-        <Text
-          style={[styles.name, { color: theme.inputText }]}
-          numberOfLines={1}
-        >
-          {item.author}
-        </Text>
-      </View>
-      <Text style={[styles.dot, { color: theme.dividerText }]}>·</Text>
-      <Text style={[styles.date, { color: theme.dividerText }]}>
+    <View className="min-w-0 flex-row items-center gap-[6px]">
+      <Text
+        className="font-sofiaProSoftBold shrink text-[12px] leading-[16px] sm:text-[14px]"
+        style={{ color: foreground }}
+        numberOfLines={1}
+      >
+        {item.author}
+      </Text>
+      <Text
+        className="font-sofiaProSoft text-[12px] sm:text-[14px]"
+        style={{ color: muted }}
+      >
+        ·
+      </Text>
+      <Text
+        className="font-sofiaProSoft text-[12px] sm:text-[14px]"
+        style={{ color: muted }}
+      >
         {formatRelativeDate(item.published)}
       </Text>
     </View>
   );
 }
 
-function AuthorAvatar({ author, size }: { author: string; size: number }) {
-  const { isDark } = useAppTheme();
-  const hue = [...author].reduce(
-    (value, letter) => (value * 31 + (letter.codePointAt(0) ?? 0)) % 360,
-    0
-  );
-  return (
-    <View
-      className="items-center justify-center rounded-xl"
-      style={{
-        backgroundColor: `hsl(${hue}, 32%, ${isDark ? 23 : 91}%)`,
-        width: size,
-        height: size,
-      }}
-    >
-      <Text
-        className="font-sofiaProSoftBold text-base"
-        style={{ color: `hsl(${hue}, 66%, ${isDark ? 83 : 29}%)` }}
-      >
-        {[...author.replace(/^@/u, "")][0]?.toUpperCase() ?? "?"}
-      </Text>
-    </View>
-  );
-}
-
-function LinkPreview({ post }: { post: LemmyPost }) {
+function PostPreview({
+  post,
+  explicit,
+  detail,
+}: {
+  post: LemmyPost;
+  explicit: boolean;
+  detail: boolean;
+}) {
+  const { height } = useWindowDimensions();
+  const { theme } = useAppTheme();
   const link = post.url && lemmyLink(post.url);
+  const image = post.image && (detail || !explicit) ? post.image : null;
   if (!link) {
-    return null;
+    return image ? (
+      <LemmyImage
+        path={image}
+        explicit={explicit}
+        label={post.title}
+        contain
+        style={{
+          width: "100%",
+          aspectRatio: 8 / 5,
+          maxHeight: height * 0.6,
+          borderRadius: 12,
+          backgroundColor: theme.cardBg,
+        }}
+      />
+    ) : null;
   }
-  // The preview's only media is the authenticated LemmyImage above it.
+  // Keep viewer-aware media on the authenticated Lemmy proxy inside the shared card.
   return (
-    <PostLinkEmbeds
+    <LinkEmbedCard
       apiBase={getApiBaseUrl()}
-      embeds={[
-        {
-          type: "link",
-          url: link,
-          title: post.linkTitle || linkFallbackLabel(link),
-          description: post.linkDescription,
-        },
-      ]}
+      embed={{
+        type: "link",
+        url: link,
+        title: post.linkTitle?.trim() || post.title,
+        description: post.linkDescription,
+      }}
+      hero={
+        image ? (
+          <LemmyImage
+            path={image}
+            explicit={explicit}
+            label={post.title}
+            style={{ width: "100%", aspectRatio: 16 / 9 }}
+          />
+        ) : null
+      }
       siteIconUrl={null}
     />
   );
@@ -152,29 +174,132 @@ function CommentPreviews({
     <Pressable
       accessibilityRole="link"
       accessibilityHint="Open the full discussion"
-      className="mt-1 gap-2.5 rounded-2xl px-3.5 py-3 active:opacity-80"
-      style={{ backgroundColor: theme.backgroundAlt }}
+      className="gap-[10px] border-t pt-[12px] active:opacity-80"
+      style={{ borderTopColor: theme.cardBorder }}
       onPress={openDiscussion}
     >
+      <Text
+        className="font-sofiaProSoftBold text-[12px]"
+        style={{ color: theme.dividerText }}
+      >
+        Top comments
+      </Text>
       {rows.map((comment) => (
-        <View key={comment.id} className="gap-0.5">
-          <Text
-            numberOfLines={1}
-            className="font-sofiaProSoftBold text-xs"
-            style={{ color: theme.inputText }}
-          >
-            {comment.author}
-          </Text>
-          <Text
-            numberOfLines={2}
-            className="font-sofiaProSoft text-[13px] leading-[18px]"
-            style={{ color: theme.dividerText }}
-          >
-            {comment.body}
-          </Text>
+        <View
+          key={comment.id}
+          className="min-w-0 flex-row items-start gap-[8px]"
+        >
+          <UserAvatar seed={comment.author} url={null} size={24} />
+          <View className="min-w-0 flex-1 gap-[2px]">
+            <View className="flex-row items-center gap-[6px]">
+              <Text
+                numberOfLines={1}
+                className="font-sofiaProSoftBold shrink text-[12px]"
+                style={{ color: theme.inputText }}
+              >
+                {comment.author}
+              </Text>
+              <Text
+                className="font-sofiaProSoft text-[12px] tabular-nums"
+                style={{ color: theme.dividerText }}
+              >
+                · {points(comment.score)}
+              </Text>
+            </View>
+            <Text
+              numberOfLines={2}
+              className="font-sofiaProSoft text-[13px] leading-[20px] opacity-90"
+              style={{ color: theme.inputText }}
+            >
+              {comment.body}
+            </Text>
+          </View>
         </View>
       ))}
     </Pressable>
+  );
+}
+
+function LemmyPostActions({
+  post,
+  explicit,
+  onDiscussion,
+}: {
+  post: LemmyPost;
+  explicit: boolean;
+  onDiscussion?: () => void;
+}) {
+  const { user } = useSessionContext();
+  const { theme, isDark } = useAppTheme();
+  const original = lemmyLink(post.id);
+  const muted = theme.dividerText;
+  const surface = btnSurface(isDark).resting;
+  return (
+    <View className="-mx-[4px] flex-row items-center justify-between">
+      <View className="flex-row items-center gap-[12px]">
+        <Pressable
+          disabled
+          accessibilityRole="button"
+          accessibilityState={{ disabled: true }}
+          accessibilityLabel={`Lemmy score, ${points(post.score)}`}
+          className="flex-row items-center gap-[6px] pl-[4px]"
+        >
+          <Gradient3D
+            colors={surface.colors}
+            shadows={surface.shadows}
+            style={{ width: 28, height: 28 }}
+          >
+            <ArrowBigUp color={muted} size={17} />
+          </Gradient3D>
+          <Text
+            className="font-sofiaProSoftMed text-[12px] tabular-nums"
+            style={{ color: muted }}
+          >
+            {formatNumber(post.score)}
+          </Text>
+        </Pressable>
+        {onDiscussion ? (
+          <CountButton
+            count={post.comments}
+            icon={
+              <MessageSquare
+                size={16}
+                color={muted}
+                fill={post.comments ? muted : "none"}
+              />
+            }
+            label={`${formatNumber(post.comments)} ${post.comments === 1 ? "comment" : "comments"}`}
+            onPress={onDiscussion}
+          />
+        ) : null}
+      </View>
+      <View className="flex-row items-center gap-[12px]">
+        {user && original && !explicit ? (
+          <ShareButton
+            label="Share to feed"
+            onPress={() =>
+              useComposerStore
+                .getState()
+                .openWithContext({ kind: "lemmy", url: original })
+            }
+          />
+        ) : null}
+        {original ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`Open on ${new URL(original).hostname}`}
+            className="size-[28px] items-center justify-center active:opacity-70"
+            hitSlop={6}
+            onPress={() => {
+              void openExternalUrl(original);
+            }}
+          >
+            <ExternalLink color={muted} size={16} />
+          </Pressable>
+        ) : null}
+        <LemmyBookmarkButton post={post} />
+      </View>
+    </View>
   );
 }
 
@@ -189,154 +314,77 @@ export function LemmyPostCard({
   detail?: boolean;
   preview?: PreviewContext;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const { width } = useWindowDimensions();
+  const { foreground } = themeText(isDark);
   const router = useRouter();
-  const original = lemmyLink(post.id);
-  const { user } = useSessionContext();
   const explicit = post.nsfw || matureCommunity;
-  const muted = { color: theme.dividerText };
-  const identity = (
-    <View style={[styles.mainRow, { alignItems: "center" }]}>
-      <View style={styles.rail}>
-        <AuthorAvatar author={post.author} size={36} />
-      </View>
-      <View style={styles.content}>
-        <View style={styles.headerRow}>
-          <Byline item={post} />
-          {original ? (
-            <IconButton3D
-              accessibilityLabel="Open original post"
-              icon={ExternalLink}
-              size={30}
-              iconSize={15}
-              onPress={() => {
-                void openExternalUrl(original);
-              }}
-            />
-          ) : null}
-        </View>
-        {explicit ? <Text style={[styles.handle, muted]}>18+</Text> : null}
-      </View>
-    </View>
-  );
-
   const openDiscussion = () =>
     router.push({
       pathname: "/communities/lemmy",
       params: { post: post.ref },
     });
-  const content = (
-    <>
-      {identity}
-      <View className="mt-3 gap-2.5">
-        <Text
-          className={
-            detail
-              ? "font-sofiaProSoftBold text-xl"
-              : "font-sofiaProSoftBold text-lg leading-[23px]"
-          }
-          style={{ color: theme.inputText }}
-          selectable={detail}
-        >
-          {post.title}
-        </Text>
-        {post.body ? <LemmyText text={post.body} preview={!detail} /> : null}
-        {post.image && (detail || !explicit) ? (
-          <LemmyImage
-            path={post.image}
-            explicit={explicit}
-            label={post.title}
-            contain={detail}
-            style={{
-              width: "100%",
-              height: detail ? 280 : 180,
-              borderRadius: 12,
-            }}
-          />
-        ) : null}
-      </View>
-    </>
-  );
-  const counts = (
-    <View className="min-h-10 flex-row flex-wrap content-center items-center gap-x-1.5">
-      <ArrowUp size={15} color={theme.dividerText} />
-      <Text className="font-sofiaProSoftMed text-xs tabular-nums" style={muted}>
-        {post.score.toLocaleString()} {post.score === 1 ? "point" : "points"}
-      </Text>
-      <View className="ml-2">
-        <MessageCircle size={14} color={theme.dividerText} />
-      </View>
-      <Text className="font-sofiaProSoftMed text-xs tabular-nums" style={muted}>
-        {post.comments.toLocaleString()}{" "}
-        {post.comments === 1 ? "comment" : "comments"}
-      </Text>
-    </View>
-  );
   return (
     <View
-      style={[
-        styles.card,
-        {
-          paddingVertical: 16,
-          paddingHorizontal: 16,
-          borderLeftWidth: 2,
-          borderLeftColor: "#f97316",
-          borderBottomWidth: 1,
-          borderBottomColor: theme.cardBorder,
-        },
-      ]}
+      className="flex-row items-start gap-[12px] p-[16px]"
+      style={{
+        backgroundColor: theme.backgroundAlt,
+        borderColor: theme.cardBorder,
+        borderWidth: detail ? 0 : 1,
+      }}
     >
-      {detail ? (
-        content
-      ) : (
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel={`Open Lemmy discussion, ${post.title} by ${post.author}${explicit ? ", 18+" : ""}`}
-          onPress={openDiscussion}
-          style={({ pressed }) => (pressed ? styles.cardPressed : undefined)}
-        >
-          {content}
-        </Pressable>
-      )}
-      <View>
-        {post.url ? (
-          <View className="mt-2">
-            <LinkPreview post={post} />
-          </View>
-        ) : null}
-        <View className="mt-1 flex-row flex-wrap items-center justify-between gap-x-2">
-          {detail ? (
-            counts
-          ) : (
-            <Pressable
-              accessibilityRole="link"
-              onPress={openDiscussion}
-              hitSlop={6}
+      <View
+        pointerEvents="none"
+        className="absolute inset-y-0 left-0 w-[2px]"
+        style={{
+          backgroundColor: resolveCommunityAccentColor("ember", isDark),
+        }}
+      />
+      <UserAvatar seed={post.author} url={null} size={width >= 640 ? 40 : 36} />
+      <View className="min-w-0 flex-1 gap-[10px]">
+        <Byline item={post} />
+        {detail ? (
+          <Text
+            accessibilityRole="header"
+            className="font-sofiaProSoftBold text-[20px] leading-[25px] sm:text-[24px] sm:leading-[30px]"
+            style={{ color: foreground }}
+            selectable
+          >
+            {post.title}
+          </Text>
+        ) : (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`Open Lemmy discussion, ${post.title} by ${post.author}${explicit ? ", 18+" : ""}`}
+            onPress={openDiscussion}
+            className="gap-[4px] active:opacity-70"
+          >
+            <Text
+              className="font-sofiaProSoftBold text-[16px] leading-[22px] sm:text-[18px] sm:leading-[25px]"
+              style={{ color: foreground }}
             >
-              {counts}
-            </Pressable>
-          )}
-          {user && original && !explicit ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Share to feed"
-              className="min-h-10 flex-row items-center gap-1.5 active:opacity-70"
-              onPress={() =>
-                useComposerStore
-                  .getState()
-                  .openWithContext({ kind: "lemmy", url: original })
-              }
-            >
-              <Share2 color={theme.dividerText} size={15} />
+              {post.title}
+            </Text>
+            {post.body ? (
               <Text
-                className="font-sofiaProSoftMed text-xs"
-                style={{ color: theme.inputText }}
+                className="font-sofiaProSoft text-[14px] leading-[23px] sm:text-[15px]"
+                style={{ color: foreground }}
+                numberOfLines={3}
               >
-                Share to feed
+                {lemmyMarkdown(post.body.slice(0, 800))
+                  .map((span) => span.text)
+                  .join("")}
               </Text>
-            </Pressable>
-          ) : null}
-        </View>
+            ) : null}
+          </Pressable>
+        )}
+        {detail && post.body ? <LemmyText text={post.body} /> : null}
+        <PostPreview post={post} explicit={explicit} detail={detail} />
+        <LemmyPostActions
+          post={post}
+          explicit={explicit}
+          onDiscussion={detail ? undefined : openDiscussion}
+        />
         {!detail && preview && post.comments > 0 ? (
           <CommentPreviews
             key={`${preview.viewer.scope}:${post.id}`}
@@ -367,7 +415,11 @@ export function LemmyReply({
       isLast={isLast}
       hasReplies={replies.length > 0}
       avatar={
-        <AuthorAvatar author={comment.author} size={COMMENT_AVATAR_SIZE} />
+        <UserAvatar
+          seed={comment.author}
+          url={null}
+          size={COMMENT_AVATAR_SIZE}
+        />
       }
       replies={replies.map((child, index) => (
         <LemmyReply
@@ -377,13 +429,14 @@ export function LemmyReply({
         />
       ))}
     >
-      <View style={styles.headerRow}>
-        <Byline item={comment} />
-      </View>
+      <Byline item={comment} />
       <View className="mt-1 gap-1.5">
         <LemmyText text={comment.body} />
-        <Text style={[styles.date, { color: theme.dividerText }]}>
-          {comment.score.toLocaleString()} points
+        <Text
+          className="font-sofiaProSoft text-[12px] tabular-nums"
+          style={{ color: theme.dividerText }}
+        >
+          {points(comment.score)}
         </Text>
       </View>
     </EddieRowLayout>

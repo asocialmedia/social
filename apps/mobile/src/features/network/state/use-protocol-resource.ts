@@ -167,7 +167,17 @@ export function useProtocolResource<T>(
   useEffect(() => {
     void refetch(false);
   }, [refetch, state.revision]);
+  const patchData = useCallback(
+    (patch: (data: T) => T) => {
+      const current = entries.get(key);
+      if (current?.data !== undefined && current.data !== null) {
+        update(key, { data: patch(current.data as T) });
+      }
+    },
+    [key]
+  );
   return {
+    patchData,
     data: (ephemeral && !enabled ? undefined : state.data) as T | undefined,
     error: state.error,
     loading:

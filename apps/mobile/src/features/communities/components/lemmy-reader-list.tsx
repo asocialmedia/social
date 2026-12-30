@@ -1,6 +1,6 @@
 import type { LemmyPost, LemmyReplyNode } from "@asm/protocols/contracts";
-import { useState } from "react";
-import type { Ref, RefObject } from "react";
+import { useRef, useState } from "react";
+import type { ReactElement, ReactNode, Ref, RefObject } from "react";
 import { FlatList, ScrollView, View } from "react-native";
 import type {
   FlatListProps,
@@ -10,7 +10,13 @@ import type {
 import { GestureDetector } from "react-native-gesture-handler";
 
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
+import { advanceHeaderScroll } from "@/features/feed/lib/header-visibility";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
+
+import {
+  COMMUNITY_HIDE_AFTER,
+  lemmyHeaderMode,
+} from "../lib/community-header-identity";
 
 type ReaderItem = LemmyPost | LemmyReplyNode;
 
@@ -32,8 +38,15 @@ function ReaderScrollView({
 
 type ReaderListProps = Omit<
   FlatListProps<ReaderItem>,
-  "onRefresh" | "refreshing" | "refreshControl" | "onScroll" | "onScrollEndDrag"
+  | "ListHeaderComponent"
+  | "onRefresh"
+  | "refreshing"
+  | "refreshControl"
+  | "onScroll"
+  | "onScrollEndDrag"
 > & {
+  ListHeaderComponent?: ReactElement;
+  stickyHeader?: { identity: ReactNode; sorts: ReactNode };
   listRef: RefObject<FlatList<ReaderItem> | null>;
   discussion: boolean;
   failed: boolean;
@@ -42,6 +55,8 @@ type ReaderListProps = Omit<
 
 export function LemmyReaderList({
   listRef,
+  ListHeaderComponent,
+  stickyHeader,
   discussion,
   failed,
   refetch,
@@ -61,6 +76,23 @@ export function LemmyReaderList({
   });
 
   const { onScroll: handleScroll, onScrollEndDrag: handleScrollEndDrag } = pull;
+  const headerHeight = useRef(0);
+  const direction = useRef({ baseline: 0, hidden: false });
+  const [mode, setMode] =
+    useState<ReturnType<typeof lemmyHeaderMode>>("expanded");
+  const handleFeedScroll: typeof handleScroll = (event) => {
+    handleScroll(event);
+    const offset = event.nativeEvent.contentOffset.y;
+    advanceHeaderScroll(direction.current, offset, COMMUNITY_HIDE_AFTER);
+    const next = lemmyHeaderMode(
+      headerHeight.current,
+      offset,
+      direction.current.hidden
+    );
+    if (next !== mode) {
+      setMode(next);
+    }
+  };
   return (
     <GestureDetector gesture={pull.gesture}>
       <View collapsable={false} style={{ flex: 1, overflow: "hidden" }}>
@@ -75,9 +107,32 @@ export function LemmyReaderList({
           overScrollMode="never"
           showsVerticalScrollIndicator={false}
           scrollEventThrottle={16}
-          onScroll={handleScroll}
+          ListHeaderComponent={
+            stickyHeader ? (
+              <View
+                onLayout={(event) => {
+                  headerHeight.current = event.nativeEvent.layout.height;
+                }}
+                accessibilityElementsHidden={mode !== "expanded"}
+                importantForAccessibility={
+                  mode === "expanded" ? "auto" : "no-hide-descendants"
+                }
+              >
+                {ListHeaderComponent}
+              </View>
+            ) : (
+              ListHeaderComponent
+            )
+          }
+          onScroll={stickyHeader ? handleFeedScroll : handleScroll}
           onScrollEndDrag={handleScrollEndDrag}
         />
+        {stickyHeader && mode !== "expanded" ? (
+          <View className="absolute inset-x-0 top-0">
+            {stickyHeader.identity}
+            {mode === "sorts" ? stickyHeader.sorts : null}
+          </View>
+        ) : null}
         {pull.loader}
       </View>
     </GestureDetector>

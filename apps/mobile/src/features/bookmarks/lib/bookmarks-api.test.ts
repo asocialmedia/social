@@ -7,6 +7,7 @@ import {
   fetchBookmarkedHn,
   fetchBookmarkedPage,
   fetchBookmarkedPosts,
+  fetchLemmyBookmarks,
   fetchLikedPage,
   fetchLikedPosts,
   parseBookmarkCounts,
@@ -92,17 +93,24 @@ describe("native bookmarks API", () => {
       baseFetch,
     });
     expect(calls).toEqual(["https://api.test/api/bookmarks/count"]);
-    expect(counts).toEqual({ gustCount: 3, hnCount: 0, postCount: 0 });
+    expect(counts).toEqual({
+      gustCount: 3,
+      hnCount: 0,
+      postCount: 0,
+      lemmyCount: 0,
+    });
   });
 
   test("tab badges follow web: likes never carry a count", () => {
     const counts = parseBookmarkCounts({
       gustCount: 2,
       hnCount: 4,
+      lemmyCount: 5,
       postCount: 7,
     });
     expect(bookmarkTabCount("posts", counts)).toBe(7);
     expect(bookmarkTabCount("gusts", counts)).toBe(2);
+    expect(bookmarkTabCount("lemmy", counts)).toBe(5);
     expect(bookmarkTabCount("world", counts)).toBe(4);
     expect(bookmarkTabCount("likes", counts)).toBe(0);
     expect(bookmarkTabCount("posts", null)).toBe(0);
@@ -202,4 +210,26 @@ test("unavailable bookmark counts survive alongside the remaining posts", async 
   expect(page.unavailableBluesky).toBe(2);
   expect(page.unavailableMastodon).toBe(1);
   expect(page.posts.map((item) => item.id)).toEqual(["visible"]);
+});
+
+test("Lemmy bookmarks preserve unavailable entries and the opaque cursor", async () => {
+  const page = {
+    items: [{ id: "saved", post: null, matureCommunity: false }],
+    nextCursor: "next",
+  };
+  const baseFetch = Object.assign(
+    (input: Parameters<typeof fetch>[0]) => {
+      expect(String(input)).toBe(
+        "https://api.test/api/protocols/lemmy/bookmarks?cursor=date%7Cid"
+      );
+      return Promise.resolve(Response.json(page));
+    },
+    { preconnect: fetch.preconnect }
+  );
+  expect(
+    await fetchLemmyBookmarks(
+      { apiBase: "https://api.test", baseFetch },
+      "date|id"
+    )
+  ).toEqual(page);
 });

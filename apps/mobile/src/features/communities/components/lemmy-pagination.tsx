@@ -3,7 +3,6 @@ import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
   btnGray,
   ORANGE_GRADIENT,
@@ -22,15 +21,33 @@ export function LemmyPagination({
 }) {
   const { isDark } = useAppTheme();
   const neutral = btnGray(isDark).resting;
+  const step = (previous: boolean) => {
+    const disabled = previous ? page === 1 : page === lastKnown;
+    const Icon = previous ? ChevronLeft : ChevronRight;
+    return (
+      <Pressable
+        accessibilityLabel={previous ? "Previous page" : "Next page"}
+        accessibilityRole="button"
+        disabled={disabled}
+        hitSlop={4}
+        className="active:opacity-70"
+        style={{ opacity: disabled ? 0.5 : 1 }}
+        onPress={() => onPage(page + (previous ? -1 : 1))}
+      >
+        <Gradient3D
+          radius={12}
+          colors={neutral.colors}
+          shadows={neutral.shadows}
+          style={{ width: 36, height: 36 }}
+        >
+          <Icon size={16} color={neutral.text} />
+        </Gradient3D>
+      </Pressable>
+    );
+  };
   return (
-    <View className="flex-row flex-wrap items-center justify-center gap-1.5 px-2 py-5">
-      <IconButton3D
-        icon={ChevronLeft}
-        accessibilityLabel="Previous page"
-        disabled={page === 1}
-        onPress={() => onPage(page - 1)}
-        size={36}
-      />
+    <View className="flex-row flex-wrap items-center justify-center gap-[4px] p-[16px]">
+      {step(true)}
       {lemmyPageNumbers(page, lastKnown).map((value) => {
         const selected = page === value;
         return (
@@ -46,30 +63,26 @@ export function LemmyPagination({
               transform: [{ translateY: pressed ? 1 : 0 }],
             })}
           >
-            <Gradient3D
-              colors={selected ? ORANGE_GRADIENT : neutral.colors}
-              shadows={
-                selected ? orangeSurfaceShadows(isDark) : neutral.shadows
-              }
-              style={{ minHeight: 36, minWidth: 36, paddingHorizontal: 6 }}
-            >
+            <View className="size-[36px] items-center justify-center">
+              {selected ? (
+                <Gradient3D
+                  radius={12}
+                  colors={ORANGE_GRADIENT}
+                  shadows={orangeSurfaceShadows(isDark)}
+                  style={{ position: "absolute", width: 36, height: 36 }}
+                />
+              ) : null}
               <Text
-                className="font-sofiaProSoftBold text-sm"
+                className="font-sofiaProSoftMed text-[14px] tabular-nums"
                 style={{ color: selected ? "#ffffff" : neutral.text }}
               >
                 {value}
               </Text>
-            </Gradient3D>
+            </View>
           </Pressable>
         );
       })}
-      <IconButton3D
-        icon={ChevronRight}
-        accessibilityLabel="Next page"
-        disabled={page === lastKnown}
-        onPress={() => onPage(page + 1)}
-        size={36}
-      />
+      {step(false)}
     </View>
   );
 }

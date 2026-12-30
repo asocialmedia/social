@@ -21,6 +21,7 @@ import type { BookmarkCounts, BookmarkTab } from "../lib/bookmarks-api";
 const categories = [
   { label: "Fleets", tab: "posts", icon: Newspaper, color: "#f97316" },
   { label: "Gusts", tab: "gusts", icon: Clapperboard, color: "#168bf5" },
+  { label: "Lemmy", tab: "lemmy", icon: Bookmark, color: "#8b5cf6" },
   { label: "World", tab: "world", icon: Globe, color: "#858994" },
 ] as const;
 
@@ -39,7 +40,7 @@ export function BookmarksSidebar({
   const { theme, isDark } = useAppTheme();
   const selected = pressedPill(isDark);
   const total = counts
-    ? counts.postCount + counts.gustCount + counts.hnCount
+    ? counts.postCount + counts.gustCount + counts.hnCount + counts.lemmyCount
     : null;
   return (
     <RightSidebarContent

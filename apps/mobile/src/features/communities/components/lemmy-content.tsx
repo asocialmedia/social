@@ -118,7 +118,7 @@ export function LemmyText({
   const { theme } = useAppTheme();
   return (
     <Text
-      className="font-sofiaProSoft text-sm leading-5"
+      className="font-sofiaProSoft text-[14px] leading-[23px] sm:text-[15px]"
       style={{ color: preview ? theme.dividerText : theme.inputText }}
       numberOfLines={preview ? 3 : undefined}
       selectable={!preview}
@@ -147,7 +147,7 @@ export function LemmyText({
               (span.style === "bold" || span.style === "heading") && {
                 fontFamily: "SofiaProBold",
               },
-              span.style === "heading" && { fontSize: 16 },
+              span.style === "heading" && { fontSize: 18 },
               span.style === "code" && {
                 fontFamily: "monospace",
                 backgroundColor: theme.backgroundAlt,

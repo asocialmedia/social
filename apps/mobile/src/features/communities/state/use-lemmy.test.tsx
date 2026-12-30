@@ -28,7 +28,26 @@ mock.module("@/lib/network/api-env", () => ({
 }));
 let focused = true;
 const appListeners = new Set<(state: string) => void>();
-mock.module("expo-router", () => ({ useIsFocused: () => focused }));
+mock.module("expo-router", () => ({
+  useIsFocused: () => focused,
+  useRouter: () => ({ push: mock() }),
+}));
+mock.module("@/components/feedback/toast", () => ({ toast: mock() }));
+mock.module("@/features/feed/components/post-actions", () => ({
+  BookmarkAction: ({
+    active,
+    disabled,
+    onPress,
+  }: {
+    active: boolean;
+    disabled: boolean;
+    onPress: () => void;
+  }) => (
+    <button type="button" disabled={disabled} onClick={onPress}>
+      {active ? "Remove" : "Save"}
+    </button>
+  ),
+}));
 function Box({ children }: { children: ReactNode }) {
   return <div>{children}</div>;
 }
@@ -72,6 +91,8 @@ mock.module("react-native", () => ({
 }));
 const { useLemmy, useLemmyViewer } = await import("./use-lemmy");
 const { useLemmyReader } = await import("./use-lemmy-reader");
+const { LemmyBookmarkButton } =
+  await import("../components/lemmy-bookmark-button");
 const { LemmyReaderList } = await import("../components/lemmy-reader-list");
 const { updateConnectivity } = await import("@/lib/network/connectivity");
 
@@ -384,5 +405,91 @@ test("a directory remount reuses the viewer's cards without a second read", asyn
     request.mockRestore();
     await act(() => root.unmount());
     network.viewer = original;
+  }
+});
+
+function BookmarkProbe({ discussion = false }: { discussion?: boolean }) {
+  const { data } = useLemmyReader(
+    useLemmyViewer(),
+    discussion
+      ? { kind: "discussion", post: "alternate-ref" }
+      : { kind: "feed", community: "tech", sort: "new" }
+  );
+  if (!data || !("community" in data)) {
+    return null;
+  }
+  const post = "post" in data ? data.post : data.posts[0];
+  return post ? <LemmyBookmarkButton post={post} /> : null;
+}
+
+test("native feed and discussion sync a save by canonical ID and keep it after a failed removal", async () => {
+  const writes: unknown[] = [];
+  const request = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/bookmarks")) {
+          writes.push([
+            init?.method,
+            JSON.parse(String(init?.body)),
+            new Headers(init?.headers).get("cookie"),
+          ]);
+          if (writes.length === 2) {
+            return Promise.resolve(new Response(null, { status: 503 }));
+          }
+          return Promise.resolve(
+            init?.method === "POST"
+              ? Response.json({ id: "saved" })
+              : new Response(null, { status: 204 })
+          );
+        }
+        const community = { nsfw: false };
+        const post = {
+          id: "https://example.org/post/14",
+          nsfw: false,
+          bookmarkId: null,
+          ref: "feed-ref",
+        };
+        return Promise.resolve(
+          Response.json(
+            url.includes("post=")
+              ? {
+                  community,
+                  post: { ...post, ref: "alternate-ref" },
+                  comments: [],
+                }
+              : { community, posts: [post], nextCursor: null }
+          )
+        );
+      },
+      { preconnect: fetch.preconnect }
+    )
+  );
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() =>
+      root.render(
+        <>
+          <BookmarkProbe />
+          <BookmarkProbe discussion />
+        </>
+      )
+    );
+    expect(host.textContent).toBe("SaveSave");
+    await act(() => host.querySelectorAll("button")[0]?.click());
+    expect(host.textContent).toBe("RemoveRemove");
+    await act(() => host.querySelectorAll("button")[1]?.click());
+    expect(host.textContent).toBe("RemoveRemove");
+    await act(() => host.querySelectorAll("button")[1]?.click());
+    expect(host.textContent).toBe("SaveSave");
+    expect(writes).toEqual([
+      ["POST", { ref: "feed-ref" }, "test"],
+      ["DELETE", { id: "saved" }, "test"],
+      ["DELETE", { id: "saved" }, "test"],
+    ]);
+  } finally {
+    request.mockRestore();
+    await act(() => root.unmount());
   }
 });

@@ -241,12 +241,14 @@ export function LemmySidebarCards({
 export function LemmySidebarButton({ onOpen }: { onOpen: () => void }) {
   const wide = useLemmySidebar();
   return wide ? null : (
-    <IconButton3D
-      icon={PanelRight}
-      size={32}
-      iconSize={16}
-      accessibilityLabel="About and rules"
-      onPress={onOpen}
-    />
+    <View className="mr-[8px] ml-[4px]">
+      <IconButton3D
+        icon={PanelRight}
+        size={36}
+        iconSize={16}
+        accessibilityLabel="About and rules"
+        onPress={onOpen}
+      />
+    </View>
   );
 }

@@ -945,19 +945,20 @@ export function CommunityDetailScreen() {
                   <Reanimated.View style={[styles.sortBar, sortStyle]}>
                     <View className="min-w-0 flex-1">
                       <FeedTabs
+                        variant="community"
                         renderLabel={({ value, label }, selected) => {
                           const Icon = value === "new" ? Clock : TrendingUp;
                           return (
-                            <View className="flex-row items-center gap-1.5">
+                            <View className="flex-row items-center gap-[6px]">
                               <Icon
-                                size={15}
-                                color={selected ? "#f97316" : theme.dividerText}
+                                size={16}
+                                color={selected ? "#f66b15" : theme.dividerText}
                               />
                               <Text
                                 className={
                                   selected
-                                    ? "font-sofiaProSoftBold text-sm"
-                                    : "font-sofiaProSoftMed text-sm"
+                                    ? "font-sofiaProSoftBold text-[14px] leading-[20px]"
+                                    : "font-sofiaProSoftMed text-[14px] leading-[20px]"
                                 }
                                 style={{
                                   color: selected
@@ -1186,6 +1187,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   compactIdentity: {
+    paddingHorizontal: 12,
     alignItems: "center",
     flex: 1,
     flexDirection: "row",

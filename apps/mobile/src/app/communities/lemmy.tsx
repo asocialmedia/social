@@ -6,22 +6,26 @@ import type {
   LemmyReplyNode,
 } from "@asm/protocols/contracts";
 import { recordLemmyVisit } from "@asm/ui/lib/community-history";
+import { Image } from "expo-image";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FlatList } from "react-native";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import notFoundImage from "@/assets/images/notfound.png";
 import {
   SidebarReveal,
   useSidebarBack,
 } from "@/components/surface/sidebar-reveal";
 import { CommunityFeedSkeleton } from "@/features/communities/components/community-feed-skeleton";
-import { LemmyCommunityHeader } from "@/features/communities/components/lemmy-community-card";
 import {
-  LemmyAvatar,
-  LemmyMatureNotice,
-} from "@/features/communities/components/lemmy-content";
+  LemmyCommunityHeader,
+  LemmyCompactHeader,
+  LemmySortBar,
+  VisitLemmyCommunity,
+} from "@/features/communities/components/lemmy-community-card";
+import { LemmyMatureNotice } from "@/features/communities/components/lemmy-content";
 import { LemmyPagination } from "@/features/communities/components/lemmy-pagination";
 import {
   LemmyPostCard,
@@ -237,8 +241,8 @@ function LemmyReader({
         style={muted}
       >
         {discussion
-          ? "No public replies to show."
-          : "No public posts on this page."}
+          ? "No public comments yet."
+          : "No public posts in this selection."}
       </Text>
     );
   }
@@ -260,9 +264,72 @@ function LemmyReader({
       <SidebarFooterLinks onClose={handleCloseSidebar} />
     </>
   ) : null;
+  const sortProps = {
+    sort,
+    onOpenSidebar: handleOpenSidebar,
+    onSort: (nextSort: LemmySort) => {
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      if (nextSort !== sort) {
+        setVisiblePosts(new Set());
+        setPendingHeader(community);
+        setSort(nextSort);
+        setPages(firstLemmyPage);
+      }
+    },
+  };
+  let footer;
+  if (data && history.length > 1) {
+    footer = pager;
+  } else if (feedPage?.posts.length) {
+    footer = (
+      <View className="items-center justify-center gap-[12px] px-[16px] py-[56px]">
+        <Image
+          source={notFoundImage}
+          contentFit="contain"
+          style={{ height: 160, width: 192 }}
+        />
+        <Text
+          className="font-sofiaProSoft text-[14px] sm:text-[16px]"
+          style={muted}
+        >
+          You&apos;re all caught up!
+        </Text>
+      </View>
+    );
+  }
   const page = (
-    <View className="flex-1" style={{ backgroundColor: theme.containerBg }}>
+    <View className="flex-1" style={{ backgroundColor: theme.backgroundAlt }}>
       {header}
+      {thread && community ? (
+        <View
+          className="flex-row items-center gap-[12px] border-b py-[8px] pl-[12px]"
+          style={{ borderBottomColor: theme.cardBorder }}
+        >
+          <Pressable
+            className="min-w-0 flex-1 active:opacity-70"
+            accessibilityLabel={`Open ${community.title} on Lemmy`}
+            accessibilityRole="link"
+            onPress={handleOpenCommunity}
+          >
+            <Text
+              className="font-sofiaProSoftBold text-[16px]"
+              numberOfLines={1}
+              style={foreground}
+            >
+              {community.title}
+            </Text>
+            <Text
+              className="font-sofiaProSoft text-[12px]"
+              numberOfLines={1}
+              style={muted}
+            >
+              {community.handle}
+            </Text>
+          </Pressable>
+          <VisitLemmyCommunity community={community} />
+          <LemmySidebarButton onOpen={handleOpenSidebar} />
+        </View>
+      ) : null}
       {community ? (
         <View className="flex-1 flex-row">
           <LemmyReaderList
@@ -279,48 +346,36 @@ function LemmyReader({
             keyExtractor={(item) =>
               "comment" in item ? item.comment.id : item.id
             }
+            stickyHeader={
+              discussion
+                ? undefined
+                : {
+                    identity: (
+                      <LemmyCompactHeader
+                        community={community}
+                        onPress={() =>
+                          listRef.current?.scrollToOffset({
+                            offset: 0,
+                            animated: true,
+                          })
+                        }
+                      />
+                    ),
+                    sorts: <LemmySortBar {...sortProps} />,
+                  }
+            }
             ListHeaderComponent={
               <View>
                 {thread ? (
                   <>
-                    <View
-                      className="flex-row items-center gap-3 border-b px-4 py-3"
-                      style={{ borderBottomColor: theme.cardBorder }}
-                    >
-                      <Pressable
-                        className="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-70"
-                        accessibilityLabel={`Open ${community.title} on Lemmy`}
-                        accessibilityRole="link"
-                        onPress={handleOpenCommunity}
-                      >
-                        <LemmyAvatar community={community} size={38} />
-                        <View className="min-w-0 flex-1">
-                          <Text
-                            className="font-sofiaProSoftBold text-base"
-                            numberOfLines={1}
-                            style={foreground}
-                          >
-                            {community.title}
-                          </Text>
-                          <Text
-                            className="font-sofiaProSoft text-xs"
-                            numberOfLines={1}
-                            style={muted}
-                          >
-                            {community.handle}
-                          </Text>
-                        </View>
-                      </Pressable>
-                      <LemmySidebarButton onOpen={handleOpenSidebar} />
-                    </View>
                     <LemmyPostCard
                       post={thread.post}
                       matureCommunity={community.nsfw}
                       detail
                     />
                     <Text
-                      className="font-sofiaProSoftBold px-4 pt-4 pb-2 text-base"
-                      style={foreground}
+                      className="font-sofiaProSoftBold border-t px-[16px] pt-[16px] pb-[8px] text-[18px]"
+                      style={[foreground, { borderTopColor: theme.cardBorder }]}
                     >
                       Discussion on Lemmy
                     </Text>
@@ -330,8 +385,8 @@ function LemmyReader({
                           className="font-sofiaProSoft flex-1 text-sm"
                           style={muted}
                         >
-                          Only part of the discussion is available. Open the
-                          original post for more.
+                          Only part of this discussion is available. Open the
+                          original for the full thread.
                         </Text>
                         <SettingsButton
                           size="sm"
@@ -345,23 +400,7 @@ function LemmyReader({
                     ) : null}
                   </>
                 ) : (
-                  <LemmyCommunityHeader
-                    onOpenSidebar={handleOpenSidebar}
-                    community={community}
-                    sort={sort}
-                    onSort={(nextSort) => {
-                      if (nextSort !== sort) {
-                        listRef.current?.scrollToOffset({
-                          offset: 0,
-                          animated: false,
-                        });
-                        setVisiblePosts(new Set());
-                        setPendingHeader(community);
-                        setSort(nextSort);
-                        setPages(firstLemmyPage);
-                      }
-                    }}
-                  />
+                  <LemmyCommunityHeader community={community} {...sortProps} />
                 )}
               </View>
             }
@@ -382,7 +421,7 @@ function LemmyReader({
               )
             }
             ListEmptyComponent={emptyContent}
-            ListFooterComponent={data && history.length > 1 ? pager : undefined}
+            ListFooterComponent={footer}
           />
           {wide ? (
             <ScrollView

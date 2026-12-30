@@ -2,6 +2,7 @@ interface Change {
   viewer: string;
   postId: string;
   saved: boolean;
+  bookmarkId?: string;
 }
 const listeners = new Set<(change: Change) => void>();
 export function onBookmarkChange(listener: (change: Change) => void) {
@@ -13,9 +14,10 @@ export function onBookmarkChange(listener: (change: Change) => void) {
 export function bookmarkChanged(
   viewer: string,
   postId: string,
-  saved: boolean
+  saved: boolean,
+  bookmarkId?: string
 ) {
   for (const listener of listeners) {
-    listener({ viewer, postId, saved });
+    listener({ viewer, postId, saved, bookmarkId });
   }
 }
