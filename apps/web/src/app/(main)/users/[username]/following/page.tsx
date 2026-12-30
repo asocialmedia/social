@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { permanentRedirect } from "next/navigation";
 
+import { socialPreview } from "@/lib/seo/social-preview";
 import { profilePath } from "@/lib/users/profile-path";
 
 export const metadata: Metadata = {
+  ...socialPreview("following"),
   robots: {
     follow: false,
     index: false,

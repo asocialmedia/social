@@ -25,6 +25,7 @@ import {
   postTitle,
   siteConfig,
 } from "@/lib/seo/seo";
+import { socialImage } from "@/lib/seo/social-preview";
 import { videoWatchPath } from "@/lib/seo/video";
 import { profilePath } from "@/lib/users/profile-path";
 
@@ -157,14 +158,7 @@ export async function generateMetadata(
     openGraph: {
       description:
         "Explore high-energy short-form video clips and creative gusts on asocialmedia.",
-      images: [
-        {
-          alt: "Gusts on asocialmedia",
-          height: 630,
-          url: absoluteUrl(siteConfig.ogImage),
-          width: 1200,
-        },
-      ],
+      images: [socialImage("gusts")],
       locale: siteConfig.locale,
       siteName: siteConfig.name,
       title: "Gusts",
@@ -176,7 +170,7 @@ export async function generateMetadata(
       card: "summary_large_image",
       description:
         "Explore high-energy short-form video clips and creative gusts on asocialmedia.",
-      images: [absoluteUrl(siteConfig.ogImage)],
+      images: [socialImage("gusts")],
       title: "Gusts",
     },
   };

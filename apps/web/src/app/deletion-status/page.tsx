@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { socialPreview } from "@/lib/seo/social-preview";
+
 import { DeletionStatus } from "./deletion-status";
 
 export const metadata: Metadata = {
+  ...socialPreview("deletion-status"),
   robots: { index: false, follow: false },
   title: "Account deletion status",
 };

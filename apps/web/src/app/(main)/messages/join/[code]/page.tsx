@@ -7,10 +7,12 @@ import MobileBottomNav from "@/components/layouts/navigation/mobile/mobile-botto
 import { MessagesSkeleton } from "@/components/messages/messages-skeleton";
 import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 import ClientJoinDen from "./client-join-den";
 
 export const metadata: Metadata = {
+  ...socialPreview("invite"),
   // A join link is a private door, not a page anybody searches for: it names one
   // den to people who already hold the code, and the name is only known once the
   // preview resolves. So there is nothing to index here.

@@ -4,9 +4,12 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 
+import { socialPreview } from "@/lib/seo/social-preview";
+
 import SupportForm from "./support-form";
 
 export const metadata: Metadata = {
+  ...socialPreview("support"),
   alternates: { canonical: "/support" },
   description:
     "Get help, report bugs, or share your suggestions with the asocialmedia team",

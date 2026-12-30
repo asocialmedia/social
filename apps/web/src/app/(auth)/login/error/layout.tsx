@@ -1,5 +1,7 @@
 import type React from "react";
 
+import { socialPreview } from "@/lib/seo/social-preview";
+
 export default function ErrorLayout({
   children,
 }: {
@@ -9,6 +11,7 @@ export default function ErrorLayout({
 }
 
 export const metadata = {
+  ...socialPreview("login-error"),
   description: "Authentication error occurred during login",
   title: "Authentication Error",
 };

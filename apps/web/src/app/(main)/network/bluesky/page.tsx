@@ -12,6 +12,7 @@ import {
   blueskyPostMetadata,
 } from "@/lib/seo/bluesky-metadata";
 import { getPublicBlueskyPost } from "@/lib/seo/public-bluesky-post";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 interface PageProps {
   searchParams: Promise<{ uri?: string }>;
@@ -27,6 +28,7 @@ export async function generateMetadata({
   const post = parsed.success ? await getPublicBlueskyPost(parsed.data) : null;
   if (!post) {
     return {
+      ...socialPreview("bluesky"),
       robots: { follow: true, index: false },
       title: "Bluesky post and discussion",
     };

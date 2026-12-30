@@ -6,6 +6,13 @@ import { Suspense } from "react";
 import CommunitySettings from "@/components/communities/page/community-settings";
 import { CommunitySettingsSkeleton } from "@/components/communities/page/community-settings-skeleton";
 import { getCommunityWorkspaceAccess } from "@/lib/communities/workspace-access";
+import { socialPreview } from "@/lib/seo/social-preview";
+
+export const metadata = {
+  ...socialPreview("community-settings"),
+  title: "Community settings",
+  robots: { index: false, follow: false },
+};
 
 async function Settings({ params }: { params: Promise<{ slug: string }> }) {
   await connection();

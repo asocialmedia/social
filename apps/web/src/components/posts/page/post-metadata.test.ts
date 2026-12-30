@@ -66,6 +66,10 @@ test("community settings expire both visibility and content for post and media p
     params: Promise.resolve({ postId: params.postId, mediaId: "media" }),
   });
   expect(video.description).toContain("A public preview");
+  expect(video.openGraph?.images).toEqual([
+    expect.stringContaining("/api/media/media?thumb=1"),
+    expect.objectContaining({ url: "/og/watch.jpg" }),
+  ]);
   expect(cacheTag).toHaveBeenCalledWith("og-post-card");
 
   visibility = "PRIVATE";

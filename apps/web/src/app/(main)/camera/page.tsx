@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import ClientCamera from "@/components/camera/client-camera";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 export const metadata: Metadata = {
+  ...socialPreview("camera"),
   description: "Capture fleets and gusts with your camera.",
   robots: { follow: true, index: false },
   title: "Camera",

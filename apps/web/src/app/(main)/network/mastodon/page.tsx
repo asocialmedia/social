@@ -4,6 +4,9 @@ import { Suspense } from "react";
 
 import Skeleton from "@/components/layouts/skeletons/post-detail-skeleton";
 import { ExternalPostPage } from "@/components/protocols/external-post-page";
+import { socialPreview } from "@/lib/seo/social-preview";
+
+export const metadata = { ...socialPreview("mastodon"), title: "Mastodon" };
 
 async function Resource({
   searchParams,

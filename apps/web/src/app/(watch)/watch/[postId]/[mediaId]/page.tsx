@@ -13,6 +13,7 @@ import {
   postTitle,
   siteConfig,
 } from "@/lib/seo/seo";
+import { socialImage } from "@/lib/seo/social-preview";
 import { buildVideoJsonLd, videoWatchUrl } from "@/lib/seo/video";
 
 interface PageProps {
@@ -47,7 +48,7 @@ export async function generateMetadata({
     description,
     openGraph: {
       description,
-      images,
+      images: [...images, socialImage("watch")],
       siteName: siteConfig.name,
       title,
       type: "video.other",

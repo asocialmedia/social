@@ -4,6 +4,12 @@ import { Suspense } from "react";
 
 import Skeleton from "@/components/layouts/skeletons/profile-skeleton";
 import { ExternalProfilePage } from "@/components/protocols/external-profile-page";
+import { socialPreview } from "@/lib/seo/social-preview";
+
+export const metadata = {
+  ...socialPreview("mastodon-profile"),
+  title: "Mastodon profile",
+};
 
 async function Resource({
   searchParams,

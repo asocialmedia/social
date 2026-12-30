@@ -39,6 +39,7 @@ test("Bluesky metadata has one stable canonical independent of viewer/media quer
   expect(new URL(canonical).searchParams.get("uri")).toBe(post.id);
   expect(metadata.alternates?.canonical).toBe(canonical);
   expect(metadata.openGraph).toMatchObject({
+    images: [{ url: "/og/bluesky.jpg" }],
     description: post.text,
     type: "article",
     url: canonical,

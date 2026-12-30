@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 
 import ConfirmResetForm from "@/components/auth/forms/confirm-reset-form";
 import { GooeyToaster } from "@/components/auth/shell/gooey-toaster";
+import { socialPreview } from "@/lib/seo/social-preview";
 
 export const metadata: Metadata = {
+  ...socialPreview("confirm-reset"),
   robots: {
     follow: true,
     index: false,

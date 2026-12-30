@@ -38,6 +38,7 @@ import {
   postDescription,
   postTitle,
 } from "@/lib/seo/seo";
+import { socialImage } from "@/lib/seo/social-preview";
 import { videoWatchPath } from "@/lib/seo/video";
 import { profilePath } from "@/lib/users/profile-path";
 
@@ -217,6 +218,7 @@ export async function generatePostMetadata(
           width: 1200,
         },
         ...(postImage ? [{ alt: title, url: postImage }] : []),
+        socialImage("post"),
       ],
       locale: siteConfig.locale,
       publishedTime: post.createdAt.toISOString(),

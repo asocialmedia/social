@@ -12,16 +12,27 @@ import { cache, Suspense } from "react";
 import { FollowersPageSkeleton } from "@/components/layouts/skeletons/profile-user-list-skeleton";
 import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { socialPreview } from "@/lib/seo/social-preview";
 import { profilePath } from "@/lib/users/profile-path";
 
 import FollowersFollowingPage from "./followers-following-page";
 
-export const metadata: Metadata = {
-  robots: {
-    follow: false,
-    index: false,
-  },
-};
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}): Promise<Metadata> {
+  const { tab } = await searchParams;
+  const following = tab === "following";
+  return {
+    ...socialPreview(following ? "following" : "followers"),
+    title: following ? "Following" : "Followers",
+    robots: {
+      follow: false,
+      index: false,
+    },
+  };
+}
 
 interface PageProps {
   params: Promise<{ username: string }>;

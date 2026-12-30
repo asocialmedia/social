@@ -7,8 +7,13 @@ import { ExternalFollowingList } from "@/components/protocols/external-following
 import SettingsSidebar from "@/components/settings/settings-sidebar";
 import { getUserData } from "@/hooks/users/use-user-data";
 import { getSessionFromApi } from "@/lib/auth/session";
+import { socialPreview } from "@/lib/seo/social-preview";
 
-export const metadata = { title: "Bluesky follows", robots: { index: false } };
+export const metadata = {
+  ...socialPreview("bluesky-following"),
+  title: "Bluesky follows",
+  robots: { index: false },
+};
 
 async function FollowingSettingsSidebar() {
   await connection();
