@@ -19,6 +19,31 @@ The web test runs the web client in Chrome. The native test runs the mobile clie
 
 Each client sends 20 distinct messages. The first two warm up one send per strategy. The remaining 18 alternate between checking lifecycle and using the verified snapshot, giving nine timed samples per strategy. Reads have two warmups and 24 timed samples. At nine samples p95 is the maximum.
 
+## Verification after the chat and cache fixes
+
+Both commands above passed all eight benchmark tests with 1,559 assertions per run. Gradle and the emulator were stopped. Desktop indexing remained active. Values are medians in milliseconds with the observed range in parentheses.
+
+| Client | Added delay per request | Read settings each send | Reuse verified settings | Read and decrypt 20 |
+| --- | ---: | ---: | ---: | ---: |
+| Mobile under Bun | 0 ms | 40.69 (37.58–48.97) | 41.35 (36.74–48.71) | 12.72 (8.87–19.80) |
+| Mobile under Bun | 50 ms | 195.14 (193.34–208.46) | 141.60 (135.55–156.90) | 63.75 (59.58–103.31) |
+| Chrome | 0 ms | 47.00 (36.50–64.70) | 38.10 (31.60–73.60) | 12.90 (9.50–26.60) |
+| Chrome | 50 ms | 142.10 (132.70–160.90) | 84.80 (81.90–101.50) | 65.80 (62.30–72.70) |
+
+With 50 ms added per request, reusing verified settings saved 53.54 ms on mobile and 57.30 ms on web. The mobile loopback medians differed by less than a millisecond and the ranges overlapped. The result supports avoiding one request on a delayed connection. It does not establish faster encryption or smoother scrolling.
+
+### Android scroll measurement
+
+Put the Android app in the foreground on a populated, scrollable portrait screen. Avoid a visible keyboard or dialog. Use the same starting position and content for comparisons. Set the target serial and package explicitly for a side-by-side test build.
+
+```sh
+export ANDROID_SERIAL=emulator-5554
+export ASM_SMOKE_PACKAGE=cc.asocialmedia.mobile.latency
+bun apps/mobile/scripts/smoke/native-scroll-frames.ts
+```
+
+Use `--inverted` for an inverted message thread and unset `ASM_SMOKE_PACKAGE` for the official app. The script resets Android's frame counters and performs two pairs of opposing 380 ms swipes. It checks foreground focus before each swipe. Verify that content moves on the selected screen. Frame percentiles describe rendering over this window, including settling and other animations. They do not measure the interval from a touch to its first visible response.
+
 ## Verified settings and acknowledgement
 
 In one local run with a fixed 50 ms delay per request, both clients acknowledged sends faster when they reused verified settings. Each pair used the same authenticated thread, encryption, server and pool. A skipped request accounts for 50 ms plus roughly 5 ms of lifecycle handler time. The server still checks retention and membership in the write transaction.
