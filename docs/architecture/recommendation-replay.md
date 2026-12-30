@@ -111,3 +111,38 @@ Run `unshare -Urn bun scripts/testing/replay-shadow.ts` and `unshare -Urn bun te
 For You can apply recent intent to the existing synthetic history, fuse ranked lists, adjust for earlier counter observations, then apply story and author similarity before the same page bounds. Prepared continuations consume original slots with a current eligibility check. Latest and Trending must reproduce the control. Each comparison checks matching decisions, the eligible ranked set, fallback, prepared delivery and the unchanged modes. Inspect page fill and story deltas separately. A parity pass on a challenger allows intentional reorderings. Exact replay of the control compares the complete result.
 
 Control finishes first. One process-local slot admits a comparison with a 100 ms cooperative deadline. A concurrent run, cancellation, exhausted budget, incomplete upstream snapshot or changed audience, mode or edition returns control without a proposed page. A running synchronous operation can overrun the budget before the next check. The tool never makes an extra live feed request. Use only generated fixtures with the matching earlier reference edition. This does not measure live shadow overhead. Do not treat more distinct stories as evidence of reader utility.
+
+## Route measurements
+
+Run `unshare -Urn bun scripts/testing/feed-route-matrix.ts` to enumerate the two routers, or pass a private JSON file as the first argument to group observations. Use a separate file per release pair, device class and test window. Keep all paths at the router template level. The following is a generated example.
+
+```json
+[
+  {
+    "platform": "web",
+    "route": "/world",
+    "phase": "before",
+    "scenario": "direct",
+    "viewer": "guest",
+    "cache": "unknown",
+    "network": "normal",
+    "probe": "document",
+    "result": "html",
+    "ttfbMs": 170
+  },
+  {
+    "platform": "mobile",
+    "route": "/",
+    "phase": "after",
+    "scenario": "direct",
+    "viewer": "signed-in",
+    "cache": "warm",
+    "network": "normal",
+    "probe": "device",
+    "result": "content",
+    "firstDrawMs": 1310
+  }
+]
+```
+
+The [input schema](../../scripts/testing/feed-route-matrix.ts) rejects unrecognized routes, query strings, extra fields and invalid platform or scenario combinations. A missing URI on a Bluesky or Mastodon detail page can produce a streamed not-found page with HTTP 200. Record that as `missing-input` and `not-found`. Keep guest document reads separate from browser navigation and device interactions. Include failed attempts even when no duration is available. Each metric uses only its own observed samples and nearest-rank percentiles. Outcomes include all attempts in the group. Inspect failures separately before interpreting timings. Never infer useful content or interaction time from HTTP success, first draw or a completed automation call. A sampled route can still lack coverage for most cases.
