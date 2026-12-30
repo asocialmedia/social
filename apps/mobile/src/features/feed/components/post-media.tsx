@@ -71,6 +71,7 @@ import {
   isVideoMedia,
   mediaAudioUrl,
   feedImagePixelWidth,
+  feedPreviewImageUrl,
   mediaGridImageUrl,
   mediaImageUrl,
   mediaPosterUrl,
@@ -198,18 +199,21 @@ interface GalleryProps {
   post?: FeedPost;
 }
 
-function useFailedImages() {
-  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
-  return {
-    failed,
-    markFailed: (id: string) =>
-      setFailed((current) => {
-        if (current.has(id)) {
-          return current;
-        }
-        return new Set([...current, id]);
-      }),
-  };
+// A decoded thumbnail can differ from the original or arrive after the reader
+// has scrolled past it. Keep the allocated frame until this cell is recycled.
+function usePreviewRatio(
+  media: FeedMedia,
+  dimensionsKey: string,
+  fallback: number
+) {
+  const [ratio] = useRecyclingState(() => {
+    const cached = mediaDimensionsCache.get(dimensionsKey);
+    return mediaAspect(
+      media,
+      cached ? mediaAspect(cached, fallback) : fallback
+    );
+  }, [dimensionsKey]);
+  return ratio;
 }
 
 export function ActivityFeedImage({
@@ -257,44 +261,37 @@ function SingleImage({
   apiBase,
   index = 0,
   media,
-  onFailed,
   onPressMedia,
 }: {
   apiBase: string;
   index?: number;
   media: FeedMedia;
-  onFailed: (id: string) => void;
   onPressMedia?: (index: number) => void;
 }) {
   const viewport = useWindowDimensions();
-  const imageUri = mediaImageUrl(apiBase, media, feedImagePixelWidth(viewport));
-  const stored =
-    media.width && media.height && media.height > 0
-      ? { h: media.height, w: media.width }
-      : null;
-  // Web measures the natural size when stored dims are missing; without it
-  // a portrait lands in a landscape frame and `contain` centers it with
-  // square corners. The measured size keeps the frame hugging the picture.
+  const pixelWidth = feedImagePixelWidth(viewport);
+  const preview = feedPreviewImageUrl(apiBase, media, pixelWidth);
+  const [retryOriginal, setRetryOriginal] = useRecyclingState(false, [
+    preview,
+    media.id,
+  ]);
+  const imageUri = retryOriginal ? media.id : preview;
   const dimensionsKey = mediaDimensionsKey(apiBase, media.id);
-  const [natural, setNatural] = useRecyclingState<{
-    h: number;
-    w: number;
-  } | null>(() => {
-    const cached = mediaDimensionsCache.get(dimensionsKey);
-    return cached ? { h: cached.height, w: cached.width } : null;
-  }, [dimensionsKey]);
-  const dims = natural ?? stored;
-  const ratio = dims && dims.h > 0 ? dims.w / dims.h : 4 / 3;
+  const ratio = usePreviewRatio(media, dimensionsKey, 4 / 3);
+  const [failed, setFailed] = useRecyclingState(false, [imageUri]);
   // Portraits pin left at natural proportions (web w-fit); squares count as
   // portrait, like web's h >= w rule. Both cap at the feed max height. The
-  // frame is transparent: it hugs the picture, so there is no surround fill.
+  // frame matches the skeleton while a cold image loads.
   const portrait = ratio <= 1;
-  const { isDark } = useAppTheme();
+  const { isDark, theme } = useAppTheme();
   const frame = (
     <View
       style={[
         styles.singleWrap,
-        { boxShadow: isDark ? FRAME_SHADOWS_DARK : FRAME_SHADOWS },
+        {
+          backgroundColor: theme.dividerLine,
+          boxShadow: isDark ? FRAME_SHADOWS_DARK : FRAME_SHADOWS,
+        },
         portrait && styles.singleLeft,
       ]}
     >
@@ -306,25 +303,32 @@ function SingleImage({
         placeholderContentFit="contain"
         recyclingKey={media.id}
         transition={200}
-        onError={() => onFailed(media.id)}
-        onLoad={(event) => {
-          const { source } = event;
-          if (source?.width > 0 && source?.height > 0) {
-            rememberMediaDimensions(dimensionsKey, {
-              height: source.height,
-              width: source.width,
-            });
-            setNatural((current) =>
-              current?.h === source.height && current.w === source.width
-                ? current
-                : { h: source.height, w: source.width }
-            );
+        onError={() => {
+          if (
+            !retryOriginal &&
+            preview !== mediaImageUrl(apiBase, media, pixelWidth)
+          ) {
+            setRetryOriginal(true, true);
+          } else {
+            setFailed(true, true);
           }
         }}
-        source={{
-          headers: { Accept: "image/avif,image/webp,image/*" },
-          uri: imageUri,
+        onLoad={(event) => {
+          if (!failed && !(media.width && media.height)) {
+            rememberMediaDimensions(dimensionsKey, {
+              height: event.source.height,
+              width: event.source.width,
+            });
+          }
         }}
+        source={
+          failed
+            ? noMediaImage
+            : {
+                headers: { Accept: "image/avif,image/webp,image/*" },
+                uri: imageUri,
+              }
+        }
         style={
           portrait
             ? [styles.singlePortrait, { aspectRatio: ratio }]
@@ -370,35 +374,35 @@ function GridImage({
   apiBase,
   index = 0,
   media,
-  onFailed,
   onPressMedia,
 }: {
   apiBase: string;
   index?: number;
   media: FeedMedia;
-  onFailed: (id: string) => void;
   onPressMedia?: (index: number) => void;
 }) {
-  const { isDark } = useAppTheme();
+  const imageUri = mediaGridImageUrl(apiBase, media);
+  const [failed, setFailed] = useRecyclingState(false, [imageUri]);
+  const { isDark, theme } = useAppTheme();
   const frameStyle = [
     styles.gridTileWrap,
-    { boxShadow: isDark ? FRAME_SHADOWS_DARK : FRAME_SHADOWS },
+    {
+      backgroundColor: theme.dividerLine,
+      boxShadow: isDark ? FRAME_SHADOWS_DARK : FRAME_SHADOWS,
+    },
   ];
   const content = (
     <>
       <ActivityFeedImage
         accessibilityLabel={media.altText ?? "Post image"}
-        cachePolicy={imageCachePolicy(
-          mediaGridImageUrl(apiBase, media),
-          isGifMedia(media)
-        )}
+        cachePolicy={imageCachePolicy(imageUri, isGifMedia(media))}
         contentFit="cover"
         placeholder={media.blurDataUrl ?? undefined}
         placeholderContentFit="cover"
         recyclingKey={media.id}
         transition={200}
-        onError={() => onFailed(media.id)}
-        source={{ uri: mediaGridImageUrl(apiBase, media) }}
+        onError={() => setFailed(true, true)}
+        source={failed ? noMediaImage : { uri: imageUri }}
         style={styles.gridTileImage}
       />
       <AiGeneratedBadge media={media} />
@@ -517,32 +521,7 @@ export function VideoTile({
   const viewport = useWindowDimensions();
   const [availableWidth, setAvailableWidth] = useState(viewport.width - 32);
   const dimensionsKey = mediaDimensionsKey(apiBase, media.id);
-  const [naturalState, setNaturalState] = useState(() => ({
-    dimensions: mediaDimensionsCache.get(dimensionsKey),
-    key: dimensionsKey,
-  }));
-  const naturalDimensions =
-    naturalState.key === dimensionsKey
-      ? naturalState.dimensions
-      : mediaDimensionsCache.get(dimensionsKey);
-  const updateDimensions = (width: number, height: number) => {
-    if (
-      width > 0 &&
-      height > 0 &&
-      Number.isFinite(width) &&
-      Number.isFinite(height)
-    ) {
-      const dimensions = { height, width };
-      rememberMediaDimensions(dimensionsKey, dimensions);
-      setNaturalState((current) =>
-        current.key === dimensionsKey &&
-        current.dimensions?.width === width &&
-        current.dimensions.height === height
-          ? current
-          : { dimensions, key: dimensionsKey }
-      );
-    }
-  };
+  const videoRatio = usePreviewRatio(media, dimensionsKey, 16 / 9);
   const isMuted = useVideoMuteStore((state) => state.isMuted);
   // Shared captions preference, toggled from the post's More menu.
   const showCaptions = useVideoCaptionsStore((state) => state.showCaptions);
@@ -625,8 +604,8 @@ export function VideoTile({
     const track = event.availableVideoTracks.find(
       (entry) => entry.size.width > 0 && entry.size.height > 0
     );
-    if (track) {
-      updateDimensions(track.size.width, track.size.height);
+    if (track && !(media.width && media.height)) {
+      rememberMediaDimensions(dimensionsKey, track.size);
     }
     loadedDurationRef.current = event.duration > 0 ? event.duration : null;
     if (playbackTimeRef.current > 0 && event.duration > 0) {
@@ -780,7 +759,6 @@ export function VideoTile({
   };
 
   const videoRadius = tile ? 8 : 12;
-  const videoRatio = mediaAspect(naturalDimensions ?? media, 16 / 9);
   const videoFrameStyle: ViewStyle = tile
     ? styles.tileFill
     : {
@@ -835,10 +813,13 @@ export function VideoTile({
           placeholder={media.blurDataUrl ?? undefined}
           placeholderContentFit="cover"
           recyclingKey={`poster-${media.id}`}
-          transition={200}
+          transition={Platform.OS === "android" ? 0 : 200}
           onLoad={(event) => {
-            if (!media.width || !media.height) {
-              updateDimensions(event.source.width, event.source.height);
+            if (!missingPoster && !(media.width && media.height)) {
+              rememberMediaDimensions(dimensionsKey, {
+                width: event.source.width,
+                height: event.source.height,
+              });
             }
           }}
           onError={() => setPosterFailed(true)}
@@ -1724,12 +1705,11 @@ function GalleryBody({
   focused,
   post,
 }: GalleryProps & { focused: boolean }) {
-  const { failed, markFailed } = useFailedImages();
   const activity = useMemo(
     () => ({ active, focused, postId }),
     [active, focused, postId]
   );
-  const visible = attachments.filter((media) => media && !failed.has(media.id));
+  const visible = attachments.filter(Boolean);
   if (visible.length === 0) {
     return null;
   }
@@ -1740,7 +1720,6 @@ function GalleryBody({
           active={active}
           apiBase={apiBase}
           items={visible}
-          onFailed={markFailed}
           onPressMedia={onPressMedia}
           postId={postId}
         />
@@ -1753,14 +1732,12 @@ function SingleOrGrid({
   active = true,
   apiBase,
   items,
-  onFailed,
   onPressMedia,
   postId,
 }: {
   active?: boolean;
   apiBase: string;
   items: FeedMedia[];
-  onFailed: (id: string) => void;
   onPressMedia?: (index: number) => void;
   postId: string;
 }) {
@@ -1773,7 +1750,6 @@ function SingleOrGrid({
       <MediaGrid
         apiBase={apiBase}
         items={items}
-        onFailed={onFailed}
         onPressMedia={onPressMedia}
         postId={postId}
       />
@@ -1799,7 +1775,6 @@ function SingleOrGrid({
       apiBase={apiBase}
       index={0}
       media={first}
-      onFailed={onFailed}
       onPressMedia={onPressMedia}
     />
   );
@@ -1808,13 +1783,11 @@ function SingleOrGrid({
 function MediaGrid({
   apiBase,
   items,
-  onFailed,
   onPressMedia,
   postId,
 }: {
   apiBase: string;
   items: FeedMedia[];
-  onFailed: (id: string) => void;
   onPressMedia?: (index: number) => void;
   postId: string;
 }) {
@@ -1827,7 +1800,7 @@ function MediaGrid({
       <View style={styles.grid2}>
         {items.map((media, i) => (
           <View key={media.id} style={styles.gridCell}>
-            {mediaCell(apiBase, media, onFailed, postId, i, onPressMedia)}
+            {mediaCell(apiBase, media, postId, i, onPressMedia)}
           </View>
         ))}
       </View>
@@ -1838,19 +1811,17 @@ function MediaGrid({
     return (
       <View style={[styles.bentoRow, { aspectRatio: 1 }]}>
         <View style={styles.bentoTall}>
-          {first
-            ? mediaCell(apiBase, first, onFailed, postId, 0, onPressMedia)
-            : null}
+          {first ? mediaCell(apiBase, first, postId, 0, onPressMedia) : null}
         </View>
         <View style={styles.bentoSide}>
           {second ? (
             <View style={styles.bentoCell}>
-              {mediaCell(apiBase, second, onFailed, postId, 1, onPressMedia)}
+              {mediaCell(apiBase, second, postId, 1, onPressMedia)}
             </View>
           ) : null}
           {rest[0] ? (
             <View style={styles.bentoCell}>
-              {mediaCell(apiBase, rest[0], onFailed, postId, 2, onPressMedia)}
+              {mediaCell(apiBase, rest[0], postId, 2, onPressMedia)}
             </View>
           ) : null}
         </View>
@@ -1865,27 +1836,18 @@ function MediaGrid({
       <View style={styles.bento}>
         <View style={[styles.bentoRow, { aspectRatio: 3 / 2 }]}>
           <View style={styles.bentoTall}>
-            {first
-              ? mediaCell(apiBase, first, onFailed, postId, 0, onPressMedia)
-              : null}
+            {first ? mediaCell(apiBase, first, postId, 0, onPressMedia) : null}
           </View>
           <View style={styles.bentoRightWide}>
             {wide ? (
               <View style={styles.bentoWide}>
-                {mediaCell(apiBase, wide, onFailed, postId, 1, onPressMedia)}
+                {mediaCell(apiBase, wide, postId, 1, onPressMedia)}
               </View>
             ) : null}
             <View style={styles.bentoSideRow}>
               {pair.slice(0, 2).map((media, i) => (
                 <View key={media.id} style={styles.bentoCell}>
-                  {mediaCell(
-                    apiBase,
-                    media,
-                    onFailed,
-                    postId,
-                    2 + i,
-                    onPressMedia
-                  )}
+                  {mediaCell(apiBase, media, postId, 2 + i, onPressMedia)}
                 </View>
               ))}
             </View>
@@ -1902,36 +1864,20 @@ function MediaGrid({
     <View style={styles.bento}>
       <View style={[styles.bentoRow, { aspectRatio: 3 / 2 }]}>
         <View style={styles.bentoTall}>
-          {first
-            ? mediaCell(apiBase, first, onFailed, postId, 0, onPressMedia)
-            : null}
+          {first ? mediaCell(apiBase, first, postId, 0, onPressMedia) : null}
         </View>
         <View style={styles.bentoRightWide}>
           <View style={styles.bentoSideRow}>
             {right.slice(0, 2).map((media, i) => (
               <View key={media.id} style={styles.bentoCell}>
-                {mediaCell(
-                  apiBase,
-                  media,
-                  onFailed,
-                  postId,
-                  1 + i,
-                  onPressMedia
-                )}
+                {mediaCell(apiBase, media, postId, 1 + i, onPressMedia)}
               </View>
             ))}
           </View>
           <View style={styles.bentoSideRow}>
             {right.slice(2, 4).map((media, i) => (
               <View key={media.id} style={styles.bentoCell}>
-                {mediaCell(
-                  apiBase,
-                  media,
-                  onFailed,
-                  postId,
-                  3 + i,
-                  onPressMedia
-                )}
+                {mediaCell(apiBase, media, postId, 3 + i, onPressMedia)}
               </View>
             ))}
           </View>
@@ -1941,7 +1887,7 @@ function MediaGrid({
         <View style={styles.bentoRest}>
           {overflow.slice(0, 3).map((media, i) => (
             <View key={media.id} style={styles.bentoRestCell}>
-              {mediaCell(apiBase, media, onFailed, postId, 5 + i, onPressMedia)}
+              {mediaCell(apiBase, media, postId, 5 + i, onPressMedia)}
             </View>
           ))}
           {overflow.length > 3 ? (
@@ -1959,7 +1905,6 @@ function MediaGrid({
 function mediaCell(
   apiBase: string,
   media: FeedMedia,
-  onFailed: (id: string) => void,
   postId: string,
   index: number,
   onPressMedia?: (index: number) => void
@@ -1983,7 +1928,6 @@ function mediaCell(
       apiBase={apiBase}
       index={index}
       media={media}
-      onFailed={onFailed}
       onPressMedia={onPressMedia}
     />
   );

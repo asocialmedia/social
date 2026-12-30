@@ -55,6 +55,24 @@ export function mediaImageUrl(
   )}&format=avif`;
 }
 
+// A Bluesky card can use the feed rendition. The viewer still opens the original.
+export function feedPreviewImageUrl(
+  apiBase: string,
+  media: FeedMedia,
+  pixelWidth?: number
+): string {
+  if (
+    media.id.startsWith("https://cdn.bsky.app/") &&
+    media.thumbnailKey?.startsWith(
+      "https://cdn.bsky.app/img/feed_thumbnail/"
+    ) &&
+    !isGifMedia(media)
+  ) {
+    return media.thumbnailKey;
+  }
+  return mediaImageUrl(apiBase, media, pixelWidth);
+}
+
 export function mediaGridImageUrl(
   apiBase: string,
   media: FeedMedia,

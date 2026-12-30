@@ -10,6 +10,7 @@ import { ArrowUpRight, Play } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import noMediaImage from "@/assets/images/nomedia.png";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 import { useAppTheme } from "@/theme";
 
@@ -92,7 +93,7 @@ function YouTubeFacade({
               cachePolicy="memory-disk"
               recyclingKey={embed.url}
               contentFit="cover"
-              onError={() => setThumbFailed(true)}
+              onError={() => setThumbFailed(true, true)}
               source={{ uri: embedImageUrl(apiBase, thumbnail) }}
               style={styles.ytThumb}
             />
@@ -175,14 +176,18 @@ export function LinkEmbedCard({
     embed.url,
     embed.imageUrl,
   ]);
-  const showThumb = embed.imageUrl && !thumbFailed;
+  // Reserve the same thumbnail in both layouts, even when the proxy fails.
+  const thumbnail = embed.imageUrl
+    ? { uri: embedImageUrl(apiBase, embed.imageUrl) }
+    : null;
+  const imageSource = thumbFailed ? noMediaImage : thumbnail;
   const host = hostLabel(embed.url);
   const siteLabel = embed.siteName || host || "Link";
   const showHost = Boolean(
     host && host.toLowerCase() !== siteLabel.toLowerCase()
   );
 
-  if ((hero || (largeMedia && showThumb)) && !compact) {
+  if ((hero || (largeMedia && thumbnail)) && !compact) {
     return (
       <Pressable
         accessibilityLabel={`Open link: ${embed.title}`}
@@ -209,8 +214,8 @@ export function LinkEmbedCard({
               cachePolicy="memory-disk"
               recyclingKey={embed.url}
               contentFit="cover"
-              onError={() => setThumbFailed(true)}
-              source={{ uri: embedImageUrl(apiBase, embed.imageUrl ?? "") }}
+              onError={() => setThumbFailed(true, true)}
+              source={imageSource}
               style={styles.ogHero}
             />
           </View>
@@ -281,14 +286,14 @@ export function LinkEmbedCard({
             </Text>
           )}
         </View>
-        {showThumb ? (
+        {thumbnail ? (
           <Image
             accessibilityLabel=""
             cachePolicy="memory-disk"
             recyclingKey={embed.url}
             contentFit="cover"
-            onError={() => setThumbFailed(true)}
-            source={{ uri: embedImageUrl(apiBase, embed.imageUrl ?? "") }}
+            onError={() => setThumbFailed(true, true)}
+            source={imageSource}
             style={compact ? styles.ogThumbCompact : styles.ogThumb}
           />
         ) : null}
