@@ -170,3 +170,53 @@ test("reject unsupported envelopes without disclosing supplied values", () => {
     );
   }
 });
+
+test("a Bluesky record from another actor and verification before publication both fail closed", () => {
+  const { event, audit, data } = fixture();
+  const row = event("bluesky");
+  const payload = row.payload;
+  if (!payload || typeof payload !== "object")
+    throw new Error("Missing example");
+  row.id = "at://did:plc:zyxwvutsrqponmlkjihgfedc/app.bsky.feed.post/123";
+  row.payload = { ...payload, id: row.id };
+  event("asm").verified = data.at - 60_000;
+  expect(audit().losses).toEqual({ "source-policy": 1, clock: 1 });
+});
+
+test("media, resized previews and link cards must all be covered by the same review", () => {
+  const { event, entry, audit, data } = fixture();
+  const { payload, id, revision, policy, sequence } = event("bluesky");
+  if (!payload || typeof payload !== "object")
+    throw new Error("Missing example");
+  const url = "https://example.org/original.jpg";
+  const thumbnailUrl = "https://example.org/preview.jpg";
+  const card = "https://example.org/card.jpg";
+  event("bluesky").payload = {
+    ...payload,
+    media: [{ type: "image", alt: "Field notes", url, thumbnailUrl }],
+    externalLink: {
+      url: "https://example.org/story",
+      title: "Field notes",
+      description: "",
+      thumbnailUrl: card,
+    },
+  };
+  entry("bluesky").media = true;
+  const targets = [url, thumbnailUrl];
+  data.reviews.push({
+    source: "bluesky",
+    id,
+    revision,
+    policy,
+    sequence,
+    targets,
+    state: "safe",
+    assessed: data.at,
+    expires: data.at + 1000,
+  });
+  expect(audit().reviewLosses).toEqual({ "review-mismatch": 1 });
+  targets.push(card);
+  expect(audit().consistent).toBeTrue();
+  targets.splice(1, 1);
+  expect(audit().reviewLosses).toEqual({ "review-mismatch": 1 });
+});
