@@ -18,18 +18,27 @@ mock.module("@/lib/lifecycle/after-idle", () => ({
 }));
 mock.module("react-native", () => ({
   Platform: { OS: "android" },
-  View: "div",
-  Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,
-  Pressable: ({
-    children,
-    onPress,
+  View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  TextInput: ({
+    placeholder,
+    value,
+    onFocus,
+    onBlur,
+    onChangeText,
   }: {
-    children: ReactNode;
-    onPress: () => void;
+    placeholder: string;
+    value: string;
+    onFocus: () => void;
+    onBlur: () => void;
+    onChangeText: (text: string) => void;
   }) => (
-    <button type="button" onClick={onPress}>
-      {children}
-    </button>
+    <textarea
+      placeholder={placeholder}
+      value={value}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      onChange={(e) => onChangeText(e.currentTarget.value)}
+    />
   ),
   StyleSheet: { create: Object },
 }));
@@ -104,35 +113,59 @@ test("the empty Android editor waits for the first feed frame and an idle slot",
   const root = createRoot(host);
   try {
     await act(() => root.render(field(false)));
-    expect(host.textContent).toBe("New post");
+    expect(host.querySelector("textarea")?.placeholder).toBe("New post");
     expect(host.querySelector("input")).toBeNull();
     expect(idle).toBeUndefined();
     await act(() => root.render(field(true)));
     await act(() => idle?.());
     expect(host.querySelector("input")?.dataset.focus).toBe("false");
-    expect(host.querySelector("button")).toBeTruthy();
+    expect(host.querySelector("textarea")).toBeTruthy();
     await act(async () => {
       await measured?.(24);
     });
-    expect(host.querySelector("button")).toBeNull();
+    expect(host.querySelector("textarea")).toBeNull();
   } finally {
     await act(() => root.unmount());
   }
 });
 
-test("an early press focuses the editor and cancels the idle mount", async () => {
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  try {
-    await act(() => root.render(field(false)));
-    await act(() => root.render(field(true)));
-    await act(() => host.querySelector("button")?.click());
-    expect(host.querySelector("input")?.dataset.focus).toBe("true");
-    expect(idle).toBeUndefined();
-  } finally {
-    await act(() => root.unmount());
+test.each(["waiting", "mounting"])(
+  "typing while %s keeps the native field until blur",
+  async (phase) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(() => root.render(field(false)));
+      await act(() => root.render(field(true)));
+      const scheduled = idle;
+      if (phase === "mounting") {
+        await act(() => scheduled?.());
+      }
+      const pendingLayout = phase === "mounting" ? measured : undefined;
+      const native = host.querySelector("textarea");
+      await act(() => native?.focus());
+      expect(idle).toBeUndefined();
+      await act(async () => {
+        scheduled?.();
+        await pendingLayout?.(24);
+        root.render(field(true, "My draft"));
+      });
+      expect(host.querySelector("textarea")).toBe(native);
+      expect(native?.value).toBe("My draft");
+      expect(host.querySelector("input")).toBeNull();
+      await act(() => native?.blur());
+      expect(host.querySelector("input")?.value).toBe("My draft");
+      await act(async () => {
+        await measured?.(24);
+      });
+      expect(host.querySelector("textarea")).toBeNull();
+    } finally {
+      await act(() => root.unmount());
+      host.remove();
+    }
   }
-});
+);
 
 test.each([
   { value: "Draft", autoFocus: false },
@@ -148,7 +181,7 @@ test.each([
       expect(host.querySelector("input")?.dataset.focus).toBe(
         String(autoFocus)
       );
-      expect(host.querySelector("button")).toBeNull();
+      expect(host.querySelector("textarea")).toBeNull();
     } finally {
       await act(() => root.unmount());
     }

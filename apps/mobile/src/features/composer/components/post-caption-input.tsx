@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ComponentProps } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, TextInput, View } from "react-native";
 
 import { runAfterIdle } from "@/lib/lifecycle/after-idle";
 import { useStartupPresented } from "@/lib/lifecycle/startup-context";
@@ -14,17 +14,18 @@ export function PostCaptionInput(
 ) {
   const presented = useStartupPresented();
   const [phase, setPhase] = useState<
-    "direct" | "waiting" | "mounting" | "ready"
+    "direct" | "waiting" | "mounting" | "editing" | "ready"
   >(() =>
     Platform.OS === "android" && !presented && !props.autoFocus && !props.value
       ? "waiting"
       : "direct"
   );
-  const [focusRequested, setFocusRequested] = useState(false);
 
   useEffect(() => {
     if (presented && phase === "waiting") {
-      return runAfterIdle(() => setPhase("mounting"));
+      return runAfterIdle(() => {
+        setPhase((current) => (current === "waiting" ? "mounting" : current));
+      });
     }
   }, [phase, presented]);
 
@@ -32,41 +33,69 @@ export function PostCaptionInput(
     return <InlineRichInput {...props} />;
   }
 
+  // Android won't reliably transfer a tap to a WebView that hasn't loaded.
+  // Keep the same native input and keyboard until that editing session ends.
   return (
-    <View style={styles.field}>
-      {phase === "waiting" ? null : (
-        <InlineRichInput
-          {...props}
-          autoFocus={focusRequested}
-          onHeightChange={(height) => {
-            setPhase("ready");
-            return props.onHeightChange(height);
+    <View>
+      {phase === "ready" ? null : (
+        <TextInput
+          accessibilityLabel={props.label}
+          editable={props.editable}
+          multiline
+          onBlur={() => {
+            setPhase("mounting");
+            void props.onFocusChange(false);
           }}
+          onChangeText={(text) => {
+            void props.onChange(text, { start: text.length, end: text.length });
+          }}
+          onFocus={() => {
+            setPhase("editing");
+            void props.onFocusChange(true);
+          }}
+          onSelectionChange={({ nativeEvent }) => {
+            void props.onSelectionChange(nativeEvent.selection);
+          }}
+          placeholder={props.placeholder}
+          placeholderTextColor={props.placeholderColor}
+          selection={props.selection ?? undefined}
+          style={[styles.field, { color: props.color }]}
+          value={props.value}
         />
       )}
-      {phase === "ready" ? null : (
-        <Pressable
-          accessibilityLabel={props.label}
-          accessibilityRole="button"
-          onPress={() => {
-            setFocusRequested(true);
-            setPhase("mounting");
-          }}
-          style={StyleSheet.absoluteFill}
+      {phase === "mounting" || phase === "ready" ? (
+        <View
+          accessibilityElementsHidden={phase !== "ready"}
+          importantForAccessibility={
+            phase === "ready" ? "auto" : "no-hide-descendants"
+          }
+          pointerEvents={phase === "ready" ? "auto" : "none"}
+          style={phase === "ready" ? undefined : styles.preparing}
         >
-          <Text
-            numberOfLines={1}
-            style={[styles.placeholder, { color: props.placeholderColor }]}
-          >
-            {props.value || props.placeholder}
-          </Text>
-        </Pressable>
-      )}
+          <InlineRichInput
+            {...props}
+            onHeightChange={(height) => {
+              setPhase((current) =>
+                current === "mounting" ? "ready" : current
+              );
+              return props.onHeightChange(height);
+            }}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  field: { minHeight: 24 },
-  placeholder: { fontFamily: "SofiaProReg", fontSize: 15, lineHeight: 24 },
+  field: {
+    fontFamily: "SofiaProReg",
+    fontSize: 15,
+    lineHeight: 24,
+    minHeight: 24,
+    maxHeight: 296,
+    padding: 0,
+    includeFontPadding: false,
+  },
+  preparing: { ...StyleSheet.absoluteFill, opacity: 0 },
 });
