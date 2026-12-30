@@ -28,7 +28,10 @@ import { NetworkSettingsSync } from "@/features/network/state/use-network-settin
 import { PushRegistrar } from "@/features/notifications/components/push-registrar";
 import { loadInstallToken } from "@/lib/installation/install-credentials";
 import { installFetchInterceptor } from "@/lib/installation/install-fetch";
-import { postEnterAnimation } from "@/lib/interaction/navigation-motion";
+import {
+  pageTransition,
+  postEnterAnimation,
+} from "@/lib/interaction/navigation-motion";
 import { runAfterIdle } from "@/lib/lifecycle/after-idle";
 import type { ResumeState } from "@/lib/lifecycle/app-resume";
 import { ResumeGate, ResumeSaver } from "@/lib/lifecycle/resume-gate";
@@ -83,8 +86,6 @@ const launch = prepareNativeStartup();
 export default function RootLayout() {
   const { isDark, theme } = useAppTheme();
   const reducedMotion = useReducedMotion();
-  const navigationAnimation =
-    Platform.OS === "ios" ? "default" : "slide_from_right";
 
   const [loaded, error] = useFonts({
     SofiaProBold: sofiaProBold,
@@ -203,10 +204,7 @@ export default function RootLayout() {
                     // Preserve covered screens while suspending their effects.
                     activityEnabled={1}
                     screenOptions={{
-                      animation: presented ? navigationAnimation : "none",
-                      // Keep later page transitions short; the restored route
-                      // itself is committed without animation beneath the splash.
-                      animationDuration: 200,
+                      ...pageTransition(presented, Platform.OS, reducedMotion),
                       contentStyle: { backgroundColor: theme.containerBg },
                       headerShown: false,
                     }}
@@ -235,16 +233,16 @@ export default function RootLayout() {
                     <Stack.Screen
                       name="camera"
                       options={{
-                        animation: "fade_from_bottom",
+                        animation:
+                          presented && !reducedMotion
+                            ? "fade_from_bottom"
+                            : "none",
                         animationDuration: 250,
                         contentStyle: { backgroundColor: "#000000" },
                         presentation: "fullScreenModal",
                       }}
                     />
-                    <Stack.Screen
-                      name="users/[username]"
-                      options={{ animationDuration: 200 }}
-                    />
+                    <Stack.Screen name="users/[username]" />
                     <Stack.Screen name="users/[username]/followers" />
                     <Stack.Screen name="users/[username]/following" />
                     <Stack.Screen name="discover" />
@@ -269,7 +267,8 @@ export default function RootLayout() {
                     <Stack.Screen
                       name="legal/[document]"
                       options={{
-                        animation: "fade",
+                        animation:
+                          presented && !reducedMotion ? "fade" : "none",
                         contentStyle: { backgroundColor: "transparent" },
                         presentation: "transparentModal",
                       }}

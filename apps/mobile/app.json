@@ -2,7 +2,7 @@
   "expo": {
     "name": "asocialmedia",
     "slug": "asocialmedia",
-    "version": "0.6.64",
+    "version": "0.6.65",
     "description": "The social network that knows you back. A feed that learns your taste, Aura that remembers what you contribute, and communities you have to earn.",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -344,6 +344,7 @@
       ],
       "./plugins/with-app-choice",
       "./plugins/with-android-abi-splits",
+      "./plugins/with-page-transitions",
       [
         "expo-image-picker",
         {
