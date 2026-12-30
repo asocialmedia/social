@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { createRequire } from "node:module";
 
 import {
   feedHeadIdIsChangeSignal,
+  fetchCaptionsVtt,
   fetchFeedHead,
   fetchFeedHeadId,
   fetchFeedPage,
@@ -10,6 +12,7 @@ import {
   submitViewBatch,
   submitVote,
 } from "./feed-api";
+import { parseWebVttCues } from "./transcript-cues";
 
 // The new-content probe runs every 45 seconds per open client, so what it costs
 // when nothing has happened is the whole point of these: a page of twenty
@@ -31,6 +34,51 @@ function recordingFetch(body: unknown) {
 }
 
 const OPTIONS = { apiBase: "https://api.test" };
+
+test("native response clones keep multilingual WebVTT and feed JSON readable", async () => {
+  // Expo installs its fetch implementation but keeps React Native's Response constructor.
+  const nativeRequire = createRequire(
+    import.meta.resolve("react-native/package.json")
+  );
+  const native = nativeRequire("whatwg-fetch") as Pick<
+    typeof globalThis,
+    "Response"
+  >;
+  const original = globalThis.Response;
+  const text = "こんにちは नमस्ते مرحبًا café 🎬";
+  const track = `WEBVTT\n\n00:01.000 --> 00:04.000\n${text}\n`;
+  const baseFetch = ((input: RequestInfo | URL) => {
+    const captions = String(input).includes("captions=1");
+    const content = captions
+      ? track
+      : JSON.stringify({ posts: [{ id: "p1", content: text }] });
+    return Promise.resolve(
+      new original(new TextEncoder().encode(content), {
+        headers: {
+          "content-type": captions
+            ? "text/vtt; charset=utf-8"
+            : "application/json",
+        },
+      })
+    );
+  }) as typeof fetch;
+  try {
+    globalThis.Response = native.Response;
+    const options = { ...OPTIONS, baseFetch };
+    const [inline, fullscreen, page] = await Promise.all([
+      fetchCaptionsVtt("clip", options),
+      fetchCaptionsVtt("clip", options),
+      fetchFeedPage("latest", null, options),
+    ]);
+    expect(inline).toBe(track);
+    expect(parseWebVttCues(fullscreen ?? "")).toEqual([
+      { start: 1, end: 4, text },
+    ]);
+    expect(page.posts[0]?.content).toBe(text);
+  } finally {
+    globalThis.Response = original;
+  }
+});
 
 test("ASM eddies on Bluesky use the external vote store for votes and undo", async () => {
   const { baseFetch, calls } = recordingFetch({ aura: 2, userVote: 1 });

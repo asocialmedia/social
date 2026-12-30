@@ -93,6 +93,25 @@ test("body-aware deduplication buffers once and gives independent completed resp
   expect(await second.json()).toEqual({ posts: ["one"] });
 });
 
+test("body-aware reads preserve binary payloads containing invalid UTF-8", async () => {
+  const bytes = new Uint8Array([0, 128, 255, 42]);
+  const baseFetch = ((_input: RequestInfo | URL) =>
+    Promise.resolve(
+      new Response(bytes, {
+        headers: { "content-type": "application/octet-stream" },
+      })
+    )) as typeof fetch;
+  const response = await getWithTimeout(
+    "https://api.test/binary",
+    {},
+    {
+      baseFetch,
+      readBody: true,
+    }
+  );
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+});
+
 // A fetch the test releases by hand, recording whether its signal fired.
 function gatedFetch() {
   const state = { aborted: false, calls: 0 };

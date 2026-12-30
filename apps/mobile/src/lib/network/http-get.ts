@@ -1,4 +1,5 @@
 const DEFAULT_TIMEOUT_MS = 15_000;
+const TEXT_CONTENT = /^(?:text\/|application\/(?:[\w.-]+\+)?json(?:\s*;|$))/i;
 
 interface SharedRequest {
   controller: AbortController;
@@ -117,7 +118,14 @@ export function getWithTimeout(
         }
         // Buffer once before cloning so the deadline aborts the shared network
         // read, without leaving an unconsumed tee branch alive for each caller.
-        const body = await response.arrayBuffer();
+        const bytes = await response.arrayBuffer();
+        // React Native's Response.text() maps each ArrayBuffer byte to one character.
+        // Decode WebVTT and JSON once before cloning, preserving binary responses as bytes.
+        const body = TEXT_CONTENT.test(
+          response.headers.get("content-type") ?? ""
+        )
+          ? new TextDecoder().decode(bytes)
+          : bytes;
         return new Response(
           response.status === 204 || response.status === 304 ? null : body,
           {
