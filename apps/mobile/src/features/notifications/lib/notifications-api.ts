@@ -7,6 +7,7 @@
 import type {
   GroupedNotification,
   NotificationRecord,
+  NotificationPreview,
 } from "@asm/notifications/shared";
 import {
   groupNotifications,
@@ -125,6 +126,7 @@ function parseNotification(raw: unknown): NotificationItem | null {
     safetyCaseId: stringOrNull(row.safetyCaseId),
     membershipRequestId: stringOrNull(row.membershipRequestId),
     post: parsePost(row.post),
+    preview: parsePreview(row.preview),
     postId: typeof row.postId === "string" ? row.postId : null,
     read: Boolean(row.read),
     recipientId: row.recipientId,
@@ -183,6 +185,43 @@ function parseCommunity(raw: unknown): NotificationItem["community"] {
     name: typeof row.name === "string" ? row.name : row.slug,
     slug: row.slug,
   };
+}
+
+function parsePreview(raw: unknown): NotificationPreview | undefined | null {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const { text, media } = raw as Record<string, unknown>;
+  if (typeof text !== "string") {
+    return null;
+  }
+  if (media && typeof media === "object") {
+    const { id, type, count, alt } = media as Record<string, unknown>;
+    if (
+      typeof id === "string" &&
+      typeof count === "number" &&
+      Number.isSafeInteger(count) &&
+      count > 0 &&
+      (type === "IMAGE" ||
+        type === "VIDEO" ||
+        type === "AUDIO" ||
+        type === "DOCUMENT")
+    ) {
+      return {
+        text,
+        media: {
+          id,
+          type,
+          count,
+          alt: typeof alt === "string" ? alt : undefined,
+        },
+      };
+    }
+  }
+  return text ? { text } : null;
 }
 
 function parsePost(raw: unknown): NotificationItem["post"] {

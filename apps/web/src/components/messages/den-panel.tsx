@@ -480,6 +480,7 @@ export function DenPanel({
         const name = member.displayName ?? member.username ?? "They";
         toast({
           description: `${name} can't rejoin with an invite link or be added back until somebody unbans them.`,
+          symbol: "Ban",
           title: `${name} was banned`,
         });
       } catch (error) {
@@ -511,6 +512,7 @@ export function DenPanel({
         const name = member.displayName ?? member.username ?? "They";
         toast({
           description: "They can rejoin with an invite or be added again.",
+          symbol: "UserCheck",
           title: `${name} was unbanned`,
         });
       } catch (error) {

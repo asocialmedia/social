@@ -8,7 +8,7 @@ import {
   newPrefetchUrls,
 } from "./feed-prefetch";
 import type { FeedMedia, FeedPost } from "./feed-types";
-import { feedImagePixelWidth } from "./media-url";
+import { feedImagePixelWidth, mediaImageUrl } from "./media-url";
 
 function post(id: string, attachments: FeedMedia[]): FeedPost {
   return {
@@ -25,6 +25,23 @@ function post(id: string, attachments: FeedMedia[]): FeedPost {
 }
 
 const API = "https://api.test";
+
+test("a Bluesky single prefetches its feed preview while the viewer keeps the original", () => {
+  const id = "https://cdn.bsky.app/img/feed_fullsize/plain/author/photo@jpeg";
+  const thumbnailKey =
+    "https://cdn.bsky.app/img/feed_thumbnail/plain/author/photo@jpeg";
+  const media: FeedMedia = { id, thumbnailKey, type: "IMAGE" };
+  expect(feedPrefetchUrls([post("photo", [media])], API)).toEqual([
+    thumbnailKey,
+  ]);
+  expect(mediaImageUrl(API, media)).toBe(id);
+  expect(
+    feedPrefetchUrls(
+      [post("other", [{ ...media, thumbnailKey: "private-key" }])],
+      API
+    )
+  ).toEqual([id]);
+});
 
 describe("feed image prefetch", () => {
   test("metadata-only view reconciliations do not restart prefetch work", () => {

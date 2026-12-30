@@ -75,7 +75,7 @@ export function MastodonWarning({ post }: { post: ExternalPost }) {
         <Text
           style={{
             color: theme.inputText,
-            fontWeight: "600",
+            fontFamily: "SofiaProBold",
             textDecorationLine: "underline",
           }}
         >
@@ -84,6 +84,7 @@ export function MastodonWarning({ post }: { post: ExternalPost }) {
       </Pressable>
       {open ? (
         <Text
+          className="font-sofiaProSoft"
           accessibilityLiveRegion="polite"
           style={{ color: theme.inputText }}
         >

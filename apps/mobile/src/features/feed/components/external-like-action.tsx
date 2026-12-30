@@ -2,7 +2,7 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import { useRouter } from "expo-router";
 import { Heart } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 import type { StyleProp, TextStyle } from "react-native";
 import { z } from "zod";
 
@@ -10,6 +10,7 @@ import { toast } from "@/components/feedback/toast";
 import { useSessionContext } from "@/features/auth/state/session";
 import { blueskyConnectionSchema } from "@/features/network/lib/bluesky-connection";
 import { networkRequest } from "@/features/network/lib/network-api";
+import { useMastodonConnection } from "@/features/network/state/use-mastodon-connection";
 import {
   invalidateProtocolResources,
   useProtocolResource,
@@ -18,6 +19,7 @@ import { formatNumber } from "@/lib/format/format-number";
 import { useAppTheme } from "@/theme";
 
 import { MastodonActions } from "./mastodon-actions";
+import { ActionLabel } from "./post-actions";
 
 const likeSchema = z.object({
   liked: z.boolean(),
@@ -36,6 +38,26 @@ interface LikeProps {
   labelStyle?: StyleProp<TextStyle>;
 }
 function MastodonLikeAction(props: LikeProps) {
+  const { user } = useSessionContext();
+  const account = useMastodonConnection(user?.id);
+  const connected = Boolean(user && account.data?.connected && !account.error);
+  return (
+    <MastodonFavourite
+      key={JSON.stringify([
+        props.post.id,
+        user?.id,
+        connected,
+        account.data?.handle,
+      ])}
+      {...props}
+      connected={connected}
+    />
+  );
+}
+function MastodonFavourite({
+  connected,
+  ...props
+}: LikeProps & { connected: boolean }) {
   const [open, setOpen] = useState(false);
   const [liked, setLiked] = useState(false);
   const count = props.post.upstreamCounts.likes ?? null;
@@ -43,8 +65,10 @@ function MastodonLikeAction(props: LikeProps) {
     <>
       <LikeButton
         {...props}
-        label={`Mastodon actions, ${count ?? "unknown"} favourites`}
+        label={`${connected ? "Mastodon actions" : "Mastodon actions unavailable"}, ${count ?? "unknown"} favourites`}
         count={count}
+        disabled={!connected}
+        dimHeart={!connected}
         liked={liked}
         onPress={() => setOpen(true)}
       />
@@ -74,6 +98,7 @@ function BlueskyLikeAction(props: LikeProps) {
       ),
     Boolean(user)
   );
+  const canLike = Boolean(user && connection.data?.canLike);
   const key = `bluesky-like:${user?.id ?? "guest"}:${connection.data?.did ?? ""}:${post.id}`;
   const query = useProtocolResource(
     key,
@@ -84,14 +109,14 @@ function BlueskyLikeAction(props: LikeProps) {
           { signal }
         )
       ),
-    Boolean(user && connection.data?.canLike)
+    canLike
   );
   const [seed, setSeed] = useState({ data: query.data, key });
   if (seed.key !== key || seed.data !== query.data) {
     setSeed({ data: query.data, key });
     setOptimistic(null);
   }
-  const state = optimistic ?? query.data;
+  const state = canLike ? (optimistic ?? query.data) : null;
   const liked = state?.liked ?? false;
   const count = state?.likes ?? post.upstreamCounts.likes ?? null;
   const toggle = async () => {
@@ -99,7 +124,7 @@ function BlueskyLikeAction(props: LikeProps) {
       router.push("/login");
       return;
     }
-    if (!connection.data?.canLike) {
+    if (!canLike) {
       router.push("/settings?tab=account&section=settings-bluesky-connection");
       return;
     }
@@ -138,19 +163,20 @@ function BlueskyLikeAction(props: LikeProps) {
     setPending(false);
   };
   let label = "Connect Bluesky to like";
-  if (connection.data?.canLike) {
+  if (canLike) {
     label = liked ? "Unlike on Bluesky" : "Like on Bluesky";
   }
-  if (query.error) {
+  if (canLike && query.error) {
     label = "Retry Bluesky like";
   }
   return (
     <LikeButton
       {...props}
       count={count}
+      dimHeart={!canLike}
       label={label}
       liked={liked}
-      pending={pending}
+      disabled={pending}
       onPress={() => {
         void toggle();
       }}
@@ -159,18 +185,20 @@ function BlueskyLikeAction(props: LikeProps) {
 }
 function LikeButton({
   count,
+  dimHeart = false,
   label,
   liked = false,
-  pending = false,
+  disabled = false,
   size = 16,
   color,
   labelStyle,
   onPress,
 }: LikeProps & {
   count: number | null;
+  dimHeart?: boolean;
   label: string;
   liked?: boolean;
-  pending?: boolean;
+  disabled?: boolean;
   onPress: () => void;
 }) {
   const { theme } = useAppTheme();
@@ -179,30 +207,29 @@ function LikeButton({
       accessibilityRole="button"
       accessibilityState={{
         checked: liked,
-        disabled: pending,
+        disabled,
       }}
       accessibilityLabel={label}
-      disabled={pending}
+      disabled={disabled}
       onPress={(event) => {
         event.stopPropagation();
         onPress();
       }}
       hitSlop={6}
     >
-      <View className="flex-row items-center gap-1">
+      <View
+        className="flex-row items-center gap-1"
+        onStartShouldSetResponder={disabled ? () => true : undefined}
+      >
         <Heart
           color={liked ? "#f43f5e" : (color ?? theme.dividerText)}
           fill={liked ? "#f43f5e" : "none"}
+          opacity={dimHeart ? 0.5 : 1}
           size={size}
         />
-        <Text
-          style={[
-            { color: color ?? theme.dividerText, fontSize: 12 },
-            labelStyle,
-          ]}
-        >
+        <ActionLabel color={color} style={labelStyle}>
           {count === null ? "—" : formatNumber(count)}
-        </Text>
+        </ActionLabel>
       </View>
     </Pressable>
   );

@@ -110,7 +110,10 @@ export async function POST(request: Request) {
     windowSeconds: 60,
   });
   if (!rate.allowed) {
-    logger.warn({ userId }, "recommendation event rate limit exceeded");
+    logger.warn(
+      { event: "recommendations.rate_limited" },
+      "recommendation event rate limit exceeded"
+    );
     return Response.json(
       { error: "Too many recommendation events" },
       {
@@ -121,6 +124,10 @@ export async function POST(request: Request) {
   }
 
   const body = (await request.json().catch(() => null)) as unknown;
+  // A queued batch may arrive after the browser switched accounts.
+  if (isRecord(body) && "viewerId" in body && body.viewerId !== userId) {
+    return Response.json({ error: "Viewer changed" }, { status: 409 });
+  }
   const rawEvents =
     isRecord(body) && Array.isArray(body.events) ? body.events : [];
   if (rawEvents.length === 0 || rawEvents.length > MAX_EVENTS_PER_REQUEST) {
@@ -184,15 +191,61 @@ export async function POST(request: Request) {
         );
       })
     );
-    const exposureKey = (event: RecommendationEventInput) =>
-      contexts.get(`${event.requestId ?? ""}:${event.postId}`)?.requestId ??
-      day;
+    const contextFor = (event: RecommendationEventInput) =>
+      contexts.get(`${event.requestId ?? ""}:${event.postId}`);
+    const keyFor = (event: RecommendationEventInput, requestId?: string) => {
+      if (event.eventType === "IMPRESSION") {
+        return `impression:${userId}:${event.postId}:${requestId ?? day}`;
+      }
+      return event.eventId
+        ? `event:${userId}:${event.postId}:${requestId ?? "unattributed"}:${event.eventId}`
+        : null;
+    };
+    // A lost response can outlive the exposure cache. A client request ID may
+    // locate an earlier commit but must never grant attribution or a new key.
+    const unresolved = new Map<RecommendationEventInput, string>();
+    for (const event of eventList) {
+      if (event.requestId && !contextFor(event)) {
+        const key = keyFor(event, event.requestId);
+        if (key) {
+          unresolved.set(event, key);
+        }
+      }
+    }
+    const prior = unresolved.size
+      ? await prisma.orm.public.RecommendationEvents.select(
+          "dedupeKey",
+          "postId",
+          "eventType"
+        )
+          .where((row) =>
+            and(
+              row.userId.eq(userId),
+              row.dedupeKey.in([...new Set(unresolved.values())])
+            )
+          )
+          .all()
+      : [];
+    const committed = new Map(prior.map((row) => [row.dedupeKey, row]));
+    const recovered = new Set<RecommendationEventInput>();
+    for (const [event, key] of unresolved) {
+      const row = committed.get(key);
+      if (row?.postId === event.postId && row.eventType === event.eventType) {
+        recovered.add(event);
+      }
+    }
     const seenImpressionKeys = new Set<string>();
     const deduped = eventList.filter((event) => {
+      if (recovered.has(event)) {
+        return false;
+      }
       if (event.eventType !== "IMPRESSION") {
         return true;
       }
-      const key = `impression:${userId}:${event.postId}:${exposureKey(event)}`;
+      const key = keyFor(event, contextFor(event)?.requestId);
+      if (!key) {
+        return true;
+      }
       if (seenImpressionKeys.has(key)) {
         return false;
       }
@@ -201,15 +254,8 @@ export async function POST(request: Request) {
     });
 
     const insertEvent = async (event: RecommendationEventInput) => {
-      const rankingContext = contexts.get(
-        `${event.requestId ?? ""}:${event.postId}`
-      );
-      let dedupeKey: string | null = null;
-      if (event.eventType === "IMPRESSION") {
-        dedupeKey = `impression:${userId}:${event.postId}:${exposureKey(event)}`;
-      } else if (rankingContext && event.eventId) {
-        dedupeKey = `event:${userId}:${event.postId}:${rankingContext.requestId}:${event.eventId}`;
-      }
+      const rankingContext = contextFor(event);
+      const dedupeKey = keyFor(event, rankingContext?.requestId);
       const createdAt = toPrismaDateTime(new Date());
       const attribution = rankingContext
         ? { rankingContext: { ...rankingContext } }
@@ -265,10 +311,36 @@ export async function POST(request: Request) {
       return null;
     };
 
-    return new Set(await Promise.all(deduped.map(insertEvent)));
+    const deletedPostIds = new Set(await Promise.all(deduped.map(insertEvent)));
+    const attempts = deduped.filter(
+      (event) => !deletedPostIds.has(event.postId)
+    );
+    return {
+      deletedPostIds,
+      attempts: attempts.length,
+      recoveredEvents: recovered.size,
+      impressionAttempts: attempts.filter(
+        (event) => event.eventType === "IMPRESSION"
+      ).length,
+      impressionJoins: attempts.filter(
+        (event) => event.eventType === "IMPRESSION" && contextFor(event)
+      ).length,
+      withRequest: attempts.filter((event) => event.requestId).length,
+      joined: attempts.filter((event) =>
+        contexts.get(`${event.requestId ?? ""}:${event.postId}`)
+      ).length,
+    };
   };
 
-  const deletedPostIds = await insertEvents(acceptedEvents);
+  const {
+    deletedPostIds,
+    attempts,
+    withRequest,
+    joined,
+    recoveredEvents,
+    impressionAttempts,
+    impressionJoins,
+  } = await insertEvents(acceptedEvents);
   acceptedEvents = acceptedEvents.filter(
     (event) => !deletedPostIds.has(event.postId)
   );
@@ -289,7 +361,15 @@ export async function POST(request: Request) {
       droppedCount: events.length - acceptedEvents.length,
       eventCount: acceptedEvents.length,
       eventCounts,
-      userId,
+      event: "recommendations.accepted",
+      platform:
+        request.headers.get("x-asm-client") === "mobile" ? "mobile" : "other",
+      recoveredEvents,
+      impressionAttempts,
+      impressionJoins,
+      attempts,
+      withRequest,
+      joined,
     },
     "recommendation events accepted"
   );

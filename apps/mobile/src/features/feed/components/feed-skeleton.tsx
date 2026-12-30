@@ -148,9 +148,11 @@ export function FeedSkeletonCard({
     ? layout.kind
     : (effectiveProfile?.kind ?? layout.kind);
 
+  const externalLabel =
+    source === "mastodon" ? "Loading Mastodon post" : "Loading Bluesky post";
   return (
     <Animated.View
-      accessibilityLabel={isBsky ? "Loading Bluesky post" : "Loading post"}
+      accessibilityLabel={isBsky ? externalLabel : "Loading post"}
       accessibilityRole="progressbar"
       style={[styles.card, { opacity: pulse }]}
       testID={isBsky ? "skeleton-bluesky-card" : "skeleton-post-card"}

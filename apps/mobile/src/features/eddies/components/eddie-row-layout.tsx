@@ -96,6 +96,7 @@ export function EddieRowLayout({
   children,
   depth,
   hasReplies,
+  mastodon = false,
   id,
   isLast,
   onLayoutRow,
@@ -105,6 +106,7 @@ export function EddieRowLayout({
   children: ReactNode;
   depth: number;
   hasReplies: boolean;
+  mastodon?: boolean;
   id: string;
   isLast: boolean;
   onLayoutRow?: (id: string, y: number) => void;
@@ -145,7 +147,10 @@ export function EddieRowLayout({
       {depth > 0 && !beyondCap ? (
         <EddieRail avatarCenter={rail.avatarCenter} isLast={isLast} />
       ) : null}
-      <View onLayout={handleCommentLayout} style={styles.comment}>
+      <View
+        onLayout={handleCommentLayout}
+        style={[styles.comment, mastodon && styles.mastodonReply]}
+      >
         {/* Stub: hangs this comment's avatar down to where its replies begin, so
             the thread line reads as dropping off the parent. Scoped to the
             comment content block, its bottom: 0 terminates cleanly at the start
@@ -192,6 +197,12 @@ const styles = StyleSheet.create({
   commentBody: {
     flex: 1,
     minWidth: 0,
+  },
+  // Upstream Mastodon replies have no local action bar below the text.
+  mastodonReply: {
+    gap: 12,
+    paddingTop: 15,
+    paddingBottom: 15,
   },
   nested: {
     paddingLeft: REPLY_INDENT,

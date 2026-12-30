@@ -35,6 +35,7 @@ import {
   ORANGE_GRADIENT,
   ORANGE_PRESSED_GRADIENT,
 } from "@/components/surface/recipes";
+import { SidebarContent } from "@/components/surface/sidebar-motion";
 import { useSessionContext } from "@/features/auth/state/session";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { openExternalUrl } from "@/lib/interaction/open-url";
@@ -248,12 +249,14 @@ export function UserProfilePopup({
   if (drawer) {
     return (
       <>
-        <ProfileDrawer
-          state={state}
-          onClose={onClose}
-          onLogout={openLogoutDialog}
-          onRetry={reload}
-        />
+        <SidebarContent key={displayedUserId}>
+          <ProfileDrawer
+            state={state}
+            onClose={onClose}
+            onLogout={openLogoutDialog}
+            onRetry={reload}
+          />
+        </SidebarContent>
         {logoutDialog}
       </>
     );

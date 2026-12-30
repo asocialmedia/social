@@ -7,6 +7,7 @@ import { useCallback, useState } from "react";
 import { useToast } from "@/lib/gooey-toast";
 import { clearOfflineSearch } from "@/lib/messages/clear-offline-search";
 import { clearSessionStorage } from "@/lib/messages/secure/session-storage";
+import { eraseBrowserFeedback } from "@/lib/recommendations/feedback-journal";
 
 // React Compiler cannot lower dynamic `import()` expressions inside hooks, so
 // the auth client is resolved through this plain module-scoped loader. The
@@ -47,7 +48,11 @@ export function useLogout() {
       const deadline = Promise.withResolvers<null>();
       const timeout = window.setTimeout(() => deadline.resolve(null), 5000);
       await Promise.race([
-        Promise.allSettled([clearSessionStorage(), clearOfflineSearch()]),
+        Promise.allSettled([
+          clearSessionStorage(),
+          clearOfflineSearch(),
+          eraseBrowserFeedback(),
+        ]),
         deadline.promise,
       ]);
       window.clearTimeout(timeout);

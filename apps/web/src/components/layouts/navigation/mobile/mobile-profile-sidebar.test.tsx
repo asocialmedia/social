@@ -10,7 +10,7 @@ const viewer = {
   id: "viewer",
   username: "sam",
   displayName: "Sam",
-  avatarUrl: "/avatars/test-ivy.jpg",
+  avatarUrl: "/profile-art/avatars/01-vinyl.webp",
   aura: 3100,
   badges: ["author", "early"],
   createdAt: "2026-08-12",
@@ -120,7 +120,10 @@ test("the mobile avatar reveals account details and actions beside the current p
             user: {
               username: name,
               displayName: name,
-              avatarUrl: `/avatars/test-${name.toLowerCase()}.jpg`,
+              avatarUrl:
+                index === 0
+                  ? "/profile-art/avatars/02-orbit.webp"
+                  : "/profile-art/avatars/03-harajuku.webp",
             },
           },
         ],

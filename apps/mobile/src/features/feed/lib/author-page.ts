@@ -1,5 +1,5 @@
 // Filtered author pages can contain only a pinned repeat or no visible posts.
-// Return the first useful page promptly and keep a manual continuation after a bounded window.
+// Return the first useful page promptly and return the next cursor after a bounded scan.
 export async function readVisibleAuthorPage<T extends { id: string }>(
   read: (
     cursor: string | null

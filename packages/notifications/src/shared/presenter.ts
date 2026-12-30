@@ -59,7 +59,7 @@ export type NotificationIconName =
   | "AtSign"
   | "Captions"
   | "CornerDownRight"
-  | "Heart"
+  | "ArrowBigUp"
   | "LayoutGrid"
   | "MessageCircle"
   | "ShieldAlert"
@@ -73,8 +73,8 @@ const TYPE_META: Record<
   { badge: { from: string; to: string }; icon: NotificationIconName }
 > = {
   AMPLIFY: {
-    badge: { from: "#fb7185", to: "#e11d48" },
-    icon: "Heart",
+    badge: { from: "#ffab25", to: "#ed5800" },
+    icon: "ArrowBigUp",
   },
   COMMENT: {
     badge: { from: "#38bdf8", to: "#0284c7" },
@@ -235,7 +235,7 @@ function getAction(notification: NotificationRecord): string {
     }
     case "COMMUNITY_CHAT": {
       return notification.community
-        ? `new activity in a/${notification.community.slug}`
+        ? `sent a message in a/${notification.community.slug}`
         : "new community chat activity";
     }
     case "DEN_MEMBERSHIP_ENDED": {

@@ -32,6 +32,7 @@ import {
 } from "react-icons/fa6";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { ExpandableText } from "@/components/layouts/expandable-text";
 import EditProfileButton from "@/components/layouts/user/edit-profile-button";
 import FollowButton from "@/components/layouts/user/follow-button";
 import UserAvatar from "@/components/layouts/user/user-avatar";
@@ -450,11 +451,25 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({
           <CommunityRoleSummary className="mt-3" roles={communityRoles} />
         ) : null}
 
-        {liveUserData.bio ? (
+        {liveUserData.bio && external ? (
+          <div className="mt-2 text-sm/5.5 sm:text-[15px]/relaxed">
+            <ExpandableText
+              key={external.id}
+              lines={4}
+              content={liveUserData.bio}
+            >
+              <PostLinkedContent
+                content={liveUserData.bio}
+                source={external.source}
+                linkBadge="chip"
+              />
+            </ExpandableText>
+          </div>
+        ) : null}
+        {liveUserData.bio && !external ? (
           <PostLinkedContent
             className="mt-3 overflow-hidden text-sm/5.5 sm:text-[15px]/relaxed"
             content={liveUserData.bio}
-            source={external?.source}
             linkBadge="chip"
           />
         ) : null}

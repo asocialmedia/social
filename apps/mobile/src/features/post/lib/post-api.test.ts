@@ -2,7 +2,17 @@
 // excludes gusts and the current post from recommendations under "View more content".
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { fetchRelatedPosts, recordExternalPostVisit } from "./post-api";
+import {
+  fetchProfileByUsername,
+  fetchProfileFeedPage,
+} from "@/features/profile/lib/profile-api";
+import { RequestTimeoutError } from "@/lib/network/http-get";
+
+import {
+  fetchPostDetail,
+  fetchRelatedPosts,
+  recordExternalPostVisit,
+} from "./post-api";
 
 describe("recordExternalPostVisit", () => {
   test("posts web's external visit body with the session cookie", async () => {
@@ -142,4 +152,23 @@ describe("fetchRelatedPosts", () => {
     });
     expect(invalidResult).toEqual([]);
   });
+});
+
+test("post and profile reads time out when headers arrive but the body stalls", async () => {
+  const baseFetch = (() =>
+    Promise.resolve(
+      new Response(new ReadableStream<Uint8Array>())
+    )) as unknown as typeof fetch;
+  const options = { apiBase: "https://example.com", baseFetch, timeoutMs: 10 };
+  await Promise.all([
+    expect(fetchPostDetail("post", options)).rejects.toBeInstanceOf(
+      RequestTimeoutError
+    ),
+    expect(fetchProfileByUsername("alice", options)).rejects.toBeInstanceOf(
+      RequestTimeoutError
+    ),
+    expect(
+      fetchProfileFeedPage("alice", "posts", null, options)
+    ).rejects.toBeInstanceOf(RequestTimeoutError),
+  ]);
 });

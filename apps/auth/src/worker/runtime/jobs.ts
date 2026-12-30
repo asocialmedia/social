@@ -8,7 +8,8 @@ import {
   cleanupExpiredPublishedNotifications,
   cleanupSinglePublishedNotification,
   deleteObject,
-  fromPrismaDateTime,
+  getNotificationDataQuery,
+  mapNotificationData,
   getTrendingUserIds,
   grantShitposterBadgeIfQualified,
   isCommunityModerator,
@@ -154,35 +155,9 @@ async function deliverNotificationPush(
   recipientId: string,
   log: WorkerLogger
 ): Promise<void> {
-  const selectedNotification = await prisma.orm.public.Notifications.where({
-    id: notificationId,
-    recipientId,
-    read: false,
-  })
+  const selectedNotification = await getNotificationDataQuery(prisma.orm)
+    .where({ id: notificationId, recipientId, read: false })
     .where(communityNotificationVisibilityWhere(recipientId))
-    .include("issuer", (issuer) =>
-      issuer.select("avatarUrl", "displayName", "id", "username")
-    )
-    .include("post", (post) =>
-      post
-        .select("content", "id", "isGust", "parentPostId", "explicitContent")
-        .include("community", (community) => community.select("slug", "mature"))
-    )
-    .include("comment", (comment) =>
-      comment
-        .select("id", "parentId")
-        .include("parent", (parent) => parent.select("userId"))
-    )
-    .include("community", (community) =>
-      community.select("accentColor", "id", "name", "slug", "_type", "mature")
-    )
-    // The den a den row names, and nothing else about it: the push body says
-    // which room a message landed in, and never quotes the message (this server
-    // only holds ciphertext) or lists who is in the room. A membership that ended
-    // carries none for a dissolve, because the den row is gone.
-    .include("conversation", (conversation) =>
-      conversation.select("_type", "id", "name")
-    )
     .first();
   if (!selectedNotification) {
     // Deleted (or already cleaned up) between creation and delivery.
@@ -249,18 +224,22 @@ async function deliverNotificationPush(
       return;
     }
   }
-  const { _type, ...notificationFields } = selectedNotification;
-  const notification = {
-    ...notificationFields,
-    createdAt: fromPrismaDateTime(selectedNotification.createdAt),
-    type: _type,
-  };
-  const { issuer } = notification;
-  if (!issuer) {
+  if (!selectedNotification.issuer) {
     return;
   }
+  const { post, community } = selectedNotification;
+  const allowPublicPreview = Boolean(
+    post &&
+    !post.moderated &&
+    !post.explicitContent &&
+    !post.communityPostShares.length &&
+    !post.community?.mature &&
+    !community?.mature &&
+    (!post.community || post.community._type === "PUBLIC") &&
+    (!community || community._type === "PUBLIC")
+  );
   const result = await dispatchNotificationPush(
-    { ...notification, issuer },
+    { ...mapNotificationData(selectedNotification), allowPublicPreview },
     {
       listDeviceTokens: (userId) =>
         listDevicePushTokens(userId).then((rows) =>

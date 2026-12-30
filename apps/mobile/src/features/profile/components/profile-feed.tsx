@@ -13,32 +13,24 @@ import {
   Volume2,
 } from "lucide-react-native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ComponentProps } from "react";
 import type {
   ViewInstance,
   NativeScrollEvent,
   NativeSyntheticEvent,
   ViewStyle,
 } from "react-native";
-import {
-  Animated,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { scheduleOnRN } from "react-native-worklets";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
 
 import noSearchImage from "@/assets/images/nosearch.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { Spinner3D } from "@/components/feedback/spinner-3d";
+import { PageBoundary } from "@/components/feedback/page-boundary";
 import { toast } from "@/components/feedback/toast";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { deleteEddie } from "@/features/composer/lib/publish-api";
 import { DeleteEddieDialog } from "@/features/eddies/components/delete-eddie-dialog";
+import { EddieBody } from "@/features/eddies/components/eddie-body";
 import { ExploreBadge } from "@/features/explore/components/explore-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import {
@@ -82,7 +74,7 @@ import { useAppTheme } from "@/theme";
 
 import { mergeProfileActivity } from "../lib/profile-activity-order";
 import type { ProfileFeedItem, ProfileFeedRow } from "../lib/profile-feed-rows";
-import { chunkFeedRows, shouldPinTabs } from "../lib/profile-feed-rows";
+import { chunkFeedRows } from "../lib/profile-feed-rows";
 import type { ProfileViewTab } from "../lib/profile-tab-memory";
 import type {
   ProfileFeedView,
@@ -98,6 +90,8 @@ import {
 } from "./profile-activity-notice";
 import { ProfileEmptyState } from "./profile-empty-state";
 import { ProfileTabSkeleton } from "./profile-tab-skeleton";
+import { usePinnedProfileTabs } from "./profile-tabs";
+import { useProfileGestures } from "./use-profile-gestures";
 
 function isMediaFeed(
   feed: ProfileFeedView
@@ -716,11 +710,13 @@ const ReplyRow = memo(
             style={styles.replyBodyPressable}
           >
             {item.content ? (
-              <BioContent
-                apiBase={getApiBaseUrl()}
-                bio={item.content}
-                textSize={{ fontSize: 14, lineHeight: 20 }}
-              />
+              <EddieBody key={item.id} lineHeight={20}>
+                <BioContent
+                  apiBase={getApiBaseUrl()}
+                  bio={item.content}
+                  textSize={{ fontSize: 14, lineHeight: 20 }}
+                />
+              </EddieBody>
             ) : null}
 
             {item.post.explicitContent &&
@@ -898,7 +894,7 @@ export function ProfileFeed({
   // the spinner, since the header reload keeps its current data on screen and
   // would otherwise flash a skeleton over the whole page.
   const pull = usePullToRefresh({
-    failed: feed.status === "error",
+    failed: Boolean(feed.error),
     // The chip drops onto the banner photo here rather than onto flat page
     // background, so it takes a translucent fill to stop reading as a solid
     // disc sliding over an image, and it rests below the status bar and camera
@@ -931,37 +927,6 @@ export function ProfileFeed({
   // and the loader still animates in and the refresh still fires, but the
   // content holds still. The header keeps scrolling away normally on swipe,
   // which is what the sticky tab bar is for.
-
-  // Swipe navigation on the UI thread. The old PanResponder ran on the JS
-  // thread and fought the vertical list for every touch, which is why slides
-  // felt sticky. Gesture Handler locks direction natively and only the commit
-  // hops back to JS, once per swipe. The commit reads no refs so the worklet
-  // never captures a JS object (Worklets forbids touching `.current` from the
-  // UI thread, even through a scheduled callback's closure).
-  const commitSwipe = useCallback(
-    (direction: -1 | 1): void => {
-      onSwipeNavigate?.(direction);
-    },
-    [onSwipeNavigate]
-  );
-  const swipeGesture = useMemo(
-    () =>
-      // oxlint-disable-next-line react/capitalized-calls -- Gesture.Pan is a factory, not a component
-      Gesture.Pan()
-        .activeOffsetX([-24, 24])
-        .failOffsetY([-12, 12])
-        .onEnd((event) => {
-          const dx = event.translationX;
-          // Gesture velocity is px/sec; old thresholds were px/ms.
-          const vx = event.velocityX / 1000;
-          if (dx <= -48 || vx <= -0.45) {
-            scheduleOnRN(commitSwipe, 1);
-          } else if (dx >= 48 || vx >= 0.45) {
-            scheduleOnRN(commitSwipe, -1);
-          }
-        }),
-    [commitSwipe]
-  );
 
   const openPost = useCallback(
     (post: FeedPost) => openPostRoute(router, post.id),
@@ -1114,52 +1079,12 @@ export function ProfileFeed({
     ]
   );
 
-  // Sticky tab bar. The strip normally lives inside the profile header, which is
-  // the list's ListHeaderComponent, so it scrolls away with the banner. Once the
-  // list has scrolled past the strip's resting offset we fade a pinned copy in
-  // over the top. The offset is measured by the screen (where the markup is)
-  // rather than hardcoded, because the header's length varies: the bio wraps,
-  // the banner adapts to the safe-area inset, and the sign-in gate appears for
-  // guests. The header is the first thing in the content container, which has no
-  // top padding, so the strip's y inside the header is also its scroll offset.
-  //
-  // The pinned flag is stored together with the tab it was measured under, and
-  // only honoured when that tab is still the active one. A tab switch (whether
-  // from the strip or the swipe gesture) scrolls back to the top, which puts the
-  // in-flow strip on screen again; keying on the tab means the pinned copy
-  // stands down without an effect that resets it, which would otherwise be a
-  // setState-in-effect and an extra render on every switch.
-  const [pinState, setPinState] = useState<{
-    pinned: boolean;
-    tab: ProfileViewTab;
-  }>({ pinned: false, tab });
-  const stickyOpacity = useMemo(() => new Animated.Value(0), []);
-  const tabsPinned = pinState.tab === tab && pinState.pinned;
-
-  const handleScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const nextPinned = shouldPinTabs(
-        event.nativeEvent.contentOffset.y,
-        tabsRestingY,
-        stickyTop
-      );
-      setPinState((current) =>
-        current.pinned === nextPinned && current.tab === tab
-          ? current
-          : { pinned: nextPinned, tab }
-      );
-    },
-    [stickyTop, tab, tabsRestingY]
+  const { tabsPinned, handleScroll, pinnedTabs } = usePinnedProfileTabs(
+    tab,
+    tabsRestingY,
+    stickyTop,
+    stickyTabs
   );
-
-  useEffect(() => {
-    Animated.timing(stickyOpacity, {
-      duration: 140,
-      toValue: tabsPinned ? 1 : 0,
-      useNativeDriver: true,
-    }).start();
-  }, [stickyOpacity, tabsPinned]);
-
   // Report the pin up so the screen can stand the back button down while the
   // strip is pinned. The back button lives in the screen's fixed top bar, so it
   // has no way to observe the list's scroll offset on its own.
@@ -1181,20 +1106,6 @@ export function ProfileFeed({
   );
 
   const handleScrollEndDrag = useCallback(() => pull.onScrollEndDrag(), [pull]);
-
-  // Bind to the actual scroll view, since FlashList's outer view does not scroll.
-  const renderScrollComponent = useCallback(
-    (props: ComponentProps<typeof ScrollView>) => (
-      <GestureDetector gesture={pull.nativeScrollGesture}>
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          showsHorizontalScrollIndicator={false}
-          {...props}
-        />
-      </GestureDetector>
-    ),
-    [pull.nativeScrollGesture]
-  );
 
   // The row carries its own `grid` flag, because "one cell" means two different
   // things: a whole row on a single-column tab (rendered bare, which is what
@@ -1271,15 +1182,10 @@ export function ProfileFeed({
   );
   const handleRetry = useCallback(() => feed.fetchNext(), [feed]);
 
-  // Mirrors the early returns in web's UserAmplifiedFeed / UserRepliesFeed.
-  // Amplified holds its skeleton until the Bluesky page lands too; Eddies only
-  // waits on its own replies and shows the footer loader for Bluesky.
+  // The merge waits for both initial timestamps before revealing the first rows.
   let tabState = tabStateOf(feed);
   if (activityExternal) {
-    const waiting =
-      tab === "amplified"
-        ? nativePending || activityExternal.loading
-        : nativePending;
+    const waiting = nativePending || activityExternal.loading;
     if (waiting && items.length === 0) {
       tabState = "skeleton";
     } else if (
@@ -1300,13 +1206,20 @@ export function ProfileFeed({
     !activityExternal.networkError &&
     !feed.hasMore &&
     !activityExternal.hasNextPage;
-  const showEmpty = activityExternal
-    ? activityEmpty
-    : feed.status === "success";
+  const showEmpty =
+    !locked &&
+    !feed.error &&
+    !feed.hasMore &&
+    (activityExternal ? activityEmpty : feed.status === "success");
 
-  const handleEndReached = () => {
+  const loadNext = () => {
     if (!activity || !activityExternal) {
-      if (feed.hasMore) {
+      if (
+        feed.hasMore &&
+        !feed.error &&
+        feed.status === "success" &&
+        !feed.refreshing
+      ) {
         feed.fetchNext();
       }
       return;
@@ -1320,13 +1233,25 @@ export function ProfileFeed({
     }
     if (
       activity.advanceNative &&
-      feed.status !== "loading-more" &&
-      feed.status !== "error"
+      !feed.error &&
+      !feed.refreshing &&
+      feed.status === "success"
     ) {
       feed.fetchNext();
     }
   };
 
+  const nextPage = (
+    <PageBoundary
+      key={JSON.stringify([
+        tab,
+        items.length,
+        feed.boundary,
+        activityExternal?.boundary,
+      ])}
+      onReach={loadNext}
+    />
+  );
   const renderActivityFooter = (source: ExternalProfileActivity) => {
     if (tabState !== "none") {
       return null;
@@ -1334,7 +1259,7 @@ export function ProfileFeed({
     const amplified = tab === "amplified";
     return (
       <>
-        {feed.status === "error" ? (
+        {feed.error ? (
           <ProfileFeedErrorNotice
             message={
               amplified
@@ -1367,16 +1292,18 @@ export function ProfileFeed({
         {feed.status === "loading-more" ||
         source.loading ||
         source.isFetchingNextPage ? (
-          <View
-            accessibilityLabel={
-              amplified ? "Loading more amplified posts" : undefined
-            }
-            style={styles.footer}
-          >
-            <Spinner3D size={32} />
-          </View>
+          <ProfileTabSkeleton tab={tab} more />
         ) : null}
-        {feed.status !== "error" &&
+        {!feed.error &&
+        !source.isError &&
+        !source.networkError &&
+        !source.isFetching &&
+        !feed.refreshing &&
+        feed.status === "success" &&
+        (activity?.advanceExternal || activity?.advanceNative)
+          ? nextPage
+          : null}
+        {!feed.error &&
         !feed.hasMore &&
         !source.hasNextPage &&
         !source.loading &&
@@ -1393,27 +1320,33 @@ export function ProfileFeed({
     if (activityExternal) {
       return renderActivityFooter(activityExternal);
     }
+    if (locked || tabState !== "none") {
+      return null;
+    }
     if (feed.status === "loading-more") {
+      return <ProfileTabSkeleton tab={tab} more />;
+    }
+    if (feed.error) {
       return (
-        <View style={styles.footer}>
-          <Spinner3D size={32} />
-        </View>
+        <ProfileFeedErrorNotice
+          message={`Couldn’t load ${tab}.`}
+          onRetry={feed.hasMore ? handleRetry : feed.reload}
+        />
       );
     }
-    if (feed.hasMore || items.length === 0) {
+    if (feed.hasMore) {
+      return feed.refreshing ? null : nextPage;
+    }
+    if (!items.length) {
       return null;
     }
     const note = CAUGHT_UP_NOTES[tab] ?? "You've seen everything here.";
     return <FeedCaughtUp note={note} />;
   };
 
-  // Pull (vertical) and swipe (horizontal) run simultaneously: direction
-  // locks decide the winner natively, so a vertical pull never triggers a tab
-  // switch and a horizontal swipe never starts a refresh.
-  const outerGestures = useMemo(
-    // oxlint-disable-next-line react/capitalized-calls -- Gesture.Simultaneous is a factory, not a component
-    () => Gesture.Simultaneous(pull.gesture, swipeGesture),
-    [pull.gesture, swipeGesture]
+  const { outerGestures, renderScrollComponent } = useProfileGestures(
+    pull,
+    onSwipeNavigate
   );
   return (
     <GestureDetector gesture={outerGestures}>
@@ -1446,7 +1379,7 @@ export function ProfileFeed({
           numColumns={isMediaFeed(feed) ? 2 : 1}
           getItemType={(item) => item.cells[0].kind}
           maintainVisibleContentPosition={{ disabled: true }}
-          onEndReached={handleEndReached}
+          onEndReached={loadNext}
           onEndReachedThreshold={0.6}
           onScroll={handleContentScroll}
           onScrollEndDrag={handleScrollEndDrag}
@@ -1459,41 +1392,7 @@ export function ProfileFeed({
 
         {pull.loader}
 
-        {stickyTabs ? (
-          <>
-            {/* The band between the top of the screen and the pinned strip has
-                to be filled too, not just the strip itself. The fixed top bar
-                that holds the settings button is deliberately transparent (the
-                banner sits behind it at rest), so without this the list would
-                scroll visibly through that gap once the tabs pinned. It shares
-                the strip's opacity, so it appears only while pinned and the
-                banner is untouched before that. */}
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.stickyBackdrop,
-                { backgroundColor: theme.containerBg, height: stickyTop },
-                { opacity: stickyOpacity },
-              ]}
-            />
-            <Animated.View
-              pointerEvents={tabsPinned ? "auto" : "none"}
-              style={[
-                styles.stickyTabs,
-                // Directly under the status bar, in the same band the screen's
-                // top bar occupies rather than below it. The bar's own buttons
-                // share this band: the back button has faded out by the time the
-                // strip appears, and the settings button is a small circle that
-                // sits above the strip by design. Pinning lower than this is what
-                // left the dead space above the labels.
-                { top: stickyTop },
-                { opacity: stickyOpacity },
-              ]}
-            >
-              {stickyTabs}
-            </Animated.View>
-          </>
-        ) : null}
+        {pinnedTabs}
 
         <ShareSheet
           description="Share this post with your network"
@@ -1555,7 +1454,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: "center",
   },
-  footer: { alignItems: "center", paddingVertical: 18 },
   gridCell: { flex: 1 },
   gustGridChip: { left: 8, position: "absolute", top: 8 },
   gustGridContent: {
@@ -1783,27 +1681,6 @@ const styles = StyleSheet.create({
   },
   rootContainer: {
     flex: 1,
-  },
-  // Pinned copy of the tab strip. Above the list so rows scroll underneath it,
-  // and filled by the strip's own background so nothing shows through the gap.
-  // zIndex only, never elevation: on Android elevation would draw a drop shadow
-  // along the strip's bottom border.
-  stickyBackdrop: {
-    left: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
-    // Just under the strip, which is zIndex 20. Never elevation: on Android that
-    // would draw a drop shadow along the strip's bottom border.
-    zIndex: 19,
-  },
-  stickyTabs: {
-    left: 0,
-    position: "absolute",
-    right: 0,
-    // top is supplied at the call site from the safe-area inset, so the strip
-    // clears the fixed back/settings bar above it.
-    zIndex: 20,
   },
   waveformBar: {
     backgroundColor: "#f97316",

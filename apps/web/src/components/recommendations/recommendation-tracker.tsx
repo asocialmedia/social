@@ -1,11 +1,10 @@
 "use client";
 
 import { EngagementSession } from "@asm/media";
-import type { EngagementEventType } from "@asm/media";
 import type React from "react";
 import { useEffect, useRef } from "react";
 
-import { useSession } from "@/app/(main)/session-provider";
+import { useSession } from "@/lib/auth/session-context";
 import {
   canonicalExposureFeed,
   rememberFeedExposure,
@@ -16,19 +15,14 @@ import {
 } from "@/lib/posts/recommendation-visibility";
 import { allowRecommendationEvent } from "@/lib/privacy-preferences";
 import { recordFeedRenderTiming } from "@/lib/recommendations/feed-render-timing";
+import { createFeedbackDelivery } from "@/lib/recommendations/feedback-delivery";
+import type { FeedbackEvent } from "@/lib/recommendations/feedback-delivery";
+import { createBrowserJournal } from "@/lib/recommendations/feedback-journal";
 
-type RecommendationEventType =
-  | EngagementEventType
-  | "NOT_INTERESTED"
-  | "DOWNVOTE"
-  | "REMOVE_DOWNVOTE"
-  | "REMOVE_NOT_INTERESTED"
-  | "VOTE"
-  | "BOOKMARK"
-  | "COMMENT";
+type RecommendationEventType = FeedbackEvent["eventType"];
 const networkReceipts = new Map<
   string,
-  { networkToken: string; networkSource?: string }
+  { networkToken: string; networkSource?: string; viewerId: string }
 >();
 
 export function trackNetworkAction(
@@ -41,106 +35,66 @@ export function trackNetworkAction(
   }
 }
 
-interface RecommendationEvent {
-  networkToken?: string;
-  networkSource?: string;
-  eventId?: string;
-  requestId?: string;
-  durationMs?: number;
-  eventType: RecommendationEventType;
-  postId: string;
-}
-
-const MAX_QUEUE_SIZE = 50;
-let eventQueue: RecommendationEvent[] = [];
+const delivery = createFeedbackDelivery(
+  (path, init) => fetch(path, init),
+  allowRecommendationEvent,
+  () => window.dispatchEvent(new Event("network:learned"))
+);
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
-let flushInFlight = false;
-
-async function flushEvents(): Promise<void> {
-  if (flushInFlight || eventQueue.length === 0) {
+let owner: string | undefined;
+export function selectFeedbackViewer(viewerId?: string, login?: string) {
+  const next = viewerId ? JSON.stringify([viewerId, login]) : undefined;
+  if (next === owner) {
     return;
   }
-  eventQueue = eventQueue.filter(allowRecommendationEvent);
-  if (eventQueue.length === 0) {
-    return;
+  owner = next;
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
   }
-  flushInFlight = true;
-  const events = eventQueue.splice(0, MAX_QUEUE_SIZE);
-  try {
-    const nativeEvents = events.filter(
-      (event) =>
-        (!event.networkSource || event.networkSource === "asm") &&
-        ![
-          "DOWNVOTE",
-          "REMOVE_DOWNVOTE",
-          "REMOVE_NOT_INTERESTED",
-          "VOTE",
-          "BOOKMARK",
-          "COMMENT",
-        ].includes(event.eventType)
-    );
-    const networkEvents = events.filter((event) => event.networkToken);
-    const responses = await Promise.all([
-      ...(nativeEvents.length
-        ? [
-            fetch("/api/recommendations/events", {
-              body: JSON.stringify({ events: nativeEvents }),
-              credentials: "include",
-              headers: { "Content-Type": "application/json" },
-              keepalive: true,
-              method: "POST",
-            }),
-          ]
-        : []),
-      ...(networkEvents.length
-        ? [
-            fetch("/api/network/events", {
-              body: JSON.stringify({ events: networkEvents }),
-              credentials: "include",
-              headers: { "Content-Type": "application/json" },
-              keepalive: true,
-              method: "POST",
-            }).then(async (response) => {
-              const result = response.ok ? await response.clone().json() : null;
-              if (result?.accepted > 0) {
-                window.dispatchEvent(new Event("network:learned"));
-              }
-              return response;
-            }),
-          ]
-        : []),
-    ]);
-    if (responses.some((response) => !response.ok && response.status !== 401)) {
-      eventQueue = [...events, ...eventQueue].slice(-MAX_QUEUE_SIZE);
-    }
-  } catch {
-    eventQueue = [...events, ...eventQueue].slice(-MAX_QUEUE_SIZE);
-  } finally {
-    flushInFlight = false;
-    if (eventQueue.length > 0) {
-      scheduleFlush();
-    }
+  flushTimer = null;
+  networkReceipts.clear();
+  const journal =
+    next &&
+    login &&
+    typeof indexedDB !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    navigator.locks
+      ? createBrowserJournal(next)
+      : undefined;
+  const loaded = delivery.setViewer(viewerId, journal);
+  if (loaded) {
+    void loaded.then(() => {
+      if (next === owner && delivery.size()) {
+        return scheduleFlush();
+      }
+      return null;
+    });
   }
 }
 
-function scheduleFlush(): void {
-  if (flushTimer !== null) {
-    return;
+async function flushEvents() {
+  await delivery.flush();
+  if (delivery.size() > 0) {
+    scheduleFlush();
   }
-  flushTimer = setTimeout(() => {
+}
+function scheduleFlush() {
+  flushTimer ??= setTimeout(() => {
     flushTimer = null;
     void flushEvents();
-  }, 2000);
+  }, delivery.retryDelay());
 }
-
-export function trackRecommendationEvent(event: RecommendationEvent): void {
-  if (!allowRecommendationEvent(event)) {
-    return;
-  }
-  eventQueue.push({ ...event, eventId: event.eventId ?? crypto.randomUUID() });
-  if (eventQueue.length >= MAX_QUEUE_SIZE) {
+export function trackRecommendationEvent({
+  viewerId,
+  ...event
+}: Omit<FeedbackEvent, "eventId"> & { viewerId: string; eventId?: string }) {
+  delivery.push(viewerId, {
+    ...event,
+    eventId: event.eventId ?? crypto.randomUUID(),
+  });
+  if (delivery.size() >= 50 && delivery.retryDelay() === 2000) {
     void flushEvents();
-  } else {
+  } else if (delivery.size()) {
     scheduleFlush();
   }
 }
@@ -177,8 +131,20 @@ export function clearRecommendationNotInterested(postId: string): void {
 }
 
 if (typeof window !== "undefined") {
+  window.addEventListener("asm:feedback-stop", () => selectFeedbackViewer());
+  window.addEventListener("storage", (event) => {
+    if (event.key === "asm:feedback-stop") {
+      selectFeedbackViewer();
+    }
+    if (event.key === "asm:privacy:recommendations" || event.key === null) {
+      delivery.prune();
+    }
+  });
+  window.addEventListener("online", () => {
+    void flushEvents();
+  });
   window.addEventListener("asm:privacy-changed", () => {
-    eventQueue = eventQueue.filter(allowRecommendationEvent);
+    delivery.prune();
   });
   window.addEventListener("pagehide", () => {
     void flushEvents();
@@ -214,9 +180,13 @@ export function RecommendationTracker({
     if (!containerRef.current || typeof window === "undefined") {
       return;
     }
-    if (networkToken) {
+    if (networkToken && user) {
       networkReceipts.delete(postId);
-      networkReceipts.set(postId, { networkSource, networkToken });
+      networkReceipts.set(postId, {
+        networkSource,
+        networkToken,
+        viewerId: user.id,
+      });
       if (networkReceipts.size > 500) {
         const oldest = networkReceipts.keys().next().value;
         if (oldest) {
@@ -233,6 +203,7 @@ export function RecommendationTracker({
       }
       trackRecommendationEvent({
         ...event,
+        viewerId: user.id,
         networkSource,
         networkToken,
         postId,

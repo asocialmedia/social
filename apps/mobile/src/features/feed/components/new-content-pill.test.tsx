@@ -32,7 +32,10 @@ mock.module("@/components/surface/gradient-3d", () => ({
     colors: string[];
   }) => <div data-fill={colors.join(",")}>{children}</div>,
 }));
-mock.module("lucide-react-native", () => ({ ArrowUp: () => <span>↑</span> }));
+mock.module("lucide-react-native", () => ({
+  ArrowUp: () => <span>↑</span>,
+  UserRound: () => <span>Author</span>,
+}));
 mock.module("expo-image", () => ({
   Image: ({ recyclingKey }: { recyclingKey: string }) => (
     <span data-avatar={recyclingKey} />
@@ -44,15 +47,28 @@ mock.module("@/lib/network/api-env", () => ({
 mock.module("@/lib/cache/image-cache", () => ({
   imageCachePolicy: () => "disk",
 }));
-mock.module("@/theme", () => ({
-  useAppTheme: () => ({ theme: { backgroundAlt: "#101010" } }),
-}));
 mock.module("../../home/components/profile-utils", () => ({
   bskyAvatarForSize: (url: string) => url,
   resolveAvatarWithFallback: (_url: unknown, _base: string, id: string) => id,
 }));
 
 const { NewContentPill } = await import("./new-content-pill");
+
+test("pending photos have local initials and anonymous authors have an icon", () => {
+  const authors = [
+    { id: "a", username: "@alice" },
+    { id: "b", username: "林" },
+    { id: "c", username: null },
+  ];
+  const html = renderToStaticMarkup(
+    <NewContentPill authors={authors} count={18} onPress={mock()} />
+  );
+  expect(html).toContain(">A<");
+  expect(html).toContain(">林<");
+  expect(html).toContain(">Author<");
+  expect(html).toContain('aria-label="Show 18 new posts"');
+  expect(html).toContain("↑");
+});
 
 test("the new posts button stays opaque over feed text in both press states", () => {
   const authors = ["first", "second", "third", "fourth"].map((id) => ({ id }));

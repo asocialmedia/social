@@ -12,6 +12,7 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { ExternalAiBadge } from "@/features/feed/components/ai-generated-badge";
 import { ExternalPostActions } from "@/features/feed/components/external-post-actions";
 import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
+import { MastodonWarning } from "@/features/feed/components/mastodon-warning";
 // Feed post card: 1:1 native port of web's feed PostCard
 // (home/feedview/post-card.tsx). Same rows in the same order: community
 // attribution, avatar rail with thread connector, header (name + badge +
@@ -22,11 +23,14 @@ import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 // Card taps open the post detail screen (/posts/[postId]), mirroring web's
 // card-wide navigation. Profile identity controls explicitly stop the press
 // event before routing to /users/[username], so they never open the post.
-import { MastodonWarning } from "@/features/feed/components/mastodon-warning";
+import { UnavailableQuote } from "@/features/feed/components/unavailable-quote";
 import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
+import { POST_PILL_GAP } from "@/features/home/lib/inline-content";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { postDetailCache, postDetailKey } from "@/features/post/lib/post-cache";
+import { postMediaHref } from "@/features/post/lib/post-path";
 import { usePrefetchProfile } from "@/features/profile";
+import { authorProfileRoute } from "@/features/profile/lib/author-profile-route";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
@@ -59,6 +63,8 @@ import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { CommunityAttribution } from "./community-attribution";
 import { ExternalAddress } from "./external-address";
 import { useExternalAuthorPreview } from "./external-author-preview";
+import { ExternalPostDiscussion } from "./external-post-discussion";
+import { InlineEddies } from "./inline-eddies";
 import { MastodonIcon } from "./mastodon-icon";
 import type { MenuAnchor } from "./more-menu";
 import {
@@ -179,7 +185,12 @@ export const PostCard = memo(
     ) : null;
     const router = useRouter();
     const prefetchProfile = usePrefetchProfile();
-    const [showComments, setShowComments] = useRecyclingState(false, [post.id]);
+    const [discussion, setDiscussion] = useRecyclingState<
+      "closed" | "open" | "closing"
+    >("closed", [post.id, viewerId]);
+    const showComments = discussion === "open";
+    const toggleComments = () =>
+      setDiscussion((state) => (state === "open" ? "closing" : "open"));
 
     const apiBase = getApiBaseUrl();
     const author = post.user;
@@ -208,17 +219,10 @@ export const PostCard = memo(
       navigateOnce(() => {
         if (post.external) {
           rememberExternalPost(post.external, viewerId ?? "guest");
-          router.push({
-            pathname: "/external-media",
-            params: { uri: post.external.id, index: String(index) },
-          });
-          return;
+        } else {
+          postDetailCache.seed(postDetailKey(post.id, viewerId, apiBase), post);
         }
-        postDetailCache.seed(postDetailKey(post.id, viewerId, apiBase), post);
-        router.push({
-          pathname: "/posts/[postId]/media/[index]",
-          params: { postId: post.id, index: String(index) },
-        });
+        router.push(postMediaHref(post.id, index, post.external?.id));
       });
     };
     const openDetail = () =>
@@ -264,20 +268,9 @@ export const PostCard = memo(
         world.openAuthor();
         return;
       }
-      if (post.external) {
-        router.push({
-          params: { actor: post.external.author.id },
-          pathname: "/external-profile",
-        });
-        return;
+      if (post.external || author?.username) {
+        router.push(authorProfileRoute(username, post.external?.author.id));
       }
-      if (!author?.username) {
-        return;
-      }
-      router.push({
-        params: { username: author.username },
-        pathname: "/users/[username]",
-      });
     };
 
     // Warms the profile cache on touch-down so the route usually mounts with data
@@ -306,7 +299,7 @@ export const PostCard = memo(
     const attribution = attachments
       .map(mediaReshareLabel)
       .find((label) => label !== null);
-    // Stored link embeds (YouTube facade + OG cards) render below the media
+    // Stored link embeds (YouTube players + OG cards) render below the media
     // in one gated column, like web's mediaAndEmbeds block. Bluesky posts
     // often arrive with no stored embeds, so the hook backfills the single
     // missing card through the shared preview resolver (web's
@@ -324,7 +317,7 @@ export const PostCard = memo(
     const cacheRow =
       !hasMediaOrEmbeds &&
       !worldEmbed &&
-      !showComments &&
+      discussion === "closed" &&
       !post.external?.quote &&
       !post.parentPostId &&
       !post.recommendationSources?.length &&
@@ -692,6 +685,7 @@ export const PostCard = memo(
                             <PostLinkEmbeds
                               apiBase={apiBase}
                               embeds={plainEmbeds}
+                              postId={post.id}
                               largeMedia={Boolean(world)}
                               siteIconUrl={
                                 world
@@ -716,6 +710,7 @@ export const PostCard = memo(
                           <PostLinkEmbeds
                             apiBase={apiBase}
                             embeds={plainEmbeds}
+                            postId={post.id}
                             largeMedia={Boolean(world)}
                             siteIconUrl={
                               world
@@ -761,9 +756,17 @@ export const PostCard = memo(
                     />
                   ) : null}
                   {post.external?.unavailableQuote ? (
-                    <Text style={{ color: theme.dividerText }}>
-                      Quoted post unavailable
-                    </Text>
+                    <View className="mt-3">
+                      <UnavailableQuote
+                        key={JSON.stringify([
+                          viewerId,
+                          post.external.id,
+                          post.external.revision,
+                        ])}
+                        post={post}
+                        source={post.external}
+                      />
+                    </View>
                   ) : null}
                 </>
               )}
@@ -773,7 +776,8 @@ export const PostCard = memo(
                   <ExternalPostActions
                     key={post.external.id}
                     post={post.external}
-                    onDiscussion={openDetail}
+                    discussionExpanded={showComments}
+                    onDiscussion={toggleComments}
                     onShare={() => onShare(post)}
                   />
                 ) : (
@@ -789,7 +793,7 @@ export const PostCard = memo(
                     />
                     <CommentButton
                       count={commentCount}
-                      onPress={() => setShowComments((value) => !value)}
+                      onPress={toggleComments}
                     />
                     {world?.respond ?? (
                       <RespondButton count={responseCount} post={post} />
@@ -826,16 +830,27 @@ export const PostCard = memo(
 
         {/* Eddies own the full card width below the body (web's FeedComments
           sits outside the padded content column, not indented by the rail). */}
-        {showComments
-          ? (world?.discussion ?? (
-              <PostComments
-                restriction={replyRestriction(post, viewerId)}
-                postId={post.id}
-                tight={hasThreadChild}
-                viewerId={viewerId}
-              />
-            ))
-          : null}
+        {discussion === "closed" ? null : (
+          <InlineEddies
+            open={showComments}
+            onClosed={() =>
+              setDiscussion((state) => (state === "closing" ? "closed" : state))
+            }
+          >
+            {post.external ? (
+              <ExternalPostDiscussion post={post.external} variant="feed" />
+            ) : (
+              (world?.discussion ?? (
+                <PostComments
+                  restriction={replyRestriction(post, viewerId)}
+                  postId={post.id}
+                  tight={hasThreadChild}
+                  viewerId={viewerId}
+                />
+              ))
+            )}
+          </InlineEddies>
+        )}
       </View>
     );
   }
@@ -961,7 +976,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: POST_PILL_GAP,
     marginTop: 10,
   },
   moreFix: {

@@ -606,3 +606,37 @@ test("mounted push credentials rotate without reusing a cached OAuth token", asy
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Android shows the matching status glyph and a public video poster with a private lock screen", () => {
+  const previous = process.env.APP_URL;
+  try {
+    process.env.APP_URL = "https://social.example";
+    const message = buildFcmMessage(
+      {
+        ...base(),
+        type: "AMPLIFY",
+        allowPublicPreview: true,
+        preview: {
+          text: "First platform teaser",
+          media: { id: "clip-1", type: "VIDEO", count: 1 },
+        },
+      },
+      "token"
+    );
+    expect(message.notification.image).toBe(
+      "https://social.example/api/media/clip-1?thumb=1"
+    );
+    expect(message.notification.body).toContain("First platform teaser");
+    expect(message.android.notification).toMatchObject({
+      visibility: "PRIVATE",
+      icon: "asm_notice_upvote",
+      channelId: "asm-social",
+    });
+  } finally {
+    if (previous === undefined) {
+      delete process.env.APP_URL;
+    } else {
+      process.env.APP_URL = previous;
+    }
+  }
+});

@@ -13,6 +13,5 @@ export function externalProfileLayout(
     besideAvatar: content >= 112 + actions && fontScale <= 1.5,
     stackedActions: content < actions,
     stackedStats: content < 210 * fontScale,
-    scrollTabs: width < 230 * fontScale,
   };
 }

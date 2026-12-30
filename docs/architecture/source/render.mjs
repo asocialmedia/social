@@ -348,7 +348,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "person",
           "blue",
           "Viewer feedback",
-          "Actions update future candidates",
+          "Signed slots and local recovery",
         ],
       ]
     : [
@@ -369,21 +369,14 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Home timeline",
           "ASM and verified network posts",
         ],
-        [
-          1075,
-          1025,
-          "sync",
-          "purple",
-          "Fresh head check",
-          "Events and polling",
-        ],
+        [1075, 1025, "sync", "purple", "Fresh head check", "Buffer new posts"],
         [
           1310,
           1025,
           "Notification worker",
           "orange",
           "New posts pill",
-          "Return to latest posts",
+          "Tap or pull on mobile",
         ],
       ];
   const shifted = lines.map(([p, c, d]) => [
@@ -417,7 +410,12 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
       [358, 1015, "Repeat penalty", "green"],
       [725, 1015, "Balanced order", "blue"],
       [1100, 1015, "Engagement", "blue"],
-      [725, 1124, "Recent IDs and feedback", "cyan"]
+      [
+        725,
+        1124,
+        "Check retries, receipt failures and signed Gust views.",
+        "cyan",
+      ]
     );
   } else {
     shifted.push(
@@ -548,7 +546,7 @@ flow(
     [
       "blue",
       "External ranking",
-      "Rank up to 40 candidates. Exclude rejected posts. Weigh repeated sources against rank distance and freshness.",
+      "Rank eligible posts and mix sources. Internal V2 can space copies on approved Home pages. Missing consent keeps control.",
     ],
     [
       "purple",
@@ -603,7 +601,7 @@ flow(
         "Native posts and permissions",
         "Check access and thread reply rules",
       ],
-      ["feed", "Page assembly", "Mix ranked sources by rank and age"],
+      ["feed", "Page assembly", "Mix sources, gate internal V2"],
       ["rank", "Rust recsys", "Prepare active feeds in the background"],
       ["rank", "Rust recsys", "Optional preparation over a pinned link"],
     ],
@@ -638,17 +636,17 @@ flow(
     [
       "green",
       "Media safety",
-      "Reserve gallery capacity. Hide unreviewed media. Clients retry views. PostgreSQL deduplicates claims.",
+      "Reserve gallery capacity. Hide unreviewed media. Retry unconfirmed views by ID. PostgreSQL deduplicates claims.",
     ],
     [
       "blue",
       "Active feeds",
-      "Native Home opens with saved ASM and Bluesky posts or a spinner on a cache miss. Credit each tab and recheck rising trends.",
+      "Native Home shows cached posts or skeletons. Credit each tab. Web and Android seal passive feedback per login.",
     ],
     [
       "orange",
       "Local checks",
-      "Pause failing reads. Prefer fresh proofs after repeated misses. Recheck media, policy and withdrawals.",
+      "Recheck V2 consent before reordering a Home page. Render two Web rows early. Check RSS expiry and withdrawals.",
     ],
   ]
 );

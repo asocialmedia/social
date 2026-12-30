@@ -1,7 +1,7 @@
 // Swipe pager for the home feed tabs, UI-thread driven.
 // Dragging horizontally slides between tabs; vertical gestures stay with the
 // feed lists. Built on Reanimated shared values + Gesture Handler so the track
-// follows the finger at 60fps without re-rendering React per frame (the old
+// follows the finger without re-rendering React per frame (the old
 // PanResponder + Animated.Value did all moves on the JS thread, which dropped
 // frames while lists mounted).
 // Preload neighbours, then retain pages that have mounted. Tab changes reuse
@@ -10,7 +10,14 @@
 // Handoff + settle math lives in lib/pager-navigation and is unchanged.
 // Worklet rule: gesture callbacks never capture JS refs. Everything the UI
 // thread touches is a shared value; index publication uses a stable RN callback.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import { Dimensions, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -22,7 +29,10 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-import { SwipeContext } from "@/components/surface/horizontal-scroll";
+import {
+  PagerSidebarContext,
+  SwipeContext,
+} from "@/components/surface/horizontal-scroll";
 
 import {
   clampIndex,
@@ -43,6 +53,7 @@ interface FeedPagerProps {
   preloadAll?: boolean;
   publishOnSettle?: boolean;
   rasterizePages?: boolean;
+  revealSidebar?: boolean;
 }
 
 export function FeedPager({
@@ -53,7 +64,10 @@ export function FeedPager({
   preloadAll = false,
   publishOnSettle = false,
   rasterizePages = false,
+  revealSidebar = false,
 }: FeedPagerProps) {
+  const drawer = useContext(PagerSidebarContext);
+  const sidebar = revealSidebar ? drawer : null;
   const pageCount = children.length;
   const onIndexChangeRef = useRef(onIndexChange);
   useEffect(() => {
@@ -80,6 +94,7 @@ export function FeedPager({
   const baseSv = useSharedValue(-clampedIndex * Dimensions.get("window").width);
   const handedSv = useSharedValue(clampedIndex);
   const draggingSv = useSharedValue(false);
+  const dragTarget = useSharedValue<"pending" | "pager" | "sidebar">("pager");
   const [pageWidth, setPageWidth] = useState(
     () => Dimensions.get("window").width
   );
@@ -142,11 +157,27 @@ export function FeedPager({
           cancelAnimation(translateX);
           draggingSv.set(true);
           const origin = clampIndex(originSv.get(), countSv.get());
+          dragTarget.set(sidebar && origin === 0 ? "pending" : "pager");
           originSv.set(origin);
           handedSv.set(origin);
           baseSv.set(translateX.get());
         })
         .onUpdate((event) => {
+          // Lock the first direction so returning from Latest or reversing a
+          // tab swipe cannot open the menu in the same gesture.
+          if (dragTarget.get() === "pending" && event.translationX !== 0) {
+            if (sidebar && event.translationX > 0) {
+              dragTarget.set("sidebar");
+              translateX.set(0);
+              sidebar.begin();
+            } else {
+              dragTarget.set("pager");
+            }
+          }
+          if (dragTarget.get() === "sidebar") {
+            sidebar?.update(event.translationX);
+            return;
+          }
           const width = widthSv.get();
           const count = countSv.get();
           const min = -(count - 1) * width;
@@ -160,7 +191,7 @@ export function FeedPager({
           }
         })
         .onEnd((event, success) => {
-          if (!success) {
+          if (!success || dragTarget.get() === "sidebar") {
             return;
           }
           draggingSv.set(false);
@@ -192,7 +223,13 @@ export function FeedPager({
             scheduleOnRN(publishIndex, settled);
           }
         })
-        .onFinalize((_event, success) => {
+        .onFinalize((event, success) => {
+          if (dragTarget.get() === "sidebar") {
+            dragTarget.set("pager");
+            draggingSv.set(false);
+            sidebar?.finish(event.translationX, event.velocityX, success);
+            return;
+          }
           if (!success && draggingSv.get()) {
             const origin = clampIndex(originSv.get(), countSv.get());
             handedSv.set(origin);
@@ -204,6 +241,8 @@ export function FeedPager({
         }),
     [
       baseSv,
+      dragTarget,
+      sidebar,
       draggingSv,
       handedSv,
       originSv,

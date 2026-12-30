@@ -112,3 +112,32 @@ export function describeMissingReleaseApk(
     "The release build is split per ABI, so the requested ABI has to be one the split produces."
   );
 }
+
+// A valid package signature alone cannot detect an incomplete native split.
+export function assertApkLibraries(abi: string, entries: readonly string[]) {
+  const prefix = `lib/${abi}/`;
+  const libraries = new Set(
+    entries.filter((entry) => entry.startsWith("lib/") && entry.endsWith(".so"))
+  );
+  if ([...libraries].some((path) => !path.startsWith(prefix))) {
+    throw new Error("Unexpected native architecture in split APK");
+  }
+  for (const name of [
+    "NitroCompressor",
+    "NitroModules",
+    "expo-modules-v2",
+    "expo-modules-worklets",
+    "gesturehandler",
+    "reanimated",
+    "rnscreens",
+    "worklets",
+    "reactnative",
+    "hermesvm",
+    "appmodules",
+  ]) {
+    const path = `${prefix}lib${name}.so`;
+    if (!libraries.has(path)) {
+      throw new Error(`Incomplete APK, missing ${path}`);
+    }
+  }
+}

@@ -5,6 +5,7 @@
 // and baseFetch come from the caller, mirroring profile-data.ts.
 
 import { isFeedPromotion } from "@asm/protocols/discovery";
+import type { ExternalComment } from "@asm/protocols/discovery";
 
 import type { NetworkRequestContext } from "@/features/network/lib/network-query";
 import { appendNetworkQuery } from "@/features/network/lib/network-query";
@@ -345,6 +346,7 @@ export async function submitBookmark(
 }
 
 export interface FeedComment {
+  source?: ExternalComment["source"];
   accountDeleted?: boolean;
   _count?: { votes?: number };
   attachments?: {
@@ -493,7 +495,7 @@ export async function createComment(
 export async function submitViewBatch(
   postIds: string[],
   options: ApiCallOptions & { viewerId: string }
-): Promise<Record<string, number>> {
+): Promise<Record<string, number | null>> {
   if (!options.viewerId || postIds.length === 0) {
     return {};
   }
@@ -524,30 +526,33 @@ export async function submitViewBatch(
       unavailableIds?: unknown;
     } | null;
     const results = payload?.results;
-    if (typeof results !== "object" || results === null) {
+    if (
+      typeof results !== "object" ||
+      results === null ||
+      Array.isArray(results)
+    ) {
       throw new Error("Invalid view acknowledgement");
     }
-    const counts: Record<string, number> = {};
-    for (const [id, count] of Object.entries(
-      results as Record<string, unknown>
-    )) {
+    const acknowledgements: Record<string, number | null> = Object.create(null);
+    const unavailable = new Set(
+      Array.isArray(payload?.unavailableIds) ? payload.unavailableIds : []
+    );
+    for (const id of postIds) {
+      const count: unknown = Object.hasOwn(results, id)
+        ? Reflect.get(results, id)
+        : undefined;
       if (
         typeof count === "number" &&
         Number.isSafeInteger(count) &&
         count >= 0
       ) {
-        counts[id] = count;
+        acknowledgements[id] = count;
+      } else if (unavailable.has(id)) {
+        // Only the server can declare an observation terminal without a count.
+        acknowledgements[id] = null;
       }
     }
-    const unavailable = new Set(
-      Array.isArray(payload?.unavailableIds) ? payload.unavailableIds : []
-    );
-    if (
-      postIds.some((id) => !Object.hasOwn(counts, id) && !unavailable.has(id))
-    ) {
-      throw new Error("Incomplete view acknowledgement");
-    }
-    return counts;
+    return acknowledgements;
   } finally {
     clearTimeout(timer);
   }

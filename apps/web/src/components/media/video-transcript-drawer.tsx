@@ -1,18 +1,15 @@
 "use client";
 
 import { Button } from "@asm/ui/shadui/button";
+import { Input } from "@asm/ui/shadui/input";
 import zephImage from "@assets/zeph.png";
-import { Check, Copy, Search, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Clipboard, Search, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
+import Spinner3D from "@/components/layouts/feedback/spinner-3d";
 import { useToast } from "@/lib/gooey-toast";
 import { cn } from "@/lib/utils";
 
@@ -22,11 +19,10 @@ export interface TranscriptCue {
   text: string;
 }
 
-interface VideoTranscriptDrawerProps {
+export interface TranscriptProps {
   currentTime?: number;
-  isOpen: boolean;
+  duration?: number;
   mediaId: string;
-  onClose: () => void;
   onSeek: (seconds: number) => void;
   rawTranscript?: string | null;
 }
@@ -208,248 +204,300 @@ export function parseWebVttCues(vttText: string): TranscriptCue[] {
   return cues;
 }
 
-export const VideoTranscriptDrawer: React.FC<VideoTranscriptDrawerProps> = ({
+function canSeek(cue: TranscriptCue, duration: number) {
+  return (
+    Number.isFinite(cue.start) &&
+    cue.start >= 0 &&
+    (duration <= 0 || cue.start < duration)
+  );
+}
+
+export function TranscriptContent({
+  currentTime = 0,
+  duration = 0,
   mediaId,
-  isOpen,
   onClose,
   onSeek,
-  currentTime = 0,
   rawTranscript,
-}) => {
-  const [cues, setCues] = useState<TranscriptCue[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  sidebar = false,
+}: TranscriptProps & { onClose?: () => void; sidebar?: boolean }) {
+  const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
-  const activeCueRef = useRef<HTMLButtonElement | null>(null);
+  const search = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
-
-  // Load captions WebVTT file and parse cues
+  const { data, isLoading } = useQuery({
+    queryKey: ["video-transcript", mediaId],
+    enabled: Boolean(mediaId),
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(`/api/media/${mediaId}?captions=1`, {
+        signal,
+      });
+      if (!response.ok) {
+        return [];
+      }
+      return parseWebVttCues(await response.text());
+    },
+  });
+  const cues = useMemo(() => {
+    if (data?.length) {
+      return data;
+    }
+    if (!rawTranscript) {
+      return [];
+    }
+    const parsed = parseWebVttCues(rawTranscript);
+    if (parsed.length) {
+      return parsed;
+    }
+    return duration > 0 && Number.isFinite(duration)
+      ? splitTranscriptIntoTimedLines(rawTranscript, duration)
+      : [];
+  }, [data, duration, rawTranscript]);
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return needle
+      ? cues.filter((cue) => cue.text.toLowerCase().includes(needle))
+      : cues;
+  }, [cues, query]);
+  const hasText = cues.length > 0 || Boolean(rawTranscript?.trim());
   useEffect(() => {
-    if (!isOpen || !mediaId) {
+    if (!copied) {
       return;
     }
-    let isCancelled = false;
-    // Stale cues from a previously opened media must not linger while the
-    // new transcript loads or if the request fails.
-    // oxlint-disable-next-line react/set-state-in-effect
-    setCues([]);
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
 
-    async function loadTranscript() {
-      setIsLoading(true);
-      try {
-        const res = await fetch(`/api/media/${mediaId}?captions=1`);
-        if (res.ok) {
-          const vttText = await res.text();
-          if (!isCancelled) {
-            const parsed = parseWebVttCues(vttText);
-            setCues(parsed);
-          }
-        }
-      } catch {
-        if (!isCancelled && rawTranscript) {
-          setCues([{ end: 999, start: 0, text: rawTranscript }]);
-        }
-      }
-      if (!isCancelled) {
-        setIsLoading(false);
-      }
+  const copy = async () => {
+    const text = cues.length
+      ? cues.map((cue) => cue.text).join(" ")
+      : rawTranscript?.trim();
+    if (!text) {
+      return;
     }
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      toast({ title: "Transcript copied to clipboard" });
+    } catch {
+      toast({ title: "Couldn’t copy transcript", variant: "destructive" });
+    }
+  };
 
-    void loadTranscript();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [isOpen, mediaId, rawTranscript]);
-
-  // Determine active cue index
-  const activeIndex = useMemo(
-    () =>
-      cues.findIndex(
-        (c) =>
-          currentTime >= c.start &&
-          currentTime <= Math.max(c.end, c.start + 1.5)
-      ),
-    [cues, currentTime]
+  if (sidebar && !hasText && !isLoading) {
+    return null;
+  }
+  return (
+    <div
+      className={cn(
+        "text-foreground flex min-h-0 flex-col",
+        sidebar
+          ? "surface-3d rounded-2xl p-3"
+          : "flex-1 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
+      )}
+    >
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-2.5 pb-3",
+          !sidebar && "px-1"
+        )}
+      >
+        <Image
+          alt=""
+          src={zephImage}
+          className="size-8.5 shrink-0 object-contain"
+        />
+        <div className="min-w-0 flex-1">
+          <h3 className="leading-tight font-semibold">Transcript</h3>
+          {cues.some((cue) => canSeek(cue, duration)) ? (
+            <p className="text-muted-foreground text-xs leading-tight">
+              Select a time to jump to it
+            </p>
+          ) : null}
+        </div>
+        {hasText ? (
+          <Button
+            variant="surface"
+            size="sm"
+            type="button"
+            aria-label="Copy transcript"
+            className="h-9 min-w-21 gap-1.5 text-[13px]"
+            onClick={copy}
+          >
+            {copied ? (
+              <>
+                <Check className="text-emerald-500" />
+                Copied
+              </>
+            ) : (
+              <>
+                <Clipboard />
+                Copy
+              </>
+            )}
+          </Button>
+        ) : null}
+        {onClose ? (
+          <Button
+            variant="surface"
+            size="icon"
+            type="button"
+            aria-label="Close transcript"
+            onClick={onClose}
+            className="shrink-0 [&_svg]:size-4.5"
+          >
+            <X />
+          </Button>
+        ) : null}
+      </div>
+      {cues.length ? (
+        <div
+          className={cn(
+            "relative mb-2 flex shrink-0 items-center",
+            !sidebar && "mx-1"
+          )}
+        >
+          <Input
+            ref={search}
+            type="text"
+            autoComplete="off"
+            aria-label="Search transcript"
+            placeholder="Search in transcript"
+            className="peer h-10 rounded-xl px-9 text-base sm:text-sm"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <Search className="text-muted-foreground pointer-events-none absolute left-3 size-4 peer-focus:text-orange-500" />
+          {query ? (
+            <button
+              aria-label="Clear search"
+              className="text-muted-foreground hover:text-foreground absolute right-1 grid size-8 place-items-center rounded-full"
+              type="button"
+              onClick={() => {
+                setQuery("");
+                search.current?.focus();
+              }}
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <div
+        className={cn(
+          "hide-native-scrollbar min-h-0 space-y-1 overflow-y-auto overscroll-contain",
+          sidebar ? "max-h-52" : "flex-1"
+        )}
+      >
+        {isLoading && !hasText ? (
+          <div className="grid h-24 place-items-center">
+            <Spinner3D className="size-7" label="Loading transcript" />
+          </div>
+        ) : null}
+        {!isLoading && !hasText ? (
+          <p className="text-muted-foreground py-8 text-center text-sm">
+            No transcript available for this video
+          </p>
+        ) : null}
+        {!cues.length && hasText ? (
+          <p className="p-2 text-sm whitespace-pre-wrap">{rawTranscript}</p>
+        ) : null}
+        {cues.length && !visible.length ? (
+          <output className="text-muted-foreground block py-5 text-center text-sm">
+            No matching lines
+          </output>
+        ) : null}
+        {visible.map((cue, index) => {
+          const seekable = canSeek(cue, duration);
+          const live =
+            seekable &&
+            currentTime >= cue.start &&
+            currentTime <= Math.max(cue.end, cue.start + 1.5);
+          return (
+            <button
+              key={`${cue.start}-${cue.end}-${index}`}
+              type="button"
+              aria-current={live ? "true" : undefined}
+              disabled={!seekable}
+              onClick={() => onSeek(cue.start)}
+              className={cn(
+                "flex w-full items-start rounded-xl border text-left transition-colors disabled:cursor-default",
+                sidebar ? "gap-2 p-1.5 text-xs" : "gap-3 p-2.5 text-sm",
+                live
+                  ? "border-orange-500 bg-orange-500/15 font-medium"
+                  : "enabled:hover:bg-muted border-transparent"
+              )}
+            >
+              <span
+                className={cn(
+                  "inline-flex h-5.5 min-w-11 shrink-0 items-center justify-center rounded-lg px-1.5 text-xs font-medium tabular-nums",
+                  live && "btn-3d",
+                  !live && seekable && "chip-3d",
+                  !live && "text-muted-foreground"
+                )}
+              >
+                {seekable ? formatSeconds(cue.start) : "—"}
+              </span>
+              <span className="min-w-0 break-words">{cue.text}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
+}
 
-  // Filtered cues based on user search
-  const filteredCues = useMemo(() => {
-    if (!searchQuery.trim()) {
-      return cues;
-    }
-    const q = searchQuery.toLowerCase();
-    return cues.filter((c) => c.text.toLowerCase().includes(q));
-  }, [cues, searchQuery]);
-
-  const handleCopy = useCallback(() => {
-    const fullText =
-      cues.length > 0 ? cues.map((c) => c.text).join(" ") : rawTranscript || "";
-    if (!fullText) {
+export function VideoTranscriptDrawer({
+  isOpen,
+  onClose,
+  ...props
+}: TranscriptProps & { isOpen: boolean; onClose: () => void }) {
+  const sheet = useRef<HTMLElement>(null);
+  const reducedMotion = useReducedMotion();
+  useEffect(() => {
+    if (!isOpen) {
       return;
     }
-    void navigator.clipboard.writeText(fullText);
-    setCopied(true);
-    toast({ title: "Transcript copied to clipboard" });
-    setTimeout(() => setCopied(false), 2000);
-  }, [cues, rawTranscript, toast]);
+    const viewport = window.visualViewport;
+    const position = () => {
+      const element = sheet.current;
+      if (!element || !viewport) {
+        return;
+      }
+      const bottom =
+        element.offsetParent?.getBoundingClientRect().bottom ??
+        window.innerHeight;
+      element.style.bottom = `${Math.max(0, bottom - viewport.height - viewport.offsetTop)}px`;
+      element.style.maxHeight = `${Math.min(window.innerHeight * 0.75, viewport.height - 12)}px`;
+    };
+    position();
+    viewport?.addEventListener("resize", position);
+    viewport?.addEventListener("scroll", position);
+    return () => {
+      viewport?.removeEventListener("resize", position);
+      viewport?.removeEventListener("scroll", position);
+    };
+  }, [isOpen]);
 
   return (
     <AnimatePresence>
       {isOpen ? (
-        <motion.div
+        <motion.section
+          ref={sheet}
+          aria-label="Transcript"
           animate={{ opacity: 1, y: 0 }}
-          className="pointer-events-auto absolute inset-x-0 bottom-0 z-70 flex max-h-[75vh] min-h-80 flex-col rounded-t-3xl border-t border-white/15 bg-black/95 text-white shadow-2xl backdrop-blur-2xl"
-          exit={{ opacity: 0, y: "100%" }}
-          initial={{ opacity: 0, y: "100%" }}
-          onClick={(e) => e.stopPropagation()}
+          className="panel-3d pointer-events-auto absolute inset-x-0 bottom-0 z-70 flex h-[min(75dvh,36rem)] max-h-full flex-col rounded-t-3xl"
+          exit={{ opacity: 0, y: reducedMotion ? 0 : "100%" }}
+          initial={{ opacity: 0, y: reducedMotion ? 0 : "100%" }}
+          onClick={(event) => event.stopPropagation()}
           transition={{ damping: 28, stiffness: 280, type: "spring" }}
         >
-          {/* Mobile grab handle pill */}
-          <div className="flex justify-center pt-2.5 pb-0.5">
-            <div className="h-1 w-10 rounded-full bg-white/30" />
-          </div>
-
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
-            <div className="flex items-center gap-2.5">
-              <Image
-                alt="Zeph"
-                className="size-8.5 shrink-0 object-contain drop-shadow-sm"
-                src={zephImage}
-              />
-              <div>
-                <h3 className="text-sm leading-tight font-semibold text-white">
-                  Transcript
-                </h3>
-                <p className="text-[11px] leading-tight text-white/60">
-                  Tap any sentence to seek video
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                aria-label="Copy transcript"
-                className="h-8 gap-1.5 rounded-full bg-white/10 px-3 text-xs text-white hover:bg-white/20"
-                onClick={handleCopy}
-                size="sm"
-                variant="ghost"
-              >
-                {copied ? (
-                  <>
-                    <Check className="size-3.5 text-emerald-400" />
-                    <span className="text-emerald-400">Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="size-3.5" />
-                    <span>Copy</span>
-                  </>
-                )}
-              </Button>
-              <button
-                aria-label="Close transcript"
-                className="flex size-8 items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20 hover:text-white"
-                onClick={onClose}
-                type="button"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Search bar within transcript */}
-          <div className="border-b border-white/10 px-4 py-2">
-            <div className="relative flex items-center">
-              <Search className="absolute left-3 size-3.5 text-white/40" />
-              <input
-                aria-label="Search transcript"
-                className="w-full rounded-lg bg-white/10 py-1.5 pr-3 pl-8 text-xs text-white placeholder-white/40 outline-hidden transition-all focus:bg-white/15 focus:ring-1 focus:ring-orange-500/50"
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => e.stopPropagation()}
-                placeholder="Search in transcript..."
-                type="text"
-                value={searchQuery}
-              />
-            </div>
-          </div>
-
-          {/* Cues List */}
-          <div className="flex-1 space-y-2 overflow-y-auto p-4">
-            {(() => {
-              if (isLoading) {
-                return (
-                  <div className="flex h-32 items-center justify-center">
-                    <div className="size-5 animate-spin rounded-full border-2 border-orange-500 border-t-transparent" />
-                  </div>
-                );
-              }
-
-              if (filteredCues.length > 0) {
-                return filteredCues.map((cue, idx) => {
-                  const isCurrent = cues[activeIndex]?.start === cue.start;
-                  return (
-                    <button
-                      className={cn(
-                        "flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition-all",
-                        isCurrent
-                          ? "border border-orange-500 bg-orange-500/15 ring-1 ring-orange-400/40 ring-inset"
-                          : "border border-transparent hover:bg-white/10 active:bg-white/15"
-                      )}
-                      key={`${cue.start}-${cue.end}-${idx}`}
-                      onClick={() => onSeek(cue.start)}
-                      ref={isCurrent ? activeCueRef : undefined}
-                      type="button"
-                    >
-                      <span
-                        className={cn(
-                          "mt-0.5 shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold transition-colors",
-                          isCurrent
-                            ? "bg-linear-to-b from-[#ff9500] to-[#e65500] font-bold text-white shadow-xs"
-                            : "bg-white/10 text-white/60 group-hover:text-white"
-                        )}
-                      >
-                        {formatSeconds(cue.start)}
-                      </span>
-                      <p
-                        className={cn(
-                          "text-xs leading-relaxed transition-colors",
-                          isCurrent ? "font-medium text-white" : "text-white/80"
-                        )}
-                      >
-                        {cue.text}
-                      </p>
-                    </button>
-                  );
-                });
-              }
-
-              if (rawTranscript) {
-                return (
-                  <p className="text-xs leading-relaxed whitespace-pre-wrap text-white/90">
-                    {rawTranscript}
-                  </p>
-                );
-              }
-
-              return (
-                <div className="flex h-32 flex-col items-center justify-center gap-2 text-center text-white/50">
-                  <Image
-                    alt="Zeph"
-                    className="size-8 object-contain opacity-50 grayscale"
-                    src={zephImage}
-                  />
-                  <p className="text-xs">
-                    No transcript available for this video
-                  </p>
-                </div>
-              );
-            })()}
-          </div>
-        </motion.div>
+          <div className="chip-3d mx-auto my-2.5 h-1.5 w-10 shrink-0 rounded-full" />
+          <TranscriptContent key={props.mediaId} {...props} onClose={onClose} />
+        </motion.section>
       ) : null}
     </AnimatePresence>
   );
-};
+}

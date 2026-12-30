@@ -8,11 +8,13 @@ import { useAppTheme } from "@/theme";
 import { ExternalSourceIcon } from "./mastodon-icon";
 
 export function BlueskyUnavailable({
+  message,
   onRetry,
   onOpen,
   retrying = false,
   source = "bluesky",
 }: {
+  message?: string;
   onRetry?: () => void;
   onOpen?: () => void;
   retrying?: boolean;
@@ -26,17 +28,19 @@ export function BlueskyUnavailable({
     <Gradient3D
       colors={[mastodon ? "#6364ff" : "#159dff", accent]}
       style={styles.card}
-      radius={16}
+      radius={13}
       shadows={blueskySurfaceShadows(isDark, source)}
     >
-      <View pointerEvents="none" style={styles.lip} />
-      <ExternalSourceIcon source={source} reversed size={32} />
+      <ExternalSourceIcon source={source} reversed size={24} />
       <View style={styles.body} accessibilityLiveRegion="polite">
         <Text style={styles.title}>{provider} post unavailable</Text>
         <Text style={styles.message}>
-          {onRetry
-            ? "We couldn’t load the original post. Please try again."
-            : "The original may have been removed or made private."}
+          {retrying
+            ? "Checking the original…"
+            : (message ??
+              (onRetry
+                ? "Couldn’t load the original."
+                : "It may have been removed or made private."))}
         </Text>
       </View>
       {onRetry || onOpen ? (
@@ -47,7 +51,7 @@ export function BlueskyUnavailable({
           }
           accessibilityState={{ busy: retrying, disabled: retrying }}
           disabled={retrying}
-          hitSlop={5}
+          hitSlop={7}
           onPress={(event) => {
             event.stopPropagation();
             (onRetry ?? onOpen)?.();
@@ -73,32 +77,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 14,
+    gap: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
-  lip: {
-    position: "absolute",
-    inset: 3,
-    borderRadius: 13,
-    borderColor: "rgba(255,255,255,0.4)",
-    borderWidth: 1,
-  },
-  body: { flex: 1, gap: 4 },
+  body: { flex: 1, gap: 2 },
   title: { fontFamily: "SofiaProBold", fontSize: 14, color: "white" },
   message: {
     fontFamily: "SofiaProReg",
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 15,
     color: "white",
   },
   action: {
     alignItems: "center",
     justifyContent: "center",
-    height: 36,
-    minWidth: 36,
-    paddingHorizontal: 10,
+    height: 32,
+    minWidth: 32,
+    paddingHorizontal: 8,
     backgroundColor: "#f5faff",
-    borderRadius: 12,
+    borderRadius: 10,
     boxShadow:
       "inset 0 0 0 1px white, 0 0 0 1px rgba(3,55,130,0.55), 0 1px 2px rgba(0,40,100,0.3)",
   },

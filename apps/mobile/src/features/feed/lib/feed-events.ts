@@ -127,10 +127,13 @@ export function subscribeFeedReads(
   source: Parameters<typeof shouldReadFeed>[1],
   read: () => Promise<unknown>,
   locale: string,
-  mode?: string
+  mode?: string,
+  headLoadedAt = 0
 ) {
   // A queued event may fire after the connection has gone to sleep.
-  let nextEventAt = 0;
+  // A stream announces its connection even when the opening request just
+  // returned. Coalesce those hints into the first live check of that page.
+  let nextEventAt = Math.min(headLoadedAt, Date.now()) + 15_000;
   const scheduler = createFeedReadScheduler(
     async () => {
       if (AppState.currentState === "active") {

@@ -1,34 +1,27 @@
-// One notification row: 1:1 native port of web's Notification component
-// (app/(main)/notifications/notification.tsx).
-//
-// Same layout: a stacked avatar (single issuer, or up to three for a grouped
-// amplify with a "+N" chip) with the type's gradient badge at the bottom-right,
-// the headline (issuer name in bold ink, verb phrase in muted), a two-line post
-// snippet, the relative timestamp, and a dismiss button. Copy, grouping and
-// badge colors all come from @asm/notifications/shared, so the two clients
-// cannot drift.
 import type {
   NotificationIconName,
+  NotificationPreview,
   NotificationTarget,
 } from "@asm/notifications/shared";
-import { presentNotification } from "@asm/notifications/shared";
-import { Image } from "expo-image";
 import {
-  AtSign,
-  Captions,
-  CornerDownRight,
-  Heart,
-  LayoutGrid,
-  MessageCircle,
-  ShieldAlert,
-  Sparkles,
-  UserPlus,
-  Users,
-} from "lucide-react-native";
-import type { ComponentType } from "react";
+  presentNotification,
+  notificationPreview,
+  previewImagePath,
+  mediaLabel,
+} from "@asm/notifications/shared";
+import { notificationGlyphs } from "@asm/ui/lib/notification-glyphs";
+import { Image } from "expo-image";
+import { LockKeyhole, Play } from "lucide-react-native";
 import { useState } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import Svg, { Path } from "react-native-svg";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
@@ -44,24 +37,7 @@ import {
 
 import type { GroupedNotificationItem } from "../lib/notifications-api";
 import { CommunityRequestActions } from "./community-request-actions";
-
-// Lucide exposes identical names in the web and native bundles, so the shared
-// presenter's icon name resolves to the same glyph on both.
-const ICONS: Record<
-  NotificationIconName,
-  ComponentType<{ color?: string; size?: number }>
-> = {
-  AtSign,
-  Captions,
-  CornerDownRight,
-  Heart,
-  LayoutGrid,
-  MessageCircle,
-  ShieldAlert,
-  Sparkles,
-  UserPlus,
-  Users,
-};
+import { useDenPreview } from "./den-previews";
 
 interface NotificationRowProps {
   notification: GroupedNotificationItem;
@@ -82,12 +58,12 @@ const BADGE_SHADOWS =
 // a flat colored circle.
 function TypeBadge({
   badge,
-  Icon,
+  icon,
   size,
   style,
 }: {
   badge: { from: string; to: string };
-  Icon: ComponentType<{ color?: string; size?: number }>;
+  icon: NotificationIconName;
   size: number;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -98,7 +74,9 @@ function TypeBadge({
       shadows={BADGE_SHADOWS}
       style={[{ height: size, width: size }, style]}
     >
-      <Icon color="#ffffff" size={Math.round(size * 0.55)} />
+      <Svg width={size * 0.64} height={size * 0.64} viewBox="0 0 24 24">
+        <Path fill="#fff" fillRule="evenodd" d={notificationGlyphs[icon]} />
+      </Svg>
     </Gradient3D>
   );
 }
@@ -106,12 +84,12 @@ function TypeBadge({
 function AvatarWithBadge({
   avatarUrl,
   badge,
-  Icon,
+  icon,
   size,
 }: {
   avatarUrl: string | null;
   badge: { from: string; to: string };
-  Icon: ComponentType<{ color?: string; size?: number }>;
+  icon: NotificationIconName;
   size: number;
 }) {
   const { isDark, theme } = useAppTheme();
@@ -153,7 +131,7 @@ function AvatarWithBadge({
       />
       <TypeBadge
         badge={badge}
-        Icon={Icon}
+        icon={icon}
         size={badgeSize}
         style={styles.avatarBadge}
       />
@@ -164,12 +142,12 @@ function AvatarWithBadge({
 function NotificationAvatars({
   issuers,
   badge,
-  Icon,
+  icon,
   type,
 }: {
   issuers: GroupedNotificationItem["issuers"];
   badge: { from: string; to: string };
-  Icon: ComponentType<{ color?: string; size?: number }>;
+  icon: NotificationIconName;
   type: GroupedNotificationItem["type"];
 }) {
   const { theme } = useAppTheme();
@@ -180,8 +158,8 @@ function NotificationAvatars({
       <AvatarWithBadge
         avatarUrl={single?.avatarUrl ?? null}
         badge={badge}
-        Icon={Icon}
-        size={40}
+        icon={icon}
+        size={44}
       />
     );
   }
@@ -190,7 +168,7 @@ function NotificationAvatars({
   // chip. `visible.length` is at most 3, so the row width is bounded.
   const visible = issuers.length <= 3 ? issuers : issuers.slice(0, 2);
   const remaining = issuers.length - visible.length;
-  const step = 20;
+  const step = 13;
   // Web's -space-x-4: the +N chip is one more 36px circle in the same stack.
   const width = (visible.length - (remaining > 0 ? 0 : 1)) * step + 36;
 
@@ -242,9 +220,64 @@ function NotificationAvatars({
       ) : null}
       <TypeBadge
         badge={badge}
-        Icon={Icon}
-        size={20}
+        icon={icon}
+        size={22}
         style={styles.stackBadge}
+      />
+    </View>
+  );
+}
+
+function PreviewTile({
+  media,
+}: {
+  media: NonNullable<NotificationPreview["media"]>;
+}) {
+  const { theme, isDark } = useAppTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 365 || fontScale > 1.25;
+  const [failed, setFailed] = useState(false);
+  const path = previewImagePath(media);
+  if (!path || failed) {
+    return null;
+  }
+  const uri = getApiBaseUrl().replace(/\/+$/, "") + path;
+  const size = compact ? 46 : 62;
+  return (
+    <View
+      style={{
+        width: width > 650 ? 108 : size,
+        height: width > 650 ? 76 : size,
+        borderRadius: 12,
+        backgroundColor: theme.cardBg,
+        overflow: "hidden",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Image
+        source={{ uri }}
+        cachePolicy={imageCachePolicy(uri)}
+        contentFit="cover"
+        recyclingKey={uri}
+        style={StyleSheet.absoluteFill}
+        onError={() => setFailed(true)}
+      />
+      {media.type === "VIDEO" && (
+        <View style={styles.play}>
+          <Play color="white" size={14} fill="white" />
+        </View>
+      )}
+      {media.count > 1 && <Text style={styles.count}>+{media.count - 1}</Text>}
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            borderRadius: 12,
+            boxShadow: isDark ? AVATAR_RING_SHADOWS_DARK : AVATAR_RING_SHADOWS,
+          },
+        ]}
       />
     </View>
   );
@@ -260,7 +293,27 @@ export function NotificationRow({
       ? notification.issuers
       : [notification.issuer];
   const presentation = presentNotification(notification, issuers);
-  const Icon = ICONS[presentation.icon];
+  const { icon, badge, headline } = presentation;
+  const preview = notificationPreview(notification);
+  const localMessage = useDenPreview(notification);
+  const den = notification.type === "DEN_MESSAGE";
+  const quote =
+    den ||
+    notification.type === "COMMUNITY_CHAT" ||
+    notification.type === "COMMENT" ||
+    notification.type === "REPLY";
+  const text = den ? localMessage : preview?.text;
+  const media = preview?.media;
+  const time = formatRelativeDate(notification.createdAt);
+  const label = [
+    headline.map((segment) => segment.text).join(""),
+    text,
+    media && mediaLabel(media),
+    media?.alt,
+    time,
+  ]
+    .filter(Boolean)
+    .join(". ");
 
   // The screen resolves every target, posts included, so a tap navigates
   // exactly once. The row's own type rides along so join-request rows can
@@ -285,47 +338,86 @@ export function NotificationRow({
         ]}
       >
         <Pressable
-          accessibilityLabel={presentation.action}
+          accessibilityLabel={label}
           accessibilityRole="button"
           onPress={handlePress}
-          style={styles.pressable}
+          style={({ pressed }) => [
+            styles.pressable,
+            pressed && { opacity: 0.68 },
+          ]}
         >
           <NotificationAvatars
             badge={presentation.badge}
-            Icon={Icon}
+            icon={icon}
             issuers={issuers}
             type={notification.type}
           />
 
           <View style={styles.body}>
-            <Text style={styles.headline}>
-              {presentation.headline.map((segment, index) => (
-                <Text
-                  key={`${notification.id}-seg-${index}`}
-                  style={
-                    segment.emphasis === "name"
-                      ? { color: theme.inputText, fontFamily: "SofiaProBold" }
-                      : { color: theme.dividerText, fontFamily: "SofiaProReg" }
-                  }
-                >
-                  {segment.text}
-                </Text>
-              ))}
-            </Text>
-
-            {notification.post?.content ? (
-              <Text
-                numberOfLines={2}
-                style={[styles.snippet, { color: theme.dividerText }]}
-              >
-                {notification.post.content}
+            <View style={styles.heading}>
+              <Text style={styles.headline}>
+                {presentation.headline.map((segment, index) => (
+                  <Text
+                    key={`${notification.id}-seg-${index}`}
+                    style={
+                      segment.emphasis === "name"
+                        ? { color: theme.inputText, fontFamily: "SofiaProBold" }
+                        : {
+                            color: theme.dividerText,
+                            fontFamily: "SofiaProReg",
+                          }
+                    }
+                  >
+                    {segment.text}
+                  </Text>
+                ))}
               </Text>
-            ) : null}
 
-            <Text style={[styles.time, { color: theme.dividerText }]}>
-              {formatRelativeDate(notification.createdAt)}
-            </Text>
+              <View style={styles.timestamp}>
+                {unread && <View style={styles.dot} />}
+                <Text style={[styles.time, { color: theme.dividerText }]}>
+                  {time}
+                </Text>
+              </View>
+            </View>
+            {text || media ? (
+              <View
+                style={[
+                  styles.preview,
+                  quote && {
+                    borderLeftWidth: 2,
+                    borderLeftColor: badge.from,
+                    paddingLeft: 9,
+                  },
+                ]}
+              >
+                {text ? (
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.snippet, { color: theme.inputText }]}
+                  >
+                    {text}
+                  </Text>
+                ) : null}
+                {media && (
+                  <Text
+                    style={[styles.mediaLabel, { color: theme.dividerText }]}
+                  >
+                    {mediaLabel(media)}
+                  </Text>
+                )}
+              </View>
+            ) : null}
+            {den && !text && (
+              <View style={styles.locked}>
+                <LockKeyhole color={theme.dividerText} size={12} />
+                <Text style={[styles.time, { color: theme.dividerText }]}>
+                  Open encrypted chat
+                </Text>
+              </View>
+            )}
           </View>
+          {media && <PreviewTile key={media.id} media={media} />}
         </Pressable>
       </View>
       {notification.type === "COMMUNITY_JOIN_REQUEST" &&
@@ -366,11 +458,45 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  count: {
+    position: "absolute",
+    bottom: 4,
+    right: 4,
+    color: "#fff",
+    backgroundColor: "rgba(0,0,0,0.7)",
+    paddingHorizontal: 5,
+    borderRadius: 5,
+    fontSize: 11,
+    fontFamily: "SofiaProBold",
+  },
+  play: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.5)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.55)",
+    paddingLeft: 2,
+  },
+  dot: { height: 6, width: 6, borderRadius: 3, backgroundColor: "#ff8400" },
+  heading: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  timestamp: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    maxWidth: "44%",
+  },
+  locked: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 5 },
+  preview: { marginTop: 6, gap: 3 },
+  mediaLabel: { fontFamily: "SofiaProMed", fontSize: 12, lineHeight: 16 },
   headline: {
+    flex: 1,
     fontFamily: "SofiaProReg",
     fontSize: 14,
     fontWeight: "normal",
-    lineHeight: 19,
+    lineHeight: 20,
   },
   pressable: {
     alignItems: "flex-start",
@@ -399,19 +525,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 16,
   },
   snippet: {
     fontFamily: "SofiaProReg",
     fontSize: 14,
     fontWeight: "normal",
     lineHeight: 20,
-    marginTop: 4,
   },
   stackBadge: {
     position: "absolute",
     right: -4,
-    top: 36,
+    top: 20,
     zIndex: 999,
   },
   stackItem: {
@@ -422,12 +547,11 @@ const styles = StyleSheet.create({
     height: 40,
     position: "relative",
   },
-  // text-xs text-muted-foreground/70
   time: {
     fontFamily: "SofiaProReg",
     fontSize: 12,
     fontWeight: "normal",
-    marginTop: 4,
-    opacity: 0.7,
+    flexShrink: 1,
+    lineHeight: 20,
   },
 });

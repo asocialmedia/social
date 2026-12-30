@@ -25,6 +25,8 @@ async function performFeedback(feedback: HapticFeedback): Promise<void> {
     await performHapticPattern(feedback, async (tick) => {
       if (platform === "android") {
         const effects = {
+          // Some Android devices silently drop the frequent tick used for selections.
+          drawer: haptics.AndroidHaptics.Virtual_Key,
           error: haptics.AndroidHaptics.Context_Click,
           hold: haptics.AndroidHaptics.Segment_Frequent_Tick,
           selection: haptics.AndroidHaptics.Segment_Frequent_Tick,

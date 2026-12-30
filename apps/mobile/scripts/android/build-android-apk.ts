@@ -43,6 +43,7 @@ import {
 } from "./google-services-lib";
 import { isGradleResolutionFailure } from "./gradle-retry";
 import {
+  assertApkLibraries,
   describeApkTarget,
   describeMissingReleaseApk,
   publishesLatestAlias,
@@ -526,6 +527,9 @@ async function main(): Promise<void> {
         fail(`Expected APK not found at ${apkSource}`);
       });
 
+      step("Checking native modules for the requested ABI");
+      const contents = await $`jar tf ${apkSource}`.quiet().text();
+      assertApkLibraries(abi, contents.split(/\r?\n/u));
       step("Verifying APK signature");
       await $`${findApksigner()} verify --print-certs ${apkSource}`;
 

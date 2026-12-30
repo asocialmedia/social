@@ -20,19 +20,25 @@ const RAIL_X = LEVEL_PAD / 2;
 const CURVE_RADIUS = LEVEL_PAD - RAIL_X;
 
 // The last connector ends at the avatar. Other connectors continue to the next sibling.
-export function ReplyRail({ isLast }: { isLast: boolean }) {
+export function ReplyRail({
+  isLast,
+  avatarCenter = AVATAR_CENTER,
+}: {
+  isLast: boolean;
+  avatarCenter?: number;
+}) {
   return (
     <svg
       aria-hidden="true"
       className="pointer-events-none absolute top-0 left-0 overflow-visible"
       style={{
-        height: isLast ? AVATAR_CENTER + 4 : "100%",
+        height: isLast ? avatarCenter + 4 : "100%",
         width: LEVEL_PAD + 4,
       }}
     >
       {isLast ? (
         <path
-          d={`M ${RAIL_X} -1 V ${AVATAR_CENTER - CURVE_RADIUS} A ${CURVE_RADIUS} ${CURVE_RADIUS} 0 0 0 ${LEVEL_PAD} ${AVATAR_CENTER} H ${LEVEL_PAD + 2}`}
+          d={`M ${RAIL_X} -1 V ${avatarCenter - CURVE_RADIUS} A ${CURVE_RADIUS} ${CURVE_RADIUS} 0 0 0 ${LEVEL_PAD} ${avatarCenter} H ${LEVEL_PAD + 2}`}
           fill="none"
           stroke="hsl(var(--border))"
           strokeWidth="2"
@@ -48,7 +54,7 @@ export function ReplyRail({ isLast }: { isLast: boolean }) {
             y2="100%"
           />
           <path
-            d={`M ${RAIL_X} ${AVATAR_CENTER - CURVE_RADIUS} A ${CURVE_RADIUS} ${CURVE_RADIUS} 0 0 0 ${LEVEL_PAD} ${AVATAR_CENTER} H ${LEVEL_PAD + 2}`}
+            d={`M ${RAIL_X} ${avatarCenter - CURVE_RADIUS} A ${CURVE_RADIUS} ${CURVE_RADIUS} 0 0 0 ${LEVEL_PAD} ${avatarCenter} H ${LEVEL_PAD + 2}`}
             fill="none"
             stroke="hsl(var(--border))"
             strokeWidth="2"
@@ -68,6 +74,7 @@ export function EddieView({
   actions,
   composer,
   replies,
+  mastodon = false,
   collapsible = false,
   children,
 }: {
@@ -79,6 +86,7 @@ export function EddieView({
   actions?: ReactNode;
   composer?: ReactNode;
   replies?: ReactNode;
+  mastodon?: boolean;
   collapsible?: boolean;
   children: ReactNode;
 }) {
@@ -92,8 +100,15 @@ export function EddieView({
         depth > 0 && "pl-8"
       )}
     >
-      {depth > 0 && <ReplyRail isLast={isLast} />}
-      <div className="group/comment relative min-w-0 pt-2.5 pr-1 pb-2.5">
+      {depth > 0 && (
+        <ReplyRail isLast={isLast} avatarCenter={mastodon ? 34 : 30} />
+      )}
+      <div
+        className={cn(
+          "group/comment relative min-w-0 pr-1",
+          mastodon ? "py-3.5" : "py-2.5"
+        )}
+      >
         {(Boolean(composer) || (expanded && Boolean(replies))) && (
           <svg
             aria-hidden="true"
@@ -110,19 +125,25 @@ export function EddieView({
             />
           </svg>
         )}
-        <div className="group/eddie flex gap-2.5">
+        <div className={cn("group/eddie flex", mastodon ? "gap-3" : "gap-2.5")}>
           {avatar}
           <div className="min-w-0 flex-1">
             <div
               className={cn(
-                "flex min-w-0 items-center gap-2 text-sm",
+                "flex min-w-0 gap-2 text-sm",
+                mastodon ? "mb-1.5 items-start" : "items-center",
                 collapsible && depth > 2 && "flex-wrap gap-y-0"
               )}
             >
               {author}
-              <span className="text-muted-foreground shrink-0">·</span>
+              {!mastodon && (
+                <span className="text-muted-foreground shrink-0">·</span>
+              )}
               <span
-                className="text-muted-foreground shrink-0"
+                className={cn(
+                  "text-muted-foreground shrink-0",
+                  mastodon && "text-xs leading-5"
+                )}
                 suppressHydrationWarning
               >
                 {formatRelativeDate(createdAt)}

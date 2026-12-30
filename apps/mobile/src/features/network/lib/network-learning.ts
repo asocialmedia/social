@@ -1,65 +1,85 @@
-import { networkRequest } from "./network-api";
+import { authClient } from "@/features/auth/lib/auth-client";
+import { submitRecommendationEvents } from "@/features/gusts/lib/gusts-api";
+import { RecommendationQueue } from "@/features/gusts/lib/recommendation-tracker";
+import { getApiBaseUrl } from "@/lib/network/api-env";
+import { registerViewerCache } from "@/lib/offline/logout";
 
-interface NetworkObservation {
-  networkToken: string;
-  eventType: string;
-  durationMs?: number;
+import { feedbackStorage } from "./feedback-storage";
+import { networkRequest } from "./network-api";
+import { createObservationQueue } from "./observation-queue";
+
+const learning = createObservationQueue((body) =>
+  networkRequest("/api/network/events", {
+    body: JSON.stringify(body),
+    method: "POST",
+  })
+);
+
+let current:
+  | {
+      viewer: string;
+      sessionId: string;
+      origin: string;
+      queue: RecommendationQueue;
+    }
+  | undefined;
+
+function clear() {
+  current?.queue.close();
+  current = undefined;
+  void learning.setViewer("guest");
 }
-let viewer = "guest";
-let queue: NetworkObservation[] = [];
-let timer: ReturnType<typeof setTimeout> | undefined;
-let flushing = false;
-export function setNetworkLearningViewer(next: string) {
-  if (viewer !== next) {
-    viewer = next;
-    queue = [];
-    clearTimeout(timer);
-    timer = undefined;
+
+registerViewerCache(clear);
+
+export function setFeedbackSession(viewer?: string, sessionId?: string) {
+  if (!viewer || viewer === "guest" || !sessionId) {
+    clear();
+    return;
   }
-}
-export function trackNetworkObservation(
-  owner: string,
-  post: { networkRecommendationToken?: string },
-  eventType: string,
-  durationMs?: number
-) {
+  const origin = getApiBaseUrl();
   if (
-    owner === "guest" ||
-    owner !== viewer ||
-    !post.networkRecommendationToken
+    current?.viewer === viewer &&
+    current.sessionId === sessionId &&
+    current.origin === origin
   ) {
     return;
   }
-  queue.push({
-    durationMs,
-    eventType,
-    networkToken: post.networkRecommendationToken,
-  });
-  queue = queue.slice(-50);
-  if (!timer) {
-    timer = setTimeout(() => {
-      timer = undefined;
-      void flushNetworkObservations();
-    }, 2000);
+  clear();
+  const queue = new RecommendationQueue(
+    async (events) => {
+      const cookie = await authClient.getCookie();
+      if (
+        current?.viewer !== viewer ||
+        current.sessionId !== sessionId ||
+        current.origin !== origin
+      ) {
+        return;
+      }
+      await submitRecommendationEvents(events, {
+        apiBase: origin,
+        viewerId: viewer,
+        cookie,
+      });
+    },
+    undefined,
+    feedbackStorage("native", origin, viewer, sessionId)
+  );
+  current = { viewer, sessionId, origin, queue };
+  void learning.setViewer(
+    viewer,
+    feedbackStorage("signed", origin, viewer, sessionId)
+  );
+}
+export const trackNetworkObservation = learning.track;
+export function trackNativeObservation(
+  viewer: string,
+  ...args: Parameters<RecommendationQueue["push"]>
+) {
+  if (current?.viewer === viewer) {
+    current.queue.push(...args);
   }
 }
 export async function flushNetworkObservations() {
-  if (flushing || !queue.length || viewer === "guest") {
-    return;
-  }
-  const owner = viewer;
-  const events = queue.splice(0, 50);
-  flushing = true;
-  try {
-    await networkRequest("/api/network/events", {
-      body: JSON.stringify({ events }),
-      method: "POST",
-    });
-  } catch {
-    if (owner === viewer) {
-      queue = [...events, ...queue].slice(-50);
-    }
-  } finally {
-    flushing = false;
-  }
+  await Promise.all([learning.flush(), current?.queue.flush()]);
 }

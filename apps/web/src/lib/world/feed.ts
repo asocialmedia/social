@@ -10,7 +10,7 @@ import { uniqueArticles } from "@asm/ui/lib/world-stories";
 
 import { getWebLogger } from "@/lib/otel";
 
-import { parseFeed } from "./parser";
+import { parseFeed, webUrl } from "./parser";
 import { worldPromotionPost } from "./promotion";
 import { readXml, urls } from "./publisher-input";
 import { releaseIssue } from "./release-issue";
@@ -45,6 +45,106 @@ interface Snapshot {
   refresh: number;
   failures: number;
   headers: Record<string, string>;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonnegative(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validUrl(value: unknown) {
+  return typeof value === "string" && Boolean(webUrl(value));
+}
+
+function validStory(source: Outlet, item: unknown): item is WorldStory {
+  if (!record(item) || item.source !== source) {
+    return false;
+  }
+  const { media, tags } = item;
+  return (
+    typeof item.key === "string" &&
+    /^[a-z0-9]{1,64}$/u.test(item.key) &&
+    typeof item.title === "string" &&
+    item.title.length > 0 &&
+    item.title.length <= 400 &&
+    typeof item.summary === "string" &&
+    item.summary.length <= 1001 &&
+    typeof item.author === "string" &&
+    item.author.length <= 100 &&
+    Number.isSafeInteger(item.published) &&
+    Array.isArray(tags) &&
+    tags.length <= 20 &&
+    tags.every((tag) => typeof tag === "string" && tag.length <= 64) &&
+    validUrl(item.url) &&
+    (item.image === undefined || validUrl(item.image)) &&
+    (item.discussion === undefined || validUrl(item.discussion)) &&
+    (media === undefined ||
+      (record(media) &&
+        (media.kind === "video" || media.kind === "audio") &&
+        validUrl(media.url))) &&
+    item.imageStatus === undefined &&
+    item.alsoCoveredBy === undefined &&
+    (source === "hackernews"
+      ? nonnegative(item.hnId) && item.hnId > 0
+      : item.hnId === undefined) &&
+    [item.viewCount, item.points, item.comments].every(
+      (value) => value === undefined || nonnegative(value)
+    )
+  );
+}
+
+function validHeaders(value: unknown): value is Record<string, string> {
+  return (
+    record(value) &&
+    Object.entries(value).every(
+      ([name, header]) =>
+        (name === "If-None-Match" || name === "If-Modified-Since") &&
+        typeof header === "string" &&
+        header.length <= 8192 &&
+        !/[\r\n\0]/u.test(header)
+    )
+  );
+}
+
+// Only publisher data enters this cache. Visibility and image status are computed downstream.
+function restoredIssue(
+  source: Outlet,
+  serialized: string | null
+): Snapshot | null {
+  if (!serialized) {
+    return null;
+  }
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(serialized);
+  } catch {
+    return null;
+  }
+  if (!record(decoded)) {
+    return null;
+  }
+  const { checked, refresh: deadline, failures, headers, stories } = decoded;
+  const latest = Date.now() + 60_000;
+  if (
+    !nonnegative(checked) ||
+    checked > latest ||
+    !nonnegative(deadline) ||
+    deadline > latest + day ||
+    !nonnegative(failures) ||
+    !validHeaders(headers) ||
+    !Array.isArray(stories) ||
+    stories.length > 1000 ||
+    (stories.length === 0 ? failures === 0 : checked === 0) ||
+    !stories.every((item: unknown): item is WorldStory =>
+      validStory(source, item)
+    )
+  ) {
+    return null;
+  }
+  return { checked, refresh: deadline, failures, headers, stories };
 }
 
 async function refresh(
@@ -269,9 +369,8 @@ async function sharedRefresh(
   try {
     // oxlint-disable no-await-in-loop -- Wait for the current lease owner on a cold start.
     for (;;) {
-      const cached = await bounded(store.get(key));
-      if (cached) {
-        const snapshot = JSON.parse(cached) as Snapshot;
+      const snapshot = restoredIssue(source, await bounded(store.get(key)));
+      if (snapshot) {
         if (snapshot.refresh > previous.refresh) {
           previous = snapshot;
           restore?.(snapshot);
@@ -282,12 +381,13 @@ async function sharedRefresh(
       }
       if (await bounded(store.claim(key, owner, 9000))) {
         // A previous owner can publish between the first read and the claim.
-        const published = await bounded(store.get(key));
-        if (published) {
-          const snapshot = JSON.parse(published) as Snapshot;
-          if (snapshot.refresh > Date.now()) {
+        const published = restoredIssue(source, await bounded(store.get(key)));
+        if (published && published.refresh > previous.refresh) {
+          previous = published;
+          restore?.(published);
+          if (published.refresh > Date.now()) {
             await bounded(store.release(key, owner)).catch(() => null);
-            return snapshot;
+            return published;
           }
         }
         break;
@@ -314,7 +414,7 @@ async function sharedRefresh(
   ).catch(() => null);
   if (published === false) {
     const winner = await bounded(store.get(key)).catch(() => null);
-    return winner ? (JSON.parse(winner) as Snapshot) : previous;
+    return restoredIssue(source, winner) ?? previous;
   }
   // Only the publisher holding the Redis lease enqueues work. A queue outage
   // must not discard an otherwise healthy issue or block the feed response.
@@ -495,7 +595,7 @@ export function sectionReader(
               const serialized = await bounded(
                 shared.get(snapshotKey(source, url))
               );
-              return serialized ? (JSON.parse(serialized) as Snapshot) : null;
+              return restoredIssue(source, serialized);
             } catch {
               return null;
             }

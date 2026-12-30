@@ -140,15 +140,16 @@ export function useBlueskyFeed(
     if (!active) {
       return;
     }
-    store.activate();
+    store.activate(revision);
     const unsubscribe = subscribeFeedForeground(store.activate);
     return () => {
       unsubscribe();
       store.pause();
     };
-  }, [active, store]);
+  }, [active, revision, store]);
+  const opening = !state.pages.length && state.status === "loading";
   useEffect(() => {
-    if (!active) {
+    if (!active || opening) {
       return;
     }
     return subscribeFeedReads(
@@ -159,10 +160,12 @@ export function useBlueskyFeed(
         await store.probe();
       },
       network.locale,
-      following ? undefined : mode
+      following ? undefined : mode,
+      store.headLoadedAt()
     );
   }, [
     active,
+    opening,
     mode,
     store,
     viewer,
@@ -171,11 +174,6 @@ export function useBlueskyFeed(
     mixed,
     mastodonOnly,
   ]);
-  useEffect(() => {
-    if (active && revision > 0) {
-      void store.refresh();
-    }
-  }, [active, revision, store]);
   const posts = useMemo(
     () => state.pages.flatMap((page) => page.items),
     [state.pages]
@@ -187,11 +185,7 @@ export function useBlueskyFeed(
     }
     const timer = setTimeout(
       () => {
-        if (store.snapshot().pages.some((page) => page.items.length)) {
-          void store.probe();
-        } else {
-          void store.refresh();
-        }
+        void store.probe();
       },
       Math.max(1000, retryAt - Date.now())
     );
@@ -201,6 +195,7 @@ export function useBlueskyFeed(
   return {
     ...state,
     acceptNew: store.acceptNew,
+    showPreview: store.showPreview,
     fetchNext: store.fetchNext,
     hasMore: Boolean(
       state.pages.at(-1)?.cursor || state.pages.at(-1)?.nextPosition
@@ -223,6 +218,7 @@ export function useBlueskyFeed(
     ),
     posts,
     refresh: store.refresh,
+    revalidate: store.probe,
     retry: store.retry,
   };
 }

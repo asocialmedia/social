@@ -3,7 +3,7 @@
 import type { PostData, PostsPage, SearchCommunityResult } from "@asm/db";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { explorePostVisible } from "@asm/protocols/discovery";
-import { Button } from "@asm/ui/shadui/button";
+import { explorePages } from "@asm/ui/lib/home-feed-controls";
 import { Input } from "@asm/ui/shadui/input";
 import { Tabs, TabsContent, TabsList } from "@asm/ui/shadui/tabs";
 import noFollowImage from "@assets/general/nofollow.png";
@@ -26,6 +26,7 @@ import { AuthPromptCard } from "@/components/auth/shell/auth-prompt-card";
 import CommunityAvatar from "@/components/communities/card/community-avatar";
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trigger";
+import { DiscoveryFeedMenu } from "@/components/home/feedview/discovery-feed-menu";
 import TrendingTopics from "@/components/home/sidebars/right/trending-topics";
 import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
@@ -54,6 +55,7 @@ import { mixExplorePosts } from "@/lib/recommendations/mix-explore";
 import {
   EXPLORE_TABS,
   isTabValue,
+  resolveExploreDiscoveryTab,
   resolveExploreTab,
   useTabMemoryReady,
   useTabStore,
@@ -94,17 +96,6 @@ const ExploreGustsGrid = dynamic(
   { loading: () => <ExploreGustsSkeleton count={8} /> }
 );
 
-const TAB_META: Record<ExploreTab, string> = {
-  "for-you": "For you",
-  gusts: "Gusts",
-  people: "People",
-  trending: "Trending",
-};
-
-// Swipe order must mirror the rendered strip order, which is this object's
-// key order — derive it so the two can never drift apart.
-const TAB_ORDER = Object.keys(TAB_META) as ExploreTab[];
-
 interface FeedData {
   communities?: SearchCommunityResult[];
   posts: PostData[];
@@ -131,6 +122,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
   const debouncedSearch = useDebounce(search, 300);
   const memoryReady = useTabMemoryReady();
   const storedExplore = useTabStore((state) => state.explore);
+  const storedDiscovery = useTabStore((state) => state.exploreDiscovery);
   const setExploreTab = useTabStore((state) => state.setExploreTab);
 
   const tabParam = searchParams.get("tab");
@@ -144,6 +136,14 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     memoryReady
   );
   const [activeTab, selectTab] = useFeedTabSelection(resolvedTab);
+
+  const discovery = resolveExploreDiscoveryTab(
+    activeTab,
+    isLoggedIn,
+    storedDiscovery,
+    memoryReady
+  );
+  const pages = useMemo(() => explorePages(discovery), [discovery]);
 
   // Each tab keeps its own scroll position: leaving for a post and coming
   // back lands exactly where you left.
@@ -204,12 +204,13 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
   // native panning; the hook's preventDefault alone is sufficient.
   const handleSwipeNavigate = useCallback(
     (direction: -1 | 1) => {
-      const nextIndex = TAB_ORDER.indexOf(activeTab) + direction;
-      if (nextIndex >= 0 && nextIndex < TAB_ORDER.length) {
-        handleTabChange(TAB_ORDER[nextIndex]);
+      const index = pages.findIndex((page) => page.value === activeTab);
+      const next = pages[index + direction];
+      if (next) {
+        handleTabChange(next.value);
       }
     },
-    [activeTab, handleTabChange]
+    [activeTab, handleTabChange, pages]
   );
   useFeedSwipeNavigation(feedScrollRef, handleSwipeNavigate);
 
@@ -311,6 +312,7 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     data,
     status,
     isFetching,
+    isFetchNextPageError,
     hasNextPage,
     fetchNextPage,
     dataUpdatedAt,
@@ -723,51 +725,36 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
     );
   }
 
-  const loadMore = (manual = false) => {
-    if (hasNextPage && !isFetching && (manual || status !== "error")) {
+  const loadMore = () => {
+    if (hasNextPage && !isFetching && status !== "error") {
       void fetchNextPage({ cancelRefetch: false });
     }
-    if (
-      remote.hasNextPage &&
-      !remote.isFetching &&
-      (manual || !remote.isError)
-    ) {
+    if (remote.hasNextPage && !remote.isFetching && !remote.isError) {
       void remote.fetchNextPage({ cancelRefetch: false });
     }
   };
-  const feedContinuation = (
-    <div>
-      {remote.isError || status === "error" ? (
-        <FeedErrorState
-          compact
-          message="Some recommendations couldn’t load. Please try again in a moment."
-          isRetrying={isFetching || remote.isFetching}
-          onRetry={() => {
-            if (remote.isError) {
-              if (remote.hasNextPage) {
-                void remote.fetchNextPage({ cancelRefetch: false });
-              } else {
-                void remote.refetch();
-              }
+  const feedContinuation =
+    (mixed.length || hasGustRail) && (remote.isError || status === "error") ? (
+      <FeedErrorState
+        compact
+        message="Some recommendations couldn’t load. Please try again in a moment."
+        isRetrying={isFetching || remote.isFetching}
+        onRetry={() => {
+          if (remote.isError) {
+            if (remote.hasNextPage) {
+              void remote.fetchNextPage({ cancelRefetch: false });
+            } else {
+              void remote.refetch();
             }
-            if (status === "error") {
-              void queryClient.refetchQueries({ queryKey });
-            }
-          }}
-        />
-      ) : null}
-      {(hasNextPage || remote.hasNextPage) &&
-      (remote.isError || status === "error") &&
-      !isFetching &&
-      !remote.isFetching ? (
-        <div className="flex justify-center p-4">
-          <Button variant="premium" onClick={() => loadMore(true)}>
-            Load more posts
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
+          }
+          if (isFetchNextPageError) {
+            void fetchNextPage({ cancelRefetch: false });
+          } else if (status === "error") {
+            void queryClient.refetchQueries({ queryKey });
+          }
+        }}
+      />
+    ) : null;
 
   const searchField = (
     <div className="relative">
@@ -847,18 +834,31 @@ const ExploreClient: React.FC<{ publicLinks?: React.ReactNode }> = ({
               <MobileTopBar />
             </CollapsibleTopBar>
             <div className="border-border/60 flex items-center gap-4 border-b px-3 py-1.5">
-              <TabsList className="flex h-full min-w-0 flex-1 items-center justify-center gap-0 bg-transparent p-0 md:justify-start">
-                {TAB_ORDER.map((tab) => (
-                  <AnimatedTabTrigger
-                    active={activeTab === tab}
-                    key={tab}
-                    layoutId="explore-tab-indicator"
-                    value={tab}
-                  >
-                    {TAB_META[tab]}
-                  </AnimatedTabTrigger>
-                ))}
-              </TabsList>
+              <div className="flex min-w-0 flex-1 items-center justify-center font-sans md:justify-start">
+                <DiscoveryFeedMenu
+                  active={activeTab === "for-you" ? "personalized" : activeTab}
+                  discovery={
+                    discovery === "for-you" ? "personalized" : discovery
+                  }
+                  onChange={(feed) =>
+                    handleTabChange(feed === "personalized" ? "for-you" : feed)
+                  }
+                  surface="Explore"
+                />
+                <TabsList className="flex h-full items-center gap-0 bg-transparent p-0">
+                  {pages.slice(1).map(({ label, value }) => (
+                    <AnimatedTabTrigger
+                      active={activeTab === value}
+                      className="data-[state=active]:px-3 max-[360px]:px-2!"
+                      key={value}
+                      layoutId="explore-tab-indicator"
+                      value={value}
+                    >
+                      {label}
+                    </AnimatedTabTrigger>
+                  ))}
+                </TabsList>
+              </div>
               {isLoggedIn && isFeedTab ? (
                 <div className="hidden w-60 shrink-0 md:block xl:hidden">
                   {searchField}

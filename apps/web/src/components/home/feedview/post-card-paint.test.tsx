@@ -38,7 +38,7 @@ const source: ExternalPost = {
 };
 
 for (const network of ["asm", "bluesky"] as const) {
-  test(`${network} feed content can paint before hydration while retaining its fade`, () => {
+  test(`${network} feed content stays readable if its entrance animation stalls before hydration`, () => {
     const client = new QueryClient();
     const dom = new Window();
     try {
@@ -61,7 +61,9 @@ for (const network of ["asm", "bluesky"] as const) {
           card?.querySelector('[aria-label="From Bluesky, on the AT Protocol"]')
         )
       ).toBe(network === "bluesky");
-      expect(card?.classList.contains("fade-in")).toBe(true);
+      expect(card?.classList.contains("animate-in")).toBe(true);
+      expect(card?.classList.contains("fade-in")).toBe(false);
+      expect(card?.classList.contains("fade-in-95")).toBe(true);
       expect(card?.classList.contains("[animation-duration:300ms]")).toBe(true);
       expect(card?.classList.contains("motion-reduce:animate-none")).toBe(true);
       expect(card?.getAttribute("style")).toBeNull();
@@ -99,6 +101,7 @@ test("Home renders a World story as a joined feed article with the publisher and
       `article[data-post-id="world:${story.key}"]`
     );
     expect(card?.textContent).toContain("Anime News Network");
+    expect(card?.classList.contains("fade-in-95")).toBe(true);
     const indicator = card?.querySelector(
       'a[aria-label="RSS feed from Anime News Network on World"]'
     );

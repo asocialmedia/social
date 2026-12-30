@@ -9,6 +9,8 @@ test("a failed source read offers a labelled retry and disables it during a retr
     <BlueskyUnavailable onRetry={() => {}} retrying />
   );
   expect(html).toContain("Bluesky post unavailable");
+  expect(html).not.toContain("inset-[3px]");
+  expect(html).toContain("Checking the original");
   expect(html).toContain("Retry loading Bluesky post");
   expect(html).toContain("disabled");
   expect(html).toContain("<svg");

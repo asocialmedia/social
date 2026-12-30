@@ -15,7 +15,7 @@ The asm-detachable project on the temporary server runs ASM Optional Protocols i
 
 ## Scheduler rollout
 
-Deploy the gateway before media processing. The classifier listener admits authenticated JSON POST requests to the exact `/v1/promotion/batch` path alongside model and image requests. Run `bash scripts/testing/mtls.sh` to test the gateway and private classifier proxies. Update the mounted HAProxy configuration in Dokploy and reload the gateway when these routes change. Verify successful promotion batches and image inference after reload.
+Deploy the gateway before media processing. The classifier listener admits authenticated JSON POST requests to the exact `/v1/promotion/batch` path alongside model and image requests. Run `bash scripts/testing/security/mtls.sh` to test the gateway and private classifier proxies. Update the mounted HAProxy configuration in Dokploy and reload the gateway when these routes change. Verify successful promotion batches and image inference after reload.
 
 An authenticated model response reports the healthy classifier count. The media service sets a shared BullMQ limit of two simultaneous external safety jobs and two starts per second per healthy classifier, capped at six. A missing header assumes one classifier. An unhealthy response reduces the budget to one probe at a time. Check the budget in the feed.authority.media logs.
 

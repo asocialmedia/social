@@ -1,12 +1,9 @@
-/* Custom gooey-toast theming: dark 3D fill, icon in title */
-
 :root {
   --gooey-width: 280px;
   --gooey-height: 48px;
   --gooey-duration: 240ms;
-  --gooey-shadow: drop-shadow(0 0 0 1px rgba(255, 255, 255, 0.06))
-    drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35))
-    drop-shadow(0 14px 26px rgba(0, 0, 0, 0.45));
+  --gooey-shadow: drop-shadow(0 2px 1.5px rgb(0 0 0 / 35%))
+    drop-shadow(0 14px 13px rgb(0 0 0 / 42%));
 }
 
 [data-gooey-toast] {
@@ -22,7 +19,6 @@
   padding: 0.625rem 1rem;
 }
 
-/* State icon shown in the title row, styled like the orange 3D button */
 [data-gooey-badge] {
   display: inline-flex;
   flex-shrink: 0;
@@ -41,47 +37,27 @@
     0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
+[data-gooey-badge] > span {
+  display: inline-flex;
+}
+
 [data-gooey-badge] svg {
-  width: 0.8rem;
-  height: 0.8rem;
+  width: 1rem;
+  height: 1rem;
 }
 
-/* Plain-icon toasts: show only a filled icon, no orange circle */
-[data-gooey-badge]:has(.flame-only),
-[data-gooey-badge]:has(.message-only),
-[data-gooey-badge].flame-only,
-[data-gooey-badge].message-only {
-  background: none !important;
-  box-shadow: none !important;
-  border-radius: 0 !important;
-  color: #ff7a00 !important;
+[data-gooey-badge]:has([data-toast-symbol]:not([data-toast-symbol="Check"])) {
+  background: none;
+  box-shadow: none;
 }
 
-[data-gooey-badge]:has(.flame-only) svg,
-[data-gooey-badge]:has(.message-only) svg,
-[data-gooey-badge].flame-only svg,
-[data-gooey-badge].message-only svg {
-  width: 1.15rem !important;
-  height: 1.15rem !important;
-  fill: #ff7a00 !important;
-  stroke: #ff7a00 !important;
+[data-gooey-badge] [data-toast-symbol]:not([data-toast-symbol="Check"]) {
+  width: 100%;
+  height: 100%;
 }
 
-/* Muting toasts: filled violet icon, no orange circle */
-[data-gooey-badge]:has(.mute-only),
-[data-gooey-badge].mute-only {
-  background: none !important;
-  box-shadow: none !important;
-  border-radius: 0 !important;
-  color: #7c5cff !important;
-}
-
-[data-gooey-badge]:has(.mute-only) svg,
-[data-gooey-badge].mute-only svg {
-  width: 1.15rem !important;
-  height: 1.15rem !important;
-  fill: #7c5cff !important;
-  stroke: #7c5cff !important;
+[data-gooey-description][data-state="error"] {
+  color: #ffdbde;
 }
 
 [data-gooey-title] {
@@ -103,9 +79,19 @@
   color: rgba(229, 229, 229, 0.85);
 }
 
-/* 3D press-in lip on the gooey surface */
-[data-gooey-toast][data-ready="true"] [data-gooey-svg] {
-  filter: var(--gooey-shadow)
-    drop-shadow(inset 0 1px 0 rgba(255, 255, 255, 0.12))
-    drop-shadow(inset 0 2px 4px rgba(0, 0, 0, 0.4));
+[data-gooey-description]:has(> [data-gooey-button]) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 0.6875rem;
+}
+
+[data-gooey-description] > [data-gooey-button].btn-3d {
+  flex-shrink: 0;
+  margin: 0 0 0 auto;
+  height: 2rem;
+  padding-inline: 0.9375rem;
+  font-size: 0.8125rem;
+  background: revert-layer;
+  color: revert-layer;
 }

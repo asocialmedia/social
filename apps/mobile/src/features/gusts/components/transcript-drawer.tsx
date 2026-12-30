@@ -1,17 +1,17 @@
-// Web's VideoTranscriptDrawer, rendered inside the gust card: a bottom sheet
-// on black/95 (rounded-t-3xl, white/15 top hairline, min 320 / max 75%)
-// springing up from below (damping 28, stiffness 280). Grab handle, Zeph
-// header with "Tap any sentence to seek video", a Copy pill that turns
-// emerald "Copied" for 2s, an X, a search field, and the cue list: mono
-// timestamp chips (orange gradient when live), the live row outlined in
-// orange, tap to seek and play.
+// The transcript sheet is shared by Gusts and the post media viewer.
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
-import { Check, Copy, Search, X } from "lucide-react-native";
+import {
+  Check,
+  Clipboard as ClipboardIcon,
+  Search,
+  X,
+} from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
-  Easing,
+  Dimensions,
+  Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -21,13 +21,29 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useReducedMotion } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import zephImage from "@/assets/images/zeph.png";
+import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import {
+  btnSurface,
+  metaChip,
+  ORANGE_GRADIENT,
+  orangeSurfaceShadows,
+  panel3d,
+  premiumInput,
+  themeText,
+} from "@/components/surface/recipes";
 import type { TranscriptCue } from "@/features/feed/lib/transcript-cues";
+import {
+  keyboardOverlap,
+  keyboardScreenTop,
+} from "@/lib/layout/keyboard-overlap";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { logWarn } from "@/lib/lifecycle/telemetry";
+import { useAppTheme } from "@/theme";
 
 import {
   filterCues,
@@ -57,47 +73,59 @@ async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-function SpinningRing() {
-  // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
-  const [turn] = useState(() => new Animated.Value(0));
-  const reduceMotion = useReducedMotion();
-  useEffect(() => {
-    if (reduceMotion) {
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.timing(turn, {
-        duration: 800,
-        easing: Easing.linear,
-        toValue: 1,
-        useNativeDriver: true,
-      })
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [reduceMotion, turn]);
+function TranscriptAction({
+  copied,
+  onPress,
+}: {
+  copied?: boolean;
+  onPress: () => void;
+}) {
+  const { isDark } = useAppTheme();
+  const button = btnSurface(isDark);
+  const close = copied === undefined;
   return (
-    <Animated.View
-      style={[
-        styles.ring,
-        {
-          transform: [
-            {
-              rotate: turn.interpolate({
-                inputRange: [0, 1],
-                outputRange: ["0deg", "360deg"],
-              }),
-            },
-          ],
-        },
-      ]}
-    />
+    <Pressable
+      accessibilityLabel={close ? "Close transcript" : "Copy transcript"}
+      accessibilityRole="button"
+      hitSlop={5}
+      onPress={onPress}
+    >
+      {({ pressed }) => {
+        const surface = pressed ? button.pressed : button.resting;
+        const confirmation = isDark ? "#6ee7b7" : "#047857";
+        const color = copied && !pressed ? confirmation : surface.text;
+        const Icon = copied ? Check : ClipboardIcon;
+        return (
+          <Gradient3D
+            colors={surface.colors}
+            shadows={surface.shadows}
+            style={[
+              styles.action,
+              close ? styles.closeBtn : styles.copyBtn,
+              pressed && styles.pressed,
+            ]}
+          >
+            {close ? (
+              <X size={18} color={color} />
+            ) : (
+              <>
+                <Icon color={color} size={16} />
+                <Text style={[styles.copyText, { color }]}>
+                  {copied ? "Copied" : "Copy"}
+                </Text>
+              </>
+            )}
+          </Gradient3D>
+        );
+      }}
+    </Pressable>
   );
 }
 
 export function TranscriptDrawer({
   cues,
   currentTime,
+  duration,
   loading,
   onClose,
   onSeek,
@@ -105,12 +133,23 @@ export function TranscriptDrawer({
 }: {
   cues: readonly TranscriptCue[];
   currentTime: number;
+  duration: number;
   loading: boolean;
   onClose: () => void;
   onSeek: (seconds: number) => void;
   rawTranscript: string | null | undefined;
 }) {
   const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { isDark } = useAppTheme();
+  const panel = panel3d(isDark);
+  const { foreground, muted } = themeText(isDark);
+  const stamp = metaChip(isDark);
+  const [focused, setFocused] = useState(false);
+  const [keyboardTop, setKeyboardTop] = useState<number | null>(null);
+  const [sheetHeight, setSheetHeight] = useState(0);
+  const field = premiumInput(isDark, focused);
+  const hasText = cues.length > 0 || Boolean(rawTranscript?.trim());
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
   const [slide] = useState(() => new Animated.Value(0));
   const [query, setQuery] = useState("");
@@ -132,7 +171,37 @@ export function TranscriptDrawer({
     };
   }, [slide]);
 
+  useEffect(() => {
+    const show = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      (event) => {
+        Keyboard.scheduleLayoutAnimation(event);
+        setKeyboardTop(
+          keyboardScreenTop({
+            bottomInset: insets.bottom,
+            height: event.endCoordinates.height,
+            platform: Platform.OS,
+            screenHeight: Dimensions.get("screen").height,
+            screenY: event.endCoordinates.screenY,
+          })
+        );
+      }
+    );
+    const hide = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
+      (event) => {
+        Keyboard.scheduleLayoutAnimation(event);
+        setKeyboardTop(null);
+      }
+    );
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [insets.bottom]);
+
   const close = () => {
+    Keyboard.dismiss();
     Animated.spring(slide, {
       damping: 28,
       mass: 1,
@@ -143,7 +212,15 @@ export function TranscriptDrawer({
   };
 
   const visible = useMemo(() => filterCues(cues, query), [cues, query]);
-  const maxHeight = window.height * 0.75;
+  const bottom = keyboardOverlap(window.height, keyboardTop);
+  const maxHeight = Math.max(
+    0,
+    Math.min(window.height * 0.75, window.height - bottom - insets.top - 8)
+  );
+  const seekable = (cue: TranscriptCue) =>
+    Number.isFinite(cue.start) &&
+    cue.start >= 0 &&
+    (!(duration > 0) || cue.start < duration);
 
   const copy = () => {
     const text = transcriptCopyText(cues, rawTranscript);
@@ -168,7 +245,7 @@ export function TranscriptDrawer({
   if (loading) {
     body = (
       <View style={styles.center}>
-        <SpinningRing />
+        <Spinner3D size={28} />
       </View>
     );
   } else if (cues.length === 0 && rawTranscript?.trim()) {
@@ -178,7 +255,9 @@ export function TranscriptDrawer({
         contentContainerStyle={styles.rawWrap}
         showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
       >
-        <Text style={styles.rawText}>{rawTranscript.trim()}</Text>
+        <Text style={[styles.rawText, { color: foreground }]}>
+          {rawTranscript.trim()}
+        </Text>
       </ScrollView>
     );
   } else if (cues.length === 0) {
@@ -190,7 +269,7 @@ export function TranscriptDrawer({
           source={zephImage}
           style={styles.emptyArt}
         />
-        <Text style={styles.emptyText}>
+        <Text style={[styles.emptyText, { color: muted }]}>
           No transcript available for this video
         </Text>
       </View>
@@ -203,7 +282,26 @@ export function TranscriptDrawer({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
       >
+        {visible.length === 0 ? (
+          <Text style={[styles.emptyText, { color: muted }]}>
+            No matching lines
+          </Text>
+        ) : null}
         {visible.map((cue) => {
+          // Some caption tracks continue past the clip. Preserve their text for
+          // search and copy without advertising a seek outside the player.
+          if (!seekable(cue)) {
+            return (
+              <View key={`${cue.start}-${cue.text}`} style={styles.row}>
+                <View style={styles.stamp}>
+                  <Text style={[styles.stampText, { color: muted }]}>—</Text>
+                </View>
+                <Text style={[styles.cueText, { color: foreground }]}>
+                  {cue.text}
+                </Text>
+              </View>
+            );
+          }
           const live = isCueActive(cue, currentTime);
           return (
             <Pressable
@@ -214,24 +312,40 @@ export function TranscriptDrawer({
               style={[styles.row, live && styles.rowLive]}
             >
               {live ? (
-                <LinearGradient
-                  colors={["#ff9500", "#e65500"]}
-                  end={{ x: 0.5, y: 1 }}
-                  start={{ x: 0.5, y: 0 }}
+                <Gradient3D
+                  colors={ORANGE_GRADIENT}
+                  radius={7}
+                  shadows={orangeSurfaceShadows(isDark)}
                   style={styles.stamp}
                 >
                   <Text style={styles.stampText}>
                     {formatCueTime(cue.start)}
                   </Text>
-                </LinearGradient>
+                </Gradient3D>
               ) : (
-                <View style={[styles.stamp, styles.stampIdle]}>
-                  <Text style={[styles.stampText, styles.stampTextIdle]}>
+                <View
+                  style={[
+                    styles.stamp,
+                    {
+                      backgroundColor: stamp.background,
+                      borderColor: stamp.border,
+                      borderWidth: 1,
+                      boxShadow: stamp.shadows,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.stampText, { color: stamp.color }]}>
                     {formatCueTime(cue.start)}
                   </Text>
                 </View>
               )}
-              <Text style={[styles.cueText, live && styles.cueTextLive]}>
+              <Text
+                style={[
+                  styles.cueText,
+                  { color: foreground },
+                  live && styles.cueTextLive,
+                ]}
+              >
                 {cue.text}
               </Text>
             </Pressable>
@@ -243,10 +357,25 @@ export function TranscriptDrawer({
 
   return (
     <Animated.View
+      accessibilityViewIsModal
+      onLayout={(event) => {
+        if (!query && keyboardTop === null) {
+          setSheetHeight(event.nativeEvent.layout.height);
+        }
+      }}
       style={[
         styles.sheet,
         {
           maxHeight,
+          bottom,
+          minHeight: Math.min(
+            maxHeight,
+            query || keyboardTop !== null ? Math.max(320, sheetHeight) : 320
+          ),
+          paddingBottom: keyboardTop === null ? insets.bottom : 0,
+          backgroundColor: panel.background,
+          borderColor: panel.border,
+          boxShadow: panel.shadows,
           transform: [
             {
               translateY: slide.interpolate({
@@ -258,7 +387,16 @@ export function TranscriptDrawer({
         },
       ]}
     >
-      <View style={styles.handle} />
+      <View
+        style={[
+          styles.handle,
+          {
+            backgroundColor: stamp.background,
+            borderColor: stamp.border,
+            boxShadow: stamp.shadows,
+          },
+        ]}
+      />
       <View style={styles.header}>
         <Image
           accessibilityLabel=""
@@ -267,45 +405,52 @@ export function TranscriptDrawer({
           style={styles.zeph}
         />
         <View style={styles.headerCopy}>
-          <Text style={styles.title}>Transcript</Text>
-          <Text style={styles.subtitle}>Tap any sentence to seek video</Text>
-        </View>
-        <Pressable
-          accessibilityLabel="Copy transcript"
-          accessibilityRole="button"
-          onPress={copy}
-          style={[styles.copyBtn, copied && styles.copyBtnDone]}
-        >
-          {copied ? (
-            <Check color="#6ee7b7" size={14} />
-          ) : (
-            <Copy color="#ffffff" size={14} />
-          )}
-          <Text style={[styles.copyText, copied && styles.copyTextDone]}>
-            {copied ? "Copied" : "Copy"}
+          <Text
+            accessibilityRole="header"
+            style={[styles.title, { color: foreground }]}
+          >
+            Transcript
           </Text>
-        </Pressable>
-        <Pressable
-          accessibilityLabel="Close transcript"
-          accessibilityRole="button"
-          hitSlop={6}
-          onPress={close}
-          style={styles.closeBtn}
-        >
-          <X color="#ffffff" size={16} />
-        </Pressable>
+          {cues.some(seekable) ? (
+            <Text style={[styles.subtitle, { color: muted }]}>
+              Tap a time to jump to it
+            </Text>
+          ) : null}
+        </View>
+        {hasText ? <TranscriptAction copied={copied} onPress={copy} /> : null}
+        <TranscriptAction onPress={close} />
       </View>
       {cues.length > 0 ? (
-        <View style={styles.search}>
-          <Search color="rgba(255, 255, 255, 0.5)" size={14} />
+        <View
+          style={[
+            styles.search,
+            { backgroundColor: field.background, boxShadow: field.shadows },
+          ]}
+        >
+          <Search color={focused ? "#f97316" : muted} size={17} />
           <TextInput
             accessibilityLabel="Search in transcript"
+            autoCorrect={false}
+            onBlur={() => setFocused(false)}
             onChangeText={setQuery}
-            placeholder="Search in transcript..."
-            placeholderTextColor="rgba(255, 255, 255, 0.4)"
-            style={styles.searchInput}
+            onFocus={() => setFocused(true)}
+            placeholder="Search in transcript"
+            placeholderTextColor={field.placeholder}
+            returnKeyType="search"
+            selectionColor="#f97316"
+            style={[styles.searchInput, { color: field.text }]}
             value={query}
           />
+          {query ? (
+            <Pressable
+              accessibilityLabel="Clear search"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => setQuery("")}
+            >
+              <X color={muted} size={16} />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {body}
@@ -320,37 +465,20 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingVertical: 40,
   },
-  closeBtn: {
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
-    borderRadius: 9999,
-    height: 32,
-    justifyContent: "center",
-    width: 32,
-  },
-  copyBtn: {
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
-    borderRadius: 9999,
+  action: {
     flexDirection: "row",
     gap: 6,
-    height: 32,
-    paddingHorizontal: 12,
+    height: 36,
   },
-  copyBtnDone: {
-    backgroundColor: "rgba(16, 185, 129, 0.2)",
-  },
+  closeBtn: { width: 36 },
+  copyBtn: { minWidth: 84, paddingHorizontal: 12 },
+  pressed: { transform: [{ translateY: 1 }] },
   copyText: {
-    color: "#ffffff",
     fontFamily: "SofiaProMed",
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "normal",
   },
-  copyTextDone: {
-    color: "#6ee7b7",
-  },
   cueText: {
-    color: "rgba(255, 255, 255, 0.8)",
     flex: 1,
     fontFamily: "SofiaProReg",
     fontSize: 14,
@@ -358,7 +486,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   cueTextLive: {
-    color: "#ffffff",
+    fontFamily: "SofiaProMed",
   },
   emptyArt: {
     height: 64,
@@ -366,16 +494,17 @@ const styles = StyleSheet.create({
     width: 64,
   },
   emptyText: {
-    color: "rgba(255, 255, 255, 0.6)",
+    textAlign: "center",
+    paddingVertical: 12,
     fontFamily: "SofiaProMed",
     fontSize: 14,
     fontWeight: "normal",
   },
   handle: {
     alignSelf: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.3)",
+    borderWidth: 1,
     borderRadius: 9999,
-    height: 4,
+    height: 6,
     marginBottom: 8,
     marginTop: 10,
     width: 40,
@@ -396,7 +525,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   rawText: {
-    color: "rgba(255, 255, 255, 0.85)",
     fontFamily: "SofiaProReg",
     fontSize: 14,
     fontWeight: "normal",
@@ -405,14 +533,6 @@ const styles = StyleSheet.create({
   rawWrap: {
     paddingBottom: 24,
     paddingHorizontal: 16,
-  },
-  ring: {
-    borderColor: "#ff9500",
-    borderRadius: 9999,
-    borderTopColor: "transparent",
-    borderWidth: 2,
-    height: 20,
-    width: 20,
   },
   row: {
     alignItems: "flex-start",
@@ -429,10 +549,7 @@ const styles = StyleSheet.create({
   },
   search: {
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    borderColor: "rgba(255, 255, 255, 0.1)",
     borderRadius: 12,
-    borderWidth: 1,
     flexDirection: "row",
     gap: 8,
     marginBottom: 8,
@@ -440,7 +557,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   searchInput: {
-    color: "#ffffff",
     flex: 1,
     fontFamily: "SofiaProReg",
     fontSize: 14,
@@ -448,46 +564,37 @@ const styles = StyleSheet.create({
     height: 40,
   },
   sheet: {
-    backgroundColor: "rgba(0, 0, 0, 0.95)",
-    borderColor: "rgba(255, 255, 255, 0.15)",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    bottom: 0,
+    borderWidth: 1,
     left: 0,
-    minHeight: 320,
+    overflow: "hidden",
     position: "absolute",
     right: 0,
     zIndex: 70,
   },
   stamp: {
     alignItems: "center",
-    borderRadius: 6,
-    minWidth: 40,
+    justifyContent: "center",
+    borderRadius: 7,
+    minWidth: 44,
+    height: 22,
     paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  stampIdle: {
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
   },
   stampText: {
     color: "#ffffff",
-    fontFamily: "monospace",
-    fontSize: 11,
-  },
-  stampTextIdle: {
-    color: "rgba(255, 255, 255, 0.7)",
+    fontFamily: "SofiaProMed",
+    fontVariant: ["tabular-nums"],
+    fontSize: 12,
   },
   subtitle: {
-    color: "rgba(255, 255, 255, 0.55)",
     fontFamily: "SofiaProReg",
     fontSize: 12,
     fontWeight: "normal",
   },
   title: {
-    color: "#ffffff",
     fontFamily: "SofiaProBold",
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: "normal",
   },
   zeph: {

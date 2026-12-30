@@ -125,6 +125,23 @@ test("image body timeouts fail before a successful response can be streamed", as
   expect(await fetchEmbedImage("https://example.com/image.jpg")).toBeNull();
 });
 
+test("images reject unsolicited partial responses, including after redirects", async () => {
+  const image = "https://example.com/image.png";
+  const alias = "https://example.com/alias";
+  responses.set(alias, { location: "/image.png" });
+  responses.set(image, {
+    status: 206,
+    contentType: "image/png",
+    body: "partial",
+  });
+  expect(await fetchEmbedImage(image)).toBeNull();
+  expect(await fetchEmbedImage(alias)).toBeNull();
+  responses.set(image, { contentType: "image/png", body: "complete" });
+  const result = await fetchEmbedImage(alias);
+  expect(new TextDecoder().decode(result?.body)).toBe("complete");
+  expect(fetchCalls).toEqual([image, alias, image, alias, image]);
+});
+
 test("images reject overflow, empty bodies and active SVG while preserving complete raster bytes", async () => {
   responses.set("https://example.com/image", {
     body: "raster",

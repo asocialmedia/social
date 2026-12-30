@@ -267,3 +267,41 @@ describe("unread + mutations", () => {
     expect(called).toBe(false);
   });
 });
+
+test("keeps safe thumbnail fields and degrades malformed attachments to the quote", async () => {
+  const page = await fetchNotificationsPage("all", null, {
+    apiBase: API_BASE,
+    baseFetch: Object.assign(
+      () =>
+        Promise.resolve(
+          jsonResponse({
+            notifications: [
+              rawNotification({
+                preview: {
+                  text: "Look",
+                  media: {
+                    id: "clip",
+                    type: "VIDEO",
+                    count: 1,
+                    key: "private",
+                  },
+                },
+              }),
+              rawNotification({
+                preview: {
+                  text: "Reply",
+                  media: { id: "x", type: "unknown", count: 0 },
+                },
+              }),
+            ],
+          })
+        ),
+      { preconnect: fetch.preconnect }
+    ),
+  });
+  expect(page.notifications[0]?.preview).toEqual({
+    text: "Look",
+    media: { id: "clip", type: "VIDEO", count: 1 },
+  });
+  expect(page.notifications[1]?.preview).toEqual({ text: "Reply" });
+});

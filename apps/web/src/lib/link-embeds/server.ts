@@ -493,7 +493,11 @@ export async function fetchEmbedImage(
     return null;
   }
   const contentType = (response.contentType ?? "").toLowerCase();
-  if (!/^image\/(?:avif|gif|jpeg|png|webp)(?:;|$)/u.test(contentType)) {
+  // We never request byte ranges. A partial raster cannot be served as a complete image.
+  if (
+    response.status === 206 ||
+    !/^image\/(?:avif|gif|jpeg|png|webp)(?:;|$)/u.test(contentType)
+  ) {
     await response.body.cancel().catch(() => null);
     return null;
   }

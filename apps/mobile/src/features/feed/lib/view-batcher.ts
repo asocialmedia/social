@@ -49,14 +49,14 @@ export class ViewBatcher {
   private submit: (
     postIds: string[],
     options: BatcherOptions
-  ) => Promise<Record<string, number>>;
+  ) => Promise<Record<string, number | null>>;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     submit: (
       postIds: string[],
       options: BatcherOptions
-    ) => Promise<Record<string, number>> = submitViewBatch,
+    ) => Promise<Record<string, number | null>> = submitViewBatch,
     options: {
       storage?: ViewStorage;
       maxCounted?: number;
@@ -98,7 +98,7 @@ export class ViewBatcher {
   }
 
   async resume(options: BatcherOptions) {
-    this.syncViewer(options.viewerId);
+    this.syncViewer(options.viewerId, options.apiBase);
     if (!this.storage || !options.viewerId || this.restoring) {
       return;
     }
@@ -158,8 +158,12 @@ export class ViewBatcher {
     }
   }
 
-  syncViewer(viewerId: string | undefined): void {
-    if (this.latest && this.latest.viewerId !== viewerId) {
+  syncViewer(viewerId: string | undefined, apiBase?: string): void {
+    if (
+      this.latest &&
+      (this.latest.viewerId !== viewerId ||
+        (apiBase !== undefined && this.latest.apiBase !== apiBase))
+    ) {
       this.reset();
     }
   }
@@ -169,7 +173,7 @@ export class ViewBatcher {
     viewerId: string | undefined,
     options: Omit<BatcherOptions, "viewerId">
   ): void {
-    this.syncViewer(viewerId);
+    this.syncViewer(viewerId, options.apiBase);
     if (!viewerId) {
       return;
     }
@@ -180,7 +184,7 @@ export class ViewBatcher {
   }
 
   mark(postId: string, options: BatcherOptions): void {
-    this.syncViewer(options.viewerId);
+    this.syncViewer(options.viewerId, options.apiBase);
     if (!options.viewerId) {
       return;
     }
@@ -237,7 +241,8 @@ export class ViewBatcher {
         this.pending.delete(id);
       }
     }
-    const batch = [...this.pending.keys()].slice(0, MAX_BATCH);
+    const observations = [...this.pending].slice(0, MAX_BATCH);
+    const batch = observations.map(([id]) => id);
     if (batch.length === 0 || !this.latest) {
       this.save();
       this.consecutiveFailures = 0;
@@ -262,19 +267,36 @@ export class ViewBatcher {
       if (generation !== this.generation) {
         return {};
       }
-      this.consecutiveFailures = 0;
-      for (const id of batch) {
-        this.pending.delete(id);
-      }
+      let unresolved = false;
       const confirmed: Record<string, number> = {};
-      for (const postId of batch) {
-        const count = counts[postId];
-        if (Number.isSafeInteger(count) && count >= 0) {
+      for (const [postId, observedAt] of observations) {
+        if (this.pending.get(postId) !== observedAt) {
+          continue;
+        }
+        const count = Object.hasOwn(counts, postId)
+          ? counts[postId]
+          : undefined;
+        if (count === null) {
+          this.pending.delete(postId);
+        } else if (
+          typeof count === "number" &&
+          Number.isSafeInteger(count) &&
+          count >= 0
+        ) {
+          this.pending.delete(postId);
           this.remember(postId);
           confirmed[postId] = this.count(postId, count);
           this.counts.set(postId, confirmed[postId]);
+        } else {
+          // Rotate unresolved rows behind new work without extending retention.
+          this.pending.delete(postId);
+          this.pending.set(postId, observedAt);
+          unresolved = true;
         }
       }
+      this.consecutiveFailures = unresolved
+        ? Math.min(7, this.consecutiveFailures + 1)
+        : 0;
       this.onFlush?.(confirmed);
       for (const listener of this.listeners) {
         listener();

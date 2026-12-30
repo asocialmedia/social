@@ -2,13 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentType } from "react";
-import {
-  FaGithub,
-  FaReddit,
-  FaSpotify,
-  FaXTwitter,
-  FaYoutube,
-} from "react-icons/fa6";
+import { FaGithub, FaReddit, FaSpotify, FaXTwitter } from "react-icons/fa6";
+import { SiYoutube } from "react-icons/si";
 import { useInView } from "react-intersection-observer";
 
 import { linkFallbackLabel } from "@/lib/link-embeds/bluesky-links";
@@ -26,6 +21,17 @@ interface PlatformIcon {
   Icon: ComponentType<{ className?: string }>;
 }
 
+export function YouTubeIcon({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative inline-grid place-items-center before:absolute before:size-1/2 before:bg-white ${className ?? ""}`}
+    >
+      <SiYoutube className="relative size-full text-[#ff0033]" />
+    </span>
+  );
+}
+
 export function platformFromUrl(url: string): PlatformIcon | null {
   let host = "";
   try {
@@ -40,7 +46,7 @@ export function platformFromUrl(url: string): PlatformIcon | null {
     host === "youtu.be" ||
     host === "youtube-nocookie.com"
   ) {
-    return { Icon: FaYoutube, className: "text-[#ff0000]" };
+    return { Icon: YouTubeIcon, className: "" };
   }
   if (host === "x.com" || host === "twitter.com") {
     return { Icon: FaXTwitter, className: "" };

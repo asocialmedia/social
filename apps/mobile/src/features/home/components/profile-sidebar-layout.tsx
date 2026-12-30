@@ -1,21 +1,19 @@
 import { useIsFocused } from "expo-router";
 import { createContext, useCallback, useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { useWindowDimensions } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 
 import {
   SidebarReveal,
   useSidebarBack,
 } from "@/components/surface/sidebar-reveal";
 import { useSessionContext } from "@/features/auth/state/session";
+import { haptic } from "@/lib/interaction/haptics";
 
 import { usesProfileSidebar } from "./profile-utils";
 import { UserProfilePopup } from "./user-profile-popup";
 
-export const ProfileSidebarContext = createContext<{
-  open: boolean;
-  show: () => void;
-} | null>(null);
+export const ProfileSidebarContext = createContext<(() => void) | null>(null);
 
 // Only screens with a MobileHeader need a second plane behind the page.
 const headerScreens = new Set([
@@ -41,42 +39,72 @@ export function profileScreenLayout({
   route: { name: string };
 }) {
   return headerScreens.has(route.name) ? (
-    <ProfileSidebarLayout>{children}</ProfileSidebarLayout>
+    <ProfileSidebarLayout home={route.name === "index"}>
+      {children}
+    </ProfileSidebarLayout>
   ) : (
     children
   );
 }
 
-function ProfileSidebarLayout({ children }: { children: ReactNode }) {
+function ProfileSidebarLayout({
+  children,
+  home,
+}: {
+  children: ReactNode;
+  home: boolean;
+}) {
   const { width } = useWindowDimensions();
   const { user } = useSessionContext();
   const focused = useIsFocused();
-  const [account, setAccount] = useState<string | null>(null);
   const accountId = usesProfileSidebar(width) ? user?.id : undefined;
-  const show = useCallback(() => setAccount(accountId ?? null), [accountId]);
-  const open = Boolean(accountId && account === accountId && focused);
-  if (account && !open) {
-    setAccount(null);
+  const preload = Platform.OS === "android" && home && focused && !!accountId;
+  const [openAccount, setOpenAccount] = useState<string | null>(null);
+  const open = focused && !!openAccount && openAccount === accountId;
+  if (openAccount && !open) {
+    setOpenAccount(null);
   }
-  const close = useCallback(() => setAccount(null), []);
+  const show = useCallback(() => {
+    if (accountId) {
+      setOpenAccount(accountId);
+    }
+  }, [accountId]);
+  const close = useCallback(() => setOpenAccount(null), []);
   useSidebarBack(open, close);
-  const sidebar = useMemo(
-    () => (accountId ? { open, show } : null),
-    [accountId, open, show]
+  const onOpenChange = useCallback(
+    (next: boolean) => {
+      if (next) {
+        show();
+        haptic("drawer");
+      } else {
+        close();
+      }
+    },
+    [close, show]
+  );
+  const drawer = useMemo(
+    () =>
+      accountId ? (
+        <UserProfilePopup
+          key={accountId}
+          drawer
+          onClose={close}
+          userId={accountId}
+        />
+      ) : null,
+    [accountId, close]
   );
 
   return (
-    <ProfileSidebarContext.Provider value={sidebar}>
+    <ProfileSidebarContext.Provider value={accountId ? show : null}>
       <SidebarReveal
         enabled={false}
+        openFromPager={home && focused && !!accountId}
         open={open}
-        onOpenChange={(next) => (next ? show() : close())}
+        onOpenChange={onOpenChange}
         side="left"
-        sidebar={
-          user ? (
-            <UserProfilePopup drawer onClose={close} userId={user.id} />
-          ) : null
-        }
+        preload={preload}
+        sidebar={drawer}
       >
         {children}
       </SidebarReveal>

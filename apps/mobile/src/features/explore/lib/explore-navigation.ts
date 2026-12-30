@@ -1,15 +1,6 @@
 import type { ExploreTab } from "@/features/feed/state/tab-store";
 
-export const EXPLORE_PAGES = [
-  { label: "For you", value: "for-you" },
-  { label: "Gusts", value: "gusts" },
-  { label: "People", value: "people" },
-  { label: "Trending", value: "trending" },
-] as const;
-
-export function explorePageIndex(tab: ExploreTab): number {
-  return EXPLORE_PAGES.findIndex((page) => page.value === tab);
-}
+export { explorePages } from "@asm/ui/lib/home-feed-controls";
 
 // Web measures the grid after two 16px page gutters, with a 16px gap.
 export function exploreColumns(width: number, tab: ExploreTab) {
@@ -21,4 +12,10 @@ export function exploreColumns(width: number, tab: ExploreTab) {
     return contentWidth >= 640 ? 2 : 1;
   }
   return Math.max(2, Math.min(4, Math.floor((contentWidth + 16) / 200)));
+}
+
+// A masonry viewport holds several cards per row. Render ahead of a fling
+// while keeping adjacent pager tabs inexpensive.
+export function exploreDrawDistance(height: number, active: boolean) {
+  return active ? Math.min(1800, Math.ceil(height * 1.5)) : 320;
 }

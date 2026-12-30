@@ -1,20 +1,22 @@
 import { expect, test } from "bun:test";
 
 import {
-  EXPLORE_PAGES,
   exploreColumns,
-  explorePageIndex,
+  explorePages,
+  exploreDrawDistance,
 } from "./explore-navigation";
 
-test("Explore links and swipes reach four separate pages in web order", () => {
-  expect(EXPLORE_PAGES.map((page) => page.label)).toEqual([
-    "For you",
-    "Gusts",
-    "People",
-    "Trending",
-  ]);
-  for (const [index, page] of EXPLORE_PAGES.entries()) {
-    expect(explorePageIndex(page.value)).toBe(index);
+test("Explore uses the selected discovery feed as one swipe page before Gusts and People", () => {
+  for (const discovery of ["for-you", "trending"] as const) {
+    const pages = explorePages(discovery);
+    expect(pages.map((page) => page.value)).toEqual([
+      discovery,
+      "gusts",
+      "people",
+    ]);
+    expect(pages[0].label).toBe(
+      discovery === "for-you" ? "For you" : "Trending"
+    );
   }
 });
 
@@ -34,4 +36,10 @@ test("Gusts and post grids use the same two to four columns", () => {
       )
     ).toEqual([2, 2, 2, 3, 3, 4, 4]);
   }
+});
+
+test("Explore renders ahead of a fling and limits work on adjacent pages", () => {
+  expect(exploreDrawDistance(900, true)).toBeGreaterThan(900);
+  expect(exploreDrawDistance(900, false)).toBeLessThan(450);
+  expect(exploreDrawDistance(2400, true)).toBeLessThan(2400);
 });

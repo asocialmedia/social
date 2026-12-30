@@ -7,7 +7,7 @@ import {
   isAudioMedia,
   isVideoMedia,
   mediaGridImageUrl,
-  mediaImageUrl,
+  feedPreviewImageUrl,
   mediaPosterUrl,
 } from "./media-url";
 
@@ -56,7 +56,7 @@ export function feedPrefetchUrls(
       } else {
         urls.add(
           attachments.length === 1
-            ? mediaImageUrl(apiBase, media, pixelWidth)
+            ? feedPreviewImageUrl(apiBase, media, pixelWidth)
             : mediaGridImageUrl(apiBase, media)
         );
       }

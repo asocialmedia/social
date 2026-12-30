@@ -233,6 +233,58 @@ test("stores only server-issued ranking context and dedupes attributed retries",
   );
 });
 
+test("a lost reply followed by exposure eviction preserves only the committed impression and dwell", async () => {
+  const requestId = crypto.randomUUID();
+  const exposure = `rec:exposure:v1:${fixtureViewer}:${requestId}`;
+  const last = `rec:last-impression:v1:${fixtureViewer}:${postId}`;
+  const context = {
+    requestId,
+    position: 7,
+    rankerVersion: "v3",
+    experiment: "balanced-v1",
+    variant: "control",
+    sources: ["snapshot"],
+  };
+  cacheKeys.push(exposure, last);
+  await redis.hset(exposure, postId, JSON.stringify(context));
+  const events = [
+    { eventType: "IMPRESSION", postId, requestId },
+    {
+      eventType: "DWELL",
+      durationMs: 6000,
+      eventId: "stable",
+      postId,
+      requestId,
+    },
+  ];
+  const first = await call({ events });
+  expect(first.status).toBe(200);
+  await redis.del(exposure, last);
+  const retries = await Promise.all([call({ events }), call({ events })]);
+  expect(await Promise.all(retries.map((response) => response.json()))).toEqual(
+    [{ accepted: 2 }, { accepted: 2 }]
+  );
+  const rows = await tables.RecommendationEvents.where({
+    userId: fixtureViewer,
+  }).all();
+  expect(rows).toHaveLength(2);
+  expect(rows.map((row) => row.rankingContext)).toEqual([context, context]);
+  expect(await resolveLastRankingContext(fixtureViewer, postId)).toBeNull();
+
+  const distinct = await call({
+    events: [
+      { ...events[1], eventId: "different" },
+      { ...events[0], requestId: crypto.randomUUID() },
+    ],
+  });
+  expect(await distinct.json()).toEqual({ accepted: 2 });
+  const allRows = await tables.RecommendationEvents.where({
+    userId: fixtureViewer,
+  }).all();
+  expect(allRows).toHaveLength(4);
+  expect(allRows.filter((row) => !row.rankingContext)).toHaveLength(2);
+});
+
 test("ignores forged attribution for an unserved request", async () => {
   const response = await call({
     events: [
@@ -381,4 +433,33 @@ test("clearing viewing activity preserves other users and explicit dismissals", 
   } finally {
     await tables.Users.where({ id: other }).deleteAndCount();
   }
+});
+
+test("an expected reader mismatch rejects the complete batch before writes", async () => {
+  const response = await call({
+    viewerId: "stale-reader",
+    events: [{ postId, eventType: "IMPRESSION" }],
+  });
+  expect(response.status).toBe(409);
+  expect(
+    await tables.RecommendationEvents.where({ userId: fixtureViewer }).all()
+  ).toEqual([]);
+});
+
+test("concurrent retries without ranking context preserve each distinct dwell once", async () => {
+  const event = {
+    eventType: "DWELL",
+    eventId: "dwell-one",
+    durationMs: 6000,
+    postId,
+  };
+  const batch = { events: [event], viewerId: fixtureViewer };
+  const responses = await Promise.all([call(batch), call(batch)]);
+  expect(responses.map((response) => response.status)).toEqual([200, 200]);
+  await call({ events: [{ ...event, eventId: "dwell-two" }] });
+  const rows = await tables.RecommendationEvents.where({
+    userId: fixtureViewer,
+  }).all();
+  expect(rows).toHaveLength(2);
+  expect(rows.every((row) => !row.rankingContext)).toBe(true);
 });

@@ -21,7 +21,11 @@ import {
 } from "@/lib/protocols/semantic-retrieval";
 import type { NetworkFeedContext } from "@/lib/recommendations/network-context";
 
-import { coverageGroups, coverageScores, supportedCoverage } from "./coverage";
+import {
+  groupDistinctArticles,
+  coverageScores,
+  supportedCoverage,
+} from "./coverage";
 import { isWorldPromotion } from "./promotion";
 import { boundedStories } from "./stories";
 
@@ -376,7 +380,7 @@ function explicitStory(item: WorldStory, labels: string[]) {
   return result;
 }
 
-export function scoreArticles(
+function orderedArticles(
   items: WorldStory[],
   context: NetworkFeedContext | undefined,
   opens: Record<string, number>,
@@ -396,7 +400,7 @@ export function scoreArticles(
   const excluded = new Set(avoided.map(normalize));
   const languages = context?.preferences.contentLanguages;
   if (home && languages?.length && !languages.includes("en")) {
-    return [];
+    return { ranked: [], pool: [] };
   }
   const { terms, weights, phrases, negative, deliberate } = relevance(
     context,
@@ -521,7 +525,6 @@ export function scoreArticles(
       score: score * (recent.has(item.key) ? 0.08 : 1) * (incidental ? 0.5 : 1),
     });
   }
-  const scores = new Map(ranked.map(({ item, score }) => [item.key, score]));
   const pool = uniqueArticles(
     ranked
       .toSorted((a, b) =>
@@ -531,6 +534,12 @@ export function scoreArticles(
       )
       .map((row) => row.item)
   );
+  return { ranked, pool };
+}
+
+export function scoreArticles(...args: Parameters<typeof orderedArticles>) {
+  const { pool, ranked } = orderedArticles(...args);
+  const scores = new Map(ranked.map(({ item, score }) => [item.key, score]));
   return pool.map((item) => ({
     score: scores.get(item.key) ?? 0,
     post: {
@@ -557,7 +566,7 @@ export async function editionTrends(
     (item) =>
       item.published >= now - 48 * 3_600_000 && item.published <= now + 60_000
   );
-  const rows = scoreArticles(
+  const { pool } = orderedArticles(
     recent,
     context,
     {},
@@ -567,10 +576,8 @@ export async function editionTrends(
     new Set(),
     "Latest"
   );
-  const groups = coverageGroups(
-    rows.map(({ post }) => post.item),
-    now
-  );
+  // Coverage needs the filtered edition, without building a second ranking payload.
+  const groups = groupDistinctArticles(pool, now);
   // Singletons cannot establish coverage. Check each remaining story once,
   // including corroborators that won't be chosen as a topic representative.
   const candidates = new Set<string>();

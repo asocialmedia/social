@@ -296,7 +296,6 @@ const ShareDialog = ({
         window.open("https://instagram.com", "_blank");
         toast({
           description: "Paste it anywhere you like",
-          icon: <Link2 />,
           title: "Link Copied",
         });
         await trackClick("instagram");
@@ -379,7 +378,6 @@ const ShareDialog = ({
       setCopied(true);
       toast({
         description: "Link copied, paste it anywhere",
-        icon: <Link2 />,
         title: "Link Copied",
       });
       await trackShare("copy");
@@ -414,7 +412,6 @@ const ShareDialog = ({
         await trackShare("qr");
         toast({
           description: "QR code saved to your device",
-          icon: <QrCode />,
           title: "QR Code Downloaded",
         });
       }

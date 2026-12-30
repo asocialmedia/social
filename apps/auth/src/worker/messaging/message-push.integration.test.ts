@@ -81,6 +81,7 @@ describe("DM push eligibility against stored message state", () => {
     expect(delivery).toEqual({
       id: messageId,
       payload: {
+        focus: expect.stringMatching(/^[a-f0-9-]{36}\.[a-f0-9]{64}$/),
         body: "You have a new message",
         path: "/messages",
         tag: "messages",

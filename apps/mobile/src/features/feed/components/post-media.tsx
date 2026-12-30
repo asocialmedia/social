@@ -3,10 +3,9 @@ import { useRecyclingState } from "@shopify/flash-list";
 import { useEventListener } from "expo";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 // Post media gallery: single / 2-grid / 3-5 bento / 6+ overflow layouts,
-// video tap-to-play, audio rows, the explicit-content gate and the moderated
+// video previews, audio rows, the explicit-content gate and the moderated
 // notice. Mirrors web's MediaPreviews + ExplicitContentGate arrangement.
-// The containing card owns preview navigation: feed previews open their post,
-// then detail previews open the fullscreen viewer. Playback pills stay inline.
+// The containing card owns preview navigation. Playback pills stay inline.
 import { Image } from "expo-image";
 import type { ImageProps } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -44,6 +43,7 @@ import noMediaImage from "@/assets/images/nomedia.png";
 import nosearchImage from "@/assets/images/nosearch.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { createPlaybackClock } from "@/features/gusts/lib/playback-clock";
 import { useNetworkPlayback } from "@/features/network/state/use-network-playback";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import {
@@ -71,6 +71,7 @@ import {
   isVideoMedia,
   mediaAudioUrl,
   feedImagePixelWidth,
+  feedPreviewImageUrl,
   mediaGridImageUrl,
   mediaImageUrl,
   mediaPosterUrl,
@@ -90,6 +91,7 @@ import {
   updateVideoClockDuration,
   updateVideoClockTime,
 } from "../lib/video-clock";
+import { resumeSeconds, videoHandoff } from "../lib/video-handoff";
 import {
   isFeedMediaActive,
   subscribeFeedMediaActivity,
@@ -191,25 +193,27 @@ interface GalleryProps {
   active?: boolean;
   apiBase: string;
   attachments: FeedMedia[];
-  // The containing surface decides the next step for a preview tap. Feed
-  // cards open post detail; the detail card opens the selected media index.
+  // Feed and detail cards open the selected gallery attachment.
   onPressMedia?: (index: number) => void;
   postId: string;
   post?: FeedPost;
 }
 
-function useFailedImages() {
-  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
-  return {
-    failed,
-    markFailed: (id: string) =>
-      setFailed((current) => {
-        if (current.has(id)) {
-          return current;
-        }
-        return new Set([...current, id]);
-      }),
-  };
+// A decoded thumbnail can differ from the original or arrive after the reader
+// has scrolled past it. Keep the allocated frame until this cell is recycled.
+function usePreviewRatio(
+  media: FeedMedia,
+  dimensionsKey: string,
+  fallback: number
+) {
+  const [ratio] = useRecyclingState(() => {
+    const cached = mediaDimensionsCache.get(dimensionsKey);
+    return mediaAspect(
+      media,
+      cached ? mediaAspect(cached, fallback) : fallback
+    );
+  }, [dimensionsKey]);
+  return ratio;
 }
 
 export function ActivityFeedImage({
@@ -257,44 +261,37 @@ function SingleImage({
   apiBase,
   index = 0,
   media,
-  onFailed,
   onPressMedia,
 }: {
   apiBase: string;
   index?: number;
   media: FeedMedia;
-  onFailed: (id: string) => void;
   onPressMedia?: (index: number) => void;
 }) {
   const viewport = useWindowDimensions();
-  const imageUri = mediaImageUrl(apiBase, media, feedImagePixelWidth(viewport));
-  const stored =
-    media.width && media.height && media.height > 0
-      ? { h: media.height, w: media.width }
-      : null;
-  // Web measures the natural size when stored dims are missing; without it
-  // a portrait lands in a landscape frame and `contain` centers it with
-  // square corners. The measured size keeps the frame hugging the picture.
+  const pixelWidth = feedImagePixelWidth(viewport);
+  const preview = feedPreviewImageUrl(apiBase, media, pixelWidth);
+  const [retryOriginal, setRetryOriginal] = useRecyclingState(false, [
+    preview,
+    media.id,
+  ]);
+  const imageUri = retryOriginal ? media.id : preview;
   const dimensionsKey = mediaDimensionsKey(apiBase, media.id);
-  const [natural, setNatural] = useRecyclingState<{
-    h: number;
-    w: number;
-  } | null>(() => {
-    const cached = mediaDimensionsCache.get(dimensionsKey);
-    return cached ? { h: cached.height, w: cached.width } : null;
-  }, [dimensionsKey]);
-  const dims = natural ?? stored;
-  const ratio = dims && dims.h > 0 ? dims.w / dims.h : 4 / 3;
+  const ratio = usePreviewRatio(media, dimensionsKey, 4 / 3);
+  const [failed, setFailed] = useRecyclingState(false, [imageUri]);
   // Portraits pin left at natural proportions (web w-fit); squares count as
   // portrait, like web's h >= w rule. Both cap at the feed max height. The
-  // frame is transparent: it hugs the picture, so there is no surround fill.
+  // frame matches the skeleton while a cold image loads.
   const portrait = ratio <= 1;
-  const { isDark } = useAppTheme();
+  const { isDark, theme } = useAppTheme();
   const frame = (
     <View
       style={[
         styles.singleWrap,
-        { boxShadow: isDark ? FRAME_SHADOWS_DARK : FRAME_SHADOWS },
+        {
+          backgroundColor: theme.dividerLine,
+          boxShadow: isDark ? FRAME_SHADOWS_DARK : FRAME_SHADOWS,
+        },
         portrait && styles.singleLeft,
       ]}
     >
@@ -306,25 +303,32 @@ function SingleImage({
         placeholderContentFit="contain"
         recyclingKey={media.id}
         transition={200}
-        onError={() => onFailed(media.id)}
-        onLoad={(event) => {
-          const { source } = event;
-          if (source?.width > 0 && source?.height > 0) {
-            rememberMediaDimensions(dimensionsKey, {
-              height: source.height,
-              width: source.width,
-            });
-            setNatural((current) =>
-              current?.h === source.height && current.w === source.width
-                ? current
-                : { h: source.height, w: source.width }
-            );
+        onError={() => {
+          if (
+            !retryOriginal &&
+            preview !== mediaImageUrl(apiBase, media, pixelWidth)
+          ) {
+            setRetryOriginal(true, true);
+          } else {
+            setFailed(true, true);
           }
         }}
-        source={{
-          headers: { Accept: "image/avif,image/webp,image/*" },
-          uri: imageUri,
+        onLoad={(event) => {
+          if (!failed && !(media.width && media.height)) {
+            rememberMediaDimensions(dimensionsKey, {
+              height: event.source.height,
+              width: event.source.width,
+            });
+          }
         }}
+        source={
+          failed
+            ? noMediaImage
+            : {
+                headers: { Accept: "image/avif,image/webp,image/*" },
+                uri: imageUri,
+              }
+        }
         style={
           portrait
             ? [styles.singlePortrait, { aspectRatio: ratio }]
@@ -370,35 +374,35 @@ function GridImage({
   apiBase,
   index = 0,
   media,
-  onFailed,
   onPressMedia,
 }: {
   apiBase: string;
   index?: number;
   media: FeedMedia;
-  onFailed: (id: string) => void;
   onPressMedia?: (index: number) => void;
 }) {
-  const { isDark } = useAppTheme();
+  const imageUri = mediaGridImageUrl(apiBase, media);
+  const [failed, setFailed] = useRecyclingState(false, [imageUri]);
+  const { isDark, theme } = useAppTheme();
   const frameStyle = [
     styles.gridTileWrap,
-    { boxShadow: isDark ? FRAME_SHADOWS_DARK : FRAME_SHADOWS },
+    {
+      backgroundColor: theme.dividerLine,
+      boxShadow: isDark ? FRAME_SHADOWS_DARK : FRAME_SHADOWS,
+    },
   ];
   const content = (
     <>
       <ActivityFeedImage
         accessibilityLabel={media.altText ?? "Post image"}
-        cachePolicy={imageCachePolicy(
-          mediaGridImageUrl(apiBase, media),
-          isGifMedia(media)
-        )}
+        cachePolicy={imageCachePolicy(imageUri, isGifMedia(media))}
         contentFit="cover"
         placeholder={media.blurDataUrl ?? undefined}
         placeholderContentFit="cover"
         recyclingKey={media.id}
         transition={200}
-        onError={() => onFailed(media.id)}
-        source={{ uri: mediaGridImageUrl(apiBase, media) }}
+        onError={() => setFailed(true, true)}
+        source={failed ? noMediaImage : { uri: imageUri }}
         style={styles.gridTileImage}
       />
       <AiGeneratedBadge media={media} />
@@ -486,9 +490,8 @@ function useFade(on: boolean, duration: number, easing: (t: number) => number) {
 // dark 3D mute pill bottom-left, the orange play/pause toggle bottom-right
 // with the time pill above it, the AI badge above the mute pill, timed
 // captions, and the soft bottom scrim. Mute is the shared session
-// preference. Web's tile opens the post page on tap and plays on hover;
-// native has neither, so a lone video autoplays muted in the viewport (web's
-// autoPlay arrangement, all pills visible) and a tap toggles playback.
+// preference. Tapping the video opens its gallery on every network. A tile
+// without a navigation target falls back to inline playback.
 export function VideoTile({
   apiBase,
   autoPlayEnabled,
@@ -500,8 +503,7 @@ export function VideoTile({
   tile,
 }: {
   apiBase: string;
-  // Only a lone video autoplays in the viewport; grid tiles stay
-  // tap-to-play so a multi-video post does not blast them all at once.
+  // Only a lone video autoplays in the viewport.
   autoPlayEnabled?: boolean;
   // Explore releases the previous decoder as soon as another preview owns playback.
   exclusiveAutoplay?: boolean;
@@ -517,32 +519,7 @@ export function VideoTile({
   const viewport = useWindowDimensions();
   const [availableWidth, setAvailableWidth] = useState(viewport.width - 32);
   const dimensionsKey = mediaDimensionsKey(apiBase, media.id);
-  const [naturalState, setNaturalState] = useState(() => ({
-    dimensions: mediaDimensionsCache.get(dimensionsKey),
-    key: dimensionsKey,
-  }));
-  const naturalDimensions =
-    naturalState.key === dimensionsKey
-      ? naturalState.dimensions
-      : mediaDimensionsCache.get(dimensionsKey);
-  const updateDimensions = (width: number, height: number) => {
-    if (
-      width > 0 &&
-      height > 0 &&
-      Number.isFinite(width) &&
-      Number.isFinite(height)
-    ) {
-      const dimensions = { height, width };
-      rememberMediaDimensions(dimensionsKey, dimensions);
-      setNaturalState((current) =>
-        current.key === dimensionsKey &&
-        current.dimensions?.width === width &&
-        current.dimensions.height === height
-          ? current
-          : { dimensions, key: dimensionsKey }
-      );
-    }
-  };
+  const videoRatio = usePreviewRatio(media, dimensionsKey, 16 / 9);
   const isMuted = useVideoMuteStore((state) => state.isMuted);
   // Shared captions preference, toggled from the post's More menu.
   const showCaptions = useVideoCaptionsStore((state) => state.showCaptions);
@@ -574,8 +551,8 @@ export function VideoTile({
   );
   const observedPost = useContext(MediaPostContext);
   useNetworkPlayback(observationPost ?? observedPost, player, visible);
-  // SDK 58 recreates the player when its source changes. Event state belongs
-  // to that instance; an old playing/error event must not describe the next one.
+  // SDK 58 normally replaces the source in place. If replacement fails it
+  // recreates the player, so ignore playback events from the old instance.
   const [playback, setPlayback] = useState(() => ({
     isPlaying: player.playing,
     player,
@@ -609,7 +586,11 @@ export function VideoTile({
   // viewport clears it, so scrolling back resumes autoplay.
   const manualPausedRef = useRef(false);
   const endedRef = useRef(false);
-  const playbackTimeRef = useRef(0);
+  const [clock] = useRecyclingState(
+    () => createPlaybackClock(),
+    [postId, dimensionsKey]
+  );
+  const loadedPlayer = useRef<VideoPlayer | null>(null);
   const loadedDurationRef = useRef<number | null>(null);
 
   const remoteHls = media.hasHls && media.id.startsWith("https://");
@@ -619,24 +600,40 @@ export function VideoTile({
   const controlsVisible = autoPlayEnabled === true || engaged;
 
   useEventListener(player, "timeUpdate", (event) => {
-    playbackTimeRef.current = event.currentTime;
+    // A newly mounted decoder emits zero before sourceLoad. Only the visible,
+    // loaded player owns this clock while the viewer is away.
+    if (
+      visible &&
+      prepareVideo &&
+      loadedPlayer.current === player &&
+      !endedRef.current
+    ) {
+      clock.set(event.currentTime);
+    }
   });
   useEventListener(player, "sourceLoad", (event) => {
     const track = event.availableVideoTracks.find(
       (entry) => entry.size.width > 0 && entry.size.height > 0
     );
-    if (track) {
-      updateDimensions(track.size.width, track.size.height);
+    if (track && !(media.width && media.height)) {
+      rememberMediaDimensions(dimensionsKey, track.size);
     }
     loadedDurationRef.current = event.duration > 0 ? event.duration : null;
-    if (playbackTimeRef.current > 0 && event.duration > 0) {
+    if (!prepareVideo) {
+      return;
+    }
+    loadedPlayer.current = player;
+    const returned = videoHandoff.takeBack(postId, media.id);
+    const start = resumeSeconds(returned ?? clock.get(), event.duration);
+    clock.set(start);
+    if (start > 0) {
       // oxlint-disable-next-line react/immutability -- restore the playhead through expo-video's documented seek property
-      player.currentTime = Math.min(playbackTimeRef.current, event.duration);
+      player.currentTime = start;
     }
   });
   useEventListener(player, "playToEnd", () => {
     endedRef.current = true;
-    playbackTimeRef.current = 0;
+    clock.set(0);
   });
   useEventListener(player, "playingChange", (payload) => {
     setPlayback({ isPlaying: payload.isPlaying, player });
@@ -671,6 +668,11 @@ export function VideoTile({
   // A paused native player still buffers and owns a decoder. Off-screen
   // cards use a null source; visible paused frames retain their loaded source.
   useEffect(() => {
+    // replaceAsync(null) keeps the player object. Ignore unloaded ticks
+    // until the next sourceLoad restores the selected clip's position.
+    if (!prepareVideo) {
+      loadedPlayer.current = null;
+    }
     if (!visible || (exclusiveAutoplay && !autoplayOwner)) {
       manualPausedRef.current = false;
       // oxlint-disable-next-line react/set-state-in-effect -- reset the frame latch when the external viewport releases this native source
@@ -760,8 +762,7 @@ export function VideoTile({
     }
     setEngaged(true);
     if (!prepareVideo) {
-      // The source-bearing player is created on the next render. Its effect
-      // starts playback; issuing play on the empty player sends stale events.
+      // The next render attaches the source and starts playback.
       manualPausedRef.current = false;
       return;
     }
@@ -780,7 +781,6 @@ export function VideoTile({
   };
 
   const videoRadius = tile ? 8 : 12;
-  const videoRatio = mediaAspect(naturalDimensions ?? media, 16 / 9);
   const videoFrameStyle: ViewStyle = tile
     ? styles.tileFill
     : {
@@ -807,9 +807,24 @@ export function VideoTile({
     videoFrameStyle,
   ];
 
+  const openVideo = () => {
+    if (useMediaPreviewStore.getState().request) {
+      return;
+    }
+    if (!onPressPreview) {
+      togglePlayback();
+      return;
+    }
+    if (prepareVideo && loadedPlayer.current === player && !endedRef.current) {
+      clock.set(resumeSeconds(player.currentTime, player.duration));
+    }
+    // The departing decoder can still send its final ticks during navigation.
+    videoHandoff.offer(postId, media.id, createPlaybackClock(clock.get()));
+    onPressPreview();
+  };
+
   const playbackLabel = isPlaying ? "Pause video" : "Play video";
-  const openPreview = remoteHls ? undefined : onPressPreview;
-  const previewLabel = openPreview ? "Open video" : playbackLabel;
+  const previewLabel = onPressPreview ? "Open video" : playbackLabel;
   return wrapFrame(
     <MediaHold media={media} style={frameStyle}>
       {prepareVideo ? (
@@ -835,10 +850,13 @@ export function VideoTile({
           placeholder={media.blurDataUrl ?? undefined}
           placeholderContentFit="cover"
           recyclingKey={`poster-${media.id}`}
-          transition={200}
+          transition={Platform.OS === "android" ? 0 : 200}
           onLoad={(event) => {
-            if (!media.width || !media.height) {
-              updateDimensions(event.source.width, event.source.height);
+            if (!missingPoster && !(media.width && media.height)) {
+              rememberMediaDimensions(dimensionsKey, {
+                width: event.source.width,
+                height: event.source.height,
+              });
             }
           }}
           onError={() => setPosterFailed(true)}
@@ -864,12 +882,10 @@ export function VideoTile({
         accessibilityLabel={
           media.altText ? `${previewLabel}, ${media.altText}` : previewLabel
         }
-        accessibilityRole={openPreview ? "link" : "button"}
+        accessibilityRole={onPressPreview ? "link" : "button"}
         onPress={(event) => {
           event.stopPropagation();
-          if (!useMediaPreviewStore.getState().request) {
-            (openPreview ?? togglePlayback)();
-          }
+          openVideo();
         }}
         style={styles.fill}
       />
@@ -952,7 +968,7 @@ export function VideoTile({
             hitSlop={6}
             onPress={(event) => {
               event.stopPropagation();
-              onPressPreview();
+              openVideo();
             }}
             style={styles.playBadge}
           >
@@ -1724,12 +1740,11 @@ function GalleryBody({
   focused,
   post,
 }: GalleryProps & { focused: boolean }) {
-  const { failed, markFailed } = useFailedImages();
   const activity = useMemo(
     () => ({ active, focused, postId }),
     [active, focused, postId]
   );
-  const visible = attachments.filter((media) => media && !failed.has(media.id));
+  const visible = attachments.filter(Boolean);
   if (visible.length === 0) {
     return null;
   }
@@ -1740,7 +1755,6 @@ function GalleryBody({
           active={active}
           apiBase={apiBase}
           items={visible}
-          onFailed={markFailed}
           onPressMedia={onPressMedia}
           postId={postId}
         />
@@ -1753,14 +1767,12 @@ function SingleOrGrid({
   active = true,
   apiBase,
   items,
-  onFailed,
   onPressMedia,
   postId,
 }: {
   active?: boolean;
   apiBase: string;
   items: FeedMedia[];
-  onFailed: (id: string) => void;
   onPressMedia?: (index: number) => void;
   postId: string;
 }) {
@@ -1773,7 +1785,6 @@ function SingleOrGrid({
       <MediaGrid
         apiBase={apiBase}
         items={items}
-        onFailed={onFailed}
         onPressMedia={onPressMedia}
         postId={postId}
       />
@@ -1799,7 +1810,6 @@ function SingleOrGrid({
       apiBase={apiBase}
       index={0}
       media={first}
-      onFailed={onFailed}
       onPressMedia={onPressMedia}
     />
   );
@@ -1808,13 +1818,11 @@ function SingleOrGrid({
 function MediaGrid({
   apiBase,
   items,
-  onFailed,
   onPressMedia,
   postId,
 }: {
   apiBase: string;
   items: FeedMedia[];
-  onFailed: (id: string) => void;
   onPressMedia?: (index: number) => void;
   postId: string;
 }) {
@@ -1827,7 +1835,7 @@ function MediaGrid({
       <View style={styles.grid2}>
         {items.map((media, i) => (
           <View key={media.id} style={styles.gridCell}>
-            {mediaCell(apiBase, media, onFailed, postId, i, onPressMedia)}
+            {mediaCell(apiBase, media, postId, i, onPressMedia)}
           </View>
         ))}
       </View>
@@ -1838,19 +1846,17 @@ function MediaGrid({
     return (
       <View style={[styles.bentoRow, { aspectRatio: 1 }]}>
         <View style={styles.bentoTall}>
-          {first
-            ? mediaCell(apiBase, first, onFailed, postId, 0, onPressMedia)
-            : null}
+          {first ? mediaCell(apiBase, first, postId, 0, onPressMedia) : null}
         </View>
         <View style={styles.bentoSide}>
           {second ? (
             <View style={styles.bentoCell}>
-              {mediaCell(apiBase, second, onFailed, postId, 1, onPressMedia)}
+              {mediaCell(apiBase, second, postId, 1, onPressMedia)}
             </View>
           ) : null}
           {rest[0] ? (
             <View style={styles.bentoCell}>
-              {mediaCell(apiBase, rest[0], onFailed, postId, 2, onPressMedia)}
+              {mediaCell(apiBase, rest[0], postId, 2, onPressMedia)}
             </View>
           ) : null}
         </View>
@@ -1865,27 +1871,18 @@ function MediaGrid({
       <View style={styles.bento}>
         <View style={[styles.bentoRow, { aspectRatio: 3 / 2 }]}>
           <View style={styles.bentoTall}>
-            {first
-              ? mediaCell(apiBase, first, onFailed, postId, 0, onPressMedia)
-              : null}
+            {first ? mediaCell(apiBase, first, postId, 0, onPressMedia) : null}
           </View>
           <View style={styles.bentoRightWide}>
             {wide ? (
               <View style={styles.bentoWide}>
-                {mediaCell(apiBase, wide, onFailed, postId, 1, onPressMedia)}
+                {mediaCell(apiBase, wide, postId, 1, onPressMedia)}
               </View>
             ) : null}
             <View style={styles.bentoSideRow}>
               {pair.slice(0, 2).map((media, i) => (
                 <View key={media.id} style={styles.bentoCell}>
-                  {mediaCell(
-                    apiBase,
-                    media,
-                    onFailed,
-                    postId,
-                    2 + i,
-                    onPressMedia
-                  )}
+                  {mediaCell(apiBase, media, postId, 2 + i, onPressMedia)}
                 </View>
               ))}
             </View>
@@ -1902,36 +1899,20 @@ function MediaGrid({
     <View style={styles.bento}>
       <View style={[styles.bentoRow, { aspectRatio: 3 / 2 }]}>
         <View style={styles.bentoTall}>
-          {first
-            ? mediaCell(apiBase, first, onFailed, postId, 0, onPressMedia)
-            : null}
+          {first ? mediaCell(apiBase, first, postId, 0, onPressMedia) : null}
         </View>
         <View style={styles.bentoRightWide}>
           <View style={styles.bentoSideRow}>
             {right.slice(0, 2).map((media, i) => (
               <View key={media.id} style={styles.bentoCell}>
-                {mediaCell(
-                  apiBase,
-                  media,
-                  onFailed,
-                  postId,
-                  1 + i,
-                  onPressMedia
-                )}
+                {mediaCell(apiBase, media, postId, 1 + i, onPressMedia)}
               </View>
             ))}
           </View>
           <View style={styles.bentoSideRow}>
             {right.slice(2, 4).map((media, i) => (
               <View key={media.id} style={styles.bentoCell}>
-                {mediaCell(
-                  apiBase,
-                  media,
-                  onFailed,
-                  postId,
-                  3 + i,
-                  onPressMedia
-                )}
+                {mediaCell(apiBase, media, postId, 3 + i, onPressMedia)}
               </View>
             ))}
           </View>
@@ -1941,7 +1922,7 @@ function MediaGrid({
         <View style={styles.bentoRest}>
           {overflow.slice(0, 3).map((media, i) => (
             <View key={media.id} style={styles.bentoRestCell}>
-              {mediaCell(apiBase, media, onFailed, postId, 5 + i, onPressMedia)}
+              {mediaCell(apiBase, media, postId, 5 + i, onPressMedia)}
             </View>
           ))}
           {overflow.length > 3 ? (
@@ -1959,7 +1940,6 @@ function MediaGrid({
 function mediaCell(
   apiBase: string,
   media: FeedMedia,
-  onFailed: (id: string) => void,
   postId: string,
   index: number,
   onPressMedia?: (index: number) => void
@@ -1983,7 +1963,6 @@ function mediaCell(
       apiBase={apiBase}
       index={index}
       media={media}
-      onFailed={onFailed}
       onPressMedia={onPressMedia}
     />
   );

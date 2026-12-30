@@ -11,7 +11,8 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { usePathname, useRouter } from "expo-router";
 import { ArrowLeft, Bell, Search, X } from "lucide-react-native";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Animated,
   Easing,
@@ -38,6 +39,10 @@ import {
   HEADER_BAR_HEIGHT,
   subscribeHeaderVisibility,
 } from "@/features/feed/lib/header-visibility";
+import {
+  HEADER_ACTION_SIZE,
+  HEADER_HORIZONTAL_PADDING,
+} from "@/features/home/lib/header-layout";
 import { useSearchStore } from "@/features/search/state/search-store";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -65,6 +70,7 @@ import { UserProfilePopup } from "./user-profile-popup";
 export const headerSlide = new Animated.Value(0);
 
 interface MobileHeaderProps {
+  children?: ReactNode;
   onBack?: () => void;
   backLabel?: string;
   hideOnScroll?: boolean;
@@ -81,6 +87,7 @@ interface MobileHeaderProps {
 }
 
 export function MobileHeader({
+  children,
   onBack,
   backLabel = "Back to profile",
   hideOnScroll = true,
@@ -93,9 +100,9 @@ export function MobileHeader({
   const { isDark, theme } = useAppTheme();
   const router = useRouter();
   const pathname = usePathname();
-  const sidebar = useContext(ProfileSidebarContext);
+  const showSidebar = useContext(ProfileSidebarContext);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
-  if (profileUserId && (sidebar || profileUserId !== user?.id)) {
+  if (profileUserId && (showSidebar || profileUserId !== user?.id)) {
     setProfileUserId(null);
   }
   // The URL that last failed to load. A boolean would stick forever: a new
@@ -159,217 +166,151 @@ export function MobileHeader({
     ? resolveProfileImageUrl(rawAvatar, getApiBaseUrl())
     : null;
 
-  return (
-    <SafeAreaView
-      edges={["top"]}
-      style={{ backgroundColor: theme.containerBg }}
+  const avatar = user ? (
+    <Pressable
+      accessibilityLabel={`Open profile menu for ${user.username}`}
+      accessibilityRole="button"
+      hitSlop={6}
+      onPress={showSidebar ?? (() => setProfileUserId(user.id))}
     >
-      <Animated.View
-        renderToHardwareTextureAndroid
-        style={{
-          transform: [{ translateY: hideOnScroll ? translateUp : 0 }],
-        }}
-      >
+      <View style={styles.avatarFrame}>
+        <Image
+          cachePolicy="memory-disk"
+          contentFit="cover"
+          key={avatarUri ?? "placeholder"}
+          onError={() => {
+            logWarn("profile.header_avatar_failed", {});
+            setFailedAvatarUri(avatarUri);
+          }}
+          source={
+            avatarUri && avatarUri !== failedAvatarUri
+              ? { uri: avatarUri }
+              : avatarPlaceholder
+          }
+          style={[styles.avatar, { backgroundColor: theme.cardBg }]}
+        />
+        {/* Expo Image needs a separate overlay for the avatar ring. */}
         <View
           style={[
-            styles.bar,
+            styles.avatarRing,
             {
-              backgroundColor: theme.containerBg,
-              borderBottomColor: theme.cardBorder,
+              boxShadow: isDark
+                ? AVATAR_RING_SHADOWS_DARK
+                : AVATAR_RING_SHADOWS,
+              pointerEvents: "none",
             },
           ]}
-        >
-          <View
-            style={[styles.sideLeft, onBack ? { gap: 8, width: 84 } : null]}
-          >
-            {onBack ? (
-              <IconButton3D
-                accessibilityLabel={backLabel}
-                icon={ArrowLeft}
-                onPress={onBack}
-                size={32}
-              />
-            ) : null}
-            {user && !sidebar?.open ? (
-              <Pressable
-                accessibilityLabel={`Open profile menu for ${user.username}`}
-                accessibilityRole="button"
-                hitSlop={6}
-                onPress={sidebar?.show ?? (() => setProfileUserId(user.id))}
-              >
-                <View style={styles.avatarFrame}>
-                  <Image
-                    cachePolicy="memory-disk"
-                    contentFit="cover"
-                    key={avatarUri ?? "placeholder"}
-                    onError={() => {
-                      logWarn("profile.header_avatar_failed", {});
-                      setFailedAvatarUri(avatarUri);
-                    }}
-                    source={
-                      avatarUri && avatarUri !== failedAvatarUri
-                        ? { uri: avatarUri }
-                        : avatarPlaceholder
-                    }
-                    style={[styles.avatar, { backgroundColor: theme.cardBg }]}
-                  />
-                  {/* avatar-ring bevel: boxShadow is not part of expo-image's
-                    ImageStyle, so the ring rides an overlay like the web's
-                    box-shadow layer does. */}
-                  <View
-                    style={[
-                      styles.avatarRing,
-                      {
-                        boxShadow: isDark
-                          ? AVATAR_RING_SHADOWS_DARK
-                          : AVATAR_RING_SHADOWS,
-                        pointerEvents: "none",
-                      },
-                    ]}
-                  />
-                </View>
-              </Pressable>
-            ) : null}
-          </View>
+        />
+      </View>
+    </Pressable>
+  ) : null;
+  const bar = (
+    <Animated.View
+      renderToHardwareTextureAndroid
+      style={{
+        transform: [{ translateY: hideOnScroll ? translateUp : 0 }],
+      }}
+    >
+      <View
+        style={[
+          styles.bar,
+          {
+            backgroundColor: theme.containerBg,
+            borderBottomColor: theme.cardBorder,
+          },
+        ]}
+      >
+        <View style={[styles.sideLeft, onBack ? { gap: 8, width: 84 } : null]}>
+          {onBack ? (
+            <IconButton3D
+              accessibilityLabel={backLabel}
+              icon={ArrowLeft}
+              onPress={onBack}
+              size={32}
+            />
+          ) : null}
+          {children ? null : avatar}
+        </View>
 
-          {/* Full-bar centered overlay: the logo sits on the bar's centerline
+        {/* Full-bar centered overlay: the logo sits on the bar's centerline
             no matter how wide the side columns are (same as web). Touches
             pass through everywhere except the logo itself. */}
-          <View style={[styles.centerOverlay, { pointerEvents: "box-none" }]}>
-            <Pressable
-              hitSlop={6}
-              onPress={() => {
-                if (pathname !== "/") {
-                  router.dismissTo("/");
-                }
-              }}
-            >
-              <Image
-                accessibilityLabel="asocialmedia"
-                contentFit="contain"
-                source={asmLogo}
-                style={styles.logo}
-              />
-            </Pressable>
-          </View>
-
-          <View
-            style={[
-              styles.sideRight,
-              user ? styles.sideRightUser : styles.sideRightGuest,
-            ]}
+        <View style={[styles.centerOverlay, { pointerEvents: "box-none" }]}>
+          <Pressable
+            hitSlop={6}
+            onPress={() => {
+              if (pathname !== "/") {
+                router.dismissTo("/");
+              }
+            }}
           >
-            {user ? (
-              <Pressable
-                accessibilityLabel="Notifications"
-                accessibilityRole="button"
-                hitSlop={6}
-                onPress={() => router.push("/notifications")}
-              >
-                {({ pressed }) => {
-                  // Web adds `.pill-nav-active` to the bell on /notifications:
-                  // the dock's tonal tint, hairline and lip, plus a filled
-                  // primary glyph.
-                  const onNotifications = pathname.startsWith("/notifications");
-                  const activeTone = isDark
-                    ? NAV_ACTIVE_DARK
-                    : NAV_ACTIVE_LIGHT;
-                  const bell = (
-                    <Bell
-                      color={
-                        onNotifications ? activeTone.color : theme.passkeyIcon
-                      }
-                      fill={onNotifications ? activeTone.color : "none"}
-                      size={20}
-                    />
-                  );
-                  const badge =
-                    unreadCount > 0 ? (
-                      <View
-                        style={[
-                          styles.badge,
-                          { borderColor: theme.containerBg },
-                        ]}
-                      >
-                        <LinearGradient
-                          colors={["#ff9500", "#e65500"]}
-                          end={{ x: 0.5, y: 1 }}
-                          start={{ x: 0.5, y: 0 }}
-                          style={styles.badgeGradient}
-                        >
-                          <Text style={styles.badgeText}>
-                            {unreadCount > 99 ? "99+" : unreadCount}
-                          </Text>
-                        </LinearGradient>
-                      </View>
-                    ) : null;
-                  if (onNotifications) {
-                    return (
-                      <Gradient3D
-                        colors={activeTone.tint}
-                        shadows={activeTone.shadows}
-                        style={[styles.iconBtn, pressed && styles.pressedShift]}
-                      >
-                        {bell}
-                        {badge}
-                      </Gradient3D>
-                    );
-                  }
-                  return (
+            <Image
+              accessibilityLabel="asocialmedia"
+              contentFit="contain"
+              source={asmLogo}
+              style={styles.logo}
+            />
+          </Pressable>
+        </View>
+
+        <View
+          style={[
+            styles.sideRight,
+            user ? styles.sideRightUser : styles.sideRightGuest,
+          ]}
+        >
+          {user ? (
+            <Pressable
+              accessibilityLabel="Notifications"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => router.push("/notifications")}
+            >
+              {({ pressed }) => {
+                // Web adds `.pill-nav-active` to the bell on /notifications:
+                // the dock's tonal tint, hairline and lip, plus a filled
+                // primary glyph.
+                const onNotifications = pathname.startsWith("/notifications");
+                const activeTone = isDark ? NAV_ACTIVE_DARK : NAV_ACTIVE_LIGHT;
+                const bell = (
+                  <Bell
+                    color={
+                      onNotifications ? activeTone.color : theme.passkeyIcon
+                    }
+                    fill={onNotifications ? activeTone.color : "none"}
+                    size={20}
+                  />
+                );
+                const badge =
+                  unreadCount > 0 ? (
                     <View
-                      style={[
-                        styles.iconBtn,
-                        {
-                          backgroundColor: theme.passkeyBg,
-                          boxShadow: iconShadows,
-                        },
-                        pressed && styles.pressedShift,
-                      ]}
+                      style={[styles.badge, { borderColor: theme.containerBg }]}
+                    >
+                      <LinearGradient
+                        colors={["#ff9500", "#e65500"]}
+                        end={{ x: 0.5, y: 1 }}
+                        start={{ x: 0.5, y: 0 }}
+                        style={styles.badgeGradient}
+                      >
+                        <Text style={styles.badgeText}>
+                          {unreadCount > 99 ? "99+" : unreadCount}
+                        </Text>
+                      </LinearGradient>
+                    </View>
+                  ) : null;
+                if (onNotifications) {
+                  return (
+                    <Gradient3D
+                      colors={activeTone.tint}
+                      shadows={activeTone.shadows}
+                      style={[styles.iconBtn, pressed && styles.pressedShift]}
                     >
                       {bell}
                       {badge}
-                    </View>
+                    </Gradient3D>
                   );
-                }}
-              </Pressable>
-            ) : (
-              <Pressable
-                accessibilityLabel="Log in"
-                accessibilityRole="button"
-                onPress={() => {
-                  router.push("/(auth)/login");
-                }}
-              >
-                {({ pressed }) => (
-                  <Gradient3D
-                    colors={pressed ? ORANGE_PRESSED_GRADIENT : ORANGE_GRADIENT}
-                    radius={9999}
-                    shadows={pressed ? loginPressedShadows : loginShadows}
-                    style={[
-                      styles.loginPill,
-                      pressed && styles.loginPillPressed,
-                    ]}
-                  >
-                    <Text style={styles.loginPillText}>Log in</Text>
-                  </Gradient3D>
-                )}
-              </Pressable>
-            )}
-            {user || searchOpen !== undefined ? (
-              <Pressable
-                accessibilityLabel={searchOpen ? "Close search" : searchLabel}
-                accessibilityRole="button"
-                accessibilityState={
-                  searchOpen === undefined
-                    ? undefined
-                    : { expanded: searchOpen }
                 }
-                hitSlop={6}
-                onPress={
-                  onSearchPress ?? (() => useSearchStore.getState().open())
-                }
-              >
-                {({ pressed }) => (
+                return (
                   <View
                     style={[
                       styles.iconBtn,
@@ -380,19 +321,81 @@ export function MobileHeader({
                       pressed && styles.pressedShift,
                     ]}
                   >
-                    {searchOpen ? (
-                      <X color={theme.passkeyIcon} size={20} />
-                    ) : (
-                      <Search color={theme.passkeyIcon} size={20} />
-                    )}
+                    {bell}
+                    {badge}
                   </View>
-                )}
-              </Pressable>
-            ) : null}
-          </View>
+                );
+              }}
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityLabel="Log in"
+              accessibilityRole="button"
+              onPress={() => {
+                router.push("/(auth)/login");
+              }}
+            >
+              {({ pressed }) => (
+                <Gradient3D
+                  colors={pressed ? ORANGE_PRESSED_GRADIENT : ORANGE_GRADIENT}
+                  radius={9999}
+                  shadows={pressed ? loginPressedShadows : loginShadows}
+                  style={[styles.loginPill, pressed && styles.loginPillPressed]}
+                >
+                  <Text style={styles.loginPillText}>Log in</Text>
+                </Gradient3D>
+              )}
+            </Pressable>
+          )}
+          {user || searchOpen !== undefined ? (
+            <Pressable
+              accessibilityLabel={searchOpen ? "Close search" : searchLabel}
+              accessibilityRole="button"
+              accessibilityState={
+                searchOpen === undefined ? undefined : { expanded: searchOpen }
+              }
+              hitSlop={6}
+              onPress={
+                onSearchPress ?? (() => useSearchStore.getState().open())
+              }
+            >
+              {({ pressed }) => (
+                <View
+                  style={[
+                    styles.iconBtn,
+                    {
+                      backgroundColor: theme.passkeyBg,
+                      boxShadow: iconShadows,
+                    },
+                    pressed && styles.pressedShift,
+                  ]}
+                >
+                  {searchOpen ? (
+                    <X color={theme.passkeyIcon} size={20} />
+                  ) : (
+                    <Search color={theme.passkeyIcon} size={20} />
+                  )}
+                </View>
+              )}
+            </Pressable>
+          ) : null}
         </View>
-      </Animated.View>
-      {sidebar ? null : (
+      </View>
+    </Animated.View>
+  );
+  return (
+    <SafeAreaView
+      edges={["top"]}
+      style={{ backgroundColor: theme.containerBg }}
+    >
+      {children ? (
+        <HomeHeaderRows avatar={avatar} bar={bar}>
+          {children}
+        </HomeHeaderRows>
+      ) : (
+        bar
+      )}
+      {showSidebar ? null : (
         <UserProfilePopup
           onClose={() => setProfileUserId(null)}
           userId={profileUserId}
@@ -402,15 +405,80 @@ export function MobileHeader({
   );
 }
 
+// Both rows share one hit target and image. The feed moves the rows up while
+// the avatar travels down to the measured tab center on the same native clock.
+function HomeHeaderRows({
+  avatar,
+  bar,
+  children,
+}: {
+  avatar: ReactNode;
+  bar: ReactNode;
+  children: ReactNode;
+}) {
+  const [tabCenter, setTabCenter] = useState(HEADER_BAR_HEIGHT + 25);
+  const transform = useMemo(() => {
+    const destination = tabCenter - HEADER_BAR_HEIGHT / 2;
+    return [
+      {
+        translateY: headerSlide.interpolate({
+          inputRange: [0, 0.6, 1],
+          outputRange: [0, destination * 0.6 + 4, destination],
+        }),
+      },
+      {
+        translateX: headerSlide.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, (HEADER_ACTION_SIZE - AVATAR_SIZE) / 2],
+        }),
+      },
+      {
+        scale: headerSlide.interpolate({
+          inputRange: [0, 0.6, 1],
+          outputRange: [1, 0.8, HEADER_ACTION_SIZE / AVATAR_SIZE],
+        }),
+      },
+    ];
+  }, [tabCenter]);
+  return (
+    <View>
+      {avatar ? (
+        <Animated.View
+          pointerEvents="box-none"
+          style={[styles.movingAvatar, { transform }]}
+        >
+          {avatar}
+        </Animated.View>
+      ) : null}
+      {bar}
+      <View
+        onLayout={({ nativeEvent: { layout } }) =>
+          setTabCenter(layout.y + layout.height / 2)
+        }
+      >
+        {children}
+      </View>
+    </View>
+  );
+}
+
+const AVATAR_SIZE = 40;
 const styles = StyleSheet.create({
+  movingAvatar: {
+    position: "absolute",
+    left: HEADER_HORIZONTAL_PADDING - 6,
+    top: (HEADER_BAR_HEIGHT - AVATAR_SIZE) / 2 - 6,
+    padding: 6,
+    zIndex: 11,
+  },
   avatar: {
     borderRadius: 12,
-    height: 40,
-    width: 40,
+    height: AVATAR_SIZE,
+    width: AVATAR_SIZE,
   },
   avatarFrame: {
-    height: 40,
-    width: 40,
+    height: AVATAR_SIZE,
+    width: AVATAR_SIZE,
   },
   avatarRing: {
     borderRadius: 12,
@@ -448,7 +516,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
     minHeight: 56,
-    paddingHorizontal: 12,
+    paddingHorizontal: HEADER_HORIZONTAL_PADDING,
     paddingVertical: 8,
   },
   centerOverlay: {
@@ -463,9 +531,9 @@ const styles = StyleSheet.create({
   iconBtn: {
     alignItems: "center",
     borderRadius: 9999,
-    height: 36,
+    height: HEADER_ACTION_SIZE,
     justifyContent: "center",
-    width: 36,
+    width: HEADER_ACTION_SIZE,
   },
   loginPill: {
     height: 32,

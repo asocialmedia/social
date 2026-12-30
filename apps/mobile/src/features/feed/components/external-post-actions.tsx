@@ -22,11 +22,13 @@ import {
 
 export function ExternalPostActions({
   post,
+  discussionExpanded,
   onDiscussion,
   onShare,
   hideBookmark = false,
 }: {
   post: ExternalPost;
+  discussionExpanded?: boolean;
   onDiscussion: () => void;
   // Opens the surface's in-app ShareSheet (web's ExternalShareButton).
   onShare: () => void;
@@ -41,6 +43,7 @@ export function ExternalPostActions({
     <PostActionRow>
       <ExternalVoteAction post={post} />
       <CountButton
+        expanded={discussionExpanded}
         count={externalCommentCount(post, interaction.state.comments)}
         icon={<MessageSquare color={theme.dividerText} size={16} />}
         label={

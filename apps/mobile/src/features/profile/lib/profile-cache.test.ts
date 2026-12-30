@@ -23,6 +23,21 @@ describe("BoundedProfileCache", () => {
     });
   });
 
+  test("manual retry bypasses the TTL and retains visible rows", () => {
+    const cache = new BoundedProfileCache<string>({
+      maxEntries: 2,
+      staleMs: 1000,
+      now: () => 10,
+    });
+    cache.setData("alice", "posts");
+    expect(cache.isFresh("alice")).toBe(true);
+    cache.markStale("alice");
+    expect(cache.isFresh("alice")).toBe(false);
+    expect(cache.read("alice").data).toBe("posts");
+    cache.setData("alice", "updated");
+    expect(cache.isFresh("alice")).toBe(true);
+  });
+
   test("evicts the least-recently-used entry at capacity", () => {
     const cache = new BoundedProfileCache<string>({
       maxEntries: 2,

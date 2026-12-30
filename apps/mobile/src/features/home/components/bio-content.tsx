@@ -24,16 +24,14 @@ import {
 } from "react-native";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
+import { metaChip } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { SiteIcon } from "@/features/feed/components/site-icon";
 import { externalInlineSegments } from "@/features/network/lib/source-text";
 import { openExternalUrl } from "@/lib/interaction/open-url";
-import {
-  META_CHIP_SHADOWS,
-  META_CHIP_SHADOWS_DARK,
-  useAppTheme,
-} from "@/theme";
+import { useAppTheme } from "@/theme";
 
+import { inlineContentRows, POST_PILL_GAP } from "../lib/inline-content";
 import { popupCache } from "./profile-cache";
 import { fetchLinkPreview } from "./profile-data";
 import type { BioSegment } from "./profile-utils";
@@ -49,35 +47,52 @@ import {
 // At most this many pills per bio resolve a preview title (web caps inline
 // previews the same way); the rest keep their host label.
 const MAX_PREVIEW_PILLS = 5;
+// Keep the rim and lip to one physical pixel each on high-density Android screens.
+const CHIP_EDGE = Platform.OS === "android" ? StyleSheet.hairlineWidth : 1;
 
-function ChipShell({ children, tint }: { children: ReactNode; tint?: string }) {
+function ChipShell({
+  accessibilityLabel,
+  children,
+  onPress,
+  tint,
+}: {
+  accessibilityLabel: string;
+  children: ReactNode;
+  onPress: () => void;
+  tint?: string;
+}) {
   const { isDark, theme } = useAppTheme();
+  const chip = metaChip(isDark);
   return (
-    <View
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="link"
+      onPress={(event) => {
+        event.stopPropagation();
+        onPress();
+      }}
       style={[
         styles.chip,
         {
           backgroundColor: tint ?? theme.containerBg,
-          borderColor: isDark
-            ? "rgba(255, 255, 255, 0.12)"
-            : "rgba(0, 0, 0, 0.1)",
+          borderColor: chip.border,
         },
-        // A chip can repeat many times per card. Draw the Android highlight
-        // directly on its edge without a separate blurred inset mask.
-        Platform.OS === "android"
-          ? {
-              borderTopColor: isDark
-                ? "rgba(255,255,255,0.22)"
-                : "rgba(255,255,255,0.85)",
-              borderBottomColor: isDark
-                ? "rgba(0,0,0,0.35)"
-                : "rgba(0,0,0,0.16)",
-            }
-          : { boxShadow: isDark ? META_CHIP_SHADOWS_DARK : META_CHIP_SHADOWS },
+        Platform.OS !== "android" && { boxShadow: chip.shadows },
       ]}
     >
-      {children}
-    </View>
+      <View
+        style={[
+          styles.chipBody,
+          Platform.OS === "android" && {
+            borderColor: theme.cardInnerLip,
+            borderWidth: CHIP_EDGE,
+            paddingHorizontal: 11 - 2 * CHIP_EDGE,
+          },
+        ]}
+      >
+        {children}
+      </View>
+    </Pressable>
   );
 }
 
@@ -85,28 +100,23 @@ function LinkChip({ title, url }: { title?: string; url: string }) {
   const { theme } = useAppTheme();
   const label = title?.trim() || hostLabel(url);
   return (
-    <Pressable
+    <ChipShell
       accessibilityLabel={`${label}, ${url}`}
-      accessibilityRole="link"
-      style={styles.chipPressable}
-      onPress={(event) => {
-        event.stopPropagation();
+      onPress={() => {
         const safe = safeLinkUrl(url);
         if (safe) {
           void openExternalUrl(safe);
         }
       }}
     >
-      <ChipShell>
-        <SiteIcon url={url} size={14} />
-        <Text
-          numberOfLines={1}
-          style={[styles.chipText, { color: theme.dividerText }]}
-        >
-          {label}
-        </Text>
-      </ChipShell>
-    </Pressable>
+      <SiteIcon url={url} size={14} />
+      <Text
+        numberOfLines={1}
+        style={[styles.chipText, { color: theme.dividerText }]}
+      >
+        {label}
+      </Text>
+    </ChipShell>
   );
 }
 
@@ -122,35 +132,29 @@ export function MentionChip({
   const { isDark, theme } = useAppTheme();
   const router = useRouter();
   return (
-    <Pressable
+    <ChipShell
       accessibilityLabel={`Mentioned user ${username}`}
-      accessibilityRole="link"
-      style={styles.chipPressable}
-      onPress={(event) => {
-        event.stopPropagation();
+      onPress={() => {
         if (actor) {
           router.push({ params: { actor }, pathname: "/external-profile" });
         } else {
           router.push({ params: { username }, pathname: "/users/[username]" });
         }
       }}
+      tint={isDark ? "rgba(59, 130, 246, 0.12)" : "rgba(59, 130, 246, 0.08)"}
     >
-      <ChipShell
-        tint={isDark ? "rgba(59, 130, 246, 0.12)" : "rgba(59, 130, 246, 0.08)"}
+      <Image
+        contentFit="cover"
+        source={avatarUrl ? { uri: avatarUrl } : avatarPlaceholder}
+        style={styles.mentionAvatar}
+      />
+      <Text
+        numberOfLines={1}
+        style={[styles.chipText, { color: theme.dividerText }]}
       >
-        <Image
-          contentFit="cover"
-          source={avatarUrl ? { uri: avatarUrl } : avatarPlaceholder}
-          style={styles.mentionAvatar}
-        />
-        <Text
-          numberOfLines={1}
-          style={[styles.chipText, { color: theme.dividerText }]}
-        >
-          @{username}
-        </Text>
-      </ChipShell>
-    </Pressable>
+        @{username}
+      </Text>
+    </ChipShell>
   );
 }
 
@@ -158,27 +162,21 @@ export function TagChip({ tag }: { tag: string }) {
   const { isDark, theme } = useAppTheme();
   const router = useRouter();
   return (
-    <Pressable
+    <ChipShell
       accessibilityLabel={`Hashtag ${tag}`}
-      accessibilityRole="link"
-      style={styles.chipPressable}
-      onPress={(event) => {
-        event.stopPropagation();
+      onPress={() => {
         router.push({ params: { tag }, pathname: "/hashtag/[tag]" });
       }}
+      tint={isDark ? "rgba(255, 149, 0, 0.12)" : "rgba(255, 149, 0, 0.1)"}
     >
-      <ChipShell
-        tint={isDark ? "rgba(255, 149, 0, 0.12)" : "rgba(255, 149, 0, 0.1)"}
+      <Hash color={theme.dividerText} size={14} />
+      <Text
+        numberOfLines={1}
+        style={[styles.chipText, { color: theme.dividerText }]}
       >
-        <Hash color={theme.dividerText} size={14} />
-        <Text
-          numberOfLines={1}
-          style={[styles.chipText, { color: theme.dividerText }]}
-        >
-          {tag}
-        </Text>
-      </ChipShell>
-    </Pressable>
+        {tag}
+      </Text>
+    </ChipShell>
   );
 }
 
@@ -311,6 +309,7 @@ export function BioContent({
   }, [charsPerLine, clampLength, clampLines, full]);
   const collapsed = clampsAtAll && !expanded;
   const segments = collapsed && clamp ? clamp.visible : full;
+  const rows = useMemo(() => inlineContentRows(segments), [segments]);
   const showToggle = clampsAtAll && (clamp?.clamped ?? false);
   const [titles, setTitles] = useState<Record<string, string>>({});
 
@@ -376,20 +375,23 @@ export function BioContent({
               }
             }
       }
+      style={styles.body}
     >
-      <View style={styles.wrap}>
-        {segments.map((segment, index) => (
-          // Index keys are safe: segments derive deterministically from the
-          // immutable bio string, so order never shuffles under a render.
-          <BioPiece
-            key={`${segment.type}-${index}`}
-            segment={segment}
-            textColor={textColor}
-            textSize={textSize}
-            titles={titles}
-          />
-        ))}
-      </View>
+      {rows.map((row, rowIndex) => (
+        <View key={rowIndex} style={styles.wrap}>
+          {row.map((segment, index) => (
+            // Index keys are safe: segments derive deterministically from the
+            // immutable bio string, so order never shuffles under a render.
+            <BioPiece
+              key={`${segment.type}-${index}`}
+              segment={segment}
+              textColor={textColor}
+              textSize={textSize}
+              titles={titles}
+            />
+          ))}
+        </View>
+      ))}
       {showToggle ? (
         <Pressable
           accessibilityRole="button"
@@ -410,17 +412,21 @@ export function BioContent({
 }
 
 const styles = StyleSheet.create({
+  body: { gap: POST_PILL_GAP },
   chip: {
+    borderRadius: 9999,
+    borderWidth: CHIP_EDGE,
+    maxWidth: "100%",
+  },
+  chipBody: {
     alignItems: "center",
     borderRadius: 9999,
-    borderWidth: 1,
     flexDirection: "row",
     gap: 6,
-    minHeight: 26,
+    minHeight: 26 - 2 * CHIP_EDGE,
     maxWidth: "100%",
     paddingHorizontal: 10,
   },
-  chipPressable: { maxWidth: "100%" },
   chipText: {
     flexShrink: 1,
     fontFamily: "SofiaProMed",
@@ -432,7 +438,6 @@ const styles = StyleSheet.create({
     fontFamily: "SofiaProMed",
     fontSize: 14,
     fontWeight: "normal",
-    marginTop: 4,
   },
   initialText: {
     fontFamily: "SofiaProBold",
@@ -458,7 +463,8 @@ const styles = StyleSheet.create({
     textAlignVertical: "center",
   },
   wrap: {
-    alignItems: "flex-start",
+    alignItems: "center",
+    gap: POST_PILL_GAP,
     flexDirection: "row",
     flexWrap: "wrap",
   },

@@ -29,7 +29,10 @@ function LabeledContent({ item, children }: WarningProps) {
   );
   if (!network.ready || visibility === "hide") {
     return (
-      <Text className="p-4" style={{ color: theme.dividerText }}>
+      <Text
+        className="font-sofiaProSoft p-4"
+        style={{ color: theme.dividerText }}
+      >
         Hidden by your Bluesky label settings.
       </Text>
     );
@@ -56,7 +59,10 @@ function LabeledContent({ item, children }: WarningProps) {
           <Text style={{ color: theme.inputText, fontFamily: "SofiaProBold" }}>
             Bluesky warning
           </Text>
-          <Text className="shrink" style={{ color: theme.dividerText }}>
+          <Text
+            className="font-sofiaProSoft shrink"
+            style={{ color: theme.dividerText }}
+          >
             {labels.join(", ")}
           </Text>
         </View>

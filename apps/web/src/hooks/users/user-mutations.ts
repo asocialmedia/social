@@ -1,8 +1,6 @@
 import { debugLog } from "@asm/config/debug";
 import type { FollowerInfo, UserData } from "@asm/db";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { UserMinus, UserPlus } from "lucide-react";
-import { createElement } from "react";
 
 import { useToast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
@@ -160,7 +158,6 @@ export function useFollowUserMutation(rollback?: () => void) {
 
       toast({
         description: `You're now following ${data.displayName || "this user"}`,
-        icon: createElement(UserPlus),
         title: "Followed",
       });
     },
@@ -281,7 +278,6 @@ export function useUnfollowUserMutation(rollback?: () => void) {
 
         toast({
           description: `You've unfollowed ${data.displayName || "this user"}, you can follow them again anytime`,
-          icon: createElement(UserMinus),
           title: "Unfollowed",
         });
       }

@@ -18,10 +18,12 @@ function scrubTimestamp() {
 }
 
 export function SeekBar({
+  inline = false,
   duration,
   onSeek,
   progress,
 }: {
+  inline?: boolean;
   duration: number;
   onSeek: (seconds: number) => void;
   progress: number;
@@ -82,8 +84,12 @@ export function SeekBar({
   }));
 
   return (
-    <View style={styles.row}>
-      <Text accessible={false} maxFontSizeMultiplier={1.4} style={styles.time}>
+    <View style={[styles.row, inline && styles.inline]}>
+      <Text
+        accessible={false}
+        maxFontSizeMultiplier={1.4}
+        style={[styles.time, inline && styles.inlineTime]}
+      >
         {formatCueTime(seekRatio(progress, 1) * duration)}
       </Text>
       <GestureDetector gesture={pan}>
@@ -127,7 +133,11 @@ export function SeekBar({
           <Animated.View pointerEvents="none" style={[styles.thumb, thumb]} />
         </Animated.View>
       </GestureDetector>
-      <Text accessible={false} maxFontSizeMultiplier={1.4} style={styles.time}>
+      <Text
+        accessible={false}
+        maxFontSizeMultiplier={1.4}
+        style={[styles.time, inline && styles.inlineTime]}
+      >
         {duration > 0 ? formatCueTime(duration) : "–:––"}
       </Text>
     </View>
@@ -146,6 +156,14 @@ const styles = StyleSheet.create({
     height: 44,
     justifyContent: "center",
   },
+  inline: {
+    position: "relative",
+    left: 0,
+    right: 0,
+    marginVertical: -3,
+    paddingHorizontal: 6,
+  },
+  inlineTime: { fontFamily: "SofiaProMed", fontWeight: "normal" },
   row: {
     alignItems: "center",
     bottom: 0,

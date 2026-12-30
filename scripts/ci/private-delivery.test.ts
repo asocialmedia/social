@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { bashCommand } from "../testing/bash-command";
+import { bashCommand } from "../testing/runner/bash-command";
 
 const shell = await bashCommand();
 

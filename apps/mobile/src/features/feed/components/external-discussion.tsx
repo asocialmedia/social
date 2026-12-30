@@ -1,7 +1,7 @@
 // The asocialmedia discussion on a Bluesky post: composer, eddie tree,
 // "Load more eddies", and the own-eddie delete flow. Native twin of web's
-// protocols/external-discussion.tsx, used by the external post page and the
-// gust eddies sheet. Readers can retry replies independently of the source.
+// protocols/external-discussion.tsx, shared by feed cards, post details and
+// Gusts. Readers can retry replies independently of the source.
 import type { ExternalPost } from "@asm/protocols/contracts";
 import type { ExternalComment } from "@asm/protocols/discovery";
 import { randomUUID } from "expo-crypto";
@@ -15,6 +15,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import noCommentsImage from "@/assets/images/nocomments.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { PageBoundary } from "@/components/feedback/page-boundary";
 import { reelsInput } from "@/components/media/gif-picker";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { btnGray, premiumInput, themeText } from "@/components/surface/recipes";
@@ -28,6 +29,7 @@ import {
 import type { RowHandlers } from "@/features/eddies/components/eddie-thread";
 import { EddieThreadSkeleton } from "@/features/eddies/components/eddie-thread-skeleton";
 import { buildEddieTree } from "@/features/eddies/lib/eddie-tree";
+import { authorProfileRoute } from "@/features/profile/lib/author-profile-route";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -35,6 +37,7 @@ import { useAppTheme } from "@/theme";
 import { externalCommentsToFeed } from "../lib/external-comments";
 import type { VoteInfo } from "../lib/feed-api";
 import { useExternalInteractions } from "../state/use-external-interactions";
+import { MastodonRepliesHeader } from "./mastodon-replies-header";
 import { MoreMenu } from "./more-menu";
 import type { MenuAnchor } from "./more-menu";
 import { PostReadNotice } from "./post-read-notice";
@@ -52,6 +55,7 @@ export interface ExternalDiscussionProps {
   // The page scrolls the composer into view before focusing it.
   inputRef?: RefObject<TextInputInstance | null>;
   loadingMore: boolean;
+  pageFailed?: boolean;
   onChanged: () => Promise<void>;
   onLoadMore: () => void;
   onReply?: () => void;
@@ -59,7 +63,7 @@ export interface ExternalDiscussionProps {
   status?: "error" | "loading" | "ready";
   uri: string;
   // "reels" is the gust drawer: the reels-input field and no top border.
-  variant?: "page" | "reels";
+  variant?: "page" | "reels" | "feed";
 }
 
 export function ExternalDiscussion(props: ExternalDiscussionProps) {
@@ -96,6 +100,7 @@ export function DiscussionView({
   hasMore,
   inputRef,
   loadingMore,
+  pageFailed = false,
   onChanged,
   onLoadMore,
   onReply,
@@ -141,6 +146,10 @@ export function DiscussionView({
     (comment) => comment.source === "mastodon"
   ).length;
   const tree = buildEddieTree(externalCommentsToFeed(comments));
+  // Expand whole threads in small batches inside a recycled feed row.
+  const [threadLimit, setThreadLimit] = useState(3);
+  const buffered = variant === "feed" && tree.length > threadLimit;
+  const visible = buffered ? tree.slice(0, threadLimit) : tree;
 
   const submit = async () => {
     if (await create(content, requestId.current, parent?.id)) {
@@ -172,15 +181,8 @@ export function DiscussionView({
     onDelete: (commentId) => setDeleteTarget(commentId),
     onLayoutRow: noop,
     onMore: (commentId, anchor) => setMenu({ anchor, commentId }),
-    onOpenAuthor: (username) => {
-      if (username.startsWith("did:") || username.includes(".")) {
-        router.push({
-          params: { actor: username },
-          pathname: "/external-profile",
-        });
-      } else {
-        router.push(`/users/${username}` as "/");
-      }
+    onOpenAuthor: (username, actor) => {
+      router.push(authorProfileRoute(username, actor));
     },
     allowLocalReply: uri.startsWith("https://"),
     onReply: (node) => {
@@ -372,11 +374,7 @@ export function DiscussionView({
         />
       ) : null}
       {status === "ready" && upstream > 0 ? (
-        <Text
-          style={[eddieThreadStyles.stateText, { color: theme.dividerText }]}
-        >
-          {`${upstream} public ${upstream === 1 ? "reply" : "replies"} from Mastodon · Use the heart to reply on Mastodon`}
-        </Text>
+        <MastodonRepliesHeader count={upstream} />
       ) : null}
       {status === "ready" && partial ? (
         <View style={eddieThreadStyles.stateWrap}>
@@ -411,22 +409,22 @@ export function DiscussionView({
       ) : null}
 
       <View style={eddieThreadStyles.listWrap}>
-        {tree.map((node, index) => (
-          <View
-            key={node.comment.id}
-            style={[
-              index > 0 && eddieThreadStyles.divider,
-              index > 0 && {
-                borderTopColor: theme.cardBorder,
-                borderTopWidth: StyleSheet.hairlineWidth,
-              },
-            ]}
-          >
+        {visible.map((node, index) => (
+          <View key={node.comment.id}>
+            {index > 0 ? (
+              <View
+                className={upstream > 0 ? "mx-4" : undefined}
+                style={{
+                  height: StyleSheet.hairlineWidth,
+                  backgroundColor: theme.cardBorder,
+                }}
+              />
+            ) : null}
             <EddieRow
               apiBase={apiBase}
               handlers={handlers}
               inlineReplyFor={null}
-              isLast={index === tree.length - 1}
+              isLast={index === visible.length - 1}
               node={node}
               onCloseInlineReply={noop}
               postId={uri}
@@ -437,11 +435,28 @@ export function DiscussionView({
       </View>
 
       {loadingMore ? <EddieThreadSkeleton more /> : null}
-      {hasMore && status === "ready" && !loadingMore ? (
+      {variant === "page" &&
+      hasMore &&
+      status === "ready" &&
+      !loadingMore &&
+      !pageFailed ? (
+        <PageBoundary onReach={onLoadMore} />
+      ) : null}
+      {(variant !== "page" || pageFailed) &&
+      (buffered || hasMore) &&
+      status === "ready" &&
+      !loadingMore ? (
         <Pressable
-          accessibilityLabel="Load more eddies"
+          accessibilityLabel={pageFailed ? "Retry eddies" : "Load more eddies"}
           accessibilityRole="button"
-          onPress={onLoadMore}
+          onPress={() => {
+            if (variant === "feed") {
+              setThreadLimit(visible.length + 3);
+            }
+            if (!buffered) {
+              onLoadMore();
+            }
+          }}
           style={eddieThreadStyles.previousLink}
         >
           <Text
@@ -450,7 +465,7 @@ export function DiscussionView({
               { color: theme.dividerText },
             ]}
           >
-            Load more eddies
+            {pageFailed ? "Retry eddies" : "Load more eddies"}
           </Text>
         </Pressable>
       ) : null}

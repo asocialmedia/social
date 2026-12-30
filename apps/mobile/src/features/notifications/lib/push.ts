@@ -26,7 +26,7 @@ import {
 import type { PushChannelImportance } from "@asm/notifications/shared";
 import { isRunningInExpoGo } from "expo";
 import type * as Notifications from "expo-notifications";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { authClient } from "@/features/auth/lib/auth-client";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
@@ -46,11 +46,14 @@ import {
   pushSetupPrecheck,
 } from "./push-setup";
 import { createPushTokenObserver } from "./push-token-observer";
+import { isVisibleChatPush } from "./visible-chat";
 
 export { pathToNativeRoute } from "./push-path";
 
-// Foreground presentation: show the banner and play sound even while the app
-// is open, so live notifications alert visibly and audibly.
+let activePath = "";
+export function setPushScreen(path: string) {
+  activePath = path;
+}
 type NotificationsModule = typeof Notifications;
 let notificationsPromise: Promise<NotificationsModule> | null = null;
 
@@ -62,7 +65,16 @@ function loadNotifications(): Promise<NotificationsModule> | null {
     const notifications = await import("expo-notifications");
     notifications.setNotificationHandler({
       handleNotification: (notification) =>
-        Promise.resolve(presentationForNotice(notification.request.identifier)),
+        Promise.resolve(
+          presentationForNotice(
+            notification.request.identifier,
+            isVisibleChatPush(
+              notification.request.content.data,
+              activePath,
+              AppState.currentState === "active"
+            )
+          )
+        ),
     });
     return notifications;
   })();
@@ -114,6 +126,7 @@ async function ensureAndroidChannels(): Promise<void> {
       enableVibrate: !quiet,
       importance: importance[channel.importance],
       lightColor: "#ff9500",
+      lockscreenVisibility: notifications.AndroidNotificationVisibility.PRIVATE,
       name: channel.name,
       showBadge: true,
       vibrationPattern: quiet ? null : [0, 250, 250, 250],

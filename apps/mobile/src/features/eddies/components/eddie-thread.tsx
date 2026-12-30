@@ -6,9 +6,8 @@ import {
   usePendingEddies,
 } from "@asm/ui/lib/eddie-outbox";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { CornerDownRight, MessageCircleX } from "lucide-react-native";
+import { CornerDownRight } from "lucide-react-native";
 import {
   useCallback,
   useEffect,
@@ -21,6 +20,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import noCommentsImage from "@/assets/images/nocomments.png";
 import noMediaImage from "@/assets/images/nomedia.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { PageBoundary } from "@/components/feedback/page-boundary";
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { ORANGE_GRADIENT } from "@/components/surface/recipes";
@@ -42,10 +42,11 @@ import { formatRelativeDate } from "@/features/feed/lib/feed-types";
 import { BioContent } from "@/features/home/components/bio-content";
 import { applyCountDelta } from "@/features/post/lib/comment-count-deltas";
 import { usePostStream } from "@/features/post/lib/use-post-stream";
+import { authorProfileRoute } from "@/features/profile/lib/author-profile-route";
 // Eddie thread, port of web's comments/thread/comments.tsx + item/comment
 // .tsx, in two variants:
 // - "card" (feed card expansion, web FeedComments): top composer, inline
-//   reply composers, a 480px clamp with a fade and the premium "Show more
+//   reply composers, whole preview threads and the premium "Show more
 //   eddies" pill that opens the post page
 // - "page" (post screen): the floating bottom bar is the composer (web's
 //   hasFloatingComposer), Reply targets it, "Load previous eddies" pages in
@@ -85,6 +86,7 @@ import type { EddieNode } from "../lib/eddie-tree";
 import { useEddieComposerStore } from "../state/eddie-composer-store";
 import { DeleteEddieDialog } from "./delete-eddie-dialog";
 import { EddieAuthorLine } from "./eddie-author-line";
+import { EddieBody } from "./eddie-body";
 import { EddieComposer } from "./eddie-composer";
 import { EddieLinkEmbeds } from "./eddie-link-previews";
 import { EddieRail, EddieRowLayout } from "./eddie-row-layout";
@@ -180,7 +182,7 @@ export interface RowHandlers {
   onLayoutRow: (commentId: string, yWithinParent: number) => void;
   onMore: (commentId: string, anchor: MenuAnchor) => void;
   // Opens the given author's profile, as web's linked name and avatar do.
-  onOpenAuthor: (username: string) => void;
+  onOpenAuthor: (username: string, actor?: string) => void;
   onReply: (node: EddieNode) => void;
   onRequireLogin: () => void;
 }
@@ -246,10 +248,11 @@ export function EddieRow({
   const [safetyAnchor, setSafetyAnchor] = useState<MenuAnchor | null>(null);
   const [safety, setSafety] = useState<string | null>(null);
   const isOwn = Boolean(viewerId && commentUser?.id === viewerId);
-  const isMastodon = comment.id.startsWith("https://");
+  const isMastodon =
+    comment.source === "mastodon" || comment.id.startsWith("https://");
   const isUpstream =
     isMastodon ||
-    (comment as { source?: string }).source === "bluesky" ||
+    comment.source === "bluesky" ||
     comment.id.startsWith("at://") ||
     Boolean(commentUser?.id?.startsWith("did:"));
   const isExternal =
@@ -268,6 +271,7 @@ export function EddieRow({
       onLayoutRow={onLayoutRow}
       depth={depth}
       isLast={isLast}
+      mastodon={isMastodon}
       hasReplies={hasChildren || replying}
       avatar={
         <Pressable
@@ -275,7 +279,10 @@ export function EddieRow({
           accessibilityRole="link"
           disabled={isDeleted || !username || username === "unknown"}
           onPress={() =>
-            onOpenAuthor(isUpstream ? (commentUser?.id ?? username) : username)
+            onOpenAuthor(
+              username,
+              isUpstream ? commentUser?.id || username : undefined
+            )
           }
         >
           <UserAvatar
@@ -330,7 +337,10 @@ export function EddieRow({
           accountDeleted={comment.accountDeleted}
           user={commentUser}
           onOpenAuthor={() =>
-            onOpenAuthor(isUpstream ? (commentUser?.id ?? username) : username)
+            onOpenAuthor(
+              username,
+              isUpstream ? commentUser?.id || username : undefined
+            )
           }
         />
         {viewerId && !isOwn && commentUser && !isDeleted ? (
@@ -390,13 +400,15 @@ export function EddieRow({
         </Text>
       ) : null}
       {!isDeleted && comment.content ? (
-        <View style={styles.commentBio}>
-          <BioContent
-            apiBase={apiBase}
-            bio={comment.content}
-            sourceProvider={isMastodon ? "mastodon" : undefined}
-            textSize={{ fontSize: 15, lineHeight: 22 }}
-          />
+        <View style={isMastodon ? styles.mastodonBio : styles.commentBio}>
+          <EddieBody key={comment.id} lineHeight={22}>
+            <BioContent
+              apiBase={apiBase}
+              bio={comment.content}
+              sourceProvider={isMastodon ? "mastodon" : undefined}
+              textSize={{ fontSize: 15, lineHeight: 22 }}
+            />
+          </EddieBody>
         </View>
       ) : null}
       {isDeleted
@@ -450,6 +462,7 @@ export function EddieRow({
 }
 
 export interface EddieThreadProps {
+  takeFirstPage?: () => ReturnType<typeof fetchCommentsPage> | undefined;
   restriction?: string | null;
   // Fires once the deep-scroll target's offset inside this thread is known.
   onCommentOffset?: (commentId: string, yInThread: number) => void;
@@ -477,6 +490,7 @@ export function EddieThread(props: EddieThreadProps) {
 }
 
 function EddieThreadContent({
+  takeFirstPage,
   restriction,
   onCommentOffset,
   postId,
@@ -496,6 +510,8 @@ function EddieThreadContent({
   const [cursor, setCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [pageFailed, setPageFailed] = useState(false);
+  const requestedCursors = useRef(new Set<string>());
   const [status, setStatus] = useState<"error" | "loading" | "ready">(
     "loading"
   );
@@ -533,8 +549,11 @@ function EddieThreadContent({
     let cancelled = false;
     void (async () => {
       try {
-        const cookie = await authClient.getCookie();
-        const page = await fetchCommentsPage(postId, null, { apiBase, cookie });
+        const page = await (takeFirstPage?.() ??
+          fetchCommentsPage(postId, null, {
+            apiBase,
+            cookie: await authClient.getCookie(),
+          }));
         if (cancelled) {
           return;
         }
@@ -555,7 +574,7 @@ function EddieThreadContent({
     return () => {
       cancelled = true;
     };
-  }, [apiBase, postId]);
+  }, [apiBase, postId, takeFirstPage]);
 
   // Eddies from composers outside this list (the floating bar) merge in.
   useEffect(
@@ -640,18 +659,29 @@ function EddieThreadContent({
   }, [apiBase, postId]);
 
   const loadMore = async () => {
-    if (loadingMore || !hasMore) {
+    if (
+      loadingMore ||
+      !hasMore ||
+      !cursor ||
+      requestedCursors.current.has(cursor)
+    ) {
       return;
     }
+    setPageFailed(false);
+    requestedCursors.current.add(cursor);
     setLoadingMore(true);
     try {
       const cookie = await authClient.getCookie();
       const page = await fetchCommentsPage(postId, cursor, { apiBase, cookie });
       pageRefresh.current.record(cursor, page);
       setComments((current) => mergeEddies(current, page.comments));
-      setCursor(page.previousCursor);
-      setHasMore(page.previousCursor !== null);
+      const next = page.previousCursor;
+      const more = Boolean(next && !requestedCursors.current.has(next));
+      setCursor(more ? next : null);
+      setHasMore(more);
     } catch (error) {
+      requestedCursors.current.delete(cursor);
+      setPageFailed(true);
       logWarn("eddies.load_more_failed", {
         reason: error instanceof Error ? error.message : String(error),
       });
@@ -715,12 +745,8 @@ function EddieThreadContent({
     onDelete: (commentId) => setDeleteTarget(commentId),
     onLayoutRow: reportRowOffset,
     onMore: (commentId, anchor) => setMenu({ anchor, commentId }),
-    onOpenAuthor: (username) => {
-      if (!viewerId) {
-        requireLogin();
-        return;
-      }
-      router.push(`/users/${username}` as "/");
+    onOpenAuthor: (username, actor) => {
+      router.push(authorProfileRoute(username, actor));
     },
     onReply: (node) => {
       if (!viewerId) {
@@ -755,7 +781,6 @@ function EddieThreadContent({
       // Web's useDeleteCommentMutation success toast.
       toast({
         description: "Your eddie is gone",
-        icon: <MessageCircleX color={theme.inputText} />,
         title: "Eddie Deleted",
       });
     } catch (error) {
@@ -771,11 +796,22 @@ function EddieThreadContent({
 
   const pending = usePendingEddies(viewerId, postId, comments);
   const tree = buildEddieTree(comments);
-  const clamped = !pagesInPlace && hasMore && tree.length > 0;
+  // Limit the preview by thread so an expanded body and its Show less button
+  // can never fall behind a fixed-height clip.
+  const visible = !pagesInPlace && hasMore ? tree.slice(0, 3) : tree;
 
   let moreControl: React.ReactNode = null;
   if (pagesInPlace && loadingMore) {
     moreControl = <EddieThreadSkeleton more />;
+  } else if (isPage && hasMore && status === "ready" && !pageFailed) {
+    moreControl = (
+      <PageBoundary
+        key={cursor}
+        onReach={() => {
+          void loadMore();
+        }}
+      />
+    );
   } else if (hasMore && status === "ready") {
     moreControl = pagesInPlace ? (
       <Pressable
@@ -786,7 +822,7 @@ function EddieThreadContent({
         style={styles.previousLink}
       >
         <Text style={[styles.previousText, { color: theme.dividerText }]}>
-          Load previous eddies
+          {pageFailed ? "Retry previous eddies" : "Load previous eddies"}
         </Text>
       </Pressable>
     ) : (
@@ -846,7 +882,7 @@ function EddieThreadContent({
           />
         </View>
       ))}
-      {pagesInPlace ? moreControl : null}
+      {isReels ? moreControl : null}
       {status === "loading" && tree.length === 0 && pending.length === 0 ? (
         <EddieThreadSkeleton />
       ) : null}
@@ -870,8 +906,8 @@ function EddieThreadContent({
           </Text>
         </View>
       ) : null}
-      <View style={[styles.listWrap, clamped && styles.listClamped]}>
-        {tree.map((node, index) => (
+      <View style={styles.listWrap}>
+        {visible.map((node, index) => (
           <View
             key={node.comment.id}
             style={[
@@ -891,17 +927,8 @@ function EddieThreadContent({
             />
           </View>
         ))}
-        {clamped ? (
-          <LinearGradient
-            colors={["rgba(0, 0, 0, 0)", theme.containerBg]}
-            end={{ x: 0.5, y: 1 }}
-            pointerEvents="none"
-            start={{ x: 0.5, y: 0 }}
-            style={styles.fade}
-          />
-        ) : null}
       </View>
-      {pagesInPlace ? null : moreControl}
+      {isReels ? null : moreControl}
       <MoreMenu
         anchor={menu?.anchor ?? null}
         entries={menu ? DELETE_ENTRY : []}
@@ -946,6 +973,9 @@ const styles = StyleSheet.create({
   },
   commentBio: {
     marginTop: 4,
+  },
+  mastodonBio: {
+    marginTop: 8,
   },
   commentDate: {
     flexShrink: 0,
@@ -999,17 +1029,6 @@ const styles = StyleSheet.create({
     height: 80,
     opacity: 0.7,
     width: 80,
-  },
-  fade: {
-    bottom: 0,
-    height: 72,
-    left: 0,
-    position: "absolute",
-    right: 0,
-  },
-  listClamped: {
-    maxHeight: 480,
-    overflow: "hidden",
   },
   listWrap: {
     position: "relative",

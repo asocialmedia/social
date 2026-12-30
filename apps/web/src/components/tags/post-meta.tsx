@@ -49,7 +49,7 @@ export const PostMeta = ({ mentions, tags, content }: PostMetaProps) => {
   }
 
   return (
-    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+    <div className="post-meta mt-2.5 flex flex-wrap items-center gap-1">
       {hasTags
         ? visibleTags.map((tag) => (
             <Link

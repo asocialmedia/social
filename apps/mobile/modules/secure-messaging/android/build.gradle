@@ -36,7 +36,7 @@ if (enableClient) {
     doLast {
       ["arm64-v8a", "x86_64"].each { abi ->
         if (!file("build/native/$abi/libasm_mobile_files.so").isFile()) {
-          throw new GradleException("Run bash scripts/testing/build-android-files.sh before enabling private delivery")
+          throw new GradleException("Run bash scripts/testing/security/build-android-files.sh before enabling private delivery")
         }
       }
     }

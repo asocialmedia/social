@@ -13,7 +13,15 @@ export function galleryNotice(video: boolean) {
   };
 }
 
-export function presentationForNotice(identifier: string) {
+export function presentationForNotice(identifier: string, readingChat = false) {
+  if (readingChat) {
+    return {
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+      shouldShowBanner: false,
+      shouldShowList: false,
+    };
+  }
   const gallery = identifier === GALLERY_NOTICE_ID;
   return {
     shouldPlaySound: !gallery,

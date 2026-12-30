@@ -207,6 +207,18 @@ describe("Explore discovery selection memory", () => {
       )
     ).toBe("trending");
   });
+  test("swiping away from a direct Trending link preserves that feed", () => {
+    const store = createTabMemoryStore(memoryStorage());
+    store.getState().setExploreTab("for-you");
+    const discovery = resolveExploreDiscoveryTab(
+      "trending",
+      true,
+      store.getState().exploreDiscovery,
+      true
+    );
+    store.getState().setExploreTab("gusts", discovery);
+    expect(store.getState().exploreDiscovery?.value).toBe("trending");
+  });
   test("old persisted Trending selections become the discovery choice", async () => {
     const storage = memoryStorage();
     storage.backing.set(

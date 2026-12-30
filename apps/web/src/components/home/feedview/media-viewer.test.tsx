@@ -63,6 +63,115 @@ afterAll(async () => {
     }
   }
 });
+test("gallery taps, arrow keys and swipes keep the thumbnail and navigation in sync", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const client = new QueryClient();
+  const navigate = mock((_index: number) => {});
+  const media = ["first", "second", "third"].map(
+    (id) => ({ id, type: "IMAGE", altText: id }) as Media
+  );
+  const selected = () =>
+    host.querySelector('[aria-label="Media thumbnails"] [aria-current="true"]');
+  try {
+    await act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <MediaViewer
+            media={media}
+            standalone
+            isOpen
+            onClose={mock()}
+            onNavigate={navigate}
+          />
+        </QueryClientProvider>
+      )
+    );
+    expect(selected()?.getAttribute("title")).toBe("first");
+    expect(host.querySelector('[aria-label="Next media"]')).toBeNull();
+    await act(() => {
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Go to media 2 of 3"]')
+        ?.click();
+    });
+    expect(selected()?.getAttribute("title")).toBe("second");
+    await act(() => {
+      selected()?.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          key: "ArrowRight",
+        })
+      );
+    });
+    expect(selected()?.getAttribute("title")).toBe("third");
+    expect(selected()?.getAttribute("tabindex")).toBe("0");
+    const swipe = (type: string, clientX: number, clientY: number) => {
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      const touches = { length: 1, item: () => ({ clientX, clientY }) };
+      Object.assign(event, { touches, changedTouches: touches });
+      host.querySelector("[data-media-gallery]")?.dispatchEvent(event);
+    };
+    await act(() => {
+      swipe("touchstart", 40, 100);
+      swipe("touchend", 100, 200);
+    });
+    expect(selected()?.getAttribute("title")).toBe("third");
+    await act(() => {
+      swipe("touchstart", 40, 100);
+      swipe("touchend", 140, 105);
+    });
+    expect(selected()?.getAttribute("title")).toBe("second");
+    expect(navigate.mock.calls).toEqual([[1], [2], [1]]);
+  } finally {
+    await act(() => root.unmount());
+    client.clear();
+  }
+});
+
+test("transcript highlights the current line and only seeks within the clip", async () => {
+  const { VideoTranscriptSidebar } =
+    await import("@/components/media/video-transcript-sidebar");
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const client = new QueryClient();
+  const seek = mock((_seconds: number) => {});
+  client.setQueryData(
+    ["video-transcript", "clip"],
+    [
+      { start: 4, end: 7, text: "Current" },
+      { start: 20, end: 25, text: "Beyond the clip" },
+    ]
+  );
+  try {
+    await act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <VideoTranscriptSidebar
+            currentTime={5}
+            duration={15}
+            mediaId="clip"
+            onSeek={seek}
+          />
+        </QueryClientProvider>
+      )
+    );
+    expect(host.querySelector('[aria-label="Search transcript"]')).toBeTruthy();
+    const live = host.querySelector<HTMLButtonElement>(
+      'button[aria-current="true"]'
+    );
+    const disabled = host.querySelector<HTMLButtonElement>("button:disabled");
+    expect(live?.textContent).toContain("Current");
+    expect(disabled?.textContent).toContain("Beyond the clip");
+    live?.click();
+    disabled?.click();
+    expect(seek.mock.calls).toEqual([[4]]);
+  } finally {
+    await act(() => root.unmount());
+    client.clear();
+  }
+});
+
 test("a viewer refresh preserves loaded photos, retrying a failed Mastodon revision only once", async () => {
   const rootNode = document.createElement("div");
   const root = createRoot(rootNode);
@@ -103,7 +212,7 @@ test("a viewer refresh preserves loaded photos, retrying a failed Mastodon revis
     expect(photo()?.classList.contains("opacity-100")).toBe(true);
     await act(() => {
       rootNode
-        .querySelector<HTMLButtonElement>('[aria-label="Next media"]')
+        .querySelector<HTMLButtonElement>('[aria-label="Go to media 2 of 2"]')
         ?.click();
     });
     const second = photo();

@@ -54,7 +54,7 @@ import {
   flattenUniquePosts,
   prependPosts,
   hydrateFeedCache,
-  reconcileFeedHead,
+  stageFeedHead,
   feedFetchStatus,
 } from "./feed-store";
 
@@ -70,6 +70,7 @@ export type FeedStatus =
 
 interface UseFeedTabOptions {
   active?: boolean;
+  canOpenAtTop?: () => boolean;
   enabled: boolean;
   source?: FeedSource;
   userId: string | undefined;
@@ -78,6 +79,7 @@ interface UseFeedTabOptions {
 
 export function useFeedTab({
   active: activeOverride,
+  canOpenAtTop,
   enabled: requestedEnabled,
   source = "all",
   userId,
@@ -90,12 +92,14 @@ export function useFeedTab({
   error: string | null;
   fetchNext: () => void;
   openArchive: (() => void) | null;
+  opening: boolean;
   hasMore: boolean;
   sparseTail: boolean;
   newItems: FeedPost[];
   posts: FeedPost[];
   respectInterests: boolean;
   refresh: () => void;
+  revalidate: () => void;
   showNewPosts: () => void;
   status: FeedStatus;
   undoDismiss: (postId: string) => void;
@@ -141,6 +145,13 @@ export function useFeedTab({
     () => new Set()
   );
   const [newItems, setNewItems] = useState<FeedPost[]>([]);
+  const bufferNewPosts = useCallback((incoming: FeedPost[]) => {
+    if (incoming.length) {
+      setNewItems((pending) =>
+        flattenUniquePosts([incoming, pending]).slice(0, 100)
+      );
+    }
+  }, []);
   const [incomingIds, setIncomingIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
@@ -154,6 +165,18 @@ export function useFeedTab({
   // inactive key (it would stop the live probe and leak wrong-feed items
   // into newItems).
   const activeKeyRef = useRef<string | null>(null);
+  // Only the opening read may complete a disk preview. Once the reader
+  // interacts or leaves, a late response belongs in the new-post buffer.
+  const [opening, setOpening] = useState(true);
+  const firstActivation = useRef(true);
+  const openingKey = useRef<string | null>(null);
+  const openingAtTop = useCallback(
+    (key: string) =>
+      openingKey.current === key &&
+      !feedCache.get(key).anchorId &&
+      canOpenAtTop?.() === true,
+    [canOpenAtTop]
+  );
 
   // Re-read from the module cache every render: patch() always stores a
   // fresh object identity, so useMemo below recomputes exactly when the
@@ -279,11 +302,9 @@ export function useFeedTab({
           const unseen = isRankedFeed(variant)
             ? findUnseenRankedItems(fresh, currentKnown)
             : findUnseenItems(fresh, currentKnown);
-          // Buffer the head until the list admits it. FlashList preserves the
-          // visible card when the reader is away from the top; at the top,
-          // the pill lets them choose when to reveal new posts.
+          // The reader decides when to insert these rows, even at the top.
           if (!cancelled && unseen.length > 0) {
-            setNewItems((pending) => flattenUniquePosts([unseen, pending]));
+            bufferNewPosts(unseen);
           }
         } catch {
           // Probe failures are silent by design (web swallows them too).
@@ -291,13 +312,20 @@ export function useFeedTab({
       };
       probeKey.current = key;
       pollerRef.current = {
-        stop: subscribeFeedReads(userId, "asm", probe, request.locale),
+        stop: subscribeFeedReads(
+          userId,
+          "asm",
+          probe,
+          request.locale,
+          undefined,
+          feedCache.get(key).fetchedAt
+        ),
       };
       if (probeImmediately) {
         void probe();
       }
     },
-    [stopProbe, userId, variant, request]
+    [bufferNewPosts, stopProbe, userId, variant, request]
   );
 
   const runFetch = useCallback(
@@ -312,10 +340,14 @@ export function useFeedTab({
       }
       inflightKeys.current.add(cacheKey);
       const before = feedCache.get(cacheKey);
-      const opening = feedFetchStatus(mode, before.pages.length > 0, manual);
+      const openingStatus = feedFetchStatus(
+        mode,
+        before.pages.length > 0,
+        manual
+      );
       feedCache.patch(cacheKey, {
         error: null,
-        status: opening,
+        status: openingStatus,
       });
       try {
         const apiBase = getApiBaseUrl();
@@ -326,6 +358,7 @@ export function useFeedTab({
           network: request,
           refreshHead:
             manual ||
+            (mode === "replace" && openingAtTop(cacheKey)) ||
             (mode === "replace" &&
               (before.stale || feedHeadExpired(before.fetchedAt, Date.now()))),
           archive,
@@ -345,19 +378,26 @@ export function useFeedTab({
           }
         );
         const current = feedCache.get(cacheKey);
-        if (
+        const retainWindow =
           mode === "replace" &&
           !manual &&
-          current.pages.some((rows) => rows.length > 0) &&
-          current.pageCursors?.length
-        ) {
+          Boolean(current.pageCursors?.length) &&
+          current.pages.some((rows) => rows.length > 0);
+        if (retainWindow) {
+          const staged = stageFeedHead(
+            current.pages,
+            normalizePostsData(page.posts)
+          );
+          const mergeOpening = openingAtTop(cacheKey);
+          if (!mergeOpening && activeKeyRef.current === cacheKey) {
+            bufferNewPosts(staged.unseen);
+          }
           feedCache.patch(cacheKey, {
             error: null,
             fetchedAt: Date.now(),
-            pages: reconcileFeedHead(
-              current.pages,
-              normalizePostsData(page.posts)
-            ),
+            pages: mergeOpening
+              ? prependPosts(staged.pages, staged.unseen).pages
+              : staged.pages,
             stale: false,
             status: "success",
           });
@@ -376,7 +416,9 @@ export function useFeedTab({
         // the active key; a stale guest fetch settling after a re-key must
         // not hijack the live probe.
         if (mode === "replace" && activeKeyRef.current === cacheKey) {
-          setNewItems([]);
+          if (!retainWindow) {
+            setNewItems([]);
+          }
           if (manual) {
             setIncomingIds(new Set());
           }
@@ -407,7 +449,7 @@ export function useFeedTab({
         }
       }
     },
-    [cacheKey, startProbe, variant, request]
+    [bufferNewPosts, cacheKey, openingAtTop, startProbe, variant, request]
   );
 
   useEffect(() => {
@@ -440,6 +482,10 @@ export function useFeedTab({
       if (cancelled) {
         return;
       }
+      if (active && firstActivation.current) {
+        firstActivation.current = false;
+        openingKey.current = cacheKey;
+      }
       if (active && userId && !inflightKeys.current.has(cacheKey)) {
         const head = await readScheduledHead();
         if (cancelled) {
@@ -455,7 +501,19 @@ export function useFeedTab({
             Date.now()
           );
           if (merged !== entryBefore) {
-            feedCache.set(cacheKey, merged);
+            if (
+              !openingAtTop(cacheKey) &&
+              entryBefore.pages.some((page) => page.length > 0)
+            ) {
+              const staged = stageFeedHead(
+                entryBefore.pages,
+                merged.pages[0] ?? []
+              );
+              bufferNewPosts(staged.unseen);
+              feedCache.set(cacheKey, { ...merged, pages: staged.pages });
+            } else {
+              feedCache.set(cacheKey, merged);
+            }
           }
         }
       }
@@ -464,24 +522,31 @@ export function useFeedTab({
         active && feedHeadExpired(current.fetchedAt, Date.now());
       if (
         headExpired ||
+        openingAtTop(cacheKey) ||
         current.status === "idle" ||
         current.stale ||
         (active && current.status === "error" && !current.pages.length)
       ) {
-        void runFetch("replace", null);
+        await runFetch("replace", null);
       } else if (active && current.pages.length > 0) {
         startProbe(cacheKey);
+      }
+      if (!cancelled && active) {
+        openingKey.current = null;
+        setOpening(false);
       }
     };
     void loadOnActivation();
     const unsubscribe = active
       ? subscribeFeedForeground(() => {
+          openingKey.current = null;
           void loadOnActivation();
         })
       : undefined;
     return () => {
       unsubscribe?.();
       cancelled = true;
+      openingKey.current = null;
       if (activeKeyRef.current === cacheKey) {
         activeKeyRef.current = null;
       }
@@ -489,7 +554,17 @@ export function useFeedTab({
     };
     // Runs on mount/tab-switch/enable; runFetch is stable per cacheKey.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- intentional mount-fill keyed by cacheKey via runFetch identity
-  }, [active, cacheKey, enabled, runFetch, stopProbe, startProbe, userId]);
+  }, [
+    active,
+    bufferNewPosts,
+    cacheKey,
+    enabled,
+    openingAtTop,
+    runFetch,
+    stopProbe,
+    startProbe,
+    userId,
+  ]);
 
   const fetchNext = useCallback(() => {
     const current = feedCache.get(cacheKey);
@@ -539,6 +614,12 @@ export function useFeedTab({
     feedCache.invalidate(cacheKey);
     void runFetch("replace", null, true);
   }, [cacheKey, enabled, network, runFetch, stopProbe]);
+
+  const revalidate = useCallback(() => {
+    if (enabled) {
+      void runFetch("replace", null);
+    }
+  }, [enabled, runFetch]);
 
   const clearNewItems = useCallback(() => {
     setNewItems([]);
@@ -610,6 +691,7 @@ export function useFeedTab({
     dismissPost,
     error: network.ready ? error : (network.error ?? null),
     fetchNext,
+    opening,
     openArchive: entry.archiveStart === undefined ? openArchive : null,
     hasMore,
     sparseTail: hasMore && pages.at(-1)?.length === 0,
@@ -618,6 +700,7 @@ export function useFeedTab({
     respectInterests,
     posts,
     refresh,
+    revalidate,
     showNewPosts,
     status: !network.ready && network.error ? "error" : status,
     undoDismiss,

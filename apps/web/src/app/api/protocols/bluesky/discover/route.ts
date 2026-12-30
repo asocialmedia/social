@@ -11,6 +11,7 @@ import {
   redis,
   filterExternalMediaSafety,
 } from "@asm/db";
+import type { ExternalPost } from "@asm/protocols/contracts";
 import { externalPostTopics } from "@asm/protocols/contracts";
 // Watch registration is best-effort after the viewer's page has completed.
 // oxlint-disable promise/prefer-await-to-then
@@ -87,6 +88,7 @@ import {
   recordTrendGrowth,
 } from "@/lib/protocols/trend-growth";
 import { discoveryMetadata } from "@/lib/recommendations/discovery-metadata";
+import { discoveryTrial } from "@/lib/recommendations/discovery-trial";
 import { exploreTopics } from "@/lib/recommendations/explore-topics";
 import { externalServingReports } from "@/lib/recommendations/external-serving";
 import {
@@ -111,6 +113,15 @@ const federatedTail = "00000000-0000-0000-0000-000000000000";
 
 // This reserved UUID pairs with a viewer-scoped window, never an upstream request.
 const primaryOverflow = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+
+function hasVideo(post: ExternalPost) {
+  return post.media.some((asset) => asset.type === "video");
+}
+
+function countMastodonVideos(posts: readonly ExternalPost[]) {
+  return posts.filter((post) => post.source === "mastodon" && hasVideo(post))
+    .length;
+}
 
 const publicHead =
   concurrentPublicRead<Awaited<ReturnType<typeof readBlueskyDiscovery>>>();
@@ -790,35 +801,69 @@ export function GET(request: Request) {
       !exploring &&
       mode.data === "personalized" &&
       network.selected.interests.length > 0;
-    const matching = filterExternalRecommendations(
+    const visibleCandidates = filterExternalRecommendations(
       candidates.filter(
         (post) => !hidden.has(post.id) && !hidden.has(post.author.id)
       ),
       excluded
-    ).filter(
-      (post) =>
-        (!requireEngagement ||
-          (viewer && mode.data === "trending"
-            ? isExternalTrendingPost(post)
-            : hasEstablishedEngagement(post)) ||
-          (allowFocusedOriginal &&
-            post.source === "mastodon" &&
-            now - Date.parse(post.createdAt) <= 48 * 3_600_000 &&
-            (post.media.length > 0 || post.text.length >= 80)) ||
-          (allowLocalClip &&
-            post.source === "mastodon" &&
-            now - Date.parse(post.createdAt) <= 7 * 86_400_000 &&
-            ((post.upstreamCounts.likes ?? 0) > 0 ||
-              (post.upstreamCounts.reposts ?? 0) > 0))) &&
-        (content.data !== "video" ||
-          (post.media.some((media) => media.type === "video") &&
-            blueskyLabelDecision(post, network.preferences.blueskyLabels)
-              .visibility === "show")) &&
-        (includeExplicit ? true : !blueskyMediaIsExplicit(post)) &&
-        (level.data !== 1 ||
-          (topics.length > 0 &&
-            externalNetworkInterestScore(post, topics) > 0)) &&
-        externalNetworkPostRecommended(
+    );
+    const measureClips =
+      federated && !cursor && !prefetch && content.data === "video";
+    const clipLoss = {
+      clip_engagement_loss: 0,
+      clip_label_loss: 0,
+      clip_topic_loss: 0,
+      clip_preference_loss: 0,
+      clip_language_loss: 0,
+      clip_age_loss: 0,
+    };
+    const matching = visibleCandidates.filter((post) => {
+      // Evaluate the serving predicates once, in their existing order.
+      const reject = (gate: keyof typeof clipLoss) => {
+        if (measureClips && post.source === "mastodon" && hasVideo(post)) {
+          clipLoss[gate] += 1;
+        }
+        return false;
+      };
+      if (!(
+        !requireEngagement ||
+        (viewer && mode.data === "trending"
+          ? isExternalTrendingPost(post)
+          : hasEstablishedEngagement(post)) ||
+        (allowFocusedOriginal &&
+          post.source === "mastodon" &&
+          now - Date.parse(post.createdAt) <= 48 * 3_600_000 &&
+          (post.media.length > 0 || post.text.length >= 80)) ||
+        (allowLocalClip &&
+          post.source === "mastodon" &&
+          now - Date.parse(post.createdAt) <= 7 * 86_400_000 &&
+          ((post.upstreamCounts.likes ?? 0) > 0 ||
+            (post.upstreamCounts.reposts ?? 0) > 0))
+      )) {
+        return reject("clip_engagement_loss");
+      }
+      if (content.data === "video") {
+        if (!hasVideo(post)) {
+          return false;
+        }
+        if (
+          blueskyLabelDecision(post, network.preferences.blueskyLabels)
+            .visibility !== "show"
+        ) {
+          return reject("clip_label_loss");
+        }
+      }
+      if (!includeExplicit && blueskyMediaIsExplicit(post)) {
+        return reject("clip_label_loss");
+      }
+      if (
+        level.data === 1 &&
+        !(topics.length > 0 && externalNetworkInterestScore(post, topics) > 0)
+      ) {
+        return reject("clip_topic_loss");
+      }
+      if (
+        !externalNetworkPostRecommended(
           level.data === 1 || relatedIds.has(post.id)
             ? {
                 ...post,
@@ -831,14 +876,24 @@ export function GET(request: Request) {
           network.preferences,
           network.selected.interests,
           network.topicScope
-        ) &&
-        networkLanguageMatches(
+        )
+      ) {
+        return reject("clip_preference_loss");
+      }
+      if (
+        !networkLanguageMatches(
           post.text,
           post.languages,
           network.preferences.contentLanguages ?? [network.preferences.language]
-        ) &&
-        isFreshDiscoveryTimestamp(post.createdAt, now, notBefore)
-    );
+        )
+      ) {
+        return reject("clip_language_loss");
+      }
+      return (
+        isFreshDiscoveryTimestamp(post.createdAt, now, notBefore) ||
+        reject("clip_age_loss")
+      );
+    });
     // Recheck after merging every source, including already prepared pages.
     // A late decision must not reserve a slot or influence feature extraction.
     const contextual = matching.filter((post) => !discoveryContextGap(post));
@@ -952,6 +1007,38 @@ export function GET(request: Request) {
           expanded ? 20 : 50
         );
     ({ items } = bounded);
+    // Keep the page boundary and all audience, safety and promotion decisions.
+    const trial =
+      viewer &&
+      includeSocialCandidates &&
+      federated &&
+      !skipPrimary &&
+      content.data === "all" &&
+      !clips &&
+      !refresh &&
+      !prefetch &&
+      breadth !== "focused" &&
+      !sourceStatus &&
+      !page.partial &&
+      social &&
+      !social.partial &&
+      followed &&
+      !followed.partial &&
+      !policy.demoted.size &&
+      !relatedIds.size
+        ? await discoveryTrial(
+            {
+              viewer,
+              profileId: network.selected.id,
+              revision: network.revision,
+            },
+            items,
+            request.signal
+          )
+        : undefined;
+    if (trial) {
+      ({ items } = trial);
+    }
     if (mode.data !== "latest" && policy.demoted.size) {
       items = items.toSorted(
         (a, b) =>
@@ -1061,7 +1148,7 @@ export function GET(request: Request) {
       cursor: nextCursor,
       discoveryLevel: level.data,
       items: await Promise.all(
-        items.map(async (post) => ({
+        items.map(async (post, position) => ({
           ...(social ? social.annotate(post) : post),
           ...(level.data > 0 || relatedIds.has(post.id)
             ? {
@@ -1080,6 +1167,15 @@ export function GET(request: Request) {
                   () =>
                     signNetworkObservation(viewer, {
                       authorId: post.author.id,
+                      ...(trial
+                        ? {
+                            discovery: {
+                              policy: "discovery-mmr-v2",
+                              arm: trial.arm,
+                              position,
+                            },
+                          }
+                        : {}),
                       historySurface: servedSurface,
                       hasImage: post.media.some(
                         (media) => media.type === "image"
@@ -1211,6 +1307,15 @@ export function GET(request: Request) {
       getWebLogger()?.info(
         {
           event: "feed.discovery.coverage",
+          ...(trial ? { discovery_mmr_v2: trial.arm } : {}),
+          serving_surface: exploring ? "explore" : "default",
+          ...(measureClips
+            ? {
+                mastodon_window_videos: countMastodonVideos(candidates),
+                mastodon_visible_videos: countMastodonVideos(visibleCandidates),
+                ...clipLoss,
+              }
+            : {}),
           adjacent_read: adjacentRead,
           mode: mode.data,
           content: content.data,

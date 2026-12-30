@@ -163,13 +163,6 @@ export function ExplorePeopleBoard({
             onRetry={retry}
           />
         ) : null}
-        {hasNextPage && !isError && !isFetching ? (
-          <div className="flex justify-center p-4">
-            <Button onClick={loadMore} type="button" variant="premium">
-              Load more people
-            </Button>
-          </div>
-        ) : null}
       </InfiniteScrollContainer>
     );
   }

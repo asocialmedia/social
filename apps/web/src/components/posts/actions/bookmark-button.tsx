@@ -2,7 +2,7 @@ import { clientLog } from "@asm/config/debug";
 import type { BookmarkInfo } from "@asm/db";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
-import { Bookmark, BookmarkCheck, BookmarkX } from "lucide-react";
+import { Bookmark } from "lucide-react";
 import { useCallback } from "react";
 
 import {
@@ -30,9 +30,6 @@ interface BookmarkButtonProps {
   layout?: "inline" | "menu";
   postId: string;
 }
-
-const BookmarkCheckIcon = <BookmarkCheck />;
-const BookmarkXIcon = <BookmarkX />;
 
 export default function BookmarkButton({
   className,
@@ -77,7 +74,6 @@ export default function BookmarkButton({
         description: data.isBookmarkedByUser
           ? "Removed from your bookmarks"
           : "Post saved, find it anytime in your bookmarks",
-        icon: data.isBookmarkedByUser ? BookmarkXIcon : BookmarkCheckIcon,
         title: data.isBookmarkedByUser ? "Bookmark Removed" : "Bookmarked",
       });
 

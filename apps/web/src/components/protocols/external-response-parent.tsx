@@ -46,8 +46,9 @@ export function ExternalResponseParent({
         <BlueskyUnavailable
           uri={uri}
           retrying={query.isFetching}
+          message={query.isError ? "Couldn’t reach the original." : undefined}
           onRetry={
-            query.isError
+            query.isError || quotedBy
               ? () => {
                   void query.refetch();
                 }

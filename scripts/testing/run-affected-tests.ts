@@ -1,7 +1,10 @@
-import { readTestWorkspaces, selectAffectedTests } from "./affected-tests";
 import { runTestSuite } from "./run-tests";
-import { collectTestFiles } from "./test-file-discovery";
-import { versionOnlyPushedMetadata } from "./version-only-metadata";
+import {
+  readTestWorkspaces,
+  selectAffectedTests,
+} from "./runner/affected-tests";
+import { collectTestFiles } from "./runner/test-file-discovery";
+import { versionOnlyPushedMetadata } from "./runner/version-only-metadata";
 
 export async function runAffectedTests(arguments_ = Bun.argv.slice(2)) {
   const changedFiles = arguments_.filter(

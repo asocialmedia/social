@@ -188,3 +188,49 @@ test("Mastodon inline labels cannot start a Bluesky profile lookup", () => {
   expect(html).not.toContain("/network/bluesky");
   expect(html).not.toContain('href="http://localhost');
 });
+
+test.each(["asm", "bluesky", "mastodon"] as const)(
+  "%s gives touching and spaced pills a single wrapping gap without changing prose",
+  (source) => {
+    const href = "https://example.com/story";
+    const text = "example.com/story";
+    const prefix = "Read  this: ";
+    const tags = "#science   #news#nature\n#art";
+    const segments: TextSegment[] =
+      source === "mastodon"
+        ? [
+            {
+              text: prefix + text + tags,
+              links: [
+                {
+                  start: prefix.length,
+                  end: prefix.length + text.length,
+                  href,
+                },
+              ],
+            },
+          ]
+        : [{ text: prefix }, { text, href }, { text: tags }];
+    const dom = new Window();
+    dom.document.body.innerHTML = render(
+      `Read  this: ${href}   ${tags}`,
+      source === "asm" ? undefined : segments,
+      true,
+      source
+    );
+    const prose = dom.document.querySelector("p");
+    const pills = prose?.querySelectorAll(".meta-chip");
+    expect(pills).toHaveLength(5);
+    expect(prose?.firstChild?.textContent).toBe(prefix);
+    for (const pill of [...(pills ?? [])].slice(0, 3)) {
+      const gap = pill.nextElementSibling;
+      expect(gap?.classList.contains("[word-spacing:4px]")).toBe(true);
+      expect(gap?.classList.contains("whitespace-normal")).toBe(true);
+      expect(gap?.nextElementSibling?.classList.contains("meta-chip")).toBe(
+        true
+      );
+    }
+    expect(pills?.[3]?.nextSibling?.textContent).toBe("\n");
+    expect(pills?.[4]?.getAttribute("href")).toBe("/hashtag/art");
+  }
+);

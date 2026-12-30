@@ -1,3 +1,5 @@
+import { createHash, randomUUID } from "node:crypto";
+
 import {
   and,
   fromPrismaDateTime,
@@ -43,6 +45,7 @@ export async function loadMessagePush({
   const members = await prisma.orm.public.MessageConversationMembers.select(
     "userId",
     "mutedAt",
+    "leftAt",
     "lastReadAt"
   )
     .where({ conversationId: message.conversationId })
@@ -51,6 +54,7 @@ export async function loadMessagePush({
   if (
     !recipient ||
     recipient.mutedAt ||
+    recipient.leftAt ||
     !members.some((member) => member.userId === message.senderId) ||
     (recipient.lastReadAt &&
       fromPrismaDateTime(recipient.lastReadAt).getTime() >= createdAt)
@@ -68,13 +72,24 @@ export async function loadMessagePush({
   if (block) {
     return null;
   }
-  return messageAlert(recipientId, message.id);
+  return messageAlert(recipientId, message.id, message.conversationId);
 }
 
-export function messageAlert(recipientId: string, id: string) {
+// A new random challenge per delivery lets the focused client compare its
+// open conversation without exposing the conversation id or a stable tag.
+export function messageAlert(
+  recipientId: string,
+  id: string,
+  conversationId?: string
+) {
+  const nonce = randomUUID();
+  const focus = conversationId
+    ? `${nonce}.${createHash("sha256").update(`${nonce}:${conversationId}`).digest("hex")}`
+    : null;
   return {
     id,
     payload: {
+      ...(focus ? { focus } : {}),
       body: "You have a new message",
       path: "/messages",
       tag: "messages",

@@ -8,9 +8,12 @@
 
 const ANDROID_PREFIX = "android:apk-key-hash:";
 const HEX_FINGERPRINT = /^[0-9a-f]{2}(?::[0-9a-f]{2}){31}$/i;
-// The release certificate published in the site's Digital Asset Links file.
-const RELEASE_ANDROID_ORIGIN =
-  "android:apk-key-hash:iMI4-LlXDxeSKHD6lDjDeAMJTmyobTa7C95nrGPwBxk";
+// Release certificates published in the site's Digital Asset Links file:
+// the standalone GitHub APK key and the Google Play App Signing classical key.
+const RELEASE_ANDROID_ORIGINS = [
+  "android:apk-key-hash:iMI4-LlXDxeSKHD6lDjDeAMJTmyobTa7C95nrGPwBxk",
+  "android:apk-key-hash:x3eqZabTM_UEg3dKxSrsOYQUloI-twgrM-sKSQlbaIs",
+];
 
 // Converts a keytool SHA-256 fingerprint into the base64url WebAuthn origin digest.
 export function apkKeyHashFromFingerprint(fingerprint: string): string {
@@ -48,7 +51,7 @@ export function buildPasskeyOrigins(
   androidApkKeyHashes?: string
 ): string[] {
   const releaseOrigins =
-    webOrigin === "https://asocialmedia.cc" ? [RELEASE_ANDROID_ORIGIN] : [];
+    webOrigin === "https://asocialmedia.cc" ? RELEASE_ANDROID_ORIGINS : [];
   return [
     ...new Set([
       webOrigin,

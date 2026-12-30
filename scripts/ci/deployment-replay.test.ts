@@ -5,7 +5,11 @@ const detectPrMerge: (options: object) => Promise<void> = createRequire(
   import.meta.url
 )("../../.github/scripts/detect-pr-merge.cjs");
 
-function replayFixture(comparisonStatus = "ahead", targetBranch = "main") {
+function replayFixture(
+  comparisonStatus = "ahead",
+  targetBranch = "main",
+  title?: string
+) {
   const setOutput = mock();
   const get = mock(() =>
     Promise.resolve({
@@ -13,6 +17,7 @@ function replayFixture(comparisonStatus = "ahead", targetBranch = "main") {
         base: { ref: targetBranch },
         merge_commit_sha: "merged-commit",
         merged_at: "2026-11-23",
+        title,
       },
     })
   );
@@ -57,8 +62,19 @@ test("a replay verifies the merged PR and builds the current main commit", async
   expect(setOutput.mock.calls).toEqual([
     ["should-build", "true"],
     ["pr-number", "220"],
+    ["pr-title", ""],
+    ["play-release", "false"],
     ["quality-already-passed", "false"],
   ]);
+});
+
+test("replaying a release PR forwards its title without publishing to Play", async () => {
+  const title = "[RELEASE] Update mobile feeds";
+  const { run, setOutput } = replayFixture("identical", "main", title);
+  await run("220");
+  expect(setOutput).toHaveBeenCalledWith("pr-title", title);
+  expect(setOutput).toHaveBeenCalledWith("play-release", "false");
+  expect(setOutput).not.toHaveBeenCalledWith("play-release", "true");
 });
 
 test("a replay fails closed for invalid input, other branches, and unrelated commits", async () => {

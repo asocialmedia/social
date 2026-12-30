@@ -14,7 +14,6 @@ import { getApiBaseUrl } from "@/lib/network/api-env";
 import { registerViewerCache } from "@/lib/offline/logout";
 
 import {
-  fetchFollowInfo,
   fetchProfileByUsername,
   fetchProfileFeedPage,
   mutateFollow,
@@ -25,6 +24,8 @@ import {
   PROFILE_FEED_STALE_MS,
   PROFILE_STALE_MS,
 } from "./profile-cache";
+import { appendProfilePage } from "./profile-pagination";
+import type { ProfileWindow } from "./profile-pagination";
 import type { ProfileViewTab } from "./profile-tab-memory";
 import type {
   ProfileFeedView,
@@ -47,7 +48,7 @@ const profileCache = new BoundedProfileCache<ProfileHeaderProfile>({
   maxEntries: PROFILE_CACHE_LIMIT,
   staleMs: PROFILE_STALE_MS,
 });
-const profileFeedCache = new BoundedProfileCache<ProfileFeedPage>({
+const profileFeedCache = new BoundedProfileCache<ProfileWindow>({
   maxEntries: PROFILE_FEED_CACHE_LIMIT,
   staleMs: PROFILE_FEED_STALE_MS,
 });
@@ -78,13 +79,11 @@ function loadProfile(key: string, usernameKey: string): Promise<void> {
     try {
       const cookie = await authClient.getCookie();
       const options = { apiBase: getApiBaseUrl(), cookie };
-      const profile = await fetchProfileByUsername(usernameKey, options);
-      const followInfo = await fetchFollowInfo(profile.id, options);
-      profileCache.setData(key, {
-        ...profile,
-        _count: { ...profile._count, followers: followInfo.followers },
-        isFollowing: followInfo.isFollowedByUser,
-      });
+      // The username endpoint includes total counts and the viewer's follow relation.
+      profileCache.setData(
+        key,
+        await fetchProfileByUsername(usernameKey, options)
+      );
     } catch (error) {
       // A failure after a prefetch still records the error, so a later mount
       // shows the retry state instead of silently fetching forever.
@@ -140,7 +139,7 @@ function profileStatus(
 
 function feedStatus(
   isLoadingMore: boolean,
-  resource: ReturnType<BoundedProfileCache<ProfileFeedPage>["read"]>
+  resource: ReturnType<BoundedProfileCache<ProfileWindow>["read"]>
 ): "error" | "idle" | "loading" | "loading-more" | "success" {
   if (isLoadingMore) {
     return "loading-more";
@@ -152,52 +151,6 @@ function feedStatus(
     return "idle";
   }
   return resource.data ? "success" : "loading";
-}
-
-function mergePages(
-  current: ProfileFeedPage | null,
-  next: ProfileFeedPage
-): ProfileFeedPage {
-  if (!current || current.kind !== next.kind) {
-    return next;
-  }
-  if (next.kind === "posts" && current.kind === "posts") {
-    const existing = new Map(current.items.map((item) => [item.id, item]));
-    return {
-      items: [
-        ...current.items,
-        ...next.items.filter((item) => !existing.has(item.id)),
-      ],
-      kind: "posts",
-      nextCursor: next.nextCursor,
-      nextCursorAt: next.nextCursorAt,
-    };
-  }
-  if (current.kind === "media" && next.kind === "media") {
-    const existing = new Set(current.items.map((item) => item.id));
-    return {
-      items: [
-        ...current.items,
-        ...next.items.filter((item) => !existing.has(item.id)),
-      ],
-      kind: "media",
-      nextCursor: next.nextCursor,
-      nextCursorAt: next.nextCursorAt,
-    };
-  }
-  if (current.kind === "replies" && next.kind === "replies") {
-    const existing = new Set(current.items.map((item) => item.id));
-    return {
-      items: [
-        ...current.items,
-        ...next.items.filter((item) => !existing.has(item.id)),
-      ],
-      kind: "replies",
-      nextCursor: next.nextCursor,
-      nextCursorAt: next.nextCursorAt,
-    };
-  }
-  return next;
 }
 
 export function useProfile(username: string): {
@@ -228,7 +181,7 @@ export function useProfile(username: string): {
 
   useEffect(() => {
     void reloadToken;
-    if (!key || profileCache.isFresh(key)) {
+    if (!usernameKey || profileCache.isFresh(key)) {
       return;
     }
     profileCache.markStale(key);
@@ -353,7 +306,7 @@ export function useProfileFeed({
     () => profileFeedCache.read(key)
   );
   const inFlight = useRef<string | null>(null);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadingMoreKey, setLoadingMoreKey] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
@@ -375,19 +328,22 @@ export function useProfileFeed({
           cookie,
         });
         if (active) {
-          profileFeedCache.setData(key, page);
+          profileFeedCache.setData(key, appendProfilePage(null, page));
         }
       } catch (error) {
         if (active) {
           profileFeedCache.setError(key, errorMessage(error));
         }
       }
-      if (inFlight.current === key) {
+      if (active && inFlight.current === key) {
         inFlight.current = null;
       }
     })();
     return () => {
       active = false;
+      if (inFlight.current === key) {
+        inFlight.current = null;
+      }
     };
     // reloadToken intentionally re-runs the effect after markStale.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
@@ -408,8 +364,8 @@ export function useProfileFeed({
       return;
     }
     inFlight.current = requestKey;
-    setIsLoadingMore(true);
-    profileFeedCache.patch(key, { status: "success" });
+    setLoadingMoreKey(key);
+    profileFeedCache.patch(key, { error: null, status: "success" });
     void (async () => {
       try {
         const cookie = await authClient.getCookie();
@@ -419,11 +375,13 @@ export function useProfileFeed({
           current.nextCursor,
           { apiBase: getApiBaseUrl(), cookie }
         );
-        profileFeedCache.setData(key, mergePages(current, page));
+        profileFeedCache.setData(key, appendProfilePage(current, page));
       } catch (error) {
-        profileFeedCache.setError(key, errorMessage(error));
+        profileFeedCache.patch(key, { error: errorMessage(error) });
       }
-      setIsLoadingMore(false);
+      setLoadingMoreKey((pendingKey) =>
+        pendingKey === key ? null : pendingKey
+      );
       if (inFlight.current === requestKey) {
         inFlight.current = null;
       }
@@ -438,36 +396,31 @@ export function useProfileFeed({
     setReloadToken((value) => value + 1);
   }, [key, tabEnabled, userId]);
 
-  // Pull-to-refresh. Deliberately not `retry`: that re-runs the first-page
-  // effect, which is keyed on a cache entry that already holds data, so the
-  // list would keep its stale rows and the cache would refuse the write
-  // (setData replaces, and isFresh short-circuits the effect entirely). This
-  // fetches page one outright and swaps the list wholesale, which is what a
-  // refresh means: page two onwards is dropped along with its cursor.
-  //
-  // The promise is what lets the pull loader hold its chip until the new page
-  // has actually landed, instead of spinning for a fixed guess at the latency.
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  // A pull replaces page one and its cursor. Keep the loader scoped to
+  // this tab while the reader can still swipe to another one.
+  const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     if (!tabEnabled || !userId || inFlight.current !== null) {
       return;
     }
     inFlight.current = key;
-    setIsRefreshing(true);
+    setRefreshingKey(key);
     try {
       const cookie = await authClient.getCookie();
       const page = await fetchProfileFeedPage(userId, tab, null, {
         apiBase: getApiBaseUrl(),
         cookie,
       });
-      profileFeedCache.setData(key, page);
+      profileFeedCache.setData(key, appendProfilePage(null, page));
     } catch (error) {
       // A failed refresh leaves the rows already on screen alone; setError
       // keeps the data, so the pull loader's "failed" chip is the only signal.
       profileFeedCache.setError(key, errorMessage(error));
     }
-    setIsRefreshing(false);
-    inFlight.current = null;
+    setRefreshingKey((current) => (current === key ? null : current));
+    if (inFlight.current === key) {
+      inFlight.current = null;
+    }
   }, [key, tab, tabEnabled, userId]);
 
   const retryFetchNext = resource.status === "error" ? retry : fetchNext;
@@ -477,9 +430,9 @@ export function useProfileFeed({
     hasData: Boolean(resource.data),
     hasMore: Boolean(resource.data?.nextCursor),
     refresh,
-    refreshing: isRefreshing,
+    refreshing: refreshingKey === key,
     reload: retry,
-    status: feedStatus(isLoadingMore, resource),
+    status: feedStatus(loadingMoreKey === key, resource),
   };
 
   if (kind === "media") {

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { interleaveExploreStream } from "./explore-interleave";
+import {
+  interleaveExploreStream,
+  keepExploreOrder,
+} from "./explore-interleave";
 
 function kinds(items: { kind: string }[]): string {
   return items.map((item) => item.kind[0]).join("");
@@ -35,4 +38,23 @@ describe("explore stream interleave", () => {
       { kind: "user", user: "u0" },
     ]);
   });
+});
+
+test("late network pages append without rearranging the visible masonry columns", () => {
+  const existing = ["a", "b", "c", "d", "removed"];
+  const next = ["a", "first remote", "b", "second remote", "c", "d", "e"].map(
+    (id) => ({ id })
+  );
+  const result = keepExploreOrder(existing, next, (item) => item.id);
+  expect(result.map((item) => item.id)).toEqual([
+    "a",
+    "b",
+    "c",
+    "d",
+    "first remote",
+    "second remote",
+    "e",
+  ]);
+  expect(result[1]).toBe(next[2]);
+  expect(keepExploreOrder([], next, (item) => item.id)).toBe(next);
 });

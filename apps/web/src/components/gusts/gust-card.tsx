@@ -166,6 +166,7 @@ const GustPlayer: React.FC<GustCardProps> = ({
   const [progress, setProgress] = useState(0);
   const [videoAspectRatio, setVideoAspectRatio] = useState(9 / 16);
   const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [showPlayPauseIcon, setShowPlayPauseIcon] = useState<
     "play" | "pause" | null
   >(null);
@@ -708,6 +709,7 @@ const GustPlayer: React.FC<GustCardProps> = ({
                   muted={isMuted}
                   onLoadedMetadata={(event) => {
                     const loadedVideo = event.currentTarget;
+                    setDuration(loadedVideo.duration);
                     if (
                       loadedVideo.videoWidth > 0 &&
                       loadedVideo.videoHeight > 0
@@ -1153,6 +1155,7 @@ const GustPlayer: React.FC<GustCardProps> = ({
 
         {!external && !post.moderated && videoMedia ? (
           <VideoTranscriptDrawer
+            duration={duration}
             currentTime={currentTime}
             isOpen={showTranscript}
             mediaId={videoMedia.id}
