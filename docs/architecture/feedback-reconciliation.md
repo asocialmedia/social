@@ -31,3 +31,9 @@ A signed network batch has one ignored impression and two eligible dwells on sep
 The test uses the production queues and journals with emulated IndexedDB and a memory-backed mobile disk. It recreates queue instances after journal writes settle. It does not kill a device process or test a crash during a write. Simulated elapsed time does not measure service latency.
 
 The 16 of 16 joined impressions across two batches are deterministic fixture results. Even treating all sixteen as independent trials would give a two-sided exact 95% lower bound of only 79.4%. The batches share failure conditions, and the fixture starts after visibility qualification. Production delivery above 99.9%, device visibility, downstream display convergence, reward eligibility and provider-owned counts remain unmeasured by this check.
+
+## Recovery after exposure eviction
+
+In the [event route test](../../apps/web/src/app/api/recommendations/events/route.integration.test.ts), commit an impression and a dwell, discard the response, remove the exposure and last-impression keys, then repeat both observations concurrently. The two original rows keep their ranking context. An unrelated dwell ID and an unknown impression request still use the unattributed fallback. The lookup is batched over unresolved keyed events from the current request, up to 50. It reads only the existing deduplication key, post and event type. There is no reader history scan, retention extension or schema change.
+
+This recovery needs a completed attributed write before the retry. It cannot reconstruct an exposure that disappeared before the first write. Retrying a client event with no request ID still follows the existing fallback policy. A recovered acknowledgement is neither a fresh write attempt nor a newly attributed impression.

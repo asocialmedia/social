@@ -50,6 +50,8 @@ The [Mastodon sampler](mastodon.md) detects local timeline availability, adjusts
 
 ### Public retrieval and feed updates
 
+ASM uses a server-issued exposure to attribute an impression or dwell. If a retry arrives after Redis loses that context, Web checks the exact prior PostgreSQL event key for this reader, post and event type. A match acknowledges prior storage without creating a second event or reviving the exposure. A request ID alone cannot assign a ranking position or create a new per-request deduplication key.
+
 Network feedback records the signal and its time index in Redis before setting the duplicate marker. A failed signal write leaves the event retryable. A repeated request after a lost response returns unchanged for a committed event. The [feedback reconciliation checks](feedback-reconciliation.md) distinguish durable observations, learning signals and public view claims.
 
 A public topic association can surface an author’s declared label. A prose mention alone needs support from the reader’s learned topics or independent semantic evidence. Among related results the page prefers new creators and admits one entry per creator. A topical hashtag among multiple unrelated tags gets less credit than a match in an authored caption, a useful link title or a verified semantic match. Country affinity comes from localized region names and regional language declarations. City guesses and author bios carry no regional weight.

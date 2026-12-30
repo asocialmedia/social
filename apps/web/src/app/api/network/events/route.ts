@@ -8,6 +8,11 @@ import { createLogger } from "@asm/logger";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { networkFeedbackSummary } from "@/lib/recommendations/network-feedback-summary";
+import type {
+  FeedbackOutcome,
+  Verification,
+} from "@/lib/recommendations/network-feedback-summary";
 import { verifyNetworkObservation } from "@/lib/recommendations/network-observation";
 import { recordServedIds } from "@/lib/recommendations/served-set";
 import { isTrustedMutationOrigin } from "@/lib/security/request-origin";
@@ -72,8 +77,9 @@ export async function POST(request: Request) {
   );
   const deliveries = new Map<string, Set<string>>();
   const { events } = body.data;
+  const checks: Verification[] = [];
   const verified = await Promise.all(
-    events.map(async (event) => {
+    events.map(async (event, index) => {
       const { eventType } = event;
       if (
         eventType !== "IMPRESSION" &&
@@ -81,6 +87,7 @@ export async function POST(request: Request) {
         !Object.hasOwn(kinds, eventType) &&
         !(eventType === "DWELL" && (event.durationMs ?? 0) >= 5000)
       ) {
+        checks[index] = eventType === "DWELL" ? "shortDwell" : "unsupported";
         return null;
       }
       const receipt = await verifyNetworkObservation(
@@ -88,17 +95,26 @@ export async function POST(request: Request) {
         event.networkToken,
         eventType === "FEED_DELIVERED" ? "delivery" : "learning"
       ).catch(() => null);
-      return receipt &&
-        receipt.revision === revision &&
-        preferences.profiles.some((profile) => profile.id === receipt.profileId)
-        ? receipt
-        : null;
+      if (!receipt) {
+        checks[index] = "unverified";
+        return null;
+      }
+      if (
+        receipt.revision !== revision ||
+        !preferences.profiles.some(
+          (profile) => profile.id === receipt.profileId
+        )
+      ) {
+        checks[index] = "stale";
+        return null;
+      }
+      checks[index] = receipt.source === "asm" ? "native" : "external";
+      return receipt;
     })
   );
-  type Outcome = "accepted" | "ignored" | "unchanged" | "retry";
-  const writes = new Map<string, Promise<Outcome>>();
+  const writes = new Map<string, Promise<FeedbackOutcome>>();
   const outcomes = await Promise.all(
-    events.map((event, index): Outcome | Promise<Outcome> => {
+    events.map((event, index): FeedbackOutcome | Promise<FeedbackOutcome> => {
       const receipt = verified[index];
       if (!receipt || event.eventType === "IMPRESSION") {
         return "ignored";
@@ -123,7 +139,7 @@ export async function POST(request: Request) {
       // A removal cannot overtake its add, including on partial failure.
       const key = JSON.stringify([receipt.profileId, documentId, kind]);
       const prior = writes.get(key);
-      const change = async (): Promise<Outcome> => {
+      const change = async (): Promise<FeedbackOutcome> => {
         if (prior && (await prior) === "retry") {
           return "retry";
         }
@@ -164,8 +180,8 @@ export async function POST(request: Request) {
       recordServedIds(session.user.id, surface, [...ids])
     )
   );
-  const accepted = outcomes.filter((outcome) => outcome === "accepted").length;
-  const retries = outcomes.filter((outcome) => outcome === "retry").length;
+  const summary = networkFeedbackSummary(checks, outcomes);
+  const { accepted, retries } = summary;
   const native = verified.filter((receipt) => receipt?.source === "asm");
   const joined = native.filter((receipt) => receipt?.decision);
   logger.info(
@@ -173,10 +189,7 @@ export async function POST(request: Request) {
       event: "network.feedback",
       platform:
         request.headers.get("x-asm-client") === "mobile" ? "mobile" : "other",
-      attempts: events.length,
-      accepted,
-      retries,
-      verifiedNative: native.length,
+      ...summary,
       signedDecisions: joined.length,
       signedHead: joined.filter(
         (receipt) => receipt?.decision && receipt.decision.position < 20
