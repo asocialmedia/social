@@ -231,7 +231,7 @@ describe("ViewBatcher", () => {
     const batcher = new ViewBatcher(async (ids: string[]) => {
       calls.push(ids);
       await Promise.resolve();
-      return {};
+      return Object.fromEntries(ids.map((id) => [id, 1]));
     });
     batcher.mark("a", { apiBase: "http://x", viewerId: "reader" });
     batcher.mark("a", { apiBase: "http://x", viewerId: "reader" });
@@ -307,7 +307,7 @@ describe("ViewBatcher drain + retry", () => {
     const batcher = new ViewBatcher(async (ids: string[]) => {
       seen.push(ids);
       await Promise.resolve();
-      return {};
+      return Object.fromEntries(ids.map((id) => [id, 1]));
     });
     for (let index = 0; index < 105; index += 1) {
       batcher.mark(`p${index}`, { apiBase: "http://x", viewerId: "reader" });
