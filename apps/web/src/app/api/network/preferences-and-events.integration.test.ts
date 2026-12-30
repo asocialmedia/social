@@ -396,6 +396,37 @@ test("a removal cannot overtake an add within a batch", async () => {
   expect(await kinds()).toEqual(["amplify"]);
 });
 
+test("a failed signal write can be retried after repair and a lost receipt", async () => {
+  const { revision } = await readNetworkPreferences(reader);
+  const signed = await token(revision);
+  const request = {
+    receiptVersion: 1,
+    events: [event("DWELL", signed, 6000)],
+  };
+  const key = `${signalPrefix()}:signals`;
+  await redis.set(key, "wrong-type", "EX", 60);
+  try {
+    const failed = await call(learn, request);
+    expect(await failed.json()).toEqual({
+      accepted: 0,
+      outcomes: ["retry"],
+    });
+  } finally {
+    await redis.del(key);
+  }
+  const recovered = await call(learn, request);
+  expect(await recovered.json()).toEqual({
+    accepted: 1,
+    outcomes: ["accepted"],
+  });
+  const replayed = await call(learn, request);
+  expect(await replayed.json()).toEqual({
+    accepted: 0,
+    outcomes: ["unchanged"],
+  });
+  expect(await kinds()).toEqual(["dwell"]);
+});
+
 test("storage failure defers affected work and its undo, preserving old clients", async () => {
   const { revision } = await readNetworkPreferences(reader);
   const signed = await token(revision);

@@ -68,23 +68,24 @@ export const networkSignalSchema = z.object({
   tags: z.array(z.string().max(64)).max(20),
 });
 type NetworkSignal = z.infer<typeof networkSignalSchema>;
+// Redis keeps earlier writes on script errors. Mark duplicates only after the signal is stored.
 const RECORD = `
 local generation = redis.call('GET', KEYS[4])
 if generation and generation ~= ARGV[6] then return 0 end
 redis.call('SET', KEYS[4], ARGV[6], 'EX', ARGV[4])
 if redis.call('ZSCORE', KEYS[3], ARGV[2]) then return 0 end
+local stale = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[5])
+for _, id in ipairs(stale) do redis.call('HDEL', KEYS[2], id) end
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[5])
+redis.call('HSET', KEYS[2], ARGV[2], ARGV[3])
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
+local excess = redis.call('ZRANGE', KEYS[1], 0, -501)
+for _, id in ipairs(excess) do redis.call('ZREM', KEYS[1], id); redis.call('HDEL', KEYS[2], id) end
+redis.call('EXPIRE', KEYS[1], ARGV[4]); redis.call('EXPIRE', KEYS[2], ARGV[4])
 redis.call('ZADD', KEYS[3], ARGV[1], ARGV[2])
 redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', ARGV[5])
 redis.call('ZREMRANGEBYRANK', KEYS[3], 0, -2001)
 redis.call('EXPIRE', KEYS[3], ARGV[4])
-local stale = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[5])
-for _, id in ipairs(stale) do redis.call('HDEL', KEYS[2], id) end
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[5])
-redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
-redis.call('HSET', KEYS[2], ARGV[2], ARGV[3])
-local excess = redis.call('ZRANGE', KEYS[1], 0, -501)
-for _, id in ipairs(excess) do redis.call('ZREM', KEYS[1], id); redis.call('HDEL', KEYS[2], id) end
-redis.call('EXPIRE', KEYS[1], ARGV[4]); redis.call('EXPIRE', KEYS[2], ARGV[4])
 return 1
 `;
 

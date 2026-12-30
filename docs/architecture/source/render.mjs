@@ -410,7 +410,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
       [358, 1015, "Repeat penalty", "green"],
       [725, 1015, "Balanced order", "blue"],
       [1100, 1015, "Engagement", "blue"],
-      [725, 1124, "Recent IDs and feedback", "cyan"]
+      [725, 1124, "Store signals before marking retries complete", "cyan"]
     );
   } else {
     shifted.push(
