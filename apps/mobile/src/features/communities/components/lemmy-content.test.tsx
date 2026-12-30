@@ -70,7 +70,13 @@ mock.module("expo-linear-gradient", () => ({
     <span data-colors={colors.join(",")} />
   ),
 }));
-mock.module("react-native-reanimated", () => ({ default: { View: Surface } }));
+mock.module("react-native-reanimated", () => ({
+  default: { View: Surface },
+  withTiming: (target: number) => target,
+  withSpring: (target: number) => target,
+  useSharedValue: (value: unknown) => ({ value, get: () => value }),
+  useAnimatedStyle: (style: () => object) => style(),
+}));
 mock.module("@/components/feedback/use-skeleton-pulse", () => ({
   useSkeletonPulse: () => 0.6,
 }));
@@ -163,9 +169,6 @@ mock.module("@/components/avatar/user-avatar", () => ({
     <span data-avatar={seed} data-size={size} />
   ),
 }));
-mock.module("@/features/feed/lib/feed-types", () => ({
-  formatRelativeDate: () => "2h",
-}));
 const close = mock();
 const sourceActions = new Map<string, () => void>();
 mock.module("@/features/feed/components/feed-source-menu", () => ({
@@ -232,9 +235,6 @@ mock.module("@/features/auth/state/session", () => ({
 }));
 mock.module("@/lib/network/api-env", () => ({
   getApiBaseUrl: () => "https://asm.test",
-}));
-mock.module("@/features/home/components/profile-utils", () => ({
-  hostLabel: (url: string) => new URL(url).hostname,
 }));
 const openExternalUrl = mock();
 mock.module("@/lib/interaction/open-url", () => ({ openExternalUrl }));

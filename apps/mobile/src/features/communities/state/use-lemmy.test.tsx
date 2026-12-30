@@ -100,6 +100,7 @@ mock.module("react-native", () => ({
     ),
   },
   FlatList: list,
+  ScrollView: Box,
   View: Box,
   AppState: {
     currentState: "active",

@@ -33,6 +33,8 @@ mock.module("lucide-react-native", () => ({
   ChevronRight: () => null,
 }));
 mock.module("@/theme", () => ({
+  SURFACE_SHADOWS: [],
+  SURFACE_SHADOWS_DARK: [],
   useAppTheme: () => ({ theme: {}, isDark: false }),
 }));
 mock.module("@/features/settings/components/settings-ui", () => ({
