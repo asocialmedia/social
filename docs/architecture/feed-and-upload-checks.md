@@ -85,3 +85,7 @@ Check the rendered articles by their post IDs, since outbound links may stay fix
 ### Partial public view acknowledgements
 
 Run `cd apps/mobile && bun test src/features/feed/lib/{feed-api,view-batcher}.test.ts` from the repository root. Exercise zero counts, explicit unavailability, partial responses and account or API changes during retry. Reopen with the same viewer and origin within 15 minutes. Only unresolved rows should return. A successful public view claim says nothing about delivery to the separate recommendation events endpoint.
+
+### Local recommendation comparisons
+
+Use [offline recommendation replay](recommendation-replay.md) for first-loss accounting and paired synthetic comparisons. For the isolated World directory benchmark set `ASM_WORLD_BENCH=1` in the integration runner. Keep cold reads, continuation pages, prepared hits and actual client visibility separate.

@@ -1,0 +1,56 @@
+# Recommendation replay
+
+The [social discovery route](../../apps/web/src/app/api/protocols/bluesky/discover/route.ts) still serves the control. The V2 tools below are local diagnostics. No runtime switch, enrollment, shadow request, schema change or cache writer is installed. Existing feed and ranking diagrams describe the online paths.
+
+## Run from the repository root
+
+```sh
+bun test scripts/testing/replay-feed.test.ts
+bun scripts/testing/replay-feed.ts --seed 7 --policy control --summary
+bun scripts/testing/replay-feed.ts --seed 7 --policy mmr --holdout
+bun scripts/testing/replay-feed.ts --emit > /tmp/asm-generated-fixture.json
+bun scripts/testing/replay-feed.ts --fixture /tmp/asm-generated-fixture.json --policy rrf
+bun scripts/testing/replay-semantic.ts
+bun scripts/testing/replay-benchmark.ts
+bun scripts/testing/replay-review.ts --holdout
+bun scripts/testing/feed-route-matrix.ts
+```
+
+The supplied generators use invented examples. Keep any private input, item reports and review keys outside source control with owner-only permissions. Only use the temporary path above for generated examples. On Linux with user namespaces enabled prefix a command with `unshare -Urn` to deny network access. Run the vector probe in a separate process since it replaces the local segment. Never run an HTTP audit as a replay. Even a refresh can publish work.
+
+## What is being compared
+
+[Fixture version 1](../../scripts/testing/replay-fixtures.ts) freezes decision time, ordered inputs, synthetic model version, edition, scope, exclusions, prior deliveries, optional visibility and a local consumed-ID cursor. The CLI uses the Bun clock for helpers that read wall time. The tuning and holdout editions have distinct story keys and counter series. The holdout is synthetic and cannot establish out-of-sample reader utility.
+
+[Inventory rows](../../scripts/testing/replay-inventory.ts) separate source identity, actor, story, revision, publication, discovery, verification, expiry and time-separated reactions. Sequence numbers are source-local. A withdrawal wins a tie. A conflicting equal-sequence update invalidates that identity. Stale work cannot fall back to a previous approved version. Unknown, expired, future and mismatched assessments never grant access. The window test rechecks current references and a supplied permission predicate, including during ten simulated minutes without ingestion. It does not measure live outage availability.
+
+Only signed-in, first-level social discovery with generated text and declared languages is replayed. This subset uses the real topic and content predicates, freshness and engagement rules, scheduled ranking with an injected worker failure, local fallback, source diversification, page bounds, spacing and shared client merge with no native rows. Production language inference, remote acquisition, private permissions, opaque provider cursors, Redis jobs, impression submission, media downloads and actual rendering are outside this runner. The local cursor excludes previously selected identities. Replay never grants permission to display a card. Other source kinds exercise inventory fences only.
+
+| Surface | Hard checks or ordering | Offline treatment |
+| --- | --- | --- |
+| For You | Current public revision, blocks, feedback, explicit settings, language, age, context, promotion and media policy | Compare eligible lists with identical inputs |
+| Focused | Keep declared scope and disable semantic expansion | Reject off-topic rows even with a captured vector hit |
+| Trending | Maintain verified trend gate | Run control only |
+| Latest | Timestamp order with stable input ties | Run control only |
+| Following | Relationship and visibility requirements | Outside social discovery |
+| Video and Gusts | Format, media and playback eligibility | No playback simulated |
+| World and RSS | Verified issue, expiry, syndication and story identity | Separate reader, parser and Redis benchmarks |
+| Communities and Lemmy | Membership, moderation and origin rules | Separate directory and signed media tests |
+
+The [matcher probe](../../scripts/testing/replay-semantic.ts) reproduces exact dot products, a moving background floor and a square-root cap. The online encoder truncates at 512 characters and 64 tokens. The matcher checks up to eight interests, at least 32 rows and a process-local 150-second lifetime. A captured semantic match must still join a current Mastodon revision and pass every subsequent gate. No replacement threshold has been calibrated. Check missing anchors, omitted terms, edition changes, approval times and stale revisions before attributing a shortfall to ranking.
+
+## Interpret results
+
+Each occurrence receives one first loss or acceptance. Sum losses plus eligible to recover input count. Review input includes pending and denied rows. A missing assessment is distinct from a denial. Ranking and selection may reduce the eligible set again. A provider absent from a full page differs from an empty page. Head metrics use up to 20 actual positions including unjudged cards. Effective sources is the exponential of Shannon entropy. A missing visible history yields unknown novelty. Rendered, qualified, attributed and judged relevance stay unknown until independently supplied.
+
+The [policy comparisons](../../scripts/testing/replay-policies.ts) are command-line only. The control uses existing weights. The long arm retains durable fixture preferences, the recent arm isolates session evidence and combined includes both. These synthetic weights are illustrative. RRF reorders the shortlist using reciprocal ranks with offset 60 and one vote per evidence type and revision. Ablations report membership at a common budget of up to 50. MMR substitutes an incremental pass for source diversification after local ranking, using normalized rank and maximum story or author redundancy. It retains the local scorer’s existing repetition costs. These are sensitivity checks. None is a learned production setting. The supply estimator discounts repeated stories and decays old work, with unknown outcomes for unattempted actions.
+
+The benchmark times ten warmed repetitions per generated context per policy. Report CPU time and process RSS separately. Percentiles cover the whole replay process per decision including fixture validation and ablations. They cannot be compared directly with API or first-card objectives. The route matrix enumerates file-based routes and leaves timing cells empty for unmeasured scenarios.
+
+## Review and rollout
+
+Run the review command a second time with `--key` in a restricted location. Keep the join separate from the shuffled sheet. Pool the first 20 from each arm and a sample of deeper permitted results per source. Use the overlap marker for independent second judgments. Generated descriptions exercise the workflow only. For a real study obtain consent, hide rank and variant, preserve necessary provenance, and record relevance from 0 to 3, distinctness, new information, immediate usefulness and a negative reason. Report disagreements, unjudged coverage and paired differences by independent context. The primary outcome is the count of distinct previously unseen stories graded at least 2 in the first 20. Missing visibility, missing judgments and unexposed actions cannot be imputed as negatives.
+
+Public view claims and recommendation events have separate semantics. The [view queue](README.md#native-post-views) reconciles counts. A self-view or duplicate may acknowledge a claim without an increment. Native recommendation events use a different best-effort queue. The server resolves a viewer-scoped request and position when possible. Legacy impressions fall back to a day key. External observations do not have equivalent per-revision joins. Replaying those writes could duplicate signals or cross a session boundary.
+
+Before any online comparison require protected revision and exposure joins, exact control parity for the intended surface, independent reviewer coverage, a tested rollback artifact and an authorized audience. Establish assignment stability, sample balance and missingness in A/A first. Keep the shadow read-only, deadline bounded and disposable. Stop for wrong identity, explicit exclusion failure, stale safety, duplicate effects, cursor regression or material losses in coverage, speed or judged relevance. Until those gates pass, rollback consists of running the control command and discarding derived reports. No production cache or worker restart is required.
