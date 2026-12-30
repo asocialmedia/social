@@ -2,7 +2,7 @@ import type { DenError as DenErrorClass } from "@asm/db";
 import { DenError } from "@asm/db";
 import { createLogger } from "@asm/logger";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 
 const logger = createLogger({ serviceName: "den-api" });
 
@@ -39,19 +39,13 @@ const DEN_ERROR_STATUS: Record<DenErrorClass["code"], number> = {
   SELF_ACTION: 409,
 };
 
-// The viewer's id, or a 401 Response when there is no session.
 export async function requireApiUser(): Promise<
   { ok: true; userId: string } | { ok: false; response: Response }
 > {
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id;
-  if (!userId) {
-    return {
-      ok: false,
-      response: Response.json({ error: "Unauthorized" }, { status: 401 }),
-    };
-  }
-  return { ok: true, userId };
+  const user = await readViewer();
+  return user instanceof Response
+    ? { ok: false, response: user }
+    : { ok: true, userId: user.id };
 }
 
 // Turns anything thrown by the den service into the API's error shape. The

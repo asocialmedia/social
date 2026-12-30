@@ -11,7 +11,7 @@ import {
   noticeTimestamp,
   queueNotice,
 } from "@/lib/auth/account-notices";
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import {
   consumeDenRateLimit,
   DEN_MESSAGE_IDENTITY_REFRESH_RATE_LIMIT,
@@ -78,10 +78,9 @@ function isIdentityBackupRefreshBody(
 }
 
 export async function GET() {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const [identity, searchState] = await Promise.all([
@@ -108,10 +107,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const parsed = await parseJsonBody(request);
@@ -186,10 +184,9 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const rateLimit = await consumeDenRateLimit(
     DEN_MESSAGE_IDENTITY_REFRESH_RATE_LIMIT,
@@ -290,10 +287,9 @@ export async function PATCH(request: Request) {
 // The next bootstrap sees no identity and provisions a fresh one, and
 // ensureConversationKeys rotates to a new epoch on the next send.
 export async function DELETE() {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   try {

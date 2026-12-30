@@ -9,7 +9,7 @@ import {
   previewInvite,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer, readViewer } from "@/lib/auth/read-viewer";
 import { denErrorResponse } from "@/lib/messages/den-api";
 import {
   DEN_JOIN_PREVIEW_RATE_LIMIT,
@@ -79,8 +79,11 @@ function unusableCodeResponse(): Response {
 // conversation, so there is nothing to name, and a screen saying "hiding from us"
 // about a room that no longer exists would be a worse lie than the unknown one.
 export async function GET(request: Request, { params }: Params) {
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id;
+  const user = await readOptionalViewer();
+  if (user instanceof Response) {
+    return user;
+  }
+  const userId = user?.id;
   const { code } = await params;
 
   // SHORT CODES ARE THE SESSION-GATED HALF OF THIS DOOR, and the gate runs
@@ -199,11 +202,11 @@ export async function GET(request: Request, { params }: Params) {
 // Re-opening a link you already joined through is a success, not a failure: the
 // response says `alreadyMember` so the client navigates without an error toast.
 export async function POST(_request: Request, { params }: Params) {
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id;
-  if (!userId) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
+  const userId = user.id;
   const { code } = await params;
 
   // Checked BEFORE the join, not after. A member with no message identity has

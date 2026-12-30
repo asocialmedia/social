@@ -31,11 +31,11 @@ const at = (day: number) => toPrismaDateTime(new Date(Date.UTC(2026, 0, day)));
 
 const deviceToken = new AsyncLocalStorage<string>();
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: async () => {
+  getSessionCheckFromApi: async () => {
     const token = deviceToken.getStore();
     const session = token ? await hybridSessionStore.findByToken(token) : null;
     const id = token ? session?.userId : viewer;
-    return id ? { user: { id } } : null;
+    return { result: id ? { user: { id } } : null };
   },
 }));
 const { POST } = await import("./route");

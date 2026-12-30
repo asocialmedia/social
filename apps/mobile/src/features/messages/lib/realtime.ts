@@ -292,6 +292,9 @@ export async function readMessageStream({
         headers,
         signal: controller.signal,
       });
+      if (connection.signal.aborted) {
+        throw new Error("Message stream closed during connection");
+      }
       if (response.status === 401) {
         onUnauthorized?.();
         stop();
@@ -472,6 +475,9 @@ export async function readMessageActivityStream(options: {
         headers,
         signal: controller.signal,
       });
+      if (connection.signal.aborted) {
+        throw new Error("Message stream closed during connection");
+      }
       if (response.status === 401) {
         options.onUnauthorized?.();
         stop();

@@ -8,7 +8,7 @@ import {
 } from "@asm/db";
 import { NextResponse } from "next/server";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import { generatePresignedUrl } from "@/lib/media/object-storage";
 import { denIsFull } from "@/lib/messages/den-capacity";
 import {
@@ -46,8 +46,11 @@ interface Params {
 // rather than answered with that object, so a code cannot be used to read an
 // arbitrary upload.
 export async function GET(request: Request, { params }: Params) {
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id;
+  const user = await readOptionalViewer();
+  if (user instanceof Response) {
+    return user;
+  }
+  const userId = user?.id;
   const { code } = await params;
 
   // The same session gate the preview route runs, for the same reason: a

@@ -20,7 +20,9 @@ if (process.env.ASM_TEST_CONTAINERS !== "1") {
 }
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { GET } = await import("./route");
 

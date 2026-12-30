@@ -7,7 +7,7 @@ import {
 } from "@asm/db";
 import { isUuid, LIFECYCLE_CAPABILITY, validCiphertext } from "@asm/messages";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import {
   consumeDenRateLimit,
   DEN_MESSAGE_SEND_RATE_LIMIT,
@@ -22,10 +22,9 @@ interface Context {
   params: Promise<{ id: string }>;
 }
 export async function GET(request: Request, context: Context) {
-  const awaitedChatState0 = await getSessionFromApi();
-  const user = awaitedChatState0?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const limited = await consumeDenRateLimit(
     {
@@ -74,10 +73,9 @@ export async function GET(request: Request, context: Context) {
 }
 
 export async function POST(request: Request, context: Context) {
-  const awaitedChatState1 = await getSessionFromApi();
-  const user = awaitedChatState1?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const limited = await consumeDenRateLimit(
     DEN_MESSAGE_SEND_RATE_LIMIT,

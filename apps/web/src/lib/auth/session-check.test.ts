@@ -45,3 +45,13 @@ test("the session check preserves rate limits and never authenticates unavailabl
   expect(await getSessionFromApi()).toBeNull();
   expect(transport).toHaveBeenCalledTimes(8);
 });
+
+test("an auth request timeout is retryable and does not invalidate credentials", async () => {
+  headers.set("cookie", "session_token=fixture");
+  spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+  spyOn(globalThis, "fetch").mockImplementationOnce((_url, init) => {
+    init?.signal?.throwIfAborted();
+    return Promise.resolve(Response.json(null));
+  });
+  expect(await getSessionCheckFromApi()).toEqual({ status: 503 });
+});

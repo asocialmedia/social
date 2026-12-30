@@ -7,7 +7,7 @@ import {
   toPrismaDateTime,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import {
   DEN_DELIVERY_RECEIPT_RATE_LIMIT,
   consumeDenRateLimit,
@@ -32,10 +32,9 @@ export async function POST(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   // One ack per inbound message, debounced and deduped by the client, so this

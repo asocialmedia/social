@@ -36,7 +36,9 @@ const serverFlag = process.env.MESSAGE_SEARCH_SERVER_ENABLED;
 const countFlag = process.env.MESSAGE_SEARCH_COUNT_ENABLED;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { POST } = await import("./route");
 

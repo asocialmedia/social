@@ -7,7 +7,7 @@ import {
 } from "@asm/db";
 import { isUuid } from "@asm/messages";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { parseBoundedJsonBody } from "@/lib/messages/server";
 
 interface Context {
@@ -16,13 +16,9 @@ interface Context {
 const privateHeaders = { "Cache-Control": "private, no-store" };
 
 async function handle(request: Request, context: Context) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json(
-      { error: "Unauthorized" },
-      { headers: privateHeaders, status: 401 }
-    );
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const { id, mediaId } = await context.params;
   if (!isUuid(id) || !isUuid(mediaId)) {

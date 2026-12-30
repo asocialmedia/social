@@ -40,7 +40,7 @@ const mockGetSession = mock((): ApiSession | null => ({
 }));
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: mockGetSession,
+  getSessionCheckFromApi: () => ({ result: mockGetSession() }),
 }));
 
 mock.module("@asm/db", () => ({

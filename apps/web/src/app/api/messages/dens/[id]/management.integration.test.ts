@@ -44,7 +44,9 @@ let member: string;
 let den: string;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 
 const { GET: listBans, POST: ban } = await import("./bans/route");

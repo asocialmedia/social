@@ -1,7 +1,7 @@
 import { subscribeToChannel } from "@asm/db";
 import { observeChatTask } from "@asm/messages";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import {
   consumeDenRateLimit,
   DEN_STREAM_RATE_LIMIT,
@@ -19,10 +19,9 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const awaitedChatState0 = await getSessionFromApi();
-  const user = awaitedChatState0?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const limited = await consumeDenRateLimit(DEN_STREAM_RATE_LIMIT, user.id);
   if (limited) {

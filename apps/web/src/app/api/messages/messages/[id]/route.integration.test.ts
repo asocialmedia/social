@@ -49,7 +49,9 @@ const deleteKey = (id: string) =>
   `ratelimit:${deleteRule.bucket}:${id}:sliding`;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { DELETE, PATCH } = await import("./route");
 

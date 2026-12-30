@@ -30,7 +30,9 @@ let inviteCode: string;
 let shortCode: string;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { GET: details, PATCH: edit } = await import("./route");
 const { GET: roster, POST: add } = await import("./members/route");

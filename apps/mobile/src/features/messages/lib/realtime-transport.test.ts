@@ -206,3 +206,62 @@ test("HTTP membership termination reconciles once without reconnecting", async (
   expect(requests).toBe(1);
   expect(ended).toBe(1);
 });
+
+test.each([429, 503])(
+  "session lookup failure %i reconnects without sign-out",
+  async (status) => {
+    const controller = new AbortController();
+    let unauthorized = false;
+    const statuses: string[] = [];
+    try {
+      await readMessageStream({
+        baseFetch: () => Promise.resolve(new Response(null, { status })),
+        onEvent: () => {},
+        onStatusChange: (state) => statuses.push(state),
+        onUnauthorized: () => {
+          unauthorized = true;
+        },
+        signal: controller.signal,
+        url: "https://messages.invalid/stream",
+      });
+      expect(statuses).toContain("reconnecting");
+      expect(unauthorized).toBe(false);
+    } finally {
+      controller.abort();
+    }
+  }
+);
+
+test("a late 401 from a closed stream cannot sign out a newer session", async () => {
+  const controller = new AbortController();
+  let unauthorized = false;
+  await readMessageStream({
+    baseFetch: () => {
+      controller.abort();
+      return Promise.resolve(new Response(null, { status: 401 }));
+    },
+    onEvent: () => {},
+    onUnauthorized: () => {
+      unauthorized = true;
+    },
+    signal: controller.signal,
+    url: "https://messages.invalid/stream",
+  });
+  expect(unauthorized).toBe(false);
+});
+
+test("a 401 on the active stream requests a session check and closes", async () => {
+  let checks = 0;
+  const statuses: string[] = [];
+  await readMessageStream({
+    baseFetch: () => Promise.resolve(new Response(null, { status: 401 })),
+    onEvent: () => {},
+    onStatusChange: (state) => statuses.push(state),
+    onUnauthorized: () => {
+      checks += 1;
+    },
+    url: "https://messages.invalid/stream",
+  });
+  expect(checks).toBe(1);
+  expect(statuses.at(-1)).toBe("closed");
+});

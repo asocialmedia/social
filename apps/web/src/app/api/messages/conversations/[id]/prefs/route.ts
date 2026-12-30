@@ -6,7 +6,7 @@ import {
   unreadMessageCache,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { isConversationThemeKey } from "@/lib/messages/conversation-theme";
 import {
   isConversationWallpaperKey,
@@ -48,10 +48,9 @@ export async function PATCH(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   // Four single-column writes to the caller's own member row, behind controls

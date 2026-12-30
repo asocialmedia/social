@@ -63,7 +63,9 @@ const sustainedKey = (id: string) =>
   `ratelimit:${sustained.bucket}:${id}:sliding`;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { GET, POST } = await import("./route");
 

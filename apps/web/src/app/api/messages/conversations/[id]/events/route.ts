@@ -1,6 +1,6 @@
 import { listDenMembershipEvents } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { getConversationForUser } from "@/lib/messages/server";
 
 // The den's durable membership log: who joined, left, was removed, or had their
@@ -18,10 +18,9 @@ export async function GET(
   _request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const { id } = await ctx.params;

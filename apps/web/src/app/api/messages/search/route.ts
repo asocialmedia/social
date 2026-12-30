@@ -5,7 +5,7 @@ import {
   prisma,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import {
   DEN_USER_SEARCH_RATE_LIMIT,
   consumeDenRateLimit,
@@ -33,10 +33,9 @@ function parseSearchContext(raw: string | null): SearchContext {
 }
 
 export async function GET(request: Request) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   // Metered before the queries, and before the empty-query early return is worth

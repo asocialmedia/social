@@ -7,7 +7,7 @@ import {
 } from "@asm/db";
 import { mastodonAuthorId } from "@asm/protocols/discovery";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { lockRelationship } from "@/lib/moderation/relationships";
 import { notifyMastodonChange } from "@/lib/protocols/mastodon-sync";
 
@@ -15,11 +15,11 @@ export async function GET(
   _request: Request,
   ctx: { params: Promise<{ userId: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const viewer = session?.user.id;
-  if (!viewer) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
+  const viewer = user.id;
   const limit = await consumeRateLimit({
     bucket: "outgoing-block-state",
     identifier: viewer,
@@ -54,10 +54,9 @@ export async function DELETE(
   _request: Request,
   ctx: { params: Promise<{ userId: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const { userId } = await ctx.params;

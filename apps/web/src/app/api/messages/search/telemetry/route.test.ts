@@ -8,7 +8,7 @@ mock.module("@asm/db", () => ({
   consumeRateLimit: () => Promise.reject(new Error("unexpected limiter error")),
 }));
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => Promise.resolve({ user: { id: "user-1" } }),
+  getSessionCheckFromApi: () => ({ result: { user: { id: "user-1" } } }),
 }));
 mock.module("@/lib/messages/search-client-metrics", () => ({
   recordMessageSearchClientMetrics: recordMetrics,
