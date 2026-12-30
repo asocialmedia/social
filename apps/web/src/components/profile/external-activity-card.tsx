@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { EddieBody } from "@/components/comments/item/eddie-body";
 import { BlueskyPostCard } from "@/components/protocols/bluesky-post-card";
 import Linkify from "@/helpers/global/linkify";
 import type { ExternalProfileActivityItem } from "@/lib/protocols/profile-activity-schema";
@@ -38,7 +39,9 @@ export function ExternalActivityCard({
             {item.comment.withheld ? (
               "This eddie is hidden by your content settings."
             ) : (
-              <Linkify>{item.comment.content}</Linkify>
+              <EddieBody content={item.comment.content}>
+                <Linkify>{item.comment.content}</Linkify>
+              </EddieBody>
             )}
           </div>
         </div>

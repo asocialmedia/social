@@ -21,7 +21,9 @@ import { useExternalInteractions } from "./use-external-interactions";
 
 export function ExternalDiscussion({
   post,
+  previewHref,
 }: {
+  previewHref?: string;
   post: Pick<ExternalPost, "id" | "asm">;
 }) {
   const { user } = useSession();
@@ -54,6 +56,7 @@ export function ExternalDiscussion({
   });
   return (
     <DiscussionView
+      previewHref={previewHref}
       post={post}
       comments={comments}
       pending={interaction.pending}
@@ -79,6 +82,7 @@ export function ExternalDiscussion({
 
 export function DiscussionView({
   post,
+  previewHref,
   comments,
   pending,
   submit,
@@ -86,6 +90,7 @@ export function DiscussionView({
   maxLength = 1500,
 }: {
   post: { id: string };
+  previewHref?: string;
   comments: {
     data?: {
       pages: { items: ExternalCommentPage["items"]; partial?: boolean }[];
@@ -142,6 +147,7 @@ export function DiscussionView({
 
   return (
     <CommentsThreadView
+      previewHref={previewHref}
       loading={comments.isPending}
       failed={comments.isError}
       empty={comments.isSuccess && !items.length && !partial}

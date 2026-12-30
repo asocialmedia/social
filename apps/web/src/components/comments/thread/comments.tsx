@@ -24,6 +24,7 @@ interface CommentsProps {
   // handles it (post detail page); reply composers stay available.
   hideComposerOnMobile?: boolean;
   post: PostData;
+  previewHref?: string;
   reels?: boolean;
 }
 
@@ -35,6 +36,7 @@ export default function Comments(props: CommentsProps) {
 function PostComments({
   hideComposerOnMobile = false,
   post,
+  previewHref,
   reels = false,
 }: CommentsProps) {
   const {
@@ -78,6 +80,7 @@ function PostComments({
 
   return (
     <CommentsThreadView
+      previewHref={previewHref}
       loading={status === "pending" && !pending.length}
       failed={status === "error"}
       empty={status === "success" && !tree.length && !pending.length}
@@ -104,8 +107,7 @@ function PostComments({
           </Button>
         ) : null
       }
-    >
-      {pending.map(([scope, draft]) => (
+      pending={pending.map(([scope, draft]) => (
         <div key={scope} className="space-y-2 py-3">
           <output className="text-muted-foreground text-sm">
             {draft.parentId ? "You · Sending reply…" : "You · Sending…"}
@@ -128,6 +130,7 @@ function PostComments({
           ) : null}
         </div>
       ))}
+    >
       {tree.map((node) => (
         <CommentItem
           applyCreated={applyCreated}

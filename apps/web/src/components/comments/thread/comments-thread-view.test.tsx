@@ -35,3 +35,32 @@ test("loading uses the shared thread skeleton before exposing the editor", () =>
   expect(html).not.toContain("Editor");
   expect(html).toContain("animate-pulse");
 });
+
+function render(count: number, previewHref?: string, hasNext = false) {
+  return renderToStaticMarkup(
+    <CommentsThreadView
+      loading={false}
+      failed={false}
+      empty={false}
+      composer={null}
+      pagination={hasNext ? <button type="button">Next page</button> : null}
+      previewHref={previewHref}
+    >
+      {Array.from({ length: count }, (_, i) => (
+        <article key={String(i)}>
+          Thread {i + 1}
+          <div>Child {i + 1}</div>
+        </article>
+      ))}
+    </CommentsThreadView>
+  );
+}
+test("feed previews stop between threads and keep the full discussion reachable", () => {
+  const preview = render(4, "/post");
+  expect(preview).toContain("Child 3");
+  expect(preview).not.toContain("Thread 4");
+  expect(preview).toContain('href="/post"');
+  expect(render(3, "/post")).not.toContain("Show more eddies");
+  expect(render(2, "/post", true)).toContain("Show more eddies");
+  expect(render(4, undefined, true)).toMatch(/Next page.*Child 4/u);
+});

@@ -1,9 +1,13 @@
+import { Button } from "@asm/ui/shadui/button";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import CommentsSkeleton from "@/components/layouts/skeletons/comments-skeleton";
 
 import { CommentsEmptyState } from "./comments-empty-state";
+
+const PREVIEW_THREADS = 3;
 
 export function CommentsThreadView({
   label = "Eddies on asocialmedia",
@@ -12,6 +16,8 @@ export function CommentsThreadView({
   empty,
   composer,
   pagination,
+  pending,
+  previewHref,
   children,
   onRetry,
 }: {
@@ -21,12 +27,17 @@ export function CommentsThreadView({
   empty: boolean;
   composer: ReactNode;
   pagination?: ReactNode;
+  pending?: ReactNode;
+  previewHref?: string;
   children: ReactNode;
   onRetry?: () => void;
 }) {
   if (loading) {
     return <CommentsSkeleton />;
   }
+  // Preview whole threads so expanding a reply never clips its controls.
+  const rows: ReactNode[] | null =
+    previewHref && Array.isArray(children) ? children : null;
   let errorState = null;
   if (failed) {
     errorState = onRetry ? (
@@ -46,10 +57,24 @@ export function CommentsThreadView({
   return (
     <section className="space-y-4" aria-label={label}>
       {composer}
-      {pagination}
+      {previewHref ? null : pagination}
       {empty ? <CommentsEmptyState /> : null}
       {errorState}
-      <div className="divide-border/40 divide-y pt-1">{children}</div>
+      <div className="divide-border/40 divide-y pt-1">
+        {pending}
+        {rows ? rows.slice(0, PREVIEW_THREADS) : children}
+      </div>
+      {previewHref && rows && (pagination || rows.length > PREVIEW_THREADS) ? (
+        <div className="flex justify-center">
+          <Button
+            asChild
+            className="h-8 rounded-full px-4 text-xs"
+            variant="premium"
+          >
+            <Link href={previewHref}>Show more eddies</Link>
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }

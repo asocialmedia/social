@@ -5,19 +5,12 @@ import type { UserData } from "@asm/db";
 import { mediaReshareLabel } from "@asm/media";
 import { externalProfilePath } from "@asm/protocols/discovery";
 import { outletThemes } from "@asm/ui/lib/world-stories";
-import { Button } from "@asm/ui/shadui/button";
 import { Eye, MessageSquare } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type React from "react";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import {
@@ -949,73 +942,18 @@ const PostContent: React.FC<PostContentProps> = ({
   );
 };
 
-// Feed eddies are capped at this height; anything beyond it is hidden behind
-// a fade and a "Show more" link that opens the full post page.
-const COMMENTS_MAX_HEIGHT = 480;
-
 const FeedComments: React.FC<{ post: ExtendedPostData }> = ({ post }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [isClamped, setIsClamped] = useState(false);
-
-  const measure = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) {
-      return;
-    }
-    // scrollHeight reports the full content height even while clipped, so the
-    // clamp only turns on once the eddies genuinely outgrow the limit.
-    setIsClamped(el.scrollHeight > COMMENTS_MAX_HEIGHT);
-  }, []);
-
-  useLayoutEffect(() => {
-    measure();
-  }, [measure]);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) {
-      return;
-    }
-    // Re-measure as eddies stream in or load via pagination.
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [measure]);
-
+  const previewHref = post.world?.href ?? getPostPath(post);
   return (
-    // Owns its clicks like the media previews do: tapping eddies here must
-    // not bubble into the card-wide navigation to the post page.
     <div
       className="border-border/60 border-t px-4 pt-3.5 pb-4"
       data-card-interactive
     >
-      <div
-        className={cn(
-          isClamped &&
-            "overflow-hidden mask-[linear-gradient(to_bottom,black_85%,transparent)]"
-        )}
-        ref={containerRef}
-        style={isClamped ? { maxHeight: COMMENTS_MAX_HEIGHT } : undefined}
-      >
-        {post.external ? (
-          <ExternalDiscussion post={post.external} />
-        ) : (
-          <Comments post={post} />
-        )}
-      </div>
-      {isClamped ? (
-        <div className="mt-2.5 flex justify-center">
-          <Button
-            asChild
-            className="h-8 rounded-full px-4 text-xs"
-            variant="premium"
-          >
-            <Link href={post.world?.href ?? getPostPath(post)}>
-              Show more eddies
-            </Link>
-          </Button>
-        </div>
-      ) : null}
+      {post.external ? (
+        <ExternalDiscussion post={post.external} previewHref={previewHref} />
+      ) : (
+        <Comments post={post} previewHref={previewHref} />
+      )}
     </div>
   );
 };

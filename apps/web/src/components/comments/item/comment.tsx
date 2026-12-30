@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { EddieBody } from "@/components/comments/item/eddie-body";
 import UserBadge from "@/components/layouts/user/user-badge";
 import UserTooltip from "@/components/layouts/user/user-tooltip";
 import AuraVoteButton from "@/components/posts/actions/aura-vote-button";
@@ -323,10 +324,12 @@ export default function CommentItem({
         </p>
       ) : (
         <>
-          <PostLinkedContent
-            content={comment.content}
-            source={commentWithExtras.source}
-          />
+          <EddieBody content={comment.content}>
+            <PostLinkedContent
+              content={comment.content}
+              source={commentWithExtras.source}
+            />
+          </EddieBody>
           <CommentAttachments
             attachments={commentWithExtras.attachments ?? []}
             viewerId={user?.id}
