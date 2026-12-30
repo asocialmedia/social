@@ -47,6 +47,7 @@ import {
   describeMissingReleaseApk,
   publishesLatestAlias,
   releaseApkArtifactName,
+  releaseGradleArgs,
   resolveReleaseApk,
 } from "./release-apk-lib";
 
@@ -482,7 +483,7 @@ async function main(): Promise<void> {
 
     if (mode === "bundle" || mode === "all") {
       step("Building release App Bundle (.aab) (this takes a while)");
-      await runGradle(["bundleRelease"], gradleEnv);
+      await runGradle(releaseGradleArgs({ format: "bundle" }), gradleEnv);
 
       const bundleSource = path.join(BUNDLE_OUTPUT_DIR, BUNDLE_FILE_NAME);
       await access(bundleSource).catch(() => {
@@ -507,17 +508,7 @@ async function main(): Promise<void> {
 
     if (mode === "apk" || mode === "all") {
       step(`Building release APK for ${abi} (this takes a while)`);
-      // On x86_64 Pixels with ARM translation, SoLoader searches the APK
-      // under lib/x86_64. Let Android extract the ARM64 libraries instead.
-      // Keep the Play bundle and native emulator builds on their defaults.
-      await runGradle(
-        [
-          "assembleRelease",
-          `-PreactNativeArchitectures=${abi}`,
-          ...(abi === SHIPPING_ABI ? ["-Pexpo.useLegacyPackaging=true"] : []),
-        ],
-        gradleEnv
-      );
+      await runGradle(releaseGradleArgs({ format: "apk", abi }), gradleEnv);
 
       // The split names the artifact per ABI, so the requested one has to be
       // selected out of the output directory rather than assumed. An unreadable

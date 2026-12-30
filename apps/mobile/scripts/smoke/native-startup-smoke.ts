@@ -47,7 +47,11 @@ try {
       throw new Error("No interactive screen after cold start");
     }
   }
+  const firstFrame = launch.match(/^TotalTime:\s*(?<ms>\d+)/m)?.groups?.ms;
   console.log("PASS Android cold start");
+  if (firstFrame) {
+    console.log(`Time to initial display: ${firstFrame} ms`);
+  }
 } finally {
   await adb("shell", "rm", "-f", dumpPath);
 }

@@ -1,10 +1,10 @@
 import { Image } from "expo-image";
 import { View } from "react-native";
 
-import footer from "@/assets/images/settings/footer.png";
-import footer1 from "@/assets/images/settings/footer1.png";
-import footer2 from "@/assets/images/settings/footer2.png";
-import footer3 from "@/assets/images/settings/footer3.png";
+import footer from "@/assets/images/settings/footer.webp";
+import footer1 from "@/assets/images/settings/footer1.webp";
+import footer2 from "@/assets/images/settings/footer2.webp";
+import footer3 from "@/assets/images/settings/footer3.webp";
 
 import type { SettingsTab } from "../lib/settings-tabs";
 

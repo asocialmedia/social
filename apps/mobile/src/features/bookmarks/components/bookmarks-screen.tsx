@@ -24,7 +24,7 @@ import {
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import noBookmarksImage from "@/assets/images/nonotibook.png";
+import noBookmarksImage from "@/assets/images/nonotibook.webp";
 import { toast } from "@/components/feedback/toast";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {

@@ -13,6 +13,30 @@ import {
   splitApkFileName,
 } from "../../plugins/with-android-abi-splits";
 
+// ASM captures photos and video and displays QR codes. It never scans codes
+// or documents. Expo Camera must build from source for these flags because
+// its prebuilt Android module includes the scanner dependencies unconditionally.
+export function releaseGradleArgs(
+  target: { format: "bundle" } | { format: "apk"; abi: string }
+) {
+  const cameraOptions = [
+    "-Pexpo.camera.barcode-scanner-enabled=false",
+    "-Pexpo.camera.document-scanner-enabled=false",
+  ];
+  if (target.format === "bundle") {
+    return ["bundleRelease", ...cameraOptions];
+  }
+  // Standalone APKs travel without Play's download compression. Android
+  // extracts their native libraries at install time, including on emulators.
+  return [
+    "assembleRelease",
+    `-PreactNativeArchitectures=${target.abi}`,
+    ...cameraOptions,
+    "-Pexpo.useLegacyPackaging=true",
+    "-Pandroid.enableBundleCompression=true",
+  ];
+}
+
 //
 // The published artifact name, carrying the ABI it was built for.
 //
