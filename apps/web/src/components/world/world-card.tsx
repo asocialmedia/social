@@ -263,7 +263,7 @@ function StoryBody({
       ) : null}
 
       {visibleTags.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="post-meta flex flex-wrap items-center gap-1">
           {visibleTags.map((tag) => (
             <span className="meta-chip meta-chip-tag" key={tag}>
               <Hash aria-hidden="true" className="meta-chip-accent size-3.5" />

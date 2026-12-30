@@ -803,58 +803,121 @@
     0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
-.meta-chip {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  height: 26px;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: hsl(var(--muted-foreground));
-  background: hsl(var(--background));
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 9999px;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.6),
-    0 1px 2px rgba(0, 0, 0, 0.05);
-  transition: all 0.2s ease-out;
-}
+@layer components {
+  .meta-chip {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: hsl(var(--muted-foreground));
+    background: hsl(var(--background));
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    border-radius: 9999px;
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.6),
+      0 1px 2px rgba(0, 0, 0, 0.05);
+    transition: all 0.2s ease-out;
+  }
 
-.meta-chip:hover {
-  color: #1c1f26;
-  background: linear-gradient(to bottom, #e4e7ec, #c6ccd5);
-  border-color: rgba(0, 0, 0, 0.12);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.7),
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.9),
-    0 0 0 1px rgba(0, 0, 0, 0.08),
-    0 1px 1px rgba(0, 0, 0, 0.05),
-    0 2px 4px rgba(0, 0, 0, 0.06);
-}
+  .meta-chip:hover {
+    color: #1c1f26;
+    background: linear-gradient(to bottom, #e4e7ec, #c6ccd5);
+    border-color: rgba(0, 0, 0, 0.12);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.7),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.9),
+      0 0 0 1px rgba(0, 0, 0, 0.08),
+      0 1px 1px rgba(0, 0, 0, 0.05),
+      0 2px 4px rgba(0, 0, 0, 0.06);
+  }
 
-.dark .meta-chip {
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 1px 2px rgba(0, 0, 0, 0.15),
-    0 1px 2px rgba(0, 0, 0, 0.15);
-}
+  .dark .meta-chip {
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+      inset 0 1px 2px rgba(0, 0, 0, 0.15),
+      0 1px 2px rgba(0, 0, 0, 0.15);
+  }
 
-.dark .meta-chip:hover {
-  color: #ffffff;
-  background: linear-gradient(to bottom, #8f96a3, #5c6370);
-  border-color: transparent;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.25),
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.5),
-    0 0 0 1px rgba(45, 50, 60, 0.95),
-    0 1px 1px rgba(255, 255, 255, 0.4),
-    0 3px 5px rgba(0, 0, 0, 0.12);
-}
+  .dark .meta-chip:hover {
+    color: #ffffff;
+    background: linear-gradient(to bottom, #8f96a3, #5c6370);
+    border-color: transparent;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.5),
+      0 0 0 1px rgba(45, 50, 60, 0.95),
+      0 1px 1px rgba(255, 255, 255, 0.4),
+      0 3px 5px rgba(0, 0, 0, 0.12);
+  }
 
-.meta-chip:hover .meta-chip-accent {
-  color: inherit;
+  .meta-chip:hover .meta-chip-accent {
+    color: inherit;
+  }
+
+  .meta-chip-tag {
+    background: hsl(var(--primary) / 0.1);
+  }
+
+  .meta-chip-tag:hover {
+    color: #7a2e00;
+    background: linear-gradient(to bottom, #ffe4c7, #ffd3a3);
+  }
+
+  .dark .meta-chip-tag {
+    background: rgba(255, 149, 0, 0.12);
+  }
+
+  .dark .meta-chip-tag:hover {
+    color: #ffffff;
+    background: linear-gradient(to bottom, #8f96a3, #5c6370);
+  }
+
+  .meta-chip-mention {
+    background: rgba(59, 130, 246, 0.08);
+  }
+
+  .meta-chip-mention:hover {
+    color: #1e3a8a;
+    background: linear-gradient(to bottom, #dbe7ff, #c3d6ff);
+  }
+
+  .dark .meta-chip-mention {
+    background: rgba(59, 130, 246, 0.12);
+  }
+
+  .dark .meta-chip-mention:hover {
+    color: #ffffff;
+    background: linear-gradient(to bottom, #8f96a3, #5c6370);
+  }
+
+  .post-prose .meta-chip {
+    margin-block: 2px;
+  }
+
+  :is(.post-prose, .post-meta) .meta-chip {
+    min-width: 0;
+    max-width: 100%;
+    border-color: rgba(0, 0, 0, 0.1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    transition:
+      color 150ms,
+      background-color 150ms;
+  }
+
+  .dark :is(.post-prose, .post-meta) .meta-chip {
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  @media (min-resolution: 2dppx) {
+    :is(.post-prose, .post-meta) .meta-chip {
+      border-width: 0.5px;
+    }
+  }
 }
 
 .profile-stats-card {
@@ -1117,47 +1180,6 @@
   height: 0;
   border: none;
   background: transparent;
-}
-
-.meta-chip-tag {
-  background: hsl(var(--primary) / 0.1);
-}
-
-.meta-chip-tag:hover {
-  color: #7a2e00;
-  background: linear-gradient(to bottom, #ffe4c7, #ffd3a3);
-}
-
-.dark .meta-chip-tag {
-  background: rgba(255, 149, 0, 0.12);
-}
-
-.dark .meta-chip-tag:hover {
-  color: #ffffff;
-  background: linear-gradient(to bottom, #8f96a3, #5c6370);
-}
-
-.meta-chip-mention {
-  background: rgba(59, 130, 246, 0.08);
-}
-
-.meta-chip-mention:hover {
-  color: #1e3a8a;
-  background: linear-gradient(to bottom, #dbe7ff, #c3d6ff);
-}
-
-.dark .meta-chip-mention {
-  background: rgba(59, 130, 246, 0.12);
-}
-
-.dark .meta-chip-mention:hover {
-  color: #ffffff;
-  background: linear-gradient(to bottom, #8f96a3, #5c6370);
-}
-
-.post-prose .meta-chip {
-  height: 23px;
-  margin: 2px 0;
 }
 
 :root:not(.dark) .premium-input {
