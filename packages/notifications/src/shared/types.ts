@@ -72,7 +72,18 @@ export interface NotificationConversation {
   name: string | null;
 }
 
+export interface NotificationPreview {
+  text: string;
+  media?: {
+    id: string;
+    type: "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT";
+    count: number;
+    alt?: string;
+  };
+}
+
 export interface NotificationRecord {
+  preview?: NotificationPreview | null;
   channelId?: string | null;
   threadId?: string | null;
   chatMessageId?: string | null;

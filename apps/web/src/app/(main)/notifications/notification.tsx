@@ -9,27 +9,28 @@ import {
   chatNotificationPath,
   postNotificationPath,
   safetyNotificationPath,
+  presentNotification,
+  notificationPreview,
+  previewImagePath,
+  mediaLabel,
 } from "@asm/notifications/shared";
-import type { NotificationIssuer } from "@asm/notifications/shared";
-import {
-  AtSign,
-  Captions,
-  CornerDownRight,
-  Heart,
-  LayoutGrid,
-  MessageCircle,
-  ShieldAlert,
-  Sparkles,
-  UserPlus,
-  Users,
-} from "lucide-react";
+import type {
+  NotificationIssuer,
+  NotificationPreview,
+  NotificationIconName,
+} from "@asm/notifications/shared";
+import { notificationGlyphs } from "@asm/ui/lib/notification-glyphs";
+import { Play, LockKeyhole } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
-import type React from "react";
+import { useState } from "react";
 
 import { CommunityRequestNotificationActions } from "@/components/communities/page/community-join-requests";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import { profilePath } from "@/lib/users/profile-path";
 import { cn, formatRelativeDate } from "@/lib/utils";
+
+import { useDenPreview } from "./den-previews";
 
 interface NotificationProps {
   notification: (NotificationData | GroupedNotificationData) & {
@@ -37,214 +38,71 @@ interface NotificationProps {
   };
 }
 
-interface TypeConfig {
-  action: (notification: NotificationProps["notification"]) => string;
-  badgeClass: string;
-  href: (notification: NotificationProps["notification"]) => string;
-  icon: React.ComponentType<{ className?: string }>;
+function notificationHref(row: NotificationProps["notification"]) {
+  switch (row.type) {
+    case "COMMUNITY_JOIN_APPROVED":
+    case "COMMUNITY_JOIN_DECLINED":
+    case "COMMUNITY_JOIN_REQUEST": {
+      return row.community
+        ? `/a/${encodeURIComponent(row.community.slug)}${row.type === "COMMUNITY_JOIN_REQUEST" ? "?requests=1" : ""}`
+        : "/communities";
+    }
+    case "COMMUNITY_CHAT": {
+      return chatNotificationPath(row);
+    }
+    case "DEN_MESSAGE": {
+      const id = row.conversation?.id ?? row.conversationId;
+      return id ? `/messages?c=${encodeURIComponent(id)}` : "/messages";
+    }
+    case "DEN_MEMBERSHIP_ENDED": {
+      return "/notifications";
+    }
+    case "FOLLOW": {
+      return profilePath(row.issuer.username);
+    }
+    case "MODERATION": {
+      return row.postId || row.post
+        ? postNotificationPath(row)
+        : safetyNotificationPath(row.safetyCaseId);
+    }
+    default: {
+      return postNotificationPath(row);
+    }
+  }
 }
 
-// The community a notification's post belongs to, when it was published into
-// one. Engagement on a community post names the space rather than reading as if
-// it happened on the global feed. Prefers the notification row's own community
-// (set on COMMUNITY_POST) and falls back to the post's community, which every
-// other type carries.
-function notificationCommunitySlug(
-  notification: NotificationProps["notification"]
-): string | null {
+function ActivityBadge({
+  badge,
+  icon,
+}: {
+  badge: { from: string; to: string };
+  icon: NotificationIconName;
+}) {
   return (
-    notification.community?.slug ?? notification.post?.community?.slug ?? null
+    <span
+      aria-hidden="true"
+      className="absolute -right-1 -bottom-1 z-20 grid size-[22px] place-items-center rounded-full text-white shadow-[inset_0_0_0_1px_#ffffff44,inset_0_1px_2px_#ffffff66,0_1px_3px_#0003] ring-2 ring-[hsl(var(--background-alt))]"
+      style={{ backgroundImage: `linear-gradient(${badge.from}, ${badge.to})` }}
+    >
+      <svg viewBox="0 0 24 24" className="size-3.5">
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          d={notificationGlyphs[icon]}
+        />
+      </svg>
+    </span>
   );
 }
 
-// " in a/<slug>" for a community post, empty otherwise. Appended to the action
-// so a single sentence explains both what happened and where.
-function communitySuffix(
-  notification: NotificationProps["notification"]
-): string {
-  const slug = notificationCommunitySlug(notification);
-  return slug ? ` in a/${slug}` : "";
-}
-
-// Comment notifications carry the linked comment when available, so replies
-// read differently from top-level eddies and link straight into the thread.
-function getCommentAction(
-  notification: NotificationProps["notification"]
-): string {
-  const { comment } = notification;
-  const suffix = communitySuffix(notification);
-  if (!comment || comment.parentId === null) {
-    return `eddied on your post${suffix}`;
-  }
-  if (comment.parent?.userId === notification.recipientId) {
-    return `replied to your eddie${suffix}`;
-  }
-  return `replied on your post${suffix}`;
-}
-
-// A den's name, for the row that names both the sender and the room. Falls back
-// to an unnamed den so a missing conversation cannot read as "Alice in :".
-function denLabel(notification: NotificationProps["notification"]): string {
-  const name = notification.conversation?.name?.trim();
-  return name && name.length > 0 ? name : "a den";
-}
-
-// What happened in the den, before its name. The server only ever holds
-// ciphertext, so there is never a message to quote here.
-function denVerb(notification: NotificationProps["notification"]): string {
-  return notification.count > 1
-    ? `${notification.count} new messages`
-    : "sent a message";
-}
-
-const TYPE_CONFIG: Record<NotificationType, TypeConfig> = {
-  AMPLIFY: {
-    action: (notification) =>
-      notification.comment
-        ? `amplified your eddie${communitySuffix(notification)}`
-        : `amplified your post${communitySuffix(notification)}`,
-    badgeClass: "bg-gradient-to-b from-[#fb7185] to-[#e11d48]",
-    href: postNotificationPath,
-    icon: Heart,
-  },
-  COMMENT: {
-    action: getCommentAction,
-    badgeClass: "bg-gradient-to-b from-[#38bdf8] to-[#0284c7]",
-    href: postNotificationPath,
-    icon: MessageCircle,
-  },
-  COMMUNITY_CHAT: {
-    action: () => "sent you a community chat update",
-    badgeClass: "bg-gradient-to-b from-orange-400 to-rose-600",
-    href: chatNotificationPath,
-    icon: MessageCircle,
-  },
-  // Batched community activity: one rolling row per community, naming it and
-  // how many posts have landed since the row was last read. Links to the
-  // community so the reader lands in the space, not on a single post.
-  COMMUNITY_JOIN_APPROVED: {
-    action: (n) => `approved your request to join a/${n.community?.slug ?? ""}`,
-    badgeClass: "bg-primary",
-    href: (n) => (n.community ? `/a/${n.community.slug}` : "/communities"),
-    icon: Users,
-  },
-  COMMUNITY_JOIN_DECLINED: {
-    action: (n) => `declined your request to join a/${n.community?.slug ?? ""}`,
-    badgeClass: "bg-muted-foreground",
-    href: (n) => (n.community ? `/a/${n.community.slug}` : "/communities"),
-    icon: Users,
-  },
-  COMMUNITY_JOIN_REQUEST: {
-    action: (n) => `requested to join a/${n.community?.slug ?? ""}`,
-    badgeClass: "bg-primary",
-    href: (n) =>
-      n.community ? `/a/${n.community.slug}?requests=1` : "/communities",
-    icon: UserPlus,
-  },
-  COMMUNITY_POST: {
-    // A folded row spans several authors, so the headline is community-level and
-    // carries no subject; only the single-post row is attributed to its author
-    // (via the shared issuer-name headline).
-    action: (notification) =>
-      notification.count > 1
-        ? `${notification.count} new fleets posted in a/${notification.community?.slug ?? ""}`
-        : `posted a new fleet in a/${notification.community?.slug ?? ""}`,
-    badgeClass: "bg-gradient-to-b from-violet-400 to-indigo-600",
-    href: postNotificationPath,
-    icon: LayoutGrid,
-  },
-  // A den membership that ended without the recipient's consent. Links to the
-  // notifications list rather than to the den, because the recipient is no longer
-  // a member of it: the thread is closed to them, so the den's own address would
-  // answer 404 for exactly the tap that produced this row.
-  DEN_MEMBERSHIP_ENDED: {
-    action: (notification) =>
-      notification.conversation
-        ? `removed you from ${denLabel(notification)}`
-        : "deleted a den you were in",
-    badgeClass: "bg-gradient-to-b from-red-400 to-red-700",
-    href: () => "/notifications",
-    icon: Users,
-  },
-  // A message in a den. The room is set in the same ink as the sender's name
-  // ("Alice in Study group: sent a message"), because with a full inbox the den
-  // is the only thing that says which conversation a row belongs to.
-  DEN_MESSAGE: {
-    action: (notification) => denVerb(notification),
-    badgeClass: "bg-gradient-to-b from-cyan-300 to-cyan-700",
-    href: (notification) =>
-      notification.conversation
-        ? `/messages?c=${encodeURIComponent(notification.conversation.id)}`
-        : "/messages",
-    icon: Users,
-  },
-  FOLLOW: {
-    action: () => "followed you",
-    badgeClass: "bg-gradient-to-b from-[#ff9500] to-[#e65500]",
-    href: (notification) => profilePath(notification.issuer.username),
-    icon: UserPlus,
-  },
-  MENTION: {
-    action: (notification) => `mentioned you${communitySuffix(notification)}`,
-    badgeClass: "bg-gradient-to-b from-[#a78bfa] to-[#7c3aed]",
-    href: postNotificationPath,
-    icon: AtSign,
-  },
-  MODERATION: {
-    action: (notification) => {
-      if (!notification.postId && !notification.post) {
-        return "has an update for you in Safety center";
-      }
-      return notification.post?.isGust
-        ? `flagged your gust${communitySuffix(notification)}`
-        : `flagged your post${communitySuffix(notification)}`;
-    },
-    badgeClass: "bg-gradient-to-b from-amber-400 to-orange-500",
-    href: (notification) =>
-      notification.postId || notification.post
-        ? postNotificationPath(notification)
-        : safetyNotificationPath(notification.safetyCaseId),
-    icon: ShieldAlert,
-  },
-  // Platform-persona notice: the pipeline finished publishing the upload.
-  PUBLISHED: {
-    action: (notification) =>
-      notification.post?.isGust
-        ? `your gust is live${communitySuffix(notification)}`
-        : `your fleet is live${communitySuffix(notification)}`,
-    badgeClass: "bg-gradient-to-b from-emerald-400 to-teal-600",
-    href: postNotificationPath,
-    icon: Sparkles,
-  },
-  // A post-to-post reply: the postId points at the response itself, so the
-  // link opens the response's permalink (with its parent card).
-  REPLY: {
-    action: (notification) =>
-      `responded to your post${communitySuffix(notification)}`,
-    badgeClass: "bg-gradient-to-b from-sky-400 to-blue-600",
-    href: postNotificationPath,
-    icon: CornerDownRight,
-  },
-  // Platform-persona notice: closed captions and transcript were generated.
-  TRANSCRIPTION: {
-    action: (notification) =>
-      notification.post?.isGust
-        ? `captions & transcript ready for your gust${communitySuffix(notification)}`
-        : `captions & transcript ready for your post${communitySuffix(notification)}`,
-    badgeClass: "bg-gradient-to-b from-amber-400 to-orange-600",
-    href: postNotificationPath,
-    icon: Captions,
-  },
-};
-
 function NotificationAvatars({
-  badgeClass,
-  icon: Icon,
+  badge,
+  icon,
   issuers,
   type,
 }: {
-  badgeClass: string;
-  icon: React.ComponentType<{ className?: string }>;
+  badge: { from: string; to: string };
+  icon: NotificationIconName;
   issuers: NotificationIssuer[];
   type: NotificationType;
 }) {
@@ -252,15 +110,11 @@ function NotificationAvatars({
     const [singleIssuer] = issuers;
     return (
       <div className="relative shrink-0">
-        <UserAvatar avatarUrl={singleIssuer?.avatarUrl} className="h-10 w-10" />
-        <span
-          className={cn(
-            "absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1px_2px_rgba(255,255,255,0.4),0_1px_2px_rgba(0,0,0,0.15)]",
-            badgeClass
-          )}
-        >
-          <Icon className="h-3 w-3" />
-        </span>
+        <UserAvatar
+          avatarUrl={singleIssuer?.avatarUrl}
+          className="size-11 @lg:size-12"
+        />
+        <ActivityBadge badge={badge} icon={icon} />
       </div>
     );
   }
@@ -290,184 +144,146 @@ function NotificationAvatars({
           </div>
         ) : null}
       </div>
-      <span
-        className={cn(
-          "absolute -right-1 -bottom-1 z-20 flex h-5 w-5 items-center justify-center rounded-full text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_1px_2px_rgba(255,255,255,0.4),0_1px_2px_rgba(0,0,0,0.15)]",
-          badgeClass
-        )}
-      >
-        <Icon className="h-3 w-3" />
-      </span>
+      <ActivityBadge badge={badge} icon={icon} />
     </div>
   );
 }
 
-function NotificationHeadline({
-  action,
-  batchCount,
-  communitySuffixText,
-  denLabelText,
-  denVerbText,
-  isEddie,
-  issuers,
-  type,
+function PreviewTile({
+  media,
 }: {
-  action: string;
-  // >1 only for a folded COMMUNITY_POST row, whose activity spans several
-  // authors, so there is no single person to name.
-  batchCount: number;
-  communitySuffixText: string;
-  // A den row reads "Alice in Study group: sent a message", so it supplies its
-  // own two halves instead of one trailing action phrase.
-  denLabelText: string;
-  denVerbText: string;
-  isEddie: boolean;
-  issuers: NotificationIssuer[];
-  type: NotificationType;
+  media: NonNullable<NotificationPreview["media"]>;
 }) {
-  if (type === "DEN_MESSAGE") {
-    return (
-      <p className="text-sm leading-snug">
-        <span className="font-semibold">{issuers[0]?.displayName}</span>{" "}
-        <span className="text-muted-foreground">in</span>{" "}
-        <span className="font-semibold">{denLabelText}</span>
-        <span className="text-muted-foreground">: {denVerbText}</span>
-      </p>
-    );
+  const src = previewImagePath(media);
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return null;
   }
-
-  if (batchCount > 1) {
-    return (
-      <p className="text-sm leading-snug">
-        <span className="text-muted-foreground">{action}</span>
-      </p>
-    );
-  }
-
-  if (type !== "AMPLIFY" || issuers.length <= 1) {
-    const [singleIssuer] = issuers;
-    return (
-      <p className="text-sm leading-snug">
-        <span className="font-semibold">{singleIssuer?.displayName}</span>{" "}
-        <span className="text-muted-foreground">{action}</span>
-      </p>
-    );
-  }
-
-  const targetNoun = isEddie ? "eddie" : "post";
-  const tail = ` ${communitySuffixText}`;
-
-  if (issuers.length === 2) {
-    const [firstIssuer, secondIssuer] = issuers;
-    return (
-      <p className="text-sm leading-snug">
-        <span className="font-semibold">{firstIssuer?.displayName}</span>{" "}
-        <span className="text-muted-foreground">and</span>{" "}
-        <span className="font-semibold">{secondIssuer?.displayName}</span>{" "}
-        <span className="text-muted-foreground">
-          amplified your {targetNoun}
-          {tail}
-        </span>
-      </p>
-    );
-  }
-
-  if (issuers.length === 3) {
-    const [firstIssuer, secondIssuer, thirdIssuer] = issuers;
-    return (
-      <p className="text-sm leading-snug">
-        <span className="font-semibold">{firstIssuer?.displayName}</span>
-        <span className="text-muted-foreground">, </span>
-        <span className="font-semibold">{secondIssuer?.displayName}</span>{" "}
-        <span className="text-muted-foreground">and</span>{" "}
-        <span className="font-semibold">{thirdIssuer?.displayName}</span>{" "}
-        <span className="text-muted-foreground">
-          amplified your {targetNoun}
-          {tail}
-        </span>
-      </p>
-    );
-  }
-
-  const [firstIssuer, secondIssuer] = issuers;
-  const othersCount = issuers.length - 2;
   return (
-    <p className="text-sm leading-snug">
-      <span className="font-semibold">{firstIssuer?.displayName}</span>
-      <span className="text-muted-foreground">, </span>
-      <span className="font-semibold">{secondIssuer?.displayName}</span>{" "}
-      <span className="text-muted-foreground">and</span>{" "}
-      <span className="font-semibold">+{othersCount} others</span>{" "}
-      <span className="text-muted-foreground">
-        amplified your {targetNoun}
-        {tail}
-      </span>
-    </p>
+    <span className="surface-3d relative block size-14 shrink-0 overflow-hidden rounded-xl! @sm:size-[68px] @lg:h-[76px] @lg:w-[108px]">
+      <Image
+        src={src}
+        alt={media.alt ?? ""}
+        fill
+        unoptimized
+        onError={() => setFailed(true)}
+        className="object-cover"
+      />
+      <span className="absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_#0002,inset_0_2px_1px_#fff4]" />
+      {media.type === "VIDEO" && (
+        <span className="absolute inset-0 grid place-items-center bg-black/10">
+          <span className="grid size-7 place-items-center rounded-full bg-black/55 ring-1 ring-white/40 backdrop-blur-sm">
+            <Play className="ml-0.5 size-3.5 fill-white text-white" />
+          </span>
+        </span>
+      )}
+      {media.count > 1 && (
+        <span className="absolute right-1 bottom-1 rounded-md bg-black/70 px-1.5 text-xs font-bold text-white">
+          +{media.count - 1}
+        </span>
+      )}
+    </span>
   );
 }
 
 export default function Notification({ notification }: NotificationProps) {
-  const config = TYPE_CONFIG[notification.type];
-  const Icon = config.icon;
-  const href = config.href(notification);
-  const action = config.action(notification);
+  const localMessage = useDenPreview(notification);
   const issuers =
     "issuers" in notification && notification.issuers?.length
       ? notification.issuers
       : [notification.issuer];
-
+  const { headline, badge, icon } = presentNotification(notification, issuers);
+  const preview = notificationPreview(notification);
+  const media = preview?.media;
+  const den = notification.type === "DEN_MESSAGE";
+  const quote =
+    den ||
+    notification.type === "COMMUNITY_CHAT" ||
+    notification.type === "COMMENT" ||
+    notification.type === "REPLY";
+  const text = den ? localMessage : preview?.text;
+  const unread = !notification.read;
   return (
-    <div>
-      <div
-        className={cn(
-          "group flex items-start gap-3 px-4 py-3 transition-colors duration-150",
-          notification.read
-            ? "hover:bg-[hsl(var(--muted))]"
-            : "bg-[hsl(var(--primary)/0.07)] hover:bg-[hsl(var(--primary)/0.11)]"
-        )}
+    <div
+      className={cn("@container", unread && "bg-[hsl(var(--primary)/0.055)]")}
+    >
+      <Link
+        href={notificationHref(notification)}
+        prefetch={false}
+        className="group hover:bg-muted/60 focus-visible:outline-primary flex min-w-0 items-start gap-3.5 px-4 py-4 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 @lg:gap-5 @lg:px-6 @lg:py-5"
       >
-        <Link className="flex min-w-0 flex-1 items-start gap-3" href={href}>
-          <NotificationAvatars
-            badgeClass={config.badgeClass}
-            icon={Icon}
-            issuers={issuers}
-            type={notification.type}
-          />
-
-          <div className="min-w-0 flex-1">
-            <NotificationHeadline
-              action={action}
-              batchCount={
-                notification.type === "COMMUNITY_POST" ? notification.count : 0
-              }
-              communitySuffixText={communitySuffix(notification)}
-              denLabelText={denLabel(notification)}
-              denVerbText={denVerb(notification)}
-              isEddie={Boolean(notification.comment)}
-              issuers={issuers}
-              type={notification.type}
-            />
-
-            {notification.post ? (
-              <p className="text-muted-foreground mt-1 line-clamp-2 text-sm">
-                {notification.post.content}
-              </p>
-            ) : null}
-
-            <span className="text-muted-foreground/70 mt-1 block text-xs">
-              {formatRelativeDate(notification.createdAt)}
-            </span>
-          </div>
-        </Link>
-      </div>
-      {notification.type === "COMMUNITY_JOIN_REQUEST" &&
-      notification.community &&
-      notification.membershipRequestId ? (
-        <CommunityRequestNotificationActions
-          slug={notification.community.slug}
-          requestId={notification.membershipRequestId}
+        <NotificationAvatars
+          badge={badge}
+          icon={icon}
+          issuers={issuers}
+          type={notification.type}
         />
-      ) : null}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start gap-2">
+            <p className="text-muted-foreground min-w-0 flex-1 text-sm leading-5 [overflow-wrap:anywhere] @lg:text-[15px] @lg:leading-[22px]">
+              {headline.map((segment, index) => (
+                <span
+                  key={index}
+                  className={
+                    segment.emphasis === "name"
+                      ? "text-foreground font-bold"
+                      : undefined
+                  }
+                >
+                  {segment.text}
+                </span>
+              ))}
+            </p>
+            <time
+              dateTime={new Date(notification.createdAt).toISOString()}
+              className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs leading-5 tabular-nums"
+            >
+              {unread && (
+                <>
+                  <span className="size-1.5 rounded-full bg-[#ff8400]" />
+                  <span className="sr-only">Unread</span>
+                </>
+              )}
+              {formatRelativeDate(notification.createdAt)}
+            </time>
+          </div>
+          {(text || media) && (
+            <div
+              className={cn("mt-1.5 min-w-0", quote && "border-l-2 pl-2.5")}
+              style={quote ? { borderColor: badge.from } : undefined}
+            >
+              {text && (
+                <p
+                  dir="auto"
+                  className="text-foreground/90 line-clamp-2 text-sm leading-5 [overflow-wrap:anywhere] @lg:line-clamp-3 @lg:text-[15px] @lg:leading-[22px]"
+                >
+                  {text}
+                </p>
+              )}
+              {media && (
+                <span className="text-muted-foreground mt-1 block text-xs font-medium">
+                  {mediaLabel(media)}
+                </span>
+              )}
+            </div>
+          )}
+          {den && !text && (
+            <span className="text-muted-foreground mt-1.5 flex items-center gap-1.5 text-xs">
+              <LockKeyhole className="size-3" />
+              Open encrypted chat
+            </span>
+          )}
+        </div>
+        {media && <PreviewTile key={media.id} media={media} />}
+      </Link>
+      {notification.type === "COMMUNITY_JOIN_REQUEST" &&
+        notification.community &&
+        notification.membershipRequestId && (
+          <CommunityRequestNotificationActions
+            slug={notification.community.slug}
+            requestId={notification.membershipRequestId}
+          />
+        )}
     </div>
   );
 }

@@ -973,7 +973,9 @@ export async function POST(
   // send the caller already committed. The recipients are exactly the members
   // the counter just moved, so a muted or departed reader gets no push either.
   const pushMessageId = createdMessageId;
-  if (pushMessageId) {
+  // Dens already dispatch the folded DEN_MESSAGE receipt. A second generic
+  // DM alert would interrupt the same reader twice and bypass that grouping.
+  if (pushMessageId && conversation.type === "DM") {
     try {
       await Promise.all(
         unreadRecipientIds.map((recipientId) =>

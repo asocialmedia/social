@@ -81,3 +81,57 @@ test("push keeps the full-color icon and uses a white badge with transparency", 
   expect(channels.slice(0, 3).map(({ min }) => min)).toEqual([255, 255, 255]);
   expect(channels[3]).toMatchObject({ min: 0, max: 255 });
 });
+
+test("browser push shows public images and silences only a focused matching conversation", async () => {
+  const worker = await Bun.file(publicAsset("/sw.js")).text();
+  const showNotification = mock(
+    (_title: string, _options: { image?: string }) => Promise.resolve()
+  );
+  const client = {
+    url: "https://social.test/messages?c=room",
+    visibilityState: "visible",
+    focused: true,
+  };
+  const listeners = new Map<
+    string,
+    (event: {
+      data: { json: () => unknown };
+      waitUntil: (value: Promise<void>) => void;
+    }) => void
+  >();
+  runInNewContext(worker, {
+    URL,
+    TextEncoder,
+    crypto,
+    self: {
+      location: { origin: "https://social.test" },
+      clients: { matchAll: () => [client] },
+      addEventListener: listeners.set.bind(listeners),
+      registration: { showNotification },
+    },
+  });
+  function send(path: string, image?: string, focus?: string) {
+    let task: Promise<void> | undefined;
+    listeners.get("push")?.({
+      data: { json: () => ({ path, image, focus }) },
+      waitUntil(value) {
+        task = value;
+      },
+    });
+    return task;
+  }
+  await send("/messages?c=room");
+  const digest = new Bun.CryptoHasher("sha256")
+    .update("salt:room")
+    .digest("hex");
+  await send("/messages", undefined, `salt.${digest}`);
+  expect(showNotification).toHaveBeenCalledTimes(0);
+  await send("/messages?c=other");
+  client.focused = false;
+  await send("/messages?c=room");
+  expect(showNotification).toHaveBeenCalledTimes(2);
+  await send("/posts/1", "https://social.test/api/media/one?thumb=1");
+  await send("/posts/2", "https://elsewhere.test/api/media/one");
+  expect(showNotification.mock.calls[2][1].image).toContain("thumb=1");
+  expect(showNotification.mock.calls[3][1].image).toBeUndefined();
+});

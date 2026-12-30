@@ -4,13 +4,46 @@ import {
   or,
   communityNotificationVisibilityWhere,
   getNotificationDataQuery,
+  getCommunityChatMessage,
   mapNotificationData,
   prisma,
 } from "@asm/db";
-import type { NotificationsPage } from "@asm/db";
+import type { NotificationData, NotificationsPage } from "@asm/db";
+import { excerpt } from "@asm/notifications/shared";
 import type { NextRequest } from "next/server";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+
+// Chat rooms have additional membership and thread permissions. A removed
+// message or a closed room must never break the rest of the inbox.
+async function withChatPreview(
+  row: NotificationData
+): Promise<NotificationData> {
+  const roomId = row.threadId ?? row.channelId;
+  if (row.type !== "COMMUNITY_CHAT" || !roomId || !row.chatMessageId) {
+    return row;
+  }
+  const message = await getCommunityChatMessage({
+    messageId: row.chatMessageId,
+    roomId,
+    userId: row.recipientId,
+  }).catch(() => null);
+  if (
+    !message?.payload ||
+    message.deletedAt ||
+    message.senderId !== row.issuerId
+  ) {
+    return row;
+  }
+  const { payload } = message;
+  const text =
+    excerpt(
+      "content" in payload && typeof payload.content === "string"
+        ? payload.content
+        : ""
+    ) || (payload.type === "post" ? "Shared a post" : "Shared an attachment");
+  return { ...row, preview: { text } };
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -63,7 +96,7 @@ export async function GET(req: NextRequest) {
       // here because the page cursor only carries a notification id. The seek is
       // exclusive, so no .offset(1) hop is needed.
       const anchor = await prisma.orm.public.Notifications.select("createdAt")
-        .where({ id: cursor })
+        .where({ id: cursor, recipientId: userId })
         .first();
       if (anchor) {
         notificationQuery = notificationQuery.cursor({
@@ -81,7 +114,9 @@ export async function GET(req: NextRequest) {
         : null;
     const data: NotificationsPage = {
       nextCursor,
-      notifications: notifications.slice(0, pageSize),
+      notifications: await Promise.all(
+        notifications.slice(0, pageSize).map(withChatPreview)
+      ),
     };
     return Response.json(data, {
       headers: { "cache-control": "private, no-store", vary: "Cookie" },

@@ -328,3 +328,39 @@ test("push preserves room, thread, message and safety case", () => {
     )
   ).toBe("/settings?tab=privacy&caseId=abc");
 });
+
+test("public previews quote the event, never the enclosing post or private media", () => {
+  const preview = {
+    text: "Look at this!\n\nSo good.",
+    media: { type: "VIDEO" as const, id: "video-1", count: 2 },
+  };
+  const row = base({ type: "AMPLIFY", preview });
+  const rich = buildPushPayload({ ...row, allowPublicPreview: true });
+  expect(rich.body).toBe(
+    "amplified your post\nVideo +1 · Look at this! So good."
+  );
+  expect(buildPushPayload(row).image).toBeUndefined();
+  expect(buildPushPayload(row).body).not.toContain("Look");
+  const reply = buildPushPayload({
+    ...row,
+    commentId: "reply-1",
+    type: "COMMENT",
+    allowPublicPreview: true,
+  });
+  expect(reply.body).toContain("Look at this!");
+  expect(reply.body).not.toContain("Post body");
+  expect(reply.image).toBeUndefined();
+  expect(
+    pushTag({ ...row, type: "COMMENT", commentId: "reply-1" })
+  ).not.toEqual(pushTag({ ...row, type: "COMMENT", commentId: "reply-2" }));
+  for (const type of [
+    "DEN_MESSAGE",
+    "COMMUNITY_CHAT",
+    "MODERATION",
+    "FOLLOW",
+  ] as const) {
+    expect(
+      buildPushPayload({ ...row, type, allowPublicPreview: true }).body
+    ).not.toContain("Look");
+  }
+});

@@ -24,6 +24,14 @@ In ordinary DMs and Dens the sender sees a single check for a sent message, two 
 
 The [private delivery guide](private-delivery.md) explains which history remains recoverable and how account deletion works.
 
+## Notification delivery
+
+The web API reads the recipient’s inbox and returns a short excerpt and attachment metadata for the action’s target. A reply previews the reply itself. Community chat excerpts require access to the message. For a Den, the signed-in client can show the latest locally decrypted message when membership, sender and time match the receipt. Unmatched, deleted and disappearing messages stay out of the preview.
+
+The notification worker reads queued activity again before sending Android or browser push. Only eligible public content can supply an excerpt or media URL for the tray. Android uses action-specific status icons, and the browser worker accepts preview images only from the app’s media route.
+
+Dens use their grouped activity alert. Direct messages use a separate generic alert with a fresh nonce and a digest of that nonce and the conversation ID. This lets the active native screen or focused browser tab recognize an open DM without putting its ID or message text in the alert. Den and community chat alerts match their destination routes. Other conversations and background clients still receive alerts.
+
 ## Feed delivery and freshness
 
 The scheduler gives live ranking workers 15 ms. If the worker call fails, one dedicated CPU slot can run the same Rust scorer within 25 ms of entering the handler. It skips recovery when busy or out of time. The scheduler validates the permutation before sharing it. Web retains its 35 ms local fallback. Preparation jobs never compete for the recovery slot. The [restart drill](feed-and-upload-checks.md#ranking-restart-drill) checks the live fallback and a preparation lease abandoned by its owner.

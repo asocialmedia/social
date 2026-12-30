@@ -52,3 +52,11 @@ describe("DM push jobs", () => {
     ).rejects.toThrow("Message push infrastructure unavailable");
   });
 });
+
+test("DM focus challenges change on every delivery and never reveal the room", () => {
+  const first = messageAlert("viewer", "first", "private-chat");
+  const next = messageAlert("viewer", "second", "private-chat");
+  expect(first.payload.focus).toMatch(/^[a-f0-9-]{36}\.[a-f0-9]{64}$/);
+  expect(first.payload.focus).not.toEqual(next.payload.focus);
+  expect(JSON.stringify(first.payload)).not.toContain("private-chat");
+});

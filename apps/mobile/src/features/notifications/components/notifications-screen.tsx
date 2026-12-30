@@ -77,6 +77,7 @@ import {
 } from "../lib/push-setup";
 import type { PushSetupStatus } from "../lib/push-setup";
 import { markNotificationRowsSeen } from "../lib/seen-state";
+import { DenPreviews } from "./den-previews";
 import { NotificationRow } from "./notification-row";
 import { NotificationsSkeleton } from "./notifications-skeleton";
 import { PushSetupCard } from "./push-setup-card";
@@ -477,58 +478,60 @@ export function NotificationsScreen() {
           key={activeTab}
           style={styles.slide}
         >
-          <FlatList
-            showsHorizontalScrollIndicator={false}
-            {...LIST_VIRTUALIZATION_PROPS}
-            // flexGrow lets the empty/loading/error slot centre vertically instead
-            // of collapsing to the top; harmless once rows exist.
-            contentContainerStyle={{
-              flexGrow: 1,
-              paddingBottom: dockHeight + insets.bottom + 12,
-            }}
-            data={active.items}
-            keyExtractor={(item) => item.id}
-            ListHeaderComponent={
-              pushStatus && pushStatus.reason !== "ready" ? (
-                <PushSetupCard
-                  status={pushStatus}
-                  onPress={() => {
-                    if (pushStatus.reason === "permission-denied") {
-                      void Linking.openSettings();
-                    } else {
-                      void registerForPushNotifications(runWithInstallToken, {
-                        prompt: true,
-                      });
-                    }
-                  }}
-                />
-              ) : undefined
-            }
-            ListEmptyComponent={listEmpty ?? undefined}
-            ListFooterComponent={
-              active.status === "loading-more" ? (
-                <NotificationsSkeleton />
-              ) : undefined
-            }
-            onEndReached={handleEndReached}
-            onEndReachedThreshold={0.5}
-            onScroll={(event) =>
-              reportFeedScroll(event.nativeEvent.contentOffset.y)
-            }
-            renderItem={({ item, index }) => (
-              <View
-                style={
-                  index > 0
-                    ? { borderTopColor: theme.cardBorder, borderTopWidth: 1 }
-                    : undefined
-                }
-              >
-                <NotificationRow notification={item} onOpen={handleOpen} />
-              </View>
-            )}
-            scrollEventThrottle={16}
-            showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-          />
+          <DenPreviews rows={active.items}>
+            <FlatList
+              showsHorizontalScrollIndicator={false}
+              {...LIST_VIRTUALIZATION_PROPS}
+              // flexGrow lets the empty/loading/error slot centre vertically instead
+              // of collapsing to the top; harmless once rows exist.
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingBottom: dockHeight + insets.bottom + 12,
+              }}
+              data={active.items}
+              keyExtractor={(item) => item.id}
+              ListHeaderComponent={
+                pushStatus && pushStatus.reason !== "ready" ? (
+                  <PushSetupCard
+                    status={pushStatus}
+                    onPress={() => {
+                      if (pushStatus.reason === "permission-denied") {
+                        void Linking.openSettings();
+                      } else {
+                        void registerForPushNotifications(runWithInstallToken, {
+                          prompt: true,
+                        });
+                      }
+                    }}
+                  />
+                ) : undefined
+              }
+              ListEmptyComponent={listEmpty ?? undefined}
+              ListFooterComponent={
+                active.status === "loading-more" ? (
+                  <NotificationsSkeleton />
+                ) : undefined
+              }
+              onEndReached={handleEndReached}
+              onEndReachedThreshold={0.5}
+              onScroll={(event) =>
+                reportFeedScroll(event.nativeEvent.contentOffset.y)
+              }
+              renderItem={({ item, index }) => (
+                <View
+                  style={
+                    index > 0
+                      ? { borderTopColor: theme.cardBorder, borderTopWidth: 1 }
+                      : undefined
+                  }
+                >
+                  <NotificationRow notification={item} onOpen={handleOpen} />
+                </View>
+              )}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+            />
+          </DenPreviews>
         </Reanimated.View>
       </View>
       <MobileBottomNav onHeightChange={setDockHeight} />

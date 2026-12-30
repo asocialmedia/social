@@ -6,6 +6,12 @@ import {
   notificationHeadlineText,
   presentNotification,
 } from "./presenter";
+import {
+  denPreviewItems,
+  previewImagePath,
+  notificationPreview,
+  excerpt,
+} from "./preview";
 import type { NotificationRecord } from "./types";
 
 function base(
@@ -389,5 +395,70 @@ test("safety updates carry neither the subject nor the decision in their preview
   expect(getNotificationTarget(notice)).toEqual({ kind: "safety" });
   expect(presentNotification(notice).action).toBe(
     "has an update for you in Safety center"
+  );
+});
+
+test("Den quotes require a matching sender, reader, recent retained message and active membership", () => {
+  const row = base({
+    type: "DEN_MESSAGE",
+    conversationId: "room",
+    createdAt: "2026-12-29T13:08:00Z",
+  });
+  const member = { userId: row.recipientId };
+  const conversation = { id: "room", type: "DEN", members: [member] };
+  const lastMessage = {
+    createdAt: "2026-12-29T13:07:59Z",
+    senderId: row.issuerId,
+  };
+  const item = { conversation, lastMessage };
+  expect(denPreviewItems([row], [item], row.recipientId)).toEqual([item]);
+  expect(denPreviewItems([row], [item], "other")).toEqual([]);
+  for (const change of [
+    { senderId: "different" },
+    { createdAt: "2026-12-29T13:07:01Z" },
+    { deletedAt: "now" },
+    { expiresAt: "later" },
+  ]) {
+    expect(
+      denPreviewItems(
+        [row],
+        [{ conversation, lastMessage: { ...lastMessage, ...change } }],
+        row.recipientId
+      )
+    ).toEqual([]);
+  }
+  expect(
+    denPreviewItems(
+      [row],
+      [
+        {
+          conversation: {
+            ...conversation,
+            members: [{ ...member, leftAt: "now" }],
+          },
+          lastMessage,
+        },
+      ],
+      row.recipientId
+    )
+  ).toEqual([]);
+  expect(notificationPreview(row)).toBeNull();
+});
+
+test("the preview is bounded and uses only local media derivatives", () => {
+  expect(excerpt("  a\n b   c  ")).toBe("a b c");
+  expect(excerpt("🍀🌤🐱💛", 3)).toBe("🍀🌤…");
+  expect(previewImagePath({ id: "asset", type: "IMAGE", count: 2 })).toBe(
+    "/api/media/asset/v/thumb-webp.webp?d=4"
+  );
+  expect(
+    previewImagePath({ id: "../profile", type: "VIDEO", count: 1 })
+  ).toBeNull();
+  expect(notificationPreview(base({ type: "COMMENT" }))).toBeNull();
+  expect(
+    notificationPreview(base({ type: "COMMUNITY_POST", count: 4 }))
+  ).toBeNull();
+  expect(presentNotification(base({ type: "AMPLIFY" })).icon).toBe(
+    "ArrowBigUp"
   );
 });
