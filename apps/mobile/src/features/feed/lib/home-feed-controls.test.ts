@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  discoveryFeedOptions,
   discoveryFeedPress,
   discoveryFleetFeed,
   followingFleetAvatars,
@@ -9,6 +10,16 @@ import {
 
 describe("home feed's visible tab order", () => {
   for (const discovery of ["personalized", "trending"] as const) {
+    test(`${discovery} stays in the menu header with only the other feed below`, () => {
+      const { current, alternative } = discoveryFeedOptions(discovery);
+      expect(current).toEqual(homeFeedTabs(discovery)[0]);
+      expect(alternative.value).not.toBe(discovery);
+      expect(discoveryFeedOptions(alternative.value)).toEqual({
+        current: alternative,
+        alternative: current,
+      });
+    });
+
     test(`${discovery} occupies one slot before Latest and Following`, () => {
       const feeds = homeFeedTabs(discovery).map((tab) => tab.value);
       expect(feeds).toEqual([discovery, "latest", "following"]);

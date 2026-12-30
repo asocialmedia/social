@@ -6,6 +6,7 @@ import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 
 import { EddieBody } from "@/components/comments/item/eddie-body";
+import { ExpandableText } from "@/components/layouts/expandable-text";
 
 import { useContentOverflow } from "./use-content-overflow";
 
@@ -156,6 +157,38 @@ test("long Eddies expand independently and short replies stay free of controls",
     expect(toggle.textContent).toBe("Show less");
     await act(() => toggle.click());
     expect(bodies[1]?.className).toContain("line-clamp-5");
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("external bios collapse to four lines and only show controls for overflow", async () => {
+  const host = document.createElement("main");
+  const root = createRoot(host);
+  try {
+    await act(() =>
+      root.render(
+        <ExpandableText content="Profile" lines={4}>
+          Profile
+        </ExpandableText>
+      )
+    );
+    clipped = false;
+    await act(enter);
+    expect(host.querySelector("button")).toBeNull();
+    clipped = true;
+    await act(resize);
+    const toggle = host.querySelector("button");
+    if (!toggle) {
+      throw new Error("Expected a long profile preview");
+    }
+    expect(host.firstElementChild?.className).toBe("line-clamp-4");
+    await act(() => toggle.click());
+    expect(toggle.textContent).toBe("Show less");
+    expect(host.firstElementChild?.className).toBe("");
+    await act(() => toggle.click());
+    expect(toggle.textContent).toBe("Show more");
+    expect(host.firstElementChild?.className).toBe("line-clamp-4");
   } finally {
     await act(() => root.unmount());
   }

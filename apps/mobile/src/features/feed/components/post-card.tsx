@@ -29,6 +29,7 @@ import { POST_PILL_GAP } from "@/features/home/lib/inline-content";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { postDetailCache, postDetailKey } from "@/features/post/lib/post-cache";
 import { usePrefetchProfile } from "@/features/profile";
+import { authorProfileRoute } from "@/features/profile/lib/author-profile-route";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
@@ -273,20 +274,9 @@ export const PostCard = memo(
         world.openAuthor();
         return;
       }
-      if (post.external) {
-        router.push({
-          params: { actor: post.external.author.id },
-          pathname: "/external-profile",
-        });
-        return;
+      if (post.external || author?.username) {
+        router.push(authorProfileRoute(username, post.external?.author.id));
       }
-      if (!author?.username) {
-        return;
-      }
-      router.push({
-        params: { username: author.username },
-        pathname: "/users/[username]",
-      });
     };
 
     // Warms the profile cache on touch-down so the route usually mounts with data

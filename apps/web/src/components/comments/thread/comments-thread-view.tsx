@@ -59,7 +59,6 @@ export function CommentsThreadView({
   return (
     <section className="space-y-4" aria-label={label}>
       {composer}
-      {previewHref ? null : pagination}
       {empty ? <CommentsEmptyState /> : null}
       {errorState}
       <div>
@@ -69,6 +68,7 @@ export function CommentsThreadView({
           {rows ? rows.slice(0, PREVIEW_THREADS) : children}
         </div>
       </div>
+      {previewHref ? null : pagination}
       {previewHref && rows && (pagination || rows.length > PREVIEW_THREADS) ? (
         <div className="flex justify-center">
           <Button

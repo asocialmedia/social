@@ -116,5 +116,8 @@ export function useRelatedPages(
       });
     }
   }, [load, state.status]);
+  if (!network.ready && network.error) {
+    return { ...state, status: "error", load: network.refetch };
+  }
   return { ...state, load };
 }

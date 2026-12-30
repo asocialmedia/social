@@ -2,6 +2,7 @@ import { externalProvider } from "@asm/protocols/discovery";
 import { Text, View } from "react-native";
 import { z } from "zod";
 
+import { PageBoundary } from "@/components/feedback/page-boundary";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { normalizePostsData } from "@/features/feed/lib/feed-types";
 import { networkRequest } from "@/features/network/lib/network-api";
@@ -36,14 +37,14 @@ export function ExternalResponses({
   const network = useNetworkSettings();
 
   const { theme } = useAppTheme();
-  const query = useProtocolPages(
+  const query = useProtocolPages<FeedPost, z.infer<typeof cursorSchema>>(
     `external-responses:${network.viewer}:${uri}`,
-    async (cursor: z.infer<typeof cursorSchema> | null, signal) => {
+    async (cursor, signal, previous) => {
       const params = new URLSearchParams({ kind: "responses", uri });
       if (cursor) {
         params.set("cursor", JSON.stringify(cursor));
       }
-      return responseSchema.parse(
+      const page = responseSchema.parse(
         await networkRequest(
           `/api/protocols/${externalProvider(uri)}/interactions?${params}`,
           {
@@ -51,13 +52,25 @@ export function ExternalResponses({
           }
         )
       );
+      return page.cursor &&
+        previous.some((prior) => prior.cursor?.id === page.cursor?.id)
+        ? { ...page, cursor: null }
+        : page;
     }
   );
   const items = normalizePostsData([
     ...new Map(query.items.map((post) => [post.id, post])).values(),
   ]);
-  if (hideWhenEmpty && !query.loading && !query.error && !items.length) {
-    return null;
+  const nextPage =
+    query.hasMore && !query.loading && !query.loadingMore && !query.error ? (
+      <PageBoundary
+        onReach={() => {
+          void query.fetchNext();
+        }}
+      />
+    ) : null;
+  if (hideWhenEmpty && !query.error && !items.length) {
+    return nextPage;
   }
   return (
     <View className="gap-3 pt-4">
@@ -110,14 +123,7 @@ export function ExternalResponses({
           />
         </>
       ) : null}
-      {query.hasMore && !query.loadingMore ? (
-        <SettingsButton
-          label="More responses"
-          onPress={() => {
-            void query.fetchNext();
-          }}
-        />
-      ) : null}
+      {nextPage}
     </View>
   );
 }

@@ -24,7 +24,7 @@ import type { ProfileViewTab } from "../lib/profile-tab-memory";
 const SKELETON_ROWS = 3;
 
 // Media placeholders use the same portrait fallback and gutters as the masonry tiles.
-function GridSkeleton({ tab }: { tab: ProfileViewTab }) {
+function GridSkeleton({ tab, rows }: { tab: ProfileViewTab; rows: number }) {
   const { theme } = useAppTheme();
   const pulse = useSkeletonPulse();
   const isGusts = tab === "gusts";
@@ -41,7 +41,7 @@ function GridSkeleton({ tab }: { tab: ProfileViewTab }) {
 
   return (
     <View>
-      {Array.from({ length: SKELETON_ROWS * 2 }, (_, index) => (
+      {Array.from({ length: rows }, (_, index) => (
         <View key={index} style={rowStyle}>
           <Animated.View style={[styles.gridCell, tile, { opacity: pulse }]} />
           <Animated.View style={[styles.gridCell, tile, { opacity: pulse }]} />
@@ -54,7 +54,7 @@ function GridSkeleton({ tab }: { tab: ProfileViewTab }) {
 // The list tabs all resolve into post cards, so they reuse the feed's own card
 // placeholder rather than growing a near-duplicate here. Eddies resolve into
 // reply rows instead, which are two-column, so they get a matching shape.
-function ListSkeleton({ tab }: { tab: ProfileViewTab }) {
+function ListSkeleton({ tab, rows }: { tab: ProfileViewTab; rows: number }) {
   const { theme } = useAppTheme();
   const pulse = useSkeletonPulse();
   const block = { backgroundColor: theme.dividerLine };
@@ -62,7 +62,7 @@ function ListSkeleton({ tab }: { tab: ProfileViewTab }) {
   if (tab === "eddies") {
     return (
       <View>
-        {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+        {Array.from({ length: rows }, (_, index) => (
           <View
             key={index}
             style={[styles.replyRow, { borderBottomColor: theme.cardBorder }]}
@@ -97,7 +97,7 @@ function ListSkeleton({ tab }: { tab: ProfileViewTab }) {
 
   return (
     <View>
-      {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+      {Array.from({ length: rows }, (_, index) => (
         <View
           key={index}
           style={[styles.separator, { borderBottomColor: theme.cardBorder }]}
@@ -109,11 +109,27 @@ function ListSkeleton({ tab }: { tab: ProfileViewTab }) {
   );
 }
 
-export function ProfileTabSkeleton({ tab }: { tab: ProfileViewTab }) {
-  return tab === "gusts" || tab === "media" ? (
-    <GridSkeleton tab={tab} />
-  ) : (
-    <ListSkeleton tab={tab} />
+export function ProfileTabSkeleton({
+  tab,
+  more = false,
+}: {
+  tab: ProfileViewTab;
+  more?: boolean;
+}) {
+  const rows = more ? 1 : SKELETON_ROWS;
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityState={{ busy: true }}
+      accessibilityLabel={more ? `Loading more ${tab}` : `Loading ${tab}`}
+    >
+      {tab === "gusts" || tab === "media" ? (
+        <GridSkeleton rows={rows} tab={tab} />
+      ) : (
+        <ListSkeleton rows={rows} tab={tab} />
+      )}
+    </View>
   );
 }
 

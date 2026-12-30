@@ -2,13 +2,13 @@
 
 import type { PostData } from "@asm/db";
 import { externalProvider } from "@asm/protocols/discovery";
-import { Button } from "@asm/ui/shadui/button";
 import { Separator } from "@asm/ui/shadui/separator";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
+import { ThreadContinuation } from "@/components/layouts/feed/thread-continuation";
 import LoadMoreSkeleton from "@/components/layouts/skeletons/load-more-skeleton";
 import ResponseItem from "@/components/responses/response-item";
 import {
@@ -35,7 +35,10 @@ export function ExternalResponses({
   const openComposer = useComposerStore((state) => state.openComposer);
 
   const query = useInfiniteQuery({
-    getNextPageParam: (page: ResponsePage) => page.cursor ?? undefined,
+    getNextPageParam: (page: ResponsePage, _pages, _last, used) =>
+      page.cursor && !used.some((cursor) => cursor?.id === page.cursor?.id)
+        ? page.cursor
+        : undefined,
     initialPageParam: null as ResponsePage["cursor"],
     queryFn: async ({ pageParam, signal }) => {
       const params = new URLSearchParams({ kind: "responses", uri });
@@ -85,7 +88,12 @@ export function ExternalResponses({
   const tree = useMemo(() => buildResponseTree(items), [items]);
   const rows = useMemo(() => flattenResponseTree(tree), [tree]);
 
-  if (hideWhenEmpty && query.isSuccess && items.length === 0) {
+  if (
+    hideWhenEmpty &&
+    query.isSuccess &&
+    items.length === 0 &&
+    !query.hasNextPage
+  ) {
     return null;
   }
   return (
@@ -100,11 +108,13 @@ export function ExternalResponses({
           message="Couldn't load responses."
           isRetrying={query.isFetching}
           onRetry={() => {
-            void query.refetch();
+            void (query.isFetchNextPageError
+              ? query.fetchNextPage()
+              : query.refetch());
           }}
         />
       ) : null}
-      {query.isSuccess && items.length === 0 ? (
+      {query.isSuccess && items.length === 0 && !query.hasNextPage ? (
         <p className="text-muted-foreground px-4 pb-6 text-sm">
           No responses yet. Use Respond to post a fleet.
         </p>
@@ -136,18 +146,7 @@ export function ExternalResponses({
           );
         })}
       </div>
-      {query.hasNextPage ? (
-        <Button
-          className="mx-4 my-4"
-          disabled={query.isFetchingNextPage}
-          onClick={() => {
-            void query.fetchNextPage();
-          }}
-          variant="premium-neutral"
-        >
-          More responses
-        </Button>
-      ) : null}
+      {query.hasNextPage ? <ThreadContinuation query={query} /> : null}
     </section>
   );
 }

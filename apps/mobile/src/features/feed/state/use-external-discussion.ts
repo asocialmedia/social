@@ -24,10 +24,15 @@ export function useExternalDiscussion(
   const [partial, setPartial] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const generation = useRef(0);
+  const [pageFailed, setPageFailed] = useState(false);
+  const requested = useRef(new Set<string>());
 
   const reload = useCallback(
     async (signal?: AbortSignal) => {
       generation.current += 1;
+      requested.current.clear();
+      setPageFailed(false);
+      setLoadingMore(false);
       const { current } = generation;
       try {
         const page = await readExternalDiscussion(uri, undefined, signal);
@@ -62,9 +67,16 @@ export function useExternalDiscussion(
   }, [reload, enabled, revision]);
 
   const loadMore = async () => {
-    if (!cursor || loadingMore) {
+    if (
+      !enabled ||
+      !cursor ||
+      loadingMore ||
+      requested.current.has(cursor.id)
+    ) {
       return;
     }
+    setPageFailed(false);
+    requested.current.add(cursor.id);
     setLoadingMore(true);
     const { current } = generation;
     try {
@@ -73,12 +85,18 @@ export function useExternalDiscussion(
         setComments((existing) =>
           mergeExternalComments(existing, page.comments.items)
         );
-        setCursor(page.comments.cursor ?? null);
+        const next = page.comments.cursor;
+        setCursor(next && !requested.current.has(next.id) ? next : null);
       }
     } catch {
-      // The link stays, so the reader can try the page again.
+      if (current === generation.current) {
+        requested.current.delete(cursor.id);
+        setPageFailed(true);
+      }
     }
-    setLoadingMore(false);
+    if (current === generation.current) {
+      setLoadingMore(false);
+    }
   };
 
   const retry = () => {
@@ -101,6 +119,7 @@ export function useExternalDiscussion(
     hasMore: cursor !== null,
     loadMore,
     loadingMore,
+    pageFailed,
     reload: () => reload(),
     retry,
     status,

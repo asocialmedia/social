@@ -6,7 +6,6 @@ import {
   externalCommentPageSchema,
 } from "@asm/protocols/discovery";
 import type { ExternalCommentPage } from "@asm/protocols/discovery";
-import { Button } from "@asm/ui/shadui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 
@@ -15,6 +14,7 @@ import CommentInput from "@/components/comments/composer/comment-input";
 import CommentItem from "@/components/comments/item/comment";
 import { buildCommentTree } from "@/components/comments/thread/comment-tree";
 import { CommentsThreadView } from "@/components/comments/thread/comments-thread-view";
+import { ThreadContinuation } from "@/components/layouts/feed/thread-continuation";
 import { externalCommentView } from "@/lib/posts/external-comment-view";
 
 import { MastodonRepliesHeader } from "./mastodon-replies-header";
@@ -31,7 +31,10 @@ export function ExternalDiscussion({
 
   const interaction = useExternalInteractions(post);
   const comments = useInfiniteQuery({
-    getNextPageParam: (page: ExternalCommentPage) => page.cursor ?? undefined,
+    getNextPageParam: (page: ExternalCommentPage, _pages, _last, used) =>
+      page.cursor && !used.some((cursor) => cursor?.id === page.cursor?.id)
+        ? page.cursor
+        : undefined,
     initialPageParam: null as { createdAt: string; id: string } | null,
     maxPages: 20,
     queryFn: async ({ pageParam, signal }) => {
@@ -100,9 +103,11 @@ export function DiscussionView({
     isError: boolean;
     isSuccess: boolean;
     hasNextPage: boolean;
+    isFetching: boolean;
+    isFetchNextPageError: boolean;
     isFetchingNextPage: boolean;
     refetch: () => Promise<unknown>;
-    fetchNextPage: () => Promise<unknown>;
+    fetchNextPage: (options?: { cancelRefetch: false }) => Promise<unknown>;
   };
   pending: boolean;
   submit: (
@@ -151,22 +156,17 @@ export function DiscussionView({
       previewHref={previewHref}
       loading={comments.isPending}
       failed={comments.isError}
-      empty={comments.isSuccess && !items.length && !partial}
+      empty={
+        comments.isSuccess && !items.length && !partial && !comments.hasNextPage
+      }
       onRetry={() => {
-        void comments.refetch();
+        void (comments.isFetchNextPageError
+          ? comments.fetchNextPage()
+          : comments.refetch());
       }}
       pagination={
         comments.hasNextPage ? (
-          <Button
-            className="mx-auto block"
-            disabled={comments.isFetchingNextPage}
-            variant="link"
-            onClick={() => {
-              void comments.fetchNextPage();
-            }}
-          >
-            Load more eddies
-          </Button>
+          <ThreadContinuation eddies query={comments} />
         ) : null
       }
       composer={

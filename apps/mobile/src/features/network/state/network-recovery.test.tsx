@@ -643,6 +643,58 @@ test("publishing during a response read discards the stale page and refreshes on
   }
 });
 
+test("automatic discussion paging retries a failed cursor once and stops on a repeat", async () => {
+  const api = await import("../../feed/lib/external-interactions");
+  const { useExternalDiscussion } =
+    await import("../../feed/state/use-external-discussion");
+  const cursor = { id: "first", createdAt: "2026-10-01T00:00:00.000Z" };
+  const comment = {
+    ...cursor,
+    source: "asm" as const,
+    userId: "author",
+    deleted: false,
+    content: "Hello",
+    user: { id: "author", username: "author", displayName: "Author" },
+    aura: 2,
+    userVote: 0 as const,
+  };
+  const read = spyOn(api, "readExternalDiscussion")
+    .mockResolvedValueOnce({ comments: { cursor, items: [comment] } })
+    .mockRejectedValueOnce(new Error("Connection interrupted"))
+    .mockResolvedValueOnce({
+      comments: { cursor, items: [comment, { ...comment, id: "second" }] },
+    });
+  let discussion: ReturnType<typeof useExternalDiscussion> | undefined;
+  function Probe() {
+    const value = useExternalDiscussion("at://paging");
+    useEffect(() => {
+      discussion = value;
+    }, [value]);
+    return <span>{value.comments.map((item) => item.id).join(",")}</span>;
+  }
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() => root.render(<Probe />));
+    await act(async () => {
+      await Promise.all([discussion?.loadMore(), discussion?.loadMore()]);
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toBe("first");
+    expect(discussion?.pageFailed).toBe(true);
+    await act(async () => {
+      await discussion?.loadMore();
+    });
+    expect(discussion?.pageFailed).toBe(false);
+    expect(discussion?.hasMore).toBe(false);
+    expect(host.textContent).toBe("first,second");
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    read.mockRestore();
+    await act(() => root.unmount());
+  }
+});
+
 test("confirmed votes survive remounting an external discussion row", async () => {
   const api = await import("../../feed/lib/external-interactions");
   const { useExternalDiscussion } =

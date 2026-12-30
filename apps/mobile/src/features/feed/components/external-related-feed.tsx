@@ -3,19 +3,19 @@ import {
   externalNetworkPostAllowed,
   externalNetworkPostRecommended,
 } from "@asm/protocols/discovery";
-import { ChevronRight } from "lucide-react-native";
-import { useEffect, useMemo } from "react";
-import type { MutableRefObject } from "react";
-import { StyleSheet, View, Text } from "react-native";
+import { useMemo } from "react";
+import { StyleSheet, View } from "react-native";
 
+import { PageBoundary } from "@/components/feedback/page-boundary";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useProtocolPages } from "@/features/network/state/use-protocol-pages";
+import { RelatedPostsHeader } from "@/features/post/components/related-posts-header";
 import { useRelatedWindow } from "@/features/post/lib/use-related-window";
-import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
 import { incomingFeedRows } from "../lib/feed-rows";
+import type { FeedPost } from "../lib/feed-types";
 import { mixedFeedRows } from "../lib/mixed-feed-rows";
 import { parseRelatedFeedPage } from "../lib/related-feed-page";
 import { useExternalExclusions } from "../state/feed-source-store";
@@ -28,24 +28,18 @@ import { PostReadNotice } from "./post-read-notice";
 export function ExternalRelatedFeed({
   excludePostId,
   excludeUri,
-  loadMoreRef,
-  onViewAll,
-  combinedRetry,
-  retryRef,
+  visible = true,
 }: {
   excludePostId?: string;
   excludeUri: string;
-  combinedRetry: boolean;
-  retryRef: MutableRefObject<(() => void) | null>;
-  onViewAll: () => void;
-  loadMoreRef: MutableRefObject<(() => void) | null>;
+  visible?: boolean;
 }) {
   const network = useNetworkSettings();
   const { theme } = useAppTheme();
   const mode = excludePostId ? "latest" : "personalized";
-  const native = useProtocolPages(
+  const native = useProtocolPages<FeedPost, string>(
     `external-related:${mode}:${network.viewer}:${network.scope}:${network.locale}`,
-    async (cursor: string | null, signal) => {
+    async (cursor: string | null, signal, previous) => {
       const params = new URLSearchParams({
         locale: network.locale,
         network: network.scope,
@@ -57,7 +51,14 @@ export function ExternalRelatedFeed({
         `/api/posts/${mode === "latest" ? "latest" : "for-you"}?${params}`,
         { signal }
       );
-      return parseRelatedFeedPage(payload);
+      const page = parseRelatedFeedPage(payload);
+      if (
+        page.cursor &&
+        previous.some((loaded) => loaded.cursor === page.cursor)
+      ) {
+        return { ...page, cursor: null };
+      }
+      return page;
     },
     network.ready
   );
@@ -124,71 +125,61 @@ export function ExternalRelatedFeed({
     ]),
     rows
   );
-  const loading = native.loading || external.status === "loading";
+  const loading = network.ready
+    ? native.loading || external.status === "loading"
+    : !network.error;
+  const canLoadNative =
+    native.hasMore && !native.loading && !native.loadingMore && !native.error;
+  const canLoadExternal =
+    external.hasMore &&
+    external.status === "success" &&
+    !external.loadingMore &&
+    !external.sourceStatus;
+  const failed = network.ready
+    ? native.error || external.status === "error"
+    : network.error;
   const loadMore = () => {
-    if (loading || native.loadingMore || external.loadingMore) {
+    if (!visible || !network.ready) {
       return;
     }
     cards.advance();
     if (cards.buffered) {
       return;
     }
-    if (native.hasMore && !native.error) {
+    if (canLoadNative) {
       void native.fetchNext();
     }
-    if (external.hasMore && external.status !== "error") {
+    if (canLoadExternal) {
       void external.fetchNext();
     }
   };
   const retry = () => {
+    if (!network.ready) {
+      void network.refetch();
+      return;
+    }
     if (native.error) {
-      void native.refresh();
+      void (native.hasMore ? native.fetchNext() : native.refresh());
     }
     if (external.status === "error") {
-      void external.refresh();
+      void external.retry();
     }
   };
-  useEffect(() => {
-    retryRef.current = retry;
-    loadMoreRef.current = loadMore;
-    return () => {
-      retryRef.current = null;
-      loadMoreRef.current = null;
-    };
-  });
-  if (loading) {
-    return <FeedSkeleton count={2} source="all" />;
+  if (!visible) {
+    return null;
   }
   return (
     <View>
-      {rows.length > 0 ? (
-        <View className="flex-row items-center justify-between gap-3 px-4 py-3">
-          <Text
-            accessibilityRole="header"
-            className="flex-1"
-            style={{
-              fontFamily: "SofiaProBold",
-              fontSize: 17,
-              color: theme.inputText,
-            }}
-          >
-            More posts
-          </Text>
-          <SettingsButton
-            size="sm"
-            tone="gray"
-            label="View all"
-            trailingIcon={ChevronRight}
-            onPress={onViewAll}
-          />
-        </View>
+      <RelatedPostsHeader />
+      {loading && !cards.rows.length ? (
+        <FeedSkeleton count={1} source="all" />
       ) : null}
       {cards.rows.map((row) => (
         <View
           key={row.id}
           style={{
-            borderBottomColor: theme.cardBorder,
-            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderTopColor: theme.cardBorder,
+            borderTopWidth: StyleSheet.hairlineWidth,
           }}
         >
           {row.kind === "asm" ? (
@@ -202,24 +193,30 @@ export function ExternalRelatedFeed({
           )}
         </View>
       ))}
-      {native.loadingMore || external.loadingMore ? (
-        <FeedSkeleton count={1} source="all" />
-      ) : null}
-      {!combinedRetry && (native.error || external.status === "error") ? (
+      {failed ? (
         <PostReadNotice
-          title="Related posts unavailable"
+          title={
+            rows.length
+              ? "Some related posts couldn’t load"
+              : "Related posts unavailable"
+          }
           description="Try again to see more posts."
           onRetry={retry}
         />
       ) : null}
-      {cards.buffered ||
-      (!native.error &&
-        external.status !== "error" &&
-        (native.hasMore || external.hasMore)) ? (
-        <SettingsButton
-          label="Load more posts"
-          tone="gray"
-          onPress={loadMore}
+      {(native.loadingMore || external.loadingMore) && cards.rows.length > 0 ? (
+        <FeedSkeleton count={1} source="all" />
+      ) : null}
+      {cards.buffered || canLoadNative || canLoadExternal ? (
+        <PageBoundary
+          key={JSON.stringify([
+            cards.rows.length,
+            native.items.length,
+            external.pages.length,
+            canLoadNative,
+            canLoadExternal,
+          ])}
+          onReach={loadMore}
         />
       ) : null}
     </View>

@@ -81,7 +81,11 @@ function get(path: string, options: ApiCallOptions): Promise<Response> {
   return getWithTimeout(
     `${options.apiBase}${path}`,
     { headers: withAuthHeaders({}, options.cookie) },
-    { baseFetch: options.baseFetch ?? fetch, timeoutMs: options.timeoutMs }
+    {
+      baseFetch: options.baseFetch ?? fetch,
+      readBody: true,
+      timeoutMs: options.timeoutMs,
+    }
   );
 }
 

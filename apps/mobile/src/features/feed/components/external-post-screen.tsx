@@ -6,6 +6,10 @@ import { KeyboardAvoidingView, Platform, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import {
+  PageBoundaries,
+  usePageBoundaries,
+} from "@/components/feedback/page-boundary";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { useComposerStore } from "@/features/composer/state/composer-store";
@@ -61,8 +65,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
   const composerOpen = useComposerStore((state) => state.isOpen);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const inputRef = useRef<TextInputInstance>(null);
-  const retryRelated = useRef<(() => void) | null>(null);
-  const loadMoreRelated = useRef<(() => void) | null>(null);
+  const boundaries = usePageBoundaries();
   const [showDiscussion, setShowDiscussion] = useState(true);
   const revision = useExternalFollowRevision((state) =>
     uri.startsWith("https://") ? (state.remote[user?.id ?? "guest"] ?? 0) : 0
@@ -183,118 +186,99 @@ function ExternalPostContent({ uri }: { uri: string }) {
   );
   const behavior = Platform.OS === "ios" ? "padding" : "height";
   const style = { backgroundColor: theme.containerBg, flex: 1 };
-  if (!offline && !data && !error && discussion.status === "loading") {
-    return (
-      <KeyboardAvoidingView behavior={behavior} style={style}>
-        {topBar}
-        <PostDetailSkeleton />
-      </KeyboardAvoidingView>
-    );
-  }
+  const pending = !offline && !data && !error;
+  const available =
+    !offline && !pending && (Boolean(data?.post) || uri.startsWith("at://"));
 
   return (
     <KeyboardAvoidingView behavior={behavior} style={style}>
       {topBar}
-      <Animated.ScrollView
-        entering={entering}
-        showsVerticalScrollIndicator={false}
-        showsHorizontalScrollIndicator={false}
-        ref={scrollRef}
-        contentContainerStyle={{
-          paddingBottom: insets.bottom + (user ? 24 : 180),
-        }}
-        onScroll={({ nativeEvent }) => {
-          if (
-            nativeEvent.contentOffset.y +
-              nativeEvent.layoutMeasurement.height >=
-            nativeEvent.contentSize.height - 1200
-          ) {
-            loadMoreRelated.current?.();
-          }
-        }}
-        scrollEventThrottle={100}
-        keyboardShouldPersistTaps="handled"
-      >
-        {!offline && !data?.post && (error || data) ? (
-          <View style={{ margin: 16 }}>
-            <BlueskyUnavailable
-              source={externalProvider(uri)}
-              retrying={retrying}
-              message={
-                error
-                  ? "Couldn’t load the original."
-                  : "It may be private or removed."
-              }
-              onRetry={() => {
-                setRetrying(true);
-                void load().finally(() => setRetrying(false));
-              }}
-            />
-          </View>
-        ) : null}
-        {data?.post ? (
-          <BlueskyPostCard
-            detail
-            key={data.post.id}
-            onDiscussion={openDiscussion}
-            onShare={setSharePost}
-            post={data.post}
-          />
-        ) : null}
-        {offline ? (
-          <PostReadNotice
-            title={data?.post ? "Saved post" : "Post unavailable offline"}
-            description={
-              data?.post
-                ? "Replies and related posts will load when you’re back online."
-                : "Reconnect to load this post."
-            }
-          />
-        ) : null}
-        {showDiscussion &&
-        !offline &&
-        (!uri.startsWith("https://") || data?.post) ? (
-          <View>
-            <ExternalDiscussion
-              asm={data?.post?.asm}
-              comments={discussion.comments}
-              onVoteConfirmed={discussion.handleVoteConfirmed}
-              partial={discussion.partial}
-              hasMore={discussion.hasMore}
-              inputRef={inputRef}
-              loadingMore={discussion.loadingMore}
-              onChanged={async () => {
-                await Promise.all([load(), discussion.reload()]);
-              }}
-              onLoadMore={() => {
-                void discussion.loadMore();
-              }}
-              onReply={() => inputRef.current?.focus()}
-              status={discussion.status}
-              onRetry={() => {
-                discussion.retry();
-                if (error) {
-                  void load();
+      <PageBoundaries value={boundaries}>
+        <Animated.ScrollView
+          entering={entering}
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          ref={scrollRef}
+          contentContainerStyle={{
+            paddingBottom: insets.bottom + (user ? 24 : 180),
+          }}
+          onScroll={() => boundaries.check()}
+          onContentSizeChange={() => boundaries.check()}
+          scrollEventThrottle={100}
+          keyboardShouldPersistTaps="handled"
+        >
+          {pending ? <PostDetailSkeleton /> : null}
+          {!offline && !data?.post && (error || data) ? (
+            <View style={{ margin: 16 }}>
+              <BlueskyUnavailable
+                source={externalProvider(uri)}
+                retrying={retrying}
+                message={
+                  error
+                    ? "Couldn’t load the original."
+                    : "It may be private or removed."
                 }
-                retryRelated.current?.();
-              }}
-              uri={uri}
+                onRetry={() => {
+                  setRetrying(true);
+                  void load().finally(() => setRetrying(false));
+                }}
+              />
+            </View>
+          ) : null}
+          {data?.post ? (
+            <BlueskyPostCard
+              detail
+              key={data.post.id}
+              onDiscussion={openDiscussion}
+              onShare={setSharePost}
+              post={data.post}
             />
-          </View>
-        ) : null}
-        {!offline && (data?.post || uri.startsWith("at://")) ? (
-          <ExternalResponses uri={uri} hideWhenEmpty />
-        ) : null}
-        {data && !offline && (data.post || uri.startsWith("at://")) ? (
-          <ExternalRelatedFeed
-            excludeUri={uri}
-            retryRef={retryRelated}
-            combinedRetry={showDiscussion && discussion.status === "error"}
-            loadMoreRef={loadMoreRelated}
-            onViewAll={() => router.replace("/")}
-          />
-        ) : null}
-      </Animated.ScrollView>
+          ) : null}
+          {offline ? (
+            <PostReadNotice
+              title={data?.post ? "Saved post" : "Post unavailable offline"}
+              description={
+                data?.post
+                  ? "Replies and related posts will load when you’re back online."
+                  : "Reconnect to load this post."
+              }
+            />
+          ) : null}
+          {showDiscussion && available ? (
+            <View>
+              <ExternalDiscussion
+                asm={data?.post?.asm}
+                comments={discussion.comments}
+                onVoteConfirmed={discussion.handleVoteConfirmed}
+                partial={discussion.partial}
+                hasMore={discussion.hasMore}
+                inputRef={inputRef}
+                loadingMore={discussion.loadingMore}
+                pageFailed={discussion.pageFailed}
+                onChanged={async () => {
+                  await Promise.all([load(), discussion.reload()]);
+                }}
+                onLoadMore={() => {
+                  void discussion.loadMore();
+                }}
+                onReply={() => inputRef.current?.focus()}
+                status={discussion.status}
+                onRetry={() => {
+                  discussion.retry();
+                  if (error) {
+                    void load();
+                  }
+                }}
+                uri={uri}
+              />
+            </View>
+          ) : null}
+          {available ? <ExternalResponses uri={uri} hideWhenEmpty /> : null}
+          {pending || available ? (
+            <ExternalRelatedFeed excludeUri={uri} visible={available} />
+          ) : null}
+        </Animated.ScrollView>
+      </PageBoundaries>
       {user ? null : (
         <View className="absolute inset-x-0 bottom-0">
           <GuestAuthBar />

@@ -62,6 +62,8 @@ import {
   subscribeCountDeltas,
   withCountDelta,
 } from "@/features/post/lib/comment-count-deltas";
+import { usePrefetchProfile } from "@/features/profile";
+import { authorProfileRoute } from "@/features/profile/lib/author-profile-route";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import {
@@ -109,14 +111,52 @@ export function PostDetailCard({
     ? resolveProfileImageUrl(author.avatarUrl, apiBase)
     : null;
 
-  const openSourceAuthor = () => {
-    if (post.external) {
-      router.push({
-        params: { actor: post.external.author.id },
-        pathname: "/external-profile",
-      });
-    }
-  };
+  const prefetchProfile = usePrefetchProfile();
+  const actor = post.external?.author.id;
+  const openAuthor =
+    actor || author?.username
+      ? () =>
+          navigateOnce(() => router.push(authorProfileRoute(username, actor)))
+      : undefined;
+  const compact = Boolean(
+    hasThreadParent ||
+    post.externalParent ||
+    post.parentPostId ||
+    post.external?.quote
+  );
+  const avatar = (
+    <Pressable
+      accessibilityLabel={`Open ${displayName}'s profile`}
+      accessibilityRole="link"
+      accessible={Boolean(openAuthor)}
+      disabled={!openAuthor}
+      hitSlop={4}
+      onPress={openAuthor}
+      onPressIn={actor ? undefined : () => prefetchProfile(author?.username)}
+    >
+      <Image
+        cachePolicy={imageCachePolicy(avatarUri)}
+        contentFit="cover"
+        onError={() => setAvatarFailed(true)}
+        source={
+          avatarUri && !avatarFailed ? { uri: avatarUri } : avatarPlaceholder
+        }
+        style={[
+          compact ? styles.avatarSmall : styles.avatar,
+          { backgroundColor: theme.cardBg },
+        ]}
+      />
+      <View
+        pointerEvents="none"
+        style={[
+          compact ? styles.avatarRingSmall : styles.avatarRing,
+          {
+            boxShadow: isDark ? AVATAR_RING_SHADOWS_DARK : AVATAR_RING_SHADOWS,
+          },
+        ]}
+      />
+    </Pressable>
+  );
   const requireLogin = () => {
     router.push("/(auth)/login");
   };
@@ -218,44 +258,22 @@ export function PostDetailCard({
         </Pressable>
       ) : null}
 
-      {hasThreadParent ||
-      post.externalParent ||
-      post.parentPostId ||
-      post.external?.quote ? (
+      {compact ? (
         <View style={styles.mainRow}>
           <View style={styles.rail}>
             <View
               pointerEvents="none"
               style={[styles.railStub, { backgroundColor: theme.cardBorder }]}
             />
-            <Image
-              cachePolicy={imageCachePolicy(avatarUri)}
-              contentFit="cover"
-              onError={() => setAvatarFailed(true)}
-              source={
-                avatarUri && !avatarFailed
-                  ? { uri: avatarUri }
-                  : avatarPlaceholder
-              }
-              style={[styles.avatarSmall, { backgroundColor: theme.cardBg }]}
-            />
-            <View
-              pointerEvents="none"
-              style={[
-                styles.avatarRingSmall,
-                {
-                  boxShadow: isDark
-                    ? AVATAR_RING_SHADOWS_DARK
-                    : AVATAR_RING_SHADOWS,
-                },
-              ]}
-            />
+            {avatar}
           </View>
           <View style={styles.content}>
             <View style={styles.headerRow}>
               <View style={styles.headerLeft}>
                 <Text
                   numberOfLines={1}
+                  accessibilityRole={openAuthor ? "link" : undefined}
+                  onPress={openAuthor}
                   style={[styles.name, { color: theme.inputText }]}
                 >
                   {displayName}
@@ -271,6 +289,8 @@ export function PostDetailCard({
                 )}
                 <Text
                   numberOfLines={1}
+                  accessibilityRole={openAuthor ? "link" : undefined}
+                  onPress={openAuthor}
                   style={[styles.handle, { color: theme.dividerText }]}
                 >
                   @{username}
@@ -310,33 +330,13 @@ export function PostDetailCard({
       ) : (
         <View>
           <View style={styles.detailHead}>
-            <Image
-              cachePolicy={imageCachePolicy(avatarUri)}
-              contentFit="cover"
-              onError={() => setAvatarFailed(true)}
-              source={
-                avatarUri && !avatarFailed
-                  ? { uri: avatarUri }
-                  : avatarPlaceholder
-              }
-              style={[styles.avatar, { backgroundColor: theme.cardBg }]}
-            />
-            <View
-              pointerEvents="none"
-              style={[
-                styles.avatarRing,
-                {
-                  boxShadow: isDark
-                    ? AVATAR_RING_SHADOWS_DARK
-                    : AVATAR_RING_SHADOWS,
-                },
-              ]}
-            />
+            {avatar}
             <View style={styles.detailTitles}>
               <View style={styles.detailNameRow}>
                 <Text
                   numberOfLines={1}
-                  onPress={post.external ? openSourceAuthor : undefined}
+                  accessibilityRole={openAuthor ? "link" : undefined}
+                  onPress={openAuthor}
                   style={[styles.detailName, { color: theme.inputText }]}
                 >
                   {displayName}
@@ -360,7 +360,8 @@ export function PostDetailCard({
               </View>
               <Text
                 numberOfLines={1}
-                onPress={post.external ? openSourceAuthor : undefined}
+                accessibilityRole={openAuthor ? "link" : undefined}
+                onPress={openAuthor}
                 style={[styles.detailHandle, { color: theme.dividerText }]}
               >
                 @{username}

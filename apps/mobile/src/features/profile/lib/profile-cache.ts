@@ -76,7 +76,9 @@ export class BoundedProfileCache<T> {
 
   isFresh(key: string): boolean {
     const entry = this.entries.get(key);
-    return Boolean(entry && this.now() - entry.fetchedAt < this.staleMs);
+    return Boolean(
+      entry && !entry.stale && this.now() - entry.fetchedAt < this.staleMs
+    );
   }
 
   patch(key: string, partial: Partial<Omit<ProfileResource<T>, "data">>): void {

@@ -48,7 +48,7 @@ test("a cursor cycle back to an earlier window preserves the last post", async (
   ).toEqual({ cursor: null, items: [{ id: "last" }] });
 });
 
-test("a Mastodon tab stops at one empty window and keeps a manual continuation", async () => {
+test("a Mastodon tab stops at one empty window and keeps the next cursor for automatic pagination", async () => {
   const calls: (string | null)[] = [];
   const page = await readVisibleAuthorPage(
     (cursor) => {

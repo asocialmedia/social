@@ -2,12 +2,11 @@
 
 import type { CommentsPage, PostData } from "@asm/db";
 import { usePendingEddies } from "@asm/ui/lib/eddie-outbox";
-import { Button } from "@asm/ui/shadui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import Image from "next/image";
-import { useCallback } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { ThreadContinuation } from "@/components/layouts/feed/thread-continuation";
 import kyInstance from "@/lib/ky";
 
 import CommentInput from "../composer/comment-input";
@@ -47,45 +46,48 @@ function PostComments({
   } = useThreadRealtime(post.id);
 
   const { user } = useSession();
-  const { data, fetchNextPage, hasNextPage, isFetching, status, refetch } =
-    useInfiniteQuery({
-      getNextPageParam: (firstPage) => firstPage.previousCursor,
-      initialPageParam: null as string | null,
-      queryFn: ({ pageParam }: { pageParam: string | null }) =>
-        kyInstance
-          .get(
-            `/api/posts/${post.id}/comments`,
-            pageParam ? { searchParams: { cursor: pageParam } } : {}
-          )
-          .json<CommentsPage>(),
-      queryKey: ["comments", post.id, user?.id],
-      refetchInterval: 8000,
-      refetchIntervalInBackground: false,
-      select: (commentsData) => {
-        const pages = [...commentsData.pages].toReversed();
-        const serverComments = pages.flatMap((page) => page.comments);
-        return liveVersion
-          ? mergeCommentsWithLive(serverComments, liveStoreRef.current)
-          : serverComments;
-      },
-    });
+  const query = useInfiniteQuery({
+    getNextPageParam: (page, _pages, _last, used) =>
+      page.previousCursor && !used.includes(page.previousCursor)
+        ? page.previousCursor
+        : undefined,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }: { pageParam: string | null }) =>
+      kyInstance
+        .get(
+          `/api/posts/${post.id}/comments`,
+          pageParam ? { searchParams: { cursor: pageParam } } : {}
+        )
+        .json<CommentsPage>(),
+    queryKey: ["comments", post.id, user?.id],
+    refetchInterval: 8000,
+    refetchIntervalInBackground: false,
+    select: (commentsData) => {
+      const pages = [...commentsData.pages].toReversed();
+      const serverComments = pages.flatMap((page) => page.comments);
+      return liveVersion
+        ? mergeCommentsWithLive(serverComments, liveStoreRef.current)
+        : serverComments;
+    },
+  });
+  const { data, hasNextPage, status } = query;
 
   const comments = data ?? [];
   const pending = usePendingEddies(user?.id, post.id, comments);
   const tree = buildCommentTree(comments);
-
-  const handleLoadPrevious = useCallback(() => {
-    fetchNextPage();
-  }, [fetchNextPage]);
 
   return (
     <CommentsThreadView
       previewHref={previewHref}
       loading={status === "pending" && !pending.length}
       failed={status === "error"}
-      empty={status === "success" && !tree.length && !pending.length}
+      empty={
+        status === "success" && !tree.length && !pending.length && !hasNextPage
+      }
       onRetry={() => {
-        void refetch();
+        void (query.isFetchNextPageError
+          ? query.fetchNextPage()
+          : query.refetch());
       }}
       composer={
         <CommentInput
@@ -96,16 +98,7 @@ function PostComments({
         />
       }
       pagination={
-        hasNextPage ? (
-          <Button
-            className="mx-auto block"
-            disabled={isFetching}
-            onClick={handleLoadPrevious}
-            variant="link"
-          >
-            Load previous eddies
-          </Button>
-        ) : null
+        query.hasNextPage ? <ThreadContinuation eddies query={query} /> : null
       }
       pending={pending.map(([scope, draft]) => (
         <div key={scope} className="space-y-2 py-3">

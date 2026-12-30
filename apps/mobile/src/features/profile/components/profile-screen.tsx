@@ -1,12 +1,11 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { ArrowLeft, Search, Settings, Share2 } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
 import { RAIL_BUTTON } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -37,15 +36,6 @@ import { ProfileHeader } from "./profile-header";
 import { ProfileSkeleton } from "./profile-skeleton";
 import { ProfileTabs } from "./profile-tabs";
 
-function LoadingProfile() {
-  return (
-    <View style={styles.center}>
-      <Spinner3D size={56} />
-      <Text style={styles.centerText}>Loading profile…</Text>
-    </View>
-  );
-}
-
 function usernameParam(value: string | string[] | undefined): string {
   if (typeof value === "string") {
     return value;
@@ -63,7 +53,12 @@ export function ProfileScreen() {
   const { profile, status, reload, refresh, follow, isFollowing } =
     useProfile(username);
   useReconnect(refresh);
-  const [tab, setTab] = useState<ProfileViewTab>("posts");
+  const [selectedTab, setSelectedTab] = useState<ProfileViewTab>("posts");
+  const tab =
+    user || selectedTab === "gusts" || selectedTab === "media"
+      ? selectedTab
+      : "posts";
+  const selectionVersion = useRef(0);
   const [sharingProfile, setSharingProfile] = useState(false);
   const [editing, setEditing] = useState(false);
   // Set while the conversation is being created, so a second tap cannot open a
@@ -77,17 +72,18 @@ export function ProfileScreen() {
 
   useEffect(() => {
     let active = true;
+    const version = selectionVersion.current;
     void (async () => {
       try {
         const value = await SecureStore.getItemAsync(
           profileTabStorageKey(username)
         );
-        if (active) {
-          setTab(parseProfileTab(value));
+        if (active && selectionVersion.current === version) {
+          setSelectedTab(parseProfileTab(value));
         }
       } catch {
-        if (active) {
-          setTab("posts");
+        if (active && selectionVersion.current === version) {
+          setSelectedTab("posts");
         }
       }
     })();
@@ -100,14 +96,14 @@ export function ProfileScreen() {
     (next: ProfileViewTab) => {
       if (!user && next !== "posts" && next !== "gusts" && next !== "media") {
         toast({
-          description:
-            "Log in to view Responses, Eddies, Amplified, and Media.",
+          description: "Log in to view Responses, Eddies, and Amplified.",
           title: "Sign in required",
         });
         router.push("/(auth)/login");
         return;
       }
-      setTab(next);
+      selectionVersion.current += 1;
+      setSelectedTab(next);
       void (async () => {
         try {
           await SecureStore.setItemAsync(profileTabStorageKey(username), next);
@@ -197,10 +193,7 @@ export function ProfileScreen() {
   // because it is the persisted value for this user, and a cold read costs a
   // frame, so the screen paints with the default tab first and corrects itself
   // when the read lands rather than holding a spinner for it.
-  if (!username) {
-    return <LoadingProfile />;
-  }
-  if (status === "loading") {
+  if (username && status === "loading") {
     return <ProfileSkeleton activeTab={tab} />;
   }
   if (status === "error" || !profile) {
@@ -223,7 +216,8 @@ export function ProfileScreen() {
               ? `Couldn't load the profile for @${username}. Check the username or try again.`
               : "Couldn't load this profile."
           }
-          onRetry={reload}
+          retryLabel={username ? "Retry profile" : "Go home"}
+          onRetry={username ? reload : () => router.replace("/")}
         />
       </View>
     );
@@ -404,14 +398,6 @@ export function ProfileScreen() {
         locked={locked}
         onSwipeNavigate={handleSwipeNavigate}
         onTabsPinChange={handleTabsPinChange}
-        // Pull-to-refresh, and it must be `refresh` rather than `reload`. The
-        // two look interchangeable and are not: `reload` only marks the cache
-        // entry stale and bumps a token, and the first-load effect bails on a
-        // still-fresh entry, so a pull moments after opening a profile would
-        // refresh the rows and leave the header exactly as it was - stale
-        // follower counts and follow state behind a "Profile updated" pill.
-        // `refresh` calls the loader directly (single-flighted, so a pull during
-        // an in-flight load joins it rather than duplicating it).
         refreshProfile={refresh}
         // No safe-area padding here: the feed positions the pinned strip from
         // stickyTop, which is already derived from the inset. Adding paddingTop
@@ -450,15 +436,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     padding: 2,
   },
-  center: {
-    alignItems: "center",
-    flex: 1,
-    gap: 12,
-    justifyContent: "center",
-    padding: 24,
-  },
-  centerText: { fontFamily: "SofiaProReg", fontSize: 14 },
-
   gate: {
     alignItems: "center",
     gap: 12,

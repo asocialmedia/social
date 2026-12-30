@@ -14,13 +14,13 @@ export function PostDetailSkeleton({
   const pulse = useSkeletonPulse();
   const block = { backgroundColor: theme.dividerLine };
   return (
-    <View style={styles.root}>
+    <View>
       <FeedSkeletonCard detail post={post} />
+      <EddieThreadSkeleton />
       <Animated.View style={[styles.more, { opacity: pulse }]}>
         <View style={[styles.heading, block]} />
         <View style={[styles.title, block]} />
       </Animated.View>
-      <EddieThreadSkeleton />
     </View>
   );
 }
@@ -33,6 +33,5 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     padding: 16,
   },
-  root: { flex: 1 },
   title: { borderRadius: 6, height: 16, width: 64 },
 });

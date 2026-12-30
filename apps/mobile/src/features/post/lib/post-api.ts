@@ -34,6 +34,7 @@ function callPostApi(
   return (options.method ?? "GET").toUpperCase() === "GET"
     ? getWithTimeout(`${options.apiBase}${path}`, request, {
         baseFetch,
+        readBody: true,
         timeoutMs: options.timeoutMs,
       })
     : baseFetch(`${options.apiBase}${path}`, request);

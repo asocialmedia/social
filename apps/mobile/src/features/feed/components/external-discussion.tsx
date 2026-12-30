@@ -15,6 +15,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import noCommentsImage from "@/assets/images/nocomments.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
+import { PageBoundary } from "@/components/feedback/page-boundary";
 import { reelsInput } from "@/components/media/gif-picker";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { btnGray, premiumInput, themeText } from "@/components/surface/recipes";
@@ -28,6 +29,7 @@ import {
 import type { RowHandlers } from "@/features/eddies/components/eddie-thread";
 import { EddieThreadSkeleton } from "@/features/eddies/components/eddie-thread-skeleton";
 import { buildEddieTree } from "@/features/eddies/lib/eddie-tree";
+import { authorProfileRoute } from "@/features/profile/lib/author-profile-route";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
@@ -53,6 +55,7 @@ export interface ExternalDiscussionProps {
   // The page scrolls the composer into view before focusing it.
   inputRef?: RefObject<TextInputInstance | null>;
   loadingMore: boolean;
+  pageFailed?: boolean;
   onChanged: () => Promise<void>;
   onLoadMore: () => void;
   onReply?: () => void;
@@ -97,6 +100,7 @@ export function DiscussionView({
   hasMore,
   inputRef,
   loadingMore,
+  pageFailed = false,
   onChanged,
   onLoadMore,
   onReply,
@@ -177,15 +181,8 @@ export function DiscussionView({
     onDelete: (commentId) => setDeleteTarget(commentId),
     onLayoutRow: noop,
     onMore: (commentId, anchor) => setMenu({ anchor, commentId }),
-    onOpenAuthor: (username) => {
-      if (username.startsWith("did:") || username.includes(".")) {
-        router.push({
-          params: { actor: username },
-          pathname: "/external-profile",
-        });
-      } else {
-        router.push(`/users/${username}` as "/");
-      }
+    onOpenAuthor: (username, actor) => {
+      router.push(authorProfileRoute(username, actor));
     },
     allowLocalReply: uri.startsWith("https://"),
     onReply: (node) => {
@@ -438,9 +435,19 @@ export function DiscussionView({
       </View>
 
       {loadingMore ? <EddieThreadSkeleton more /> : null}
-      {(buffered || hasMore) && status === "ready" && !loadingMore ? (
+      {variant === "page" &&
+      hasMore &&
+      status === "ready" &&
+      !loadingMore &&
+      !pageFailed ? (
+        <PageBoundary onReach={onLoadMore} />
+      ) : null}
+      {(variant !== "page" || pageFailed) &&
+      (buffered || hasMore) &&
+      status === "ready" &&
+      !loadingMore ? (
         <Pressable
-          accessibilityLabel="Load more eddies"
+          accessibilityLabel={pageFailed ? "Retry eddies" : "Load more eddies"}
           accessibilityRole="button"
           onPress={() => {
             if (variant === "feed") {
@@ -458,7 +465,7 @@ export function DiscussionView({
               { color: theme.dividerText },
             ]}
           >
-            Load more eddies
+            {pageFailed ? "Retry eddies" : "Load more eddies"}
           </Text>
         </Pressable>
       ) : null}

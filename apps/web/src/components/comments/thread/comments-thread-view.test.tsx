@@ -62,5 +62,5 @@ test("feed previews stop between threads and keep the full discussion reachable"
   expect(preview).toContain('href="/post"');
   expect(render(3, "/post")).not.toContain("Show more eddies");
   expect(render(2, "/post", true)).toContain("Show more eddies");
-  expect(render(4, undefined, true)).toMatch(/Next page.*Child 4/u);
+  expect(render(4, undefined, true)).toMatch(/Child 4.*Next page/u);
 });
