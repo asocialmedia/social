@@ -24,9 +24,14 @@ export function recentCoverage(stories: WorldEntry[], now: number) {
 }
 
 export function coverageGroups(stories: WorldEntry[], now: number) {
+  return groupDistinctArticles(uniqueArticles(stories), now);
+}
+
+// Only accept rows from the existing URL, headline and key deduplication pass.
+export function groupDistinctArticles(stories: WorldEntry[], now: number) {
   const groups = new Map<string, WorldEntry[]>();
   const seen = new Set<string>();
-  for (const story of uniqueArticles(stories)) {
+  for (const story of stories) {
     const headline = story.title
       .normalize("NFKC")
       .toLowerCase()
