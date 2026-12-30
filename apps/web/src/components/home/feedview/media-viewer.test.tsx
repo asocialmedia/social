@@ -1,6 +1,7 @@
 import { afterAll, expect, mock, test } from "bun:test";
 
 import { mastodonAttachmentPath } from "@asm/protocols/discovery";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Window } from "happy-dom";
 import { act } from "react";
 import type { ComponentProps } from "react";
@@ -65,6 +66,7 @@ afterAll(async () => {
 test("a viewer refresh preserves loaded photos, retrying a failed Mastodon revision only once", async () => {
   const rootNode = document.createElement("div");
   const root = createRoot(rootNode);
+  const client = new QueryClient();
   const id = "https://mastodon.online/users/reader/statuses/42";
   const url = (index: number) =>
     mastodonAttachmentPath(id, "2026-12-28T04:41:05.492Z", index);
@@ -80,7 +82,9 @@ test("a viewer refresh preserves loaded photos, retrying a failed Mastodon revis
           }) as Media
       );
       root.render(
-        <MediaViewer media={media} standalone isOpen onClose={mock()} />
+        <QueryClientProvider client={client}>
+          <MediaViewer media={media} standalone isOpen onClose={mock()} />
+        </QueryClientProvider>
       );
     });
   const photo = () => rootNode.querySelector('img[alt="Bird"]');
@@ -124,6 +128,7 @@ test("a viewer refresh preserves loaded photos, retrying a failed Mastodon revis
     expect(rootNode.textContent).not.toContain("Media didn’t load");
   } finally {
     await act(() => root.unmount());
+    client.clear();
   }
 });
 
