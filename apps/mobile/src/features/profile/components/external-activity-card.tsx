@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { EddieBody } from "@/features/eddies/components/eddie-body";
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import { formatRelativeDate } from "@/features/feed/lib/feed-types";
 import { BioContent } from "@/features/home/components/bio-content";
@@ -68,11 +69,13 @@ export const ExternalActivityCard = memo(
                   This eddie is hidden by your content settings.
                 </Text>
               ) : (
-                <BioContent
-                  apiBase={getApiBaseUrl()}
-                  bio={comment.content}
-                  textSize={{ fontSize: 14, lineHeight: 20 }}
-                />
+                <EddieBody key={comment.id} lineHeight={20}>
+                  <BioContent
+                    apiBase={getApiBaseUrl()}
+                    bio={comment.content}
+                    textSize={{ fontSize: 14, lineHeight: 20 }}
+                  />
+                </EddieBody>
               )}
             </View>
           </View>

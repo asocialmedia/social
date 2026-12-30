@@ -6,7 +6,6 @@ import {
   usePendingEddies,
 } from "@asm/ui/lib/eddie-outbox";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { CornerDownRight, MessageCircleX } from "lucide-react-native";
 import {
@@ -45,7 +44,7 @@ import { usePostStream } from "@/features/post/lib/use-post-stream";
 // Eddie thread, port of web's comments/thread/comments.tsx + item/comment
 // .tsx, in two variants:
 // - "card" (feed card expansion, web FeedComments): top composer, inline
-//   reply composers, a 480px clamp with a fade and the premium "Show more
+//   reply composers, whole preview threads and the premium "Show more
 //   eddies" pill that opens the post page
 // - "page" (post screen): the floating bottom bar is the composer (web's
 //   hasFloatingComposer), Reply targets it, "Load previous eddies" pages in
@@ -85,6 +84,7 @@ import type { EddieNode } from "../lib/eddie-tree";
 import { useEddieComposerStore } from "../state/eddie-composer-store";
 import { DeleteEddieDialog } from "./delete-eddie-dialog";
 import { EddieAuthorLine } from "./eddie-author-line";
+import { EddieBody } from "./eddie-body";
 import { EddieComposer } from "./eddie-composer";
 import { EddieLinkEmbeds } from "./eddie-link-previews";
 import { EddieRail, EddieRowLayout } from "./eddie-row-layout";
@@ -393,12 +393,14 @@ export function EddieRow({
       ) : null}
       {!isDeleted && comment.content ? (
         <View style={isMastodon ? styles.mastodonBio : styles.commentBio}>
-          <BioContent
-            apiBase={apiBase}
-            bio={comment.content}
-            sourceProvider={isMastodon ? "mastodon" : undefined}
-            textSize={{ fontSize: 15, lineHeight: 22 }}
-          />
+          <EddieBody key={comment.id} lineHeight={22}>
+            <BioContent
+              apiBase={apiBase}
+              bio={comment.content}
+              sourceProvider={isMastodon ? "mastodon" : undefined}
+              textSize={{ fontSize: 15, lineHeight: 22 }}
+            />
+          </EddieBody>
         </View>
       ) : null}
       {isDeleted
@@ -773,7 +775,9 @@ function EddieThreadContent({
 
   const pending = usePendingEddies(viewerId, postId, comments);
   const tree = buildEddieTree(comments);
-  const clamped = !pagesInPlace && hasMore && tree.length > 0;
+  // Limit the preview by thread so an expanded body and its Show less button
+  // can never fall behind a fixed-height clip.
+  const visible = !pagesInPlace && hasMore ? tree.slice(0, 3) : tree;
 
   let moreControl: React.ReactNode = null;
   if (pagesInPlace && loadingMore) {
@@ -872,8 +876,8 @@ function EddieThreadContent({
           </Text>
         </View>
       ) : null}
-      <View style={[styles.listWrap, clamped && styles.listClamped]}>
-        {tree.map((node, index) => (
+      <View style={styles.listWrap}>
+        {visible.map((node, index) => (
           <View
             key={node.comment.id}
             style={[
@@ -893,15 +897,6 @@ function EddieThreadContent({
             />
           </View>
         ))}
-        {clamped ? (
-          <LinearGradient
-            colors={["rgba(0, 0, 0, 0)", theme.containerBg]}
-            end={{ x: 0.5, y: 1 }}
-            pointerEvents="none"
-            start={{ x: 0.5, y: 0 }}
-            style={styles.fade}
-          />
-        ) : null}
       </View>
       {pagesInPlace ? null : moreControl}
       <MoreMenu
@@ -1004,17 +999,6 @@ const styles = StyleSheet.create({
     height: 80,
     opacity: 0.7,
     width: 80,
-  },
-  fade: {
-    bottom: 0,
-    height: 72,
-    left: 0,
-    position: "absolute",
-    right: 0,
-  },
-  listClamped: {
-    maxHeight: 480,
-    overflow: "hidden",
   },
   listWrap: {
     position: "relative",

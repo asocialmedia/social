@@ -39,6 +39,7 @@ import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { deleteEddie } from "@/features/composer/lib/publish-api";
 import { DeleteEddieDialog } from "@/features/eddies/components/delete-eddie-dialog";
+import { EddieBody } from "@/features/eddies/components/eddie-body";
 import { ExploreBadge } from "@/features/explore/components/explore-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import {
@@ -716,11 +717,13 @@ const ReplyRow = memo(
             style={styles.replyBodyPressable}
           >
             {item.content ? (
-              <BioContent
-                apiBase={getApiBaseUrl()}
-                bio={item.content}
-                textSize={{ fontSize: 14, lineHeight: 20 }}
-              />
+              <EddieBody key={item.id} lineHeight={20}>
+                <BioContent
+                  apiBase={getApiBaseUrl()}
+                  bio={item.content}
+                  textSize={{ fontSize: 14, lineHeight: 20 }}
+                />
+              </EddieBody>
             ) : null}
 
             {item.post.explicitContent &&
