@@ -2,21 +2,32 @@ import { useMappingHelper, useRecyclingState } from "@shopify/flash-list";
 // Link preview cards below post content, ported from web's posts/embeds
 // suite (PostLinkEmbeds + YouTubeEmbed + EmbedCard). Payloads arrive
 // pre-validated (see lib/link-embeds); thumbnails always go through the
-// SSRF-guarded proxy rooted at the API base. Taps open the origin URL
-// externally: mobile has no iframe player, so the YouTube facade links out
-// instead of swapping in a youtube-nocookie player.
+// SSRF-guarded proxy rooted at the API base. The YouTube WebView is only
+// loaded after an explicit play request.
 import { Image } from "expo-image";
 import { ArrowUpRight, Play } from "lucide-react-native";
+import { lazy, Suspense, useCallback } from "react";
 import type { ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 
 import noMediaImage from "@/assets/images/nomedia.png";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import {
+  ORANGE_BUTTON_SHADOWS,
+  ORANGE_GRADIENT,
+  ORANGE_PRESSED_GRADIENT,
+} from "@/components/surface/recipes";
 import { openExternalUrl } from "@/lib/interaction/open-url";
 import { useAppTheme } from "@/theme";
 
 import { hostLabel, safeLinkUrl } from "../../home/components/profile-utils";
 import type { LinkEmbed } from "../lib/link-embeds";
-import { embedImageUrl, youtubeEmbedThumbnail } from "../lib/link-embeds";
+import {
+  embedImageUrl,
+  isSafeYoutubeId,
+  youtubeEmbedThumbnail,
+} from "../lib/link-embeds";
 import { SiteIcon } from "./site-icon";
 
 // `.embed-panel-3d` panel recipe, light + dark.
@@ -41,85 +52,160 @@ function panelStyle(isDark: boolean, cardBg: string) {
     ...(Platform.OS === "android"
       ? {
           elevation: 2,
-          borderTopColor: isDark
-            ? "rgba(255,255,255,0.18)"
-            : "rgba(255,255,255,0.95)",
+          boxShadow: isDark
+            ? "inset 0 1px 0 rgba(255,255,255,0.08)"
+            : "inset 0 1px 0 rgba(255,255,255,0.95)",
         }
       : { boxShadow: isDark ? EMBED_PANEL_SHADOWS_DARK : EMBED_PANEL_SHADOWS }),
   };
 }
 
-function YouTubeFacade({
+const YouTubePlayer = lazy(() => import("./youtube-player"));
+
+// Simple Icons' YouTube mark with an opaque triangle in both themes.
+function YouTubeIcon() {
+  return (
+    <Svg width={22} height={16} viewBox="0 3.5 24 17">
+      <Path
+        fill="#ff0033"
+        d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"
+      />
+      <Path fill="#ffffff" d="M9.545 15.568V8.432L15.818 12z" />
+    </Svg>
+  );
+}
+
+function YouTubeEmbed({
   apiBase,
   compact = false,
   embed,
+  postId,
 }: {
   apiBase: string;
   compact?: boolean;
   embed: LinkEmbed;
+  postId?: string;
 }) {
   const { isDark, theme } = useAppTheme();
-  const [thumbFailed, setThumbFailed] = useRecyclingState(false, [
-    embed.url,
-    embed.imageUrl,
-  ]);
-  const thumbnail = youtubeEmbedThumbnail(embed.videoId);
-  if (!thumbnail) {
+  const { videoId } = embed;
+  const [thumbFailed, setThumbFailed] = useRecyclingState(false, [videoId]);
+  const [mode, setMode] = useRecyclingState<"poster" | "player" | "error">(
+    "poster",
+    [videoId, postId, embed.url]
+  );
+  const handleClose = useCallback(() => setMode("poster"), [setMode]);
+  const handleError = useCallback(() => setMode("error"), [setMode]);
+  const thumbnail = youtubeEmbedThumbnail(videoId);
+  if (!isSafeYoutubeId(videoId) || !thumbnail) {
     return null;
   }
   return (
-    <Pressable
-      accessibilityLabel={`Open video: ${embed.title}`}
-      accessibilityRole="link"
-      onPress={() => openEmbedUrl(embed.url)}
-      style={[styles.panel, panelStyle(isDark, theme.cardBg)]}
-    >
-      <View style={styles.ytHead}>
-        <View style={styles.ytBadge}>
-          <Play color="#ffffff" fill="#ffffff" size={8} />
-        </View>
+    <View style={[styles.panel, panelStyle(isDark, theme.cardBg)]}>
+      <Pressable
+        accessibilityLabel={`Open on YouTube: ${embed.title}`}
+        accessibilityRole="link"
+        onPress={(event) => {
+          event.stopPropagation();
+          openEmbedUrl(embed.url);
+        }}
+        style={styles.ytHead}
+      >
+        <YouTubeIcon />
         <Text
           numberOfLines={1}
           style={[styles.siteName, { color: theme.dividerText }]}
         >
           {embed.videoAuthor ?? embed.siteName ?? "YouTube"}
         </Text>
-      </View>
-      {compact ? null : (
-        <View style={styles.ytThumbWrap}>
-          {thumbFailed ? null : (
-            <Image
-              accessibilityLabel=""
-              cachePolicy="memory-disk"
-              recyclingKey={embed.url}
-              contentFit="cover"
-              onError={() => setThumbFailed(true, true)}
-              source={{ uri: embedImageUrl(apiBase, thumbnail) }}
-              style={styles.ytThumb}
+        <ArrowUpRight color={theme.dividerText} size={14} />
+      </Pressable>
+      {mode === "player" ? (
+        // Native player taps must not also activate the surrounding post link.
+        <View
+          onStartShouldSetResponder={() => true}
+          style={[styles.ytThumbWrap, { alignItems: "stretch" }]}
+        >
+          <Suspense fallback={null}>
+            <YouTubePlayer
+              videoId={videoId}
+              postId={postId}
+              onClose={handleClose}
+              onError={handleError}
             />
-          )}
-          <View pointerEvents="none" style={styles.ytScrim} />
-          <View style={styles.ytPlay}>
-            <Play
-              color="#ffffff"
-              fill="#ffffff"
-              size={22}
-              style={styles.playNudge}
-            />
-          </View>
+          </Suspense>
         </View>
+      ) : (
+        <Pressable
+          accessibilityLabel={`${mode === "error" ? "Retry video" : "Play video"}: ${embed.title}`}
+          accessibilityRole="button"
+          onPress={(event) => {
+            event.stopPropagation();
+            setMode("player");
+          }}
+          style={compact ? styles.ytCompact : styles.ytThumbWrap}
+        >
+          {({ pressed }) => (
+            <>
+              {!compact && !thumbFailed ? (
+                <Image
+                  accessibilityLabel=""
+                  cachePolicy="memory-disk"
+                  recyclingKey={videoId}
+                  contentFit="cover"
+                  onError={() => setThumbFailed(true, true)}
+                  source={{ uri: embedImageUrl(apiBase, thumbnail) }}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : null}
+              {compact ? null : (
+                <View pointerEvents="none" style={styles.ytScrim} />
+              )}
+              <Gradient3D
+                colors={pressed ? ORANGE_PRESSED_GRADIENT : ORANGE_GRADIENT}
+                shadows={ORANGE_BUTTON_SHADOWS}
+                style={[
+                  compact ? styles.ytSmallPlay : styles.ytPlay,
+                  pressed && styles.ytPressed,
+                ]}
+              >
+                <Play
+                  color="#ffffff"
+                  fill="#ffffff"
+                  size={compact ? 14 : 22}
+                  style={styles.playNudge}
+                />
+              </Gradient3D>
+              {mode === "error" ? (
+                <Text
+                  style={[
+                    styles.ytRetry,
+                    { color: compact ? theme.inputText : "#ffffff" },
+                  ]}
+                >
+                  Couldn’t load video. Tap to retry
+                </Text>
+              ) : null}
+              {compact && mode !== "error" ? (
+                <Text
+                  numberOfLines={1}
+                  style={[styles.ogTitle, { color: theme.inputText, flex: 1 }]}
+                >
+                  {embed.title}
+                </Text>
+              ) : null}
+            </>
+          )}
+        </Pressable>
       )}
-      <Text
-        numberOfLines={compact ? 1 : 2}
-        style={[
-          styles.ytTitle,
-          compact && styles.ytTitleCompact,
-          { color: theme.inputText },
-        ]}
-      >
-        {embed.title}
-      </Text>
-    </Pressable>
+      {!compact || mode === "player" ? (
+        <Text
+          numberOfLines={2}
+          style={[styles.ytTitle, { color: theme.inputText }]}
+        >
+          {embed.title}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
@@ -306,12 +392,14 @@ export function PostLinkEmbeds({
   apiBase,
   compact = false,
   embeds,
+  postId,
   largeMedia = false,
   siteIconUrl,
 }: {
   apiBase: string;
   compact?: boolean;
   embeds: LinkEmbed[];
+  postId?: string;
   largeMedia?: boolean;
   siteIconUrl?: string | null;
 }) {
@@ -325,7 +413,8 @@ export function PostLinkEmbeds({
         .slice(0, 5)
         .map((embed, index) =>
           embed.type === "youtube" && embed.videoId ? (
-            <YouTubeFacade
+            <YouTubeEmbed
+              postId={postId}
               apiBase={apiBase}
               compact={compact}
               embed={embed}
@@ -459,14 +548,6 @@ const styles = StyleSheet.create({
     fontSize: 6.5,
     letterSpacing: -0.3,
   },
-  ytBadge: {
-    alignItems: "center",
-    backgroundColor: "#ff0000",
-    borderRadius: 2,
-    height: 16,
-    justifyContent: "center",
-    width: 24,
-  },
   ytHead: {
     alignItems: "center",
     flexDirection: "row",
@@ -475,35 +556,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 12,
   },
-  ytPlay: {
+  ytCompact: {
+    flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.7)",
-    borderRadius: 9999,
-    height: 56,
-    justifyContent: "center",
-    left: "50%",
-    marginLeft: -28,
-    marginTop: -28,
-    position: "absolute",
-    top: "50%",
-    width: 56,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+  },
+  ytPlay: { height: 52, width: 52 },
+  ytSmallPlay: { height: 30, width: 30 },
+  ytPressed: { transform: [{ translateY: 1 }] },
+  ytRetry: {
+    fontFamily: "SofiaProMed",
+    fontSize: 12,
+    marginTop: 8,
+    flexShrink: 1,
   },
   ytScrim: {
+    ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(0, 0, 0, 0.25)",
-    bottom: 0,
-    left: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
-  },
-  ytThumb: {
-    height: "100%",
-    width: "100%",
   },
   ytThumbWrap: {
     aspectRatio: 16 / 9,
+    minHeight: 200,
     backgroundColor: "#000000",
-    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
     width: "100%",
   },
   ytTitle: {
@@ -513,8 +591,5 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     paddingHorizontal: 12,
     paddingVertical: 8,
-  },
-  ytTitleCompact: {
-    paddingTop: 0,
   },
 });

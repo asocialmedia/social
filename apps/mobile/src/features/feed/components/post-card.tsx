@@ -25,6 +25,7 @@ import { ExternalPostActions } from "@/features/feed/components/external-post-ac
 import { ExternalSourceIcon } from "@/features/feed/components/mastodon-icon";
 import { MastodonWarning } from "@/features/feed/components/mastodon-warning";
 import { usePostNavigation } from "@/features/feed/components/use-post-navigation";
+import { POST_PILL_GAP } from "@/features/home/lib/inline-content";
 import { fetchPostDetail } from "@/features/post/lib/post-api";
 import { postDetailCache, postDetailKey } from "@/features/post/lib/post-cache";
 import { usePrefetchProfile } from "@/features/profile";
@@ -312,7 +313,7 @@ export const PostCard = memo(
     const attribution = attachments
       .map(mediaReshareLabel)
       .find((label) => label !== null);
-    // Stored link embeds (YouTube facade + OG cards) render below the media
+    // Stored link embeds (YouTube players + OG cards) render below the media
     // in one gated column, like web's mediaAndEmbeds block. Bluesky posts
     // often arrive with no stored embeds, so the hook backfills the single
     // missing card through the shared preview resolver (web's
@@ -698,6 +699,7 @@ export const PostCard = memo(
                             <PostLinkEmbeds
                               apiBase={apiBase}
                               embeds={plainEmbeds}
+                              postId={post.id}
                               largeMedia={Boolean(world)}
                               siteIconUrl={
                                 world
@@ -722,6 +724,7 @@ export const PostCard = memo(
                           <PostLinkEmbeds
                             apiBase={apiBase}
                             embeds={plainEmbeds}
+                            postId={post.id}
                             largeMedia={Boolean(world)}
                             siteIconUrl={
                               world
@@ -971,7 +974,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: POST_PILL_GAP,
     marginTop: 10,
   },
   moreFix: {

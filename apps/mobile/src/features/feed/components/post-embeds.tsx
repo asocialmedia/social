@@ -347,7 +347,11 @@ export function ResponseParentRow({
             </View>
           ) : null}
           {embeds.length > 0 && !parent.explicitContent ? (
-            <PostLinkEmbeds apiBase={apiBase} embeds={embeds} />
+            <PostLinkEmbeds
+              apiBase={apiBase}
+              embeds={embeds}
+              postId={post.id}
+            />
           ) : null}
           {!parent.content && !firstMedia && embeds.length === 0 ? (
             <Text style={[styles.parentEmpty, { color: theme.dividerText }]}>

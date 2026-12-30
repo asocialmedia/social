@@ -84,6 +84,7 @@ import {
   resolveProfileImageUrl,
 } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { POST_PILL_GAP } from "@/features/home/lib/inline-content";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { haptic } from "@/lib/interaction/haptics";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
@@ -1311,7 +1312,7 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: POST_PILL_GAP,
     marginTop: -2,
   },
   name: {

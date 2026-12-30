@@ -32,6 +32,7 @@ import {
 } from "@/features/home/components/bio-content";
 import { resolveAvatarWithFallback } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { POST_PILL_GAP } from "@/features/home/lib/inline-content";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 
@@ -363,7 +364,7 @@ const styles = StyleSheet.create({
   image: { height: "100%", width: "100%" },
   imageFallback: { bottom: 0, left: 0, position: "absolute", right: 0, top: 0 },
   imageFallbackArt: { alignItems: "center", justifyContent: "center" },
-  meta: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
+  meta: { flexDirection: "row", flexWrap: "wrap", gap: POST_PILL_GAP },
   muted: {
     alignItems: "center",
     justifyContent: "center",
