@@ -2,7 +2,7 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 import { useRouter } from "expo-router";
 import { Heart } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 import type { StyleProp, TextStyle } from "react-native";
 import { z } from "zod";
 
@@ -18,6 +18,7 @@ import { formatNumber } from "@/lib/format/format-number";
 import { useAppTheme } from "@/theme";
 
 import { MastodonActions } from "./mastodon-actions";
+import { ActionLabel } from "./post-actions";
 
 const likeSchema = z.object({
   liked: z.boolean(),
@@ -74,6 +75,7 @@ function BlueskyLikeAction(props: LikeProps) {
       ),
     Boolean(user)
   );
+  const canLike = Boolean(user && connection.data?.canLike);
   const key = `bluesky-like:${user?.id ?? "guest"}:${connection.data?.did ?? ""}:${post.id}`;
   const query = useProtocolResource(
     key,
@@ -84,14 +86,14 @@ function BlueskyLikeAction(props: LikeProps) {
           { signal }
         )
       ),
-    Boolean(user && connection.data?.canLike)
+    canLike
   );
   const [seed, setSeed] = useState({ data: query.data, key });
   if (seed.key !== key || seed.data !== query.data) {
     setSeed({ data: query.data, key });
     setOptimistic(null);
   }
-  const state = optimistic ?? query.data;
+  const state = canLike ? (optimistic ?? query.data) : null;
   const liked = state?.liked ?? false;
   const count = state?.likes ?? post.upstreamCounts.likes ?? null;
   const toggle = async () => {
@@ -99,7 +101,7 @@ function BlueskyLikeAction(props: LikeProps) {
       router.push("/login");
       return;
     }
-    if (!connection.data?.canLike) {
+    if (!canLike) {
       router.push("/settings?tab=account&section=settings-bluesky-connection");
       return;
     }
@@ -138,16 +140,17 @@ function BlueskyLikeAction(props: LikeProps) {
     setPending(false);
   };
   let label = "Connect Bluesky to like";
-  if (connection.data?.canLike) {
+  if (canLike) {
     label = liked ? "Unlike on Bluesky" : "Like on Bluesky";
   }
-  if (query.error) {
+  if (canLike && query.error) {
     label = "Retry Bluesky like";
   }
   return (
     <LikeButton
       {...props}
       count={count}
+      dimHeart={!canLike}
       label={label}
       liked={liked}
       pending={pending}
@@ -159,6 +162,7 @@ function BlueskyLikeAction(props: LikeProps) {
 }
 function LikeButton({
   count,
+  dimHeart = false,
   label,
   liked = false,
   pending = false,
@@ -168,6 +172,7 @@ function LikeButton({
   onPress,
 }: LikeProps & {
   count: number | null;
+  dimHeart?: boolean;
   label: string;
   liked?: boolean;
   pending?: boolean;
@@ -193,16 +198,12 @@ function LikeButton({
         <Heart
           color={liked ? "#f43f5e" : (color ?? theme.dividerText)}
           fill={liked ? "#f43f5e" : "none"}
+          opacity={dimHeart ? 0.5 : 1}
           size={size}
         />
-        <Text
-          style={[
-            { color: color ?? theme.dividerText, fontSize: 12 },
-            labelStyle,
-          ]}
-        >
+        <ActionLabel color={color} style={labelStyle}>
           {count === null ? "—" : formatNumber(count)}
-        </Text>
+        </ActionLabel>
       </View>
     </Pressable>
   );

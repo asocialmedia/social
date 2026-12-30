@@ -62,7 +62,7 @@ export function ExternalResponses({
   return (
     <View className="gap-3 pt-4">
       <Text
-        className="px-4 text-base font-semibold"
+        className="font-sofiaProSoftBold px-4 text-base"
         style={{ color: theme.inputText }}
       >
         Responses on asocialmedia
@@ -85,7 +85,10 @@ export function ExternalResponses({
         <FeedSkeleton count={1} source="asm" />
       ) : null}
       {!query.loading && !items.length && !query.error ? (
-        <Text className="px-4" style={{ color: theme.dividerText }}>
+        <Text
+          className="font-sofiaProSoft px-4"
+          style={{ color: theme.dividerText }}
+        >
           No responses yet. Use Respond to post a fleet.
         </Text>
       ) : null}
@@ -93,7 +96,7 @@ export function ExternalResponses({
         <>
           <Text
             selectable
-            className="px-4"
+            className="font-sofiaProSoft px-4"
             style={{ color: theme.dividerText }}
           >
             {query.error}

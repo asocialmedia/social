@@ -22,7 +22,7 @@ import {
 } from "lucide-react-native";
 import { useRef } from "react";
 import type { ReactNode } from "react";
-import type { ViewInstance } from "react-native";
+import type { StyleProp, TextStyle, ViewInstance } from "react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
@@ -53,19 +53,25 @@ import { usePostEngagement } from "../state/use-post-engagement";
 import { usePostViews } from "../state/use-post-views";
 import type { MenuAnchor } from "./more-menu";
 
-function ActionLabel({
+export function ActionLabel({
   children,
   color,
   fontSize = 12,
+  style,
 }: {
   children: string;
   color?: string;
   fontSize?: number;
+  style?: StyleProp<TextStyle>;
 }) {
   const { theme } = useAppTheme();
   return (
     <Text
-      style={[styles.label, { color: color ?? theme.dividerText, fontSize }]}
+      style={[
+        styles.label,
+        { color: color ?? theme.dividerText, fontSize },
+        style,
+      ]}
     >
       {children}
     </Text>
