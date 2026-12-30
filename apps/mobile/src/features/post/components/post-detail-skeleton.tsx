@@ -15,10 +15,6 @@ export function PostDetailSkeleton({
   const block = { backgroundColor: theme.dividerLine };
   return (
     <View style={styles.root}>
-      <Animated.View style={[styles.header, { opacity: pulse }]}>
-        <View style={[styles.back, block]} />
-        <View style={[styles.title, block]} />
-      </Animated.View>
       <FeedSkeletonCard detail post={post} />
       <Animated.View style={[styles.more, { opacity: pulse }]}>
         <View style={[styles.heading, block]} />
@@ -30,14 +26,6 @@ export function PostDetailSkeleton({
 }
 
 const styles = StyleSheet.create({
-  back: { borderRadius: 999, height: 36, width: 36 },
-  header: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
   heading: { borderRadius: 6, height: 16, width: 144 },
   more: {
     alignItems: "center",

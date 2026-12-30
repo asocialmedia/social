@@ -2,7 +2,8 @@ import { externalProvider } from "@asm/protocols/discovery";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance, TextInputInstance } from "react-native";
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -12,6 +13,7 @@ import { GuestAuthBar } from "@/features/home/components/guest-auth-bar";
 import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
 import { PostDetailHeader } from "@/features/post/components/post-detail-header";
 import { PostDetailSkeleton } from "@/features/post/components/post-detail-skeleton";
+import { usePostEntrance } from "@/features/post/components/use-post-entrance";
 import { recordExternalPostVisit } from "@/features/post/lib/post-api";
 import {
   externalPostHeader,
@@ -67,6 +69,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
   );
   const discussion = useExternalDiscussion(uri, !offline, revision);
   const router = useRouter();
+  const entering = usePostEntrance();
   const insets = useSafeAreaInsets();
 
   const [data, setData] = useState<Awaited<
@@ -168,29 +171,31 @@ function ExternalPostContent({ uri }: { uri: string }) {
     setShowDiscussion((current) => !current);
   };
 
+  const topBar = (
+    <PostDetailHeader
+      post={data?.post ? externalPostView(data.post) : null}
+      bannerUrl={header.bannerUrl}
+      title={header.title}
+      subtitle={header.subtitle}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+    />
+  );
+  const behavior = Platform.OS === "ios" ? "padding" : "height";
+  const style = { backgroundColor: theme.containerBg, flex: 1 };
   if (!offline && !data && !error && discussion.status === "loading") {
     return (
-      <View style={{ backgroundColor: theme.containerBg, flex: 1 }}>
+      <KeyboardAvoidingView behavior={behavior} style={style}>
+        {topBar}
         <PostDetailSkeleton />
-      </View>
+      </KeyboardAvoidingView>
     );
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={{ backgroundColor: theme.containerBg, flex: 1 }}
-    >
-      <PostDetailHeader
-        post={data?.post ? externalPostView(data.post) : null}
-        bannerUrl={header.bannerUrl}
-        title={header.title}
-        subtitle={header.subtitle}
-        onBack={() =>
-          router.canGoBack() ? router.back() : router.replace("/")
-        }
-      />
-      <ScrollView
+    <KeyboardAvoidingView behavior={behavior} style={style}>
+      {topBar}
+      <Animated.ScrollView
+        entering={entering}
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
         ref={scrollRef}
@@ -226,7 +231,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
         {data?.post ? (
           <BlueskyPostCard
             detail
-            key={`${data.post.id}:${data.post.asm?.responses ?? 0}:${data.post.asm?.comments ?? 0}`}
+            key={data.post.id}
             onDiscussion={openDiscussion}
             onShare={setSharePost}
             post={data.post}
@@ -285,7 +290,7 @@ function ExternalPostContent({ uri }: { uri: string }) {
             onViewAll={() => router.replace("/")}
           />
         ) : null}
-      </ScrollView>
+      </Animated.ScrollView>
       {user ? null : (
         <View className="absolute inset-x-0 bottom-0">
           <GuestAuthBar />

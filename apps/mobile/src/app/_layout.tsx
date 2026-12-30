@@ -108,6 +108,11 @@ export default function RootLayout() {
   const [fontFallback, setFontFallback] = useState(false);
   const [routeReady, setRouteReady] = useState(false);
   const [presented, setPresented] = useState(false);
+  const postAnimation = postEnterAnimation(
+    presented,
+    Platform.OS,
+    reducedMotion
+  );
   const markRouteReady = useCallback(() => setRouteReady(true), []);
   const markPresented = useCallback(() => setPresented(true), []);
   useEffect(() => {
@@ -213,13 +218,11 @@ export default function RootLayout() {
                     />
                     <Stack.Screen
                       name="posts"
-                      options={{
-                        animation: postEnterAnimation(
-                          presented,
-                          Platform.OS,
-                          reducedMotion
-                        ),
-                      }}
+                      options={{ animation: postAnimation }}
+                    />
+                    <Stack.Screen
+                      name="external-post"
+                      options={{ animation: postAnimation }}
                     />
                     <Stack.Screen name="notifications" />
                     <Stack.Screen name="bookmarks" />

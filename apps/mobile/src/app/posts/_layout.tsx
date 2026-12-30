@@ -25,7 +25,7 @@ export default function PostsLayout() {
       <Stack.Screen
         name="[postId]/media/[index]"
         options={{
-          animation,
+          animation: presented && !reducedMotion ? "default" : "none",
           animationDuration: 200,
           contentStyle: { backgroundColor: "#000000" },
           presentation: "card",

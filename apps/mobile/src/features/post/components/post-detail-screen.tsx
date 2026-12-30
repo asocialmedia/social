@@ -31,11 +31,11 @@ import {
   Animated,
   Dimensions,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import Reanimated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import errorImage from "@/assets/images/error.png";
@@ -70,9 +70,11 @@ import { fetchPostDetail, recordPostVisit } from "../lib/post-api";
 import { postDetailCache, postDetailKey } from "../lib/post-cache";
 import { postHeaderImage, postHeaderTitles } from "../lib/post-header";
 import { useRelatedPages } from "../lib/use-related-pages";
+import { useRelatedWindow } from "../lib/use-related-window";
 import { PostDetailCard } from "./post-detail-card";
 import { PostDetailHeader } from "./post-detail-header";
 import { PostDetailSkeleton } from "./post-detail-skeleton";
+import { usePostEntrance } from "./use-post-entrance";
 
 // Scroll offsets survive detail detours like web's useFeedScrollMemory with
 // memoryKey `post:<id>`. Module scope: one entry per post id.
@@ -94,6 +96,7 @@ export function PostDetailScreen({
 }) {
   const { theme } = useAppTheme();
   const router = useRouter();
+  const entering = usePostEntrance();
   const insets = useSafeAreaInsets();
   const { isPending, user } = useSessionContext();
   const viewerId = user?.id;
@@ -122,6 +125,13 @@ export function PostDetailScreen({
     post?.community?.slug,
     viewerId
   );
+  const cards = useRelatedWindow(related.key, related.pages.posts);
+  const loadRelated = () => {
+    cards.advance();
+    if (!cards.buffered) {
+      void related.load();
+    }
+  };
   const [ancestorsExpanded, setAncestorsExpanded] = useState(false);
   const [showEddies, setShowEddies] = useState(true);
   // Cold-start route compiles and flaky links fail the first load; the error
@@ -472,6 +482,7 @@ export function PostDetailScreen({
   if (status === "loading") {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
+        <PostDetailHeader onBack={handleGoBack} />
         <PostDetailSkeleton post={post} />
       </View>
     );
@@ -537,6 +548,7 @@ export function PostDetailScreen({
   if (!post || !headerTitles) {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
+        <PostDetailHeader onBack={handleGoBack} />
         <PostDetailSkeleton post={post} />
       </View>
     );
@@ -555,7 +567,8 @@ export function PostDetailScreen({
         subtitle={headerTitles.subtitle}
         title={headerTitles.title}
       />
-      <ScrollView
+      <Reanimated.ScrollView
+        entering={entering}
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -569,7 +582,7 @@ export function PostDetailScreen({
             if (post.externalParent) {
               loadExternal.current?.();
             } else {
-              void related.load();
+              loadRelated();
             }
           }
         }}
@@ -626,7 +639,7 @@ export function PostDetailScreen({
                 <Text style={styles.moreLink}>View all posts</Text>
               </Pressable>
             </View>
-            {related.pages.posts.map((entry) => (
+            {cards.rows.map((entry) => (
               <View
                 key={entry.id}
                 style={[styles.related, { borderTopColor: theme.cardBorder }]}
@@ -643,7 +656,7 @@ export function PostDetailScreen({
                 />
               </View>
             ))}
-            {related.pages.done ? null : (
+            {related.pages.done && !cards.buffered ? null : (
               <View className="items-center p-3">
                 <SettingsButton
                   label={
@@ -654,16 +667,14 @@ export function PostDetailScreen({
                   size="sm"
                   tone="gray"
                   loading={related.status === "loading"}
-                  onPress={() => {
-                    void related.load();
-                  }}
+                  onPress={loadRelated}
                 />
               </View>
             )}
           </>
         )}
         <View style={styles.endPad} />
-      </ScrollView>
+      </Reanimated.ScrollView>
       {showGuestBar ? (
         <Animated.View
           onLayout={(event) => {

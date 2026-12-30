@@ -11,6 +11,7 @@ import { StyleSheet, View, Text } from "react-native";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useProtocolPages } from "@/features/network/state/use-protocol-pages";
+import { useRelatedWindow } from "@/features/post/lib/use-related-window";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { useAppTheme } from "@/theme";
 
@@ -113,9 +114,23 @@ export function ExternalRelatedFeed({
       network.settings.topicScope,
     ]
   );
+  const cards = useRelatedWindow(
+    JSON.stringify([
+      excludeUri,
+      excludePostId,
+      network.viewer,
+      network.scope,
+      network.locale,
+    ]),
+    rows
+  );
   const loading = native.loading || external.status === "loading";
   const loadMore = () => {
     if (loading || native.loadingMore || external.loadingMore) {
+      return;
+    }
+    cards.advance();
+    if (cards.buffered) {
       return;
     }
     if (native.hasMore && !native.error) {
@@ -142,7 +157,7 @@ export function ExternalRelatedFeed({
     };
   });
   if (loading) {
-    return <FeedSkeleton source="all" />;
+    return <FeedSkeleton count={2} source="all" />;
   }
   return (
     <View>
@@ -168,7 +183,7 @@ export function ExternalRelatedFeed({
           />
         </View>
       ) : null}
-      {rows.map((row) => (
+      {cards.rows.map((row) => (
         <View
           key={row.id}
           style={{
@@ -188,7 +203,7 @@ export function ExternalRelatedFeed({
         </View>
       ))}
       {native.loadingMore || external.loadingMore ? (
-        <FeedSkeleton source="all" />
+        <FeedSkeleton count={1} source="all" />
       ) : null}
       {!combinedRetry && (native.error || external.status === "error") ? (
         <PostReadNotice
@@ -197,9 +212,10 @@ export function ExternalRelatedFeed({
           onRetry={retry}
         />
       ) : null}
-      {!native.error &&
-      external.status !== "error" &&
-      (native.hasMore || external.hasMore) ? (
+      {cards.buffered ||
+      (!native.error &&
+        external.status !== "error" &&
+        (native.hasMore || external.hasMore)) ? (
         <SettingsButton
           label="Load more posts"
           tone="gray"
