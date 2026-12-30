@@ -1,4 +1,4 @@
-import { measureLatency } from "./local-latency";
+import { measureLatency, reportLatency } from "./local-latency";
 
 interface Row {
   ciphertext: string;
@@ -13,25 +13,37 @@ export async function benchmarkChatClient(
   label: string,
   send: (
     index: number,
-    payload: { type: "text"; content: string }
+    payload: { type: "text"; content: string },
+    useSnapshot: boolean
   ) => Promise<Row>,
   read: () => Promise<{ messages: Row[] }>,
   decrypt: (row: Row) => Promise<{ type: string; content?: unknown }>
 ) {
   const ids: string[] = [];
 
-  // Two warmups plus 18 timed sends stay within the Den burst limit.
-  await measureLatency(
-    `${label} send to acknowledgement`,
-    async (index) => {
-      const row = await send(index, { type: "text", content: content(index) });
-      if (!row.id || row.ratchetIndex !== index) {
-        throw new Error("Wrong acknowledgement");
-      }
-      ids.push(row.id);
-    },
-    18
-  );
+  // Alternate validation strategies on the same thread with one warmup per side.
+  const checked: number[] = [];
+  const reused: number[] = [];
+  for (let index = 0; index < 20; index += 1) {
+    const useSnapshot = index % 2 === 1;
+    const start = performance.now();
+    // oxlint-disable-next-line no-await-in-loop -- Each message depends on its predecessor.
+    const row = await send(
+      index,
+      { type: "text", content: content(index) },
+      useSnapshot
+    );
+    const elapsed = performance.now() - start;
+    if (!row.id || ids.includes(row.id) || row.ratchetIndex !== index) {
+      throw new Error("Wrong acknowledgement");
+    }
+    ids.push(row.id);
+    if (index >= 2) {
+      (useSnapshot ? reused : checked).push(elapsed);
+    }
+  }
+  reportLatency(`${label} send with lifecycle read`, checked);
+  reportLatency(`${label} send with verified snapshot`, reused);
   await measureLatency(`${label} fetch + decrypt 20`, async () => {
     const page = await read();
     if (page.messages.length !== ids.length) {

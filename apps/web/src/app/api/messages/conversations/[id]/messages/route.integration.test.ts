@@ -1022,7 +1022,8 @@ if (process.env.ASM_BENCH_CHAT === "1") {
           reportLatency("native detail handler", detailTimes.slice(2));
         }
         expect(reads).toBe(26);
-        expect(lifecycleTimes).toHaveLength(20);
+        // One setup snapshot and ten sends without reuse.
+        expect(lifecycleTimes).toHaveLength(11);
         expect(postTimes).toHaveLength(20);
         reportLatency(`${client} lifecycle handler`, lifecycleTimes.slice(2));
         reportLatency(`${client} POST handler`, postTimes.slice(2));

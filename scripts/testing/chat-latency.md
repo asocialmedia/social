@@ -11,15 +11,26 @@ Omit `--clients` to run the service benchmarks alone. The runner creates disposa
 
 ## What the client tests measure
 
-- **Send** starts with a prepared conversation key and ends when the client parses the acknowledgement. The native test includes the conversation refresh in the thread screen. Both clients encrypt, read lifecycle settings and post the ciphertext. The test checks the returned ID and ratchet index.
+- **Send** starts with a prepared conversation key and ends when the client parses the acknowledgement. The native test includes the conversation refresh in the thread screen. Both clients encrypt and post the ciphertext. They alternate between fetching settings on demand and using an already verified retention version from a setup request. The test checks the returned ID and ratchet index.
 - **Read** fetches the latest 20 messages over loopback HTTP and decrypts them sequentially. It checks every ID and plaintext in order. Separate route tests cover a recipient read and a 1,000-row transcript.
 - **Delay** adds one fixed wait per client HTTP request, outside the route timers. It models round-trip latency only. It does not simulate packet loss, bandwidth limits or connection establishment.
 
 The web test runs the web client in Chrome. The native test runs the mobile client and its crypto implementation under Bun on the host. Both call real route handlers with a test session and disposable PostgreSQL and Redis. Neither mounts the UI. These numbers exclude sign-in, cold key recovery, app startup, rendering, optimistic bubbles and realtime delivery to another device. Measure those separately on a device before drawing conclusions about perceived speed.
 
-Each operation has two warmups. Sends have 18 timed samples and reads have 24. With 18 samples the nearest-rank p95 is the maximum. Treat it as a rough tail estimate.
+Each client sends 20 distinct messages. The first two warm up one send per strategy. The remaining 18 alternate between checking lifecycle and using the verified snapshot, giving nine timed samples per strategy. Reads have two warmups and 24 timed samples. At nine samples p95 is the maximum.
 
-## Local baseline
+## Verified settings and acknowledgement
+
+In one local run with a fixed 50 ms delay per request, both clients acknowledged sends faster when they reused verified settings. Each pair used the same authenticated thread, encryption, server and pool. A skipped request accounts for 50 ms plus roughly 5 ms of lifecycle handler time. The server still checks retention and membership in the write transaction.
+
+| Client | Read settings each time, median (range) | Reuse verified settings, median (range) | Read and decrypt 20, median (range) |
+| --- | --- | --- | --- |
+| Android client under Bun | 196.49 ms (192.23–220.77) | 139.85 ms (134.00–157.66) | 64.14 ms (60.03–72.37) |
+| Web in Chrome | 142.10 ms (137.00–156.00) | 87.30 ms (79.50–91.80) | 64.60 ms (60.00–71.80) |
+
+All eight benchmark tests passed. Each client made 11 lifecycle requests including setup, 20 POSTs and 26 transcript reads. The native client also made 20 detail reads. Both clients checked unique acknowledgement IDs and sender indices and verified every returned plaintext and ID in order. These are alternating samples within one local run. The results isolate one round trip. They do not measure handset rendering, production speedup, or the separate removal of duplicate key preparation reads.
+
+## Original local baseline before alternating strategies
 
 One run per delay setting on a Linux host with Bun 1.4.5 and Chrome 159. All eight tests passed in each run. Times are milliseconds. Rust build work overlapped part of the delayed run, so small differences in handler timings are inconclusive.
 
