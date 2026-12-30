@@ -50,7 +50,11 @@ export function fetchChatLifecycle(
   return chatControlRequest<ChatLifecycleSnapshot>(
     conversationId,
     `lifecycle${before ? `?before=${encodeURIComponent(before)}` : ""}`,
-    { signal }
+    {
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+        : AbortSignal.timeout(15_000),
+    }
   );
 }
 export function mutateChatLifecycle(conversationId: string, body: object) {

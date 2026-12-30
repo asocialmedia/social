@@ -254,7 +254,8 @@ async function parseError(response: Response): Promise<MessagesApiError> {
   return new MessagesApiError(
     body.message,
     response.status,
-    body.expectedIndex
+    body.expectedIndex,
+    body.code
   );
 }
 
@@ -1122,11 +1123,13 @@ export async function fetchConversationList(
 }
 
 export async function fetchConversationDetail(
-  conversationId: string
+  conversationId: string,
+  signal?: AbortSignal
 ): Promise<ConversationDetailResponse> {
   const response = await fetchChatApi(
     `/api/messages/conversations/${conversationId}`,
     {
+      signal,
       credentials: "same-origin",
     }
   );
@@ -1557,6 +1560,27 @@ export async function reencryptMessageForEdit(params: {
   return null;
 }
 
+async function readSendRetentionVersion(conversationId: string) {
+  const lifecycleResponse = await fetchChatApi(
+    `/api/messages/conversations/${conversationId}/lifecycle`,
+    { cache: "no-store", credentials: "same-origin" }
+  );
+  if (!lifecycleResponse.ok) {
+    throw await parseError(lifecycleResponse);
+  }
+  const lifecycle = (await lifecycleResponse.json()) as {
+    retentionVersion: number;
+    activeSession: unknown;
+  };
+  if (lifecycle.activeSession) {
+    throw new MessagesApiError(
+      "Incognito is active. Open the incognito session to send.",
+      409
+    );
+  }
+  return lifecycle.retentionVersion;
+}
+
 // A send is the one response a member whose `den.membership.changed` was lost will
 // ever see: the realtime channel is best-effort, so nothing else is guaranteed to
 // reach them. The route echoes the conversation's current roster counter alongside
@@ -1581,7 +1605,8 @@ export async function sendEncryptedMessage(
   senderId: string,
   ratchetIndex: number,
   payload: MessagePayload,
-  clientMessageId?: string
+  clientMessageId?: string,
+  verifiedRetentionVersion?: number
 ): Promise<MessageData> {
   const encrypted = await encryptMessage(
     rootKey,
@@ -1590,23 +1615,10 @@ export async function sendEncryptedMessage(
     conversationId,
     payload
   );
-  const lifecycleResponse = await fetchChatApi(
-    `/api/messages/conversations/${conversationId}/lifecycle`,
-    { cache: "no-store", credentials: "same-origin" }
-  );
-  if (!lifecycleResponse.ok) {
-    throw await parseError(lifecycleResponse);
-  }
-  const lifecycle = (await lifecycleResponse.json()) as {
-    retentionVersion: number;
-    activeSession: unknown;
-  };
-  if (lifecycle.activeSession) {
-    throw new MessagesApiError(
-      "Incognito is active. Open the incognito session to send.",
-      409
-    );
-  }
+  // The server rechecks both the version and incognito mode under the write lock.
+  const retentionVersion =
+    verifiedRetentionVersion ??
+    (await readSendRetentionVersion(conversationId));
   const mediaIds = extractMessageReferences(payload).flatMap((ref) =>
     ref.kind === "media" && ref.requiredId ? [ref.requiredId] : []
   );
@@ -1625,7 +1637,7 @@ export async function sendEncryptedMessage(
         iv: encrypted.iv,
         mediaIds,
         ratchetIndex: encrypted.ratchetIndex,
-        retentionVersion: lifecycle.retentionVersion,
+        retentionVersion,
         viewOnceMediaIds,
       }),
       credentials: "same-origin",

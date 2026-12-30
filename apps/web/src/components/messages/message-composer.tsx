@@ -1,6 +1,9 @@
 "use client";
 
-import type { BubbleEntranceRegistry } from "@asm/messages";
+import type {
+  BubbleEntranceRegistry,
+  ChatLifecycleSnapshot,
+} from "@asm/messages";
 import { ChatDraftStore, throwChatError } from "@asm/messages";
 // oxlint-disable react/exhaustive-effect-dependencies -- Account, clear and retry revisions intentionally invalidate scoped effects even when they are not request payload fields.
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@asm/ui/shadui/tabs";
@@ -57,6 +60,7 @@ import {
   composerPlaceholder,
   replySenderFallbackName,
 } from "@/lib/messages/composer-copy";
+import { refreshConversationList } from "@/lib/messages/conversation-list-query";
 import { conversationDetailKey } from "@/lib/messages/conversation-receipts";
 import type { MessagePayload } from "@/lib/messages/crypto";
 import { messageDecryptor } from "@/lib/messages/decryptor";
@@ -113,7 +117,8 @@ async function sendWithRatchetRetry(
   senderId: string,
   nextIndex: number,
   payload: MessagePayload,
-  clientMessageId?: string
+  clientMessageId?: string,
+  retentionVersion?: number
 ): Promise<Awaited<ReturnType<typeof sendEncryptedMessage>>> {
   try {
     return await sendEncryptedMessage(
@@ -122,7 +127,8 @@ async function sendWithRatchetRetry(
       senderId,
       nextIndex,
       payload,
-      clientMessageId
+      clientMessageId,
+      retentionVersion
     );
   } catch (error) {
     if (
@@ -136,7 +142,8 @@ async function sendWithRatchetRetry(
         senderId,
         error.expectedIndex,
         payload,
-        clientMessageId
+        clientMessageId,
+        retentionVersion
       );
     }
     throw error;
@@ -414,13 +421,27 @@ export function MessageComposer({
 
         // A concurrent send can still race us; sendWithRatchetRetry retries
         // once at the server's authoritative index when that happens.
+        const settings = queryClient.getQueryState<ChatLifecycleSnapshot>([
+          "chat-lifecycle",
+          user.id,
+          conversation.conversation.id,
+        ]);
+        const verifiedRetentionVersion =
+          settings?.status === "success" &&
+          !settings.isInvalidated &&
+          !settings.data?.activeSession &&
+          !settings.data?.privateDeliveryVersion &&
+          Date.now() - settings.dataUpdatedAt < 30_000
+            ? settings.data?.retentionVersion
+            : undefined;
         const sent = await sendWithRatchetRetry(
           conversation.conversation.id,
           rootKey,
           user.id,
           computedIndex,
           payload,
-          outgoingId
+          outgoingId,
+          verifiedRetentionVersion
         );
 
         entrances?.register(sent.id);
@@ -440,9 +461,7 @@ export function MessageComposer({
         if (outbox) {
           outbox.deferRefresh(`sent:${sent.id}`, reconcile);
           outbox.deferRefresh("conversation-list", () => {
-            void queryClient.invalidateQueries({
-              queryKey: ["message-conversations", user.id],
-            });
+            void refreshConversationList(queryClient, user.id);
           });
           outbox.deferRefresh("conversation-detail", () => {
             void queryClient.invalidateQueries({
@@ -456,15 +475,27 @@ export function MessageComposer({
             onReplyCancel();
           }
           onSent();
-          void queryClient.invalidateQueries({
-            queryKey: ["message-conversations", user.id],
-          });
+          void refreshConversationList(queryClient, user.id);
           void queryClient.invalidateQueries({
             queryKey: ["message-conversation", conversation.conversation.id],
           });
         }
         return true;
       } catch (error) {
+        if (
+          error instanceof MessagesApiError &&
+          (error.code === "CHAT_STATE_CHANGED" ||
+            error.code === "INCOGNITO_ACTIVE" ||
+            error.code === "PRIVATE_DELIVERY_REQUIRED")
+        ) {
+          void queryClient.invalidateQueries({
+            queryKey: [
+              "chat-lifecycle",
+              user?.id,
+              conversation.conversation.id,
+            ],
+          });
+        }
         if (outgoingId && outbox?.wasAcknowledged(outgoingId)) {
           return true;
         }

@@ -24,6 +24,7 @@ import {
   hasSeenIncognitoIntroduction,
   acknowledgeIncognitoIntroduction,
 } from "./incognito-introduction";
+import { createThreadOpening } from "./thread-opening";
 
 export function ChatLifecycleBoundary({
   conversationId,
@@ -62,10 +63,20 @@ export function ChatLifecycleBoundary({
   const [cacheClearedAt, setCacheClearedAt] = useState<string | null>(null);
   const [olderNotices, setOlderNotices] = useState<IncognitoSession[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>();
+  const opening = useMemo(
+    () => createThreadOpening(conversationId),
+    [conversationId]
+  );
+  const lifecycleKey = ["chat-lifecycle", userId, conversationId] as const;
+  useEffect(() => () => opening.dispose(), [opening]);
   const query = useQuery({
     enabled: Boolean(userId),
-    queryFn: ({ signal }) => fetchChatLifecycle(conversationId, signal),
-    queryKey: ["chat-lifecycle", userId, conversationId],
+    queryFn: ({ signal }) =>
+      queryClient.getQueryData(lifecycleKey) ||
+      queryClient.getQueryData(["messages", conversationId])
+        ? fetchChatLifecycle(conversationId, signal)
+        : opening.load(signal),
+    queryKey: lifecycleKey,
     refetchInterval: (current) =>
       current.state.data?.activeSession || !connected ? 5000 : 30_000,
     refetchOnWindowFocus: "always",
@@ -319,6 +330,7 @@ export function ChatLifecycleBoundary({
   const lifecycleContextValue = useMemo(
     () => ({
       busy,
+      opening,
       connected,
       dismiss: () => setActionError(null),
       error: lifecycleError,
@@ -332,6 +344,7 @@ export function ChatLifecycleBoundary({
     }),
     [
       busy,
+      opening,
       connected,
       fresh,
       lifecycleError,
