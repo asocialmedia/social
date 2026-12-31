@@ -1,26 +1,18 @@
 import type {
   NotificationIconName,
-  NotificationPreview,
   NotificationTarget,
 } from "@asm/notifications/shared";
 import {
   presentNotification,
   notificationPreview,
-  previewImagePath,
   mediaLabel,
 } from "@asm/notifications/shared";
 import { notificationGlyphs } from "@asm/ui/lib/notification-glyphs";
 import { Image } from "expo-image";
-import { LockKeyhole, Play } from "lucide-react-native";
+import { LockKeyhole } from "lucide-react-native";
 import { useState } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
@@ -38,8 +30,11 @@ import {
 import type { GroupedNotificationItem } from "../lib/notifications-api";
 import { CommunityRequestActions } from "./community-request-actions";
 import { useDenPreview } from "./den-previews";
+import { PreviewTile } from "./preview-tile";
+import type { NotificationMediaAuth } from "./preview-tile";
 
 interface NotificationRowProps {
+  mediaAuth: NotificationMediaAuth | null;
   notification: GroupedNotificationItem;
   onOpen: (
     target: NotificationTarget,
@@ -228,62 +223,8 @@ function NotificationAvatars({
   );
 }
 
-function PreviewTile({
-  media,
-}: {
-  media: NonNullable<NotificationPreview["media"]>;
-}) {
-  const { theme, isDark } = useAppTheme();
-  const { width, fontScale } = useWindowDimensions();
-  const compact = width < 365 || fontScale > 1.25;
-  const [failed, setFailed] = useState(false);
-  const path = previewImagePath(media);
-  if (!path || failed) {
-    return null;
-  }
-  const uri = getApiBaseUrl().replace(/\/+$/, "") + path;
-  const size = compact ? 46 : 62;
-  return (
-    <View
-      style={{
-        width: width > 650 ? 108 : size,
-        height: width > 650 ? 76 : size,
-        borderRadius: 12,
-        backgroundColor: theme.cardBg,
-        overflow: "hidden",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <Image
-        source={{ uri }}
-        cachePolicy={imageCachePolicy(uri)}
-        contentFit="cover"
-        recyclingKey={uri}
-        style={StyleSheet.absoluteFill}
-        onError={() => setFailed(true)}
-      />
-      {media.type === "VIDEO" && (
-        <View style={styles.play}>
-          <Play color="white" size={14} fill="white" />
-        </View>
-      )}
-      {media.count > 1 && <Text style={styles.count}>+{media.count - 1}</Text>}
-      <View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            borderRadius: 12,
-            boxShadow: isDark ? AVATAR_RING_SHADOWS_DARK : AVATAR_RING_SHADOWS,
-          },
-        ]}
-      />
-    </View>
-  );
-}
-
 export function NotificationRow({
+  mediaAuth,
   notification,
   onOpen,
 }: NotificationRowProps) {
@@ -417,7 +358,9 @@ export function NotificationRow({
               </View>
             )}
           </View>
-          {media && <PreviewTile key={media.id} media={media} />}
+          {media && (
+            <PreviewTile key={media.id} media={media} auth={mediaAuth} />
+          )}
         </Pressable>
       </View>
       {notification.type === "COMMUNITY_JOIN_REQUEST" &&
@@ -457,28 +400,6 @@ const styles = StyleSheet.create({
   body: {
     flex: 1,
     minWidth: 0,
-  },
-  count: {
-    position: "absolute",
-    bottom: 4,
-    right: 4,
-    color: "#fff",
-    backgroundColor: "rgba(0,0,0,0.7)",
-    paddingHorizontal: 5,
-    borderRadius: 5,
-    fontSize: 11,
-    fontFamily: "SofiaProBold",
-  },
-  play: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.5)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.55)",
-    paddingLeft: 2,
   },
   dot: { height: 6, width: 6, borderRadius: 3, backgroundColor: "#ff8400" },
   heading: { flexDirection: "row", alignItems: "flex-start", gap: 8 },

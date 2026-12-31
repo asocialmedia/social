@@ -7,46 +7,79 @@ export function sitemapLocations(xml: string): string[] {
   );
 }
 
-function attributes(tag: string): Record<string, string> {
-  return Object.fromEntries(
-    [...tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(
-      (match) => [(match[1] ?? "").toLowerCase(), match[2] ?? match[3] ?? ""]
-    )
-  );
-}
-
-export function inspectSeoHtml(html: string) {
-  const markup = html
-    .replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replaceAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
-  const tags = [...markup.matchAll(/<(?:meta|link)\b[^>]*>/gi)].map((match) =>
-    attributes(match[0])
-  );
-  const canonicals = tags
-    .filter((tag) => tag.rel === "canonical")
-    .map((tag) => tag.href ?? "");
-  const robots = tags
-    .filter((tag) =>
-      ["robots", "googlebot"].includes(tag.name?.toLowerCase() ?? "")
-    )
-    .map((tag) => tag.content ?? "");
+export function inspectSeoHtml(html: string): {
+  canonicals: string[];
+  description: string | null;
+  hasArticle: boolean;
+  noindex: boolean;
+  postLinks: string[];
+  robots: string[];
+  title: string | null;
+} {
+  const canonicals: string[] = [];
+  const robots: string[] = [];
+  const postLinks = new Set<string>();
+  let hasArticle = false;
+  let description: string | null = null;
+  let title: string | null = null;
+  let readingTitle = false;
+  new HTMLRewriter()
+    .on("title", {
+      element(element) {
+        if (title === null) {
+          title = "";
+          readingTitle = true;
+          element.onEndTag(() => {
+            readingTitle = false;
+          });
+        }
+      },
+      text(chunk) {
+        if (readingTitle) {
+          title += chunk.text;
+        }
+      },
+    })
+    .on("meta", {
+      element(element) {
+        const name = element.getAttribute("name")?.toLowerCase();
+        const content = element.getAttribute("content");
+        if (name === "robots" || name === "googlebot") {
+          robots.push(content ?? "");
+        } else if (name === "description") {
+          description ??= content;
+        }
+      },
+    })
+    .on("link", {
+      element(element) {
+        if (element.getAttribute("rel")?.toLowerCase() === "canonical") {
+          canonicals.push(element.getAttribute("href") ?? "");
+        }
+      },
+    })
+    .on("article", {
+      element() {
+        hasArticle = true;
+      },
+    })
+    .on("a[href]", {
+      element(element) {
+        const href = element.getAttribute("href");
+        if (href && !href.includes("#") && /\/posts(?:\/|$)/i.test(href)) {
+          postLinks.add(href);
+        }
+      },
+    })
+    .transform(html);
   return {
     canonicals,
-    description:
-      tags.find((tag) => tag.name === "description")?.content ?? null,
-    hasArticle: /<article\b/i.test(markup),
+    description,
+    hasArticle,
     noindex: robots.some((value) => /\bnoindex\b|\bnone\b/i.test(value)),
-    postLinks: [
-      ...new Set(
-        [
-          ...markup.matchAll(
-            /<a\b[^>]*\bhref="([^"#]*\/posts(?:\/[^"#]*)?)"/gi
-          ),
-        ].map((match) => match[1])
-      ),
-    ],
+    postLinks: [...postLinks],
     robots,
-    title: /<title[^>]*>([\s\S]*?)<\/title>/i.exec(markup)?.[1] ?? null,
+    title,
   };
 }
 

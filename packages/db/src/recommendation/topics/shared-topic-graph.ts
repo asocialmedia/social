@@ -36,18 +36,24 @@ for _, key in ipairs(stale) do redis.call('DEL', key); redis.call('ZREM', KEYS[1
 return 1
 `;
 
+function normalizeTopic(tag: string) {
+  const topic = tag
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}\p{M}_-]+/gu, "-");
+  let start = 0;
+  let end = topic.length;
+  while (topic[start] === "-") {
+    start += 1;
+  }
+  while (end > start && topic[end - 1] === "-") {
+    end -= 1;
+  }
+  return topic.slice(start, end);
+}
+
 export function cleanTopics(tags: readonly string[]): string[] {
-  return [
-    ...new Set(
-      tags.map((tag) =>
-        tag
-          .normalize("NFKC")
-          .toLowerCase()
-          .replaceAll(/[^\p{L}\p{N}\p{M}_-]+/gu, "-")
-          .replaceAll(/^-+|-+$/g, "")
-      )
-    ),
-  ]
+  return [...new Set(tags.map(normalizeTopic))]
     .filter((topic) => topic.length >= 2 && topic.length <= 64)
     .slice(0, 20);
 }

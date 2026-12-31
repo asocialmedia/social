@@ -26,7 +26,7 @@ The [private delivery guide](private-delivery.md) explains which history remains
 
 ## Notification delivery
 
-The web API reads the recipient’s inbox and returns a short excerpt and attachment metadata for the action’s target. A reply previews the reply itself. Community chat excerpts require access to the message. For a Den, the signed-in client can show the latest locally decrypted message when membership, sender and time match the receipt. Unmatched, deleted and disappearing messages stay out of the preview.
+The web API reads the recipient’s inbox and returns a short excerpt and attachment metadata for the action’s target. A reply previews the reply itself. Community chat excerpts require access to the message. For a Den, the signed-in client can show the latest locally decrypted message when membership, sender and time match the receipt. Unmatched, deleted and disappearing messages stay out of the preview. Native attachment thumbnails use the same account and session as the inbox page. Only same-origin media requests carry those credentials. Cache and recycled image keys include the account ID. Refreshing the page retries failed previews, and switching accounts discards the previous inbox.
 
 The notification worker reads queued activity again before sending Android or browser push. Only eligible public content can supply an excerpt or media URL for the tray. Android uses action-specific status icons, and the browser worker accepts preview images only from the app’s media route.
 

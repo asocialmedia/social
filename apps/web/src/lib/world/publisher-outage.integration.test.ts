@@ -6,14 +6,18 @@ import { createRedisReadStore } from "@asm/protocols/discovery";
 import { createReader } from "./feed";
 import { worldPage } from "./pages";
 
+function expectLocalRedis() {
+  const { hostname } = new URL(process.env.REDIS_URL ?? "");
+  expect(["localhost", "127.0.0.1", "[::1]"]).toContain(hostname);
+}
+
 const enabled =
   process.env.ASM_TEST_CONTAINERS === "1" &&
   process.env.ASM_WORLD_OUTAGE === "1";
 test.skipIf(!enabled)(
   "ten minutes of failed publisher reads retain a usable edition on a cold replica",
   async () => {
-    const url = new URL(process.env.REDIS_URL ?? "");
-    expect(url.hostname).toBe("127.0.0.1");
+    expectLocalRedis();
     const issued = Date.now() - 60_000;
     const run = crypto.randomUUID();
     let available = true;
@@ -118,7 +122,7 @@ test.skipIf(!enabled)(
 test.skipIf(process.env.ASM_TEST_CONTAINERS !== "1")(
   "cold replicas coalesce repairs after eviction and corrupt JSON in Redis",
   async () => {
-    expect(new URL(process.env.REDIS_URL ?? "").hostname).toBe("127.0.0.1");
+    expectLocalRedis();
     const store = createRedisReadStore(cacheRedis);
     const section = `https://example.org/${crypto.randomUUID()}`;
     let key = "";
