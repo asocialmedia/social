@@ -2,45 +2,6 @@ import { expect, test } from "bun:test";
 
 import { createDraftDelivery } from "./draft-delivery";
 
-test("submission clears the field immediately and retry leaves the next draft intact", async () => {
-  const delivery = createDraftDelivery<{ caption: string }>(() => "message-id");
-  const attempts: { text: string; id: string }[] = [];
-  let field = "first message";
-  const outgoing = delivery.begin({ caption: field }, () => {
-    field = "";
-  });
-  expect(field).toBe("");
-  const send = async (draft: { caption: string }) => {
-    await delivery.deliver(
-      { type: "text", content: draft.caption },
-      (payload, id) => {
-        if (payload.type === "text") {
-          attempts.push({ text: payload.content, id });
-        }
-        return attempts.length === 1
-          ? Promise.reject(new Error("ack lost"))
-          : Promise.resolve();
-      }
-    );
-  };
-  const firstAttempt = send(outgoing);
-  field = "next message";
-  await expect(firstAttempt).rejects.toThrow("ack lost");
-  const retry = delivery.pending();
-  expect(retry).toEqual(outgoing);
-  if (!retry) {
-    throw new Error("Missing failed submission");
-  }
-  await send(retry);
-  delivery.clear();
-  expect(attempts).toEqual([
-    { text: "first message", id: "message-id" },
-    { text: "first message", id: "message-id" },
-  ]);
-  expect(delivery.pending()).toBeUndefined();
-  expect(field).toBe("next message");
-});
-
 test("lost acknowledgements reuse the logical ID until the draft changes or completes", async () => {
   const draft = createDraftDelivery(() => crypto.randomUUID());
   const ids: string[] = [];

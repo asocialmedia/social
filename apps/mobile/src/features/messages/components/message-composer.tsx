@@ -31,7 +31,7 @@ import {
   Smile,
   X,
 } from "lucide-react-native";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
 import {
   ActivityIndicator,
@@ -46,6 +46,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useStore } from "zustand";
 
 import { toast } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
@@ -84,8 +85,15 @@ import { useProfileMediaCropper } from "@/features/profile/components/profile-me
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
-import { createDraftDelivery } from "../lib/draft-delivery";
 import { readDraft, saveDraft } from "../state/draft-storage";
+import {
+  createMessageSubmissions,
+  discardSubmission,
+  messageSubmissions,
+  settleSubmission,
+  startSubmission,
+} from "../state/message-submissions";
+import type { OutgoingDraft } from "../state/message-submissions";
 import { useMessageTextDraft } from "../state/message-text-draft";
 import { useSharedPostDraft } from "../state/shared-post-draft";
 import { ChatTabs } from "./chat-settings";
@@ -103,13 +111,6 @@ export interface ComposerTarget {
   id: string;
   senderId: string;
   text: string;
-}
-
-interface OutgoingDraft {
-  attachments: StagedAttachment[];
-  caption: string;
-  postId?: string;
-  replyTo: ComposerTarget | null;
 }
 
 export const MessageComposer = memo(
@@ -192,6 +193,13 @@ export const MessageComposer = memo(
     // cancelling an edit restores what they had before it.
     const { user } = useSessionContext();
     const draftKey = `${user?.id ?? ""}:${conversationId}`;
+    const submissionKey = `${getApiBaseUrl()}:${draftKey}:${incognitoSessionId ?? ""}`;
+    const privateSubmissions = useMemo(() => createMessageSubmissions(), []);
+    const submissions =
+      incognitoSessionId || !user?.id ? privateSubmissions : messageSubmissions;
+    const submission = useStore(submissions, (state) =>
+      state.entries.get(submissionKey)
+    );
     const [draft, setDraft] = useState(() =>
       incognitoSessionId
         ? ""
@@ -234,7 +242,6 @@ export const MessageComposer = memo(
     // Synchronous in-flight guard. State commits on the next render, so two rapid
     // taps would both read `idle` from the closure; the ref flips in the same
     // tick as the first tap and the second tap no-ops.
-    const delivery = useRef(createDraftDelivery<OutgoingDraft>(randomUUID));
     const sendFlight = useRef<string | null>(null);
     const viewOnceMode = attachments.some((attachment) => attachment.viewOnce);
     const typingSent = useRef(false);
@@ -272,27 +279,30 @@ export const MessageComposer = memo(
     useEffect(() => {
       composerMounted.current = true;
       const uploadControllers = aborts.current;
-      const outgoing = delivery.current;
       return () => {
         composerMounted.current = false;
         for (const controller of uploadControllers.values()) {
           controller.abort();
         }
         uploadControllers.clear();
+        const privateEntries = new Map(privateSubmissions.getState().entries);
+        const privateSubmission = privateEntries.get(submissionKey);
+        privateEntries.delete(submissionKey);
+        privateSubmissions.setState({ entries: privateEntries });
         const discardBase = discardBaseRef.current;
         if (!discardBase) {
           return;
         }
         for (const item of [
           ...attachmentsRef.current,
-          ...(outgoing.pending()?.attachments ?? []),
+          ...(privateSubmission?.draft.attachments ?? []),
         ]) {
           if (item.mediaId && item.owned) {
             void discardMessageMedia(item.mediaId, discardBase);
           }
         }
       };
-    }, []);
+    }, [privateSubmissions, submissionKey]);
 
     // While an edit is active and the user has not typed anything into it, the field
     // shows the message being edited. Derived during render rather than seeded by an
@@ -303,7 +313,7 @@ export const MessageComposer = memo(
     const canSend =
       !disabled &&
       canStartSend(sendState) &&
-      !(sendState.kind === "failed" && sendState.retryDraft) &&
+      !submission &&
       !isUploading &&
       (!viewOnceMode || attachments.length > 0) &&
       (fieldValue.trim().length > 0 ||
@@ -662,25 +672,23 @@ export const MessageComposer = memo(
     }, []);
 
     function handleSend(retry = false) {
-      const pending = retry ? delivery.current.pending() : undefined;
-      if (disabled || sendFlight.current || (!pending && !canSend)) {
+      const pending = submissions.getState().entries.get(submissionKey);
+      if (disabled || sendFlight.current) {
+        return;
+      }
+      if (pending ? !retry || pending.status !== "failed" : !canSend) {
         return;
       }
       // The flight ref is the double-tap guard; the union is the state machine.
       // Both must agree before a send starts.
-      const clientId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      let next: ComposerSendState;
-      try {
-        next = beginSend(sendState, clientId);
-      } catch {
-        return;
-      }
-      sendFlight.current = clientId;
-      setSendState(next);
       // An edit rewrites the targeted message in place instead of sending a new
       // one. The same state machine guards it: a failure keeps the draft and the
       // failed state so the user can retry.
       if (!pending && editing && onSaveEdit) {
+        const clientId = randomUUID();
+        const next = beginSend(sendState, clientId);
+        sendFlight.current = clientId;
+        setSendState(next);
         const text = fieldValue.trim();
         void (async () => {
           try {
@@ -714,46 +722,42 @@ export const MessageComposer = memo(
         })();
         return;
       }
-      const outgoing =
-        pending ??
-        delivery.current.begin(
-          {
-            attachments,
-            caption: fieldValue.trim(),
-            postId: sharedPostId,
-            replyTo,
-          },
-          () => {
-            setDraft("");
-            setSelection({ start: 0, end: 0 });
-            setAttachments([]);
-            if (!incognitoSessionId) {
-              useMessageTextDraft.getState().clear(draftKey);
-              saveDraft(draftKey, "");
-              useSharedPostDraft.getState().clear(conversationId);
-            }
-            onCancelReply();
-            stopTyping();
-          }
-        );
+      const outgoing = startSubmission(
+        submissions,
+        submissionKey,
+        pending
+          ? undefined
+          : {
+              attachments,
+              caption: fieldValue.trim(),
+              postId: sharedPostId,
+              replyTo,
+            },
+        randomUUID
+      );
+      if (!outgoing) {
+        return;
+      }
+      if (!pending) {
+        setDraft("");
+        setSelection({ start: 0, end: 0 });
+        setAttachments([]);
+        setSendState(idleSendState());
+        if (!incognitoSessionId) {
+          useMessageTextDraft.getState().clear(draftKey);
+          saveDraft(draftKey, "");
+          useSharedPostDraft.getState().clear(conversationId);
+        }
+        onCancelReply();
+        stopTyping();
+      }
       void runSend({
-        ...outgoing,
-        onFailure: (message) => {
-          if (sendFlight.current !== clientId) {
-            return;
-          }
-          sendFlight.current = null;
-          setSendState(failSend(clientId, message, true));
-        },
-        onSuccess: () => {
-          if (sendFlight.current !== clientId) {
-            return;
-          }
-          sendFlight.current = null;
-          delivery.current.clear();
-          setSendState(idleSendState());
-        },
-        send: (payload) => delivery.current.deliver(payload, onSend),
+        ...outgoing.draft,
+        onFailure: () =>
+          settleSubmission(submissions, submissionKey, outgoing, true),
+        onSuccess: () =>
+          settleSubmission(submissions, submissionKey, outgoing, false),
+        send: (payload) => outgoing.delivery.deliver(payload, onSend),
       });
     }
 
@@ -761,8 +765,7 @@ export const MessageComposer = memo(
       if (sendFlight.current) {
         return;
       }
-      const pending = delivery.current.pending();
-      delivery.current.clear();
+      const pending = discardSubmission(submissions, submissionKey);
       setSendState(idleSendState());
       for (const item of pending?.attachments ?? []) {
         if (item.mediaId && item.owned) {
@@ -986,7 +989,7 @@ export const MessageComposer = memo(
               ))}
             </ScrollView>
           ) : null}
-          {sendState.kind === "failed" ? (
+          {submission?.status === "failed" || sendState.kind === "failed" ? (
             <View style={styles.retryRow}>
               <Pressable
                 accessibilityLabel="Retry sending message"
@@ -1100,7 +1103,8 @@ export const MessageComposer = memo(
                   shadows={button.shadows}
                   style={[styles.send, !canSend && styles.sendDisabled]}
                 >
-                  {sendState.kind === "sending" ? (
+                  {submission?.status === "sending" ||
+                  sendState.kind === "sending" ? (
                     <ActivityIndicator size="small" color="#fff" />
                   ) : (
                     <SendIcon color="#fff" size={16} strokeWidth={2.4} />
