@@ -13,8 +13,10 @@ let viewer: string | null;
 let fixtureViewer: string;
 let target: string;
 
+const getSessionFromApi = () => (viewer ? { user: { id: viewer } } : null);
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({ result: getSessionFromApi() }),
+  getSessionFromApi,
 }));
 const { DELETE, GET, POST } = await import("./route");
 
