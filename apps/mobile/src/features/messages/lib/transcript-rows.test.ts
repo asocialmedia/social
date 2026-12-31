@@ -31,7 +31,9 @@ const acknowledged: MessageData = {
 test("the local bubble uses the server row's key before either acknowledgement arrives", () => {
   const local = startOutgoingMessage([], outgoing);
   const pending = withPendingOutgoing([], local);
-  expect(pending).toEqual([{ key: outgoing.id, kind: "outgoing", outgoing }]);
+  expect(pending).toEqual([
+    { key: outgoing.id, kind: "outgoing", outgoing, receipt: null },
+  ]);
   const liveRows: TranscriptItem[] = [
     { key: acknowledged.id, kind: "message", message: acknowledged },
   ];
@@ -50,7 +52,9 @@ test("a failure clears only its bubble and a retry retains the original delivery
   const next = startOutgoingMessage(local, retry);
   expect(
     withPendingOutgoing([], settleOutgoingMessage(next, outgoing, false))
-  ).toEqual([{ key: outgoing.id, kind: "outgoing", outgoing: retry }]);
+  ).toEqual([
+    { key: outgoing.id, kind: "outgoing", outgoing: retry, receipt: null },
+  ]);
 });
 
 test("an acknowledged echo does not reappear when its server row is cleared", () => {
@@ -64,7 +68,7 @@ test("an acknowledged echo does not reappear when its server row is cleared", ()
   expect(startOutgoingMessage(settled, fresh)).toEqual([fresh]);
 });
 
-test("a send before the first history page keeps its bubble after acknowledgement", () => {
+test("the provisional bubble shows a sent receipt when acknowledgement beats the first history page", () => {
   const settled = settleOutgoingMessage(
     startOutgoingMessage([], outgoing),
     outgoing,
@@ -75,6 +79,7 @@ test("a send before the first history page keeps its bubble after acknowledgemen
       key: outgoing.id,
       kind: "outgoing",
       outgoing: { ...outgoing, acknowledged: true },
+      receipt: { at: null, status: "sent" },
     },
   ]);
 });

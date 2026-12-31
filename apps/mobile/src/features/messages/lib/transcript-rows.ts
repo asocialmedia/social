@@ -6,6 +6,7 @@ import { reversedCopy } from "@/lib/format/ordered-copy";
 
 import type { MessagePayload } from "./crypto";
 import { formatTimeDivider, getMessageGroupMeta } from "./message-grouping";
+import type { MessageReceiptInfo } from "./message-receipts";
 import type { MessageData } from "./types";
 
 export interface OutgoingMessage {
@@ -19,7 +20,12 @@ export interface OutgoingMessage {
 export type TranscriptItem =
   | { key: string; kind: "incognito"; session: IncognitoSession }
   | { key: string; kind: "message"; message: MessageData }
-  | { key: string; kind: "outgoing"; outgoing: OutgoingMessage }
+  | {
+      key: string;
+      kind: "outgoing";
+      outgoing: OutgoingMessage;
+      receipt: MessageReceiptInfo | null;
+    }
   | { key: string; kind: "divider"; label: string }
   | { key: string; kind: "unread" };
 
@@ -80,6 +86,9 @@ export function withPendingOutgoing(
         key: entry.id,
         kind: "outgoing" as const,
         outgoing: entry,
+        receipt: entry.acknowledged
+          ? { at: null, status: "sent" as const }
+          : null,
       })),
     ...rows,
   ];

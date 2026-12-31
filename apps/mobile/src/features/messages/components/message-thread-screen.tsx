@@ -1508,13 +1508,14 @@ function NormalMessageThreadScreen({
         }
       }
       const receipt =
-        message &&
-        visibleMessageReceipt(
-          message,
-          entry,
-          receiptOwner,
-          transcript.snapshot.peerWatermarks
-        );
+        item.kind === "outgoing"
+          ? item.receipt
+          : visibleMessageReceipt(
+              item.message,
+              entry,
+              receiptOwner,
+              transcript.snapshot.peerWatermarks
+            );
       const group = groupMap.get(messageId) ?? SELF_GROUP;
       const denSenderName =
         message && isDen && !mine && group.isFirstInGroup
