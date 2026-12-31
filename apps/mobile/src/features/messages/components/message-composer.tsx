@@ -92,6 +92,7 @@ import {
   messageSubmissions,
   settleSubmission,
   startSubmission,
+  submissionScope,
 } from "../state/message-submissions";
 import type { OutgoingDraft } from "../state/message-submissions";
 import { useMessageTextDraft } from "../state/message-text-draft";
@@ -193,7 +194,7 @@ export const MessageComposer = memo(
     // cancelling an edit restores what they had before it.
     const { user } = useSessionContext();
     const draftKey = `${user?.id ?? ""}:${conversationId}`;
-    const submissionKey = `${getApiBaseUrl()}:${draftKey}:${incognitoSessionId ?? ""}`;
+    const submissionKey = `${submissionScope(getApiBaseUrl(), user?.id ?? "")}${conversationId}:${incognitoSessionId ?? ""}`;
     const privateSubmissions = useMemo(() => createMessageSubmissions(), []);
     const submissions =
       incognitoSessionId || !user?.id ? privateSubmissions : messageSubmissions;

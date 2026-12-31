@@ -61,7 +61,10 @@ import { feedCache } from "@/features/feed/state/feed-store";
 import { useFollowStateStore } from "@/features/feed/state/follow-state-store";
 import { clearHnCache } from "@/features/hackernews/lib/hn-cache-native";
 import { sleep } from "@/features/media-upload/lib/retry";
-import { clearMessageSession } from "@/features/messages/state/clear-message-session";
+import {
+  clearMessageSession,
+  releaseFailedMessageUploads,
+} from "@/features/messages/state/clear-message-session";
 import { saveOfflinePolicy } from "@/features/network/lib/offline-preferences";
 import { unregisterPushNotifications } from "@/features/notifications/lib/push";
 import { logError, logInfo, logWarn } from "@/lib/lifecycle/telemetry";
@@ -533,7 +536,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             params: options?.reason ? { reason: options.reason } : {},
             pathname: "/(auth)/login",
           }),
-        // Push unregistration needs the old cookie, before Better Auth clears it.
+        // Push and abandoned upload cleanup both need the outgoing session cookie.
         revoke: async () => {
           try {
             await authClient.signOut();
@@ -541,8 +544,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             logError("auth.sign_out_failed", error);
           }
         },
-        unregister: () =>
-          Promise.race([unregisterPushNotifications(), sleep(3000)]),
+        unregister: async () => {
+          const controller = new AbortController();
+          await Promise.race([
+            Promise.allSettled([
+              unregisterPushNotifications(),
+              releaseFailedMessageUploads(
+                getApiBaseUrl(),
+                authenticatedUserId,
+                () => authClient.getCookie(),
+                controller.signal
+              ),
+            ]),
+            sleep(3000),
+          ]);
+          controller.abort();
+        },
       });
       signOutFlight.current = flight;
       return flight;

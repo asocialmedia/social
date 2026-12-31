@@ -84,3 +84,35 @@ export function discardSubmission(store: Submissions, key: string) {
     return submission.draft;
   }
 }
+
+export function submissionScope(apiBase: string, viewerId: string) {
+  return `${JSON.stringify([apiBase, viewerId])}:`;
+}
+
+// Only an abandoned failed send owns discardable media. A live POST may still commit.
+export async function releaseFailedUploads(
+  store: Submissions,
+  scope: string,
+  discard: (mediaId: string) => Promise<void>
+) {
+  const abandoned = new Set<string>();
+  const active = new Set<string>();
+  for (const [key, submission] of store.getState().entries) {
+    if (!key.startsWith(scope)) {
+      continue;
+    }
+    for (const item of submission.draft.attachments) {
+      if (!item.mediaId) {
+        continue;
+      }
+      if (submission.status === "sending") {
+        active.add(item.mediaId);
+      } else if (item.owned) {
+        abandoned.add(item.mediaId);
+      }
+    }
+  }
+  await Promise.allSettled(
+    [...abandoned].filter((id) => !active.has(id)).map((id) => discard(id))
+  );
+}

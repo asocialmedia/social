@@ -469,11 +469,13 @@ export function fetchMessages(
 // link so the cleanup job can reclaim the objects and quota.
 export async function discardMessageMedia(
   mediaId: string,
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  signal?: AbortSignal
 ): Promise<void> {
   try {
     await request(`/api/media/${mediaId}/message-discard`, options, {
       method: "DELETE",
+      signal,
     });
   } catch {
     // Reconcile safely on the next request; do not expose source errors.
