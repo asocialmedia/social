@@ -99,7 +99,6 @@ mock.module("lucide-react-native", () => ({
   Flame: () => <span>Sort icon</span>,
   TrendingUp: () => <span>Sort icon</span>,
   ExternalLink: Surface,
-  PanelRight: Surface,
   X: Surface,
   ArrowUpRight: Surface,
   Play: Surface,
@@ -148,6 +147,9 @@ mock.module("@/features/feed/components/site-icon", () => ({
   SiteIcon: () => {
     throw new Error("Unexpected external icon lookup");
   },
+}));
+mock.module("@/components/surface/sidebar-button", () => ({
+  SidebarButton: Surface,
 }));
 mock.module("@/components/surface/icon-button-3d", () => ({
   IconButton3D: (props: {
@@ -435,7 +437,7 @@ test("Lemmy uses text-only sorts with About and rules after the tabs", () => {
   expect(html).toMatch(
     /Active.*aria-selected="true".*Hot.*New.*Top.*About and rules/u
   );
-  expect(html).toContain('data-inset="true">About and rules');
+  expect(html).toContain('aria-label="About and rules"');
   controls.get("About and rules")?.();
   expect(openSidebar).toHaveBeenCalledTimes(1);
   controls.get("Top")?.();

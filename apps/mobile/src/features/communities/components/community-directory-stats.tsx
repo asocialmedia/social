@@ -10,18 +10,11 @@ import {
 } from "@asm/ui/lib/community-history";
 import { useRouter } from "expo-router";
 import type { LucideIcon } from "lucide-react-native";
-import {
-  Clock,
-  FileText,
-  Flame,
-  PanelRight,
-  TrendingUp,
-  Users,
-} from "lucide-react-native";
+import { Clock, FileText, Flame, TrendingUp, Users } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
-import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { SidebarButton } from "@/components/surface/sidebar-button";
 import { useSidebarBack } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { formatRelativeDate } from "@/features/feed/lib/feed-types";
@@ -230,11 +223,7 @@ export function useCommunityDirectoryStats({
     open,
     handleOpenChange: setOpen,
     button: (
-      <IconButton3D
-        icon={PanelRight}
-        inset
-        size={36}
-        iconSize={18}
+      <SidebarButton
         accessibilityLabel="Community stats and history"
         onPress={() => setOpen(true)}
       />

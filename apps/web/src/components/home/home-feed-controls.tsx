@@ -2,29 +2,18 @@
 
 import type { PostsPage } from "@asm/db";
 import type { GustFollowingAvatar } from "@asm/ui/lib/gust-header";
-import {
-  discoveryFeedPress,
-  followingFleetAvatars,
-} from "@asm/ui/lib/home-feed-controls";
+import { followingFleetAvatars } from "@asm/ui/lib/home-feed-controls";
 import type { DiscoveryFleetFeed } from "@asm/ui/lib/home-feed-controls";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@asm/ui/shadui/dropdown-menu";
 import { TabsList } from "@asm/ui/shadui/tabs";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
-import { ChevronDown, Flame, Sparkles } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useState, useId } from "react";
+import { useId } from "react";
 
 import { AnimatedTabTrigger } from "@/components/home/feedview/animated-tab-trigger";
+import { DiscoveryFeedMenu } from "@/components/home/feedview/discovery-feed-menu";
 import UserAvatar from "@/components/layouts/user/user-avatar";
-import { useFeedReselect } from "@/hooks/feed/use-feed-reselect";
 import kyInstance from "@/lib/ky";
-import { cn } from "@/lib/utils";
 import type { HomeTab } from "@/store/tab-store";
 
 function FollowingAvatars({ userId }: { userId: string }) {
@@ -84,83 +73,22 @@ export function HomeFeedControls({
   onChange: (tab: HomeTab) => void;
   userId?: string;
 }) {
-  const reducedMotion = useReducedMotion();
-  const [menuOpen, setMenuOpen] = useState(false);
   const controlsId = useId();
-  const reselectDiscovery = useFeedReselect(active === discovery, () =>
-    onChange(discovery)
-  );
   return (
     <div
       className="flex min-w-0 items-center justify-center font-sans md:hidden"
       data-home-feed-controls
     >
-      <DropdownMenu
-        open={menuOpen && active === discovery}
-        onOpenChange={(open) => {
-          const action = discoveryFeedPress(active, discovery);
-          if (open && action.type === "navigate") {
-            setMenuOpen(false);
-            onChange(action.feed);
-          } else {
-            setMenuOpen(open);
-          }
-        }}
-      >
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            {...reselectDiscovery}
-            aria-label={`${discovery === "personalized" ? "For you" : "Trending"}, choose Fleets feed`}
-            className={cn(
-              "relative flex min-h-11 items-center gap-1 px-3 text-sm",
-              active === discovery
-                ? "text-foreground font-semibold"
-                : "text-muted-foreground font-medium"
-            )}
-          >
-            <span
-              className="relative flex min-h-11 items-center"
-              data-home-discovery-label
-            >
-              {discovery === "personalized" ? "For you" : "Trending"}
-              {active === discovery ? (
-                <motion.span
-                  aria-hidden
-                  className="absolute inset-x-0 bottom-0 mx-auto h-1 w-[60%] rounded-full bg-linear-to-b from-[#ff9500] to-[#e65500]"
-                  layout={!reducedMotion}
-                  data-home-discovery-indicator
-                />
-              ) : null}
-            </span>
-            <ChevronDown className="size-3.5" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-32 p-1.5 font-sans">
-          {(["personalized", "trending"] as const)
-            .filter((value) => value !== discovery)
-            .map((value) => {
-              const Icon = value === "personalized" ? Sparkles : Flame;
-              return (
-                <DropdownMenuItem
-                  key={value}
-                  className="pill-3d-hover gap-3 rounded-md px-2 py-2"
-                  onSelect={() => {
-                    setMenuOpen(false);
-                    onChange(value);
-                  }}
-                >
-                  <Icon className="size-4" fill="currentColor" />
-                  {value === "personalized" ? "For you" : "Trending"}
-                </DropdownMenuItem>
-              );
-            })}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <DiscoveryFeedMenu
+        active={active}
+        discovery={discovery}
+        onChange={onChange}
+        surface="Fleets"
+      />
       <TabsList className="flex h-full items-center gap-0 bg-transparent p-0">
         <AnimatedTabTrigger
           active={active === "latest"}
-          className="data-[state=active]:px-3"
+          className="data-[state=active]:px-3 max-[360px]:px-2!"
           layoutId="home-mobile-tab-indicator"
           value="latest"
           id={`${controlsId}-latest`}
@@ -170,7 +98,7 @@ export function HomeFeedControls({
         </AnimatedTabTrigger>
         <AnimatedTabTrigger
           active={active === "following"}
-          className="data-[state=active]:px-3"
+          className="data-[state=active]:px-3 max-[360px]:px-2!"
           layoutId="home-mobile-tab-indicator"
           value="following"
           id={`${controlsId}-following`}

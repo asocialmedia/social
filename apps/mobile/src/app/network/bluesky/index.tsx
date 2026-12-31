@@ -1,18 +1,8 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 
+import { externalPostTarget } from "@/features/network/lib/external-target";
+
 export default function BlueskyLink() {
-  const { uri, media } = useLocalSearchParams<{
-    uri?: string;
-    media?: string;
-  }>();
-  if (!uri?.startsWith("at://")) {
-    return <Redirect href="/" />;
-  }
-  return media === undefined ? (
-    <Redirect href={{ params: { uri }, pathname: "/external-post" }} />
-  ) : (
-    <Redirect
-      href={{ params: { index: media, uri }, pathname: "/external-media" }}
-    />
-  );
+  const { uri, media } = useLocalSearchParams();
+  return <Redirect href={externalPostTarget(uri, media, "bluesky") ?? "/"} />;
 }

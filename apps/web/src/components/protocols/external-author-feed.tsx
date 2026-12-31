@@ -1,7 +1,6 @@
 "use client";
 
 import { externalProvider, authorFeedDisplay } from "@asm/protocols/discovery";
-import { Button } from "@asm/ui/shadui/button";
 import { Separator } from "@asm/ui/shadui/separator";
 import noMediaImage from "@assets/general/nomedia.png";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,8 +40,11 @@ export function ExternalAuthorFeed({
     ...FEED_QUERY_BEHAVIOR,
     enabled: network.ready,
     getNextPageParam: (
-      page: Awaited<ReturnType<typeof readAuthorFeedWindow>>
-    ) => page.cursor ?? undefined,
+      page: Awaited<ReturnType<typeof readAuthorFeedWindow>>,
+      _pages,
+      _last,
+      used
+    ) => (page.cursor && !used.includes(page.cursor) ? page.cursor : undefined),
     initialPageParam: null as string | null,
     maxPages: 20,
     queryFn: ({ pageParam, signal }) => {
@@ -104,30 +106,19 @@ export function ExternalAuthorFeed({
       void query.refetch();
     }
   };
-  const moreButton = (label: string) => (
-    <Button
-      className="mx-auto block"
-      onClick={loadOlder}
-      variant="premium-neutral"
-    >
-      {label}
-    </Button>
-  );
-  if (display.kind === "empty") {
+  if (display.kind === "empty" && !query.hasNextPage) {
     return (
       <EmptyFeedState
         title={display.title}
         description={display.description}
         image={tab === "media" ? noMediaImage : undefined}
-        action={display.action ? moreButton(display.action) : undefined}
       />
     );
   }
   if (!posts.length && display.kind === "loading") {
     return <FeedViewSkeleton />;
   }
-  const automatic =
-    display.kind === "more" && Boolean(query.data?.pages.at(-1)?.items.length);
+  const automatic = query.hasNextPage && !query.isFetching && !query.isError;
   return (
     <InfiniteScrollContainer
       paused={!automatic}
@@ -143,7 +134,9 @@ export function ExternalAuthorFeed({
           <BlueskyPostCard post={post} />
         </Fragment>
       ))}
-      {display.kind === "loading" ? <LoadMoreSkeleton /> : null}
+      {display.kind === "loading" || display.kind === "empty" ? (
+        <LoadMoreSkeleton count={1} source={externalProvider(actor)} />
+      ) : null}
       {display.kind === "error" ? (
         <FeedErrorState
           compact={posts.length > 0}
@@ -151,9 +144,6 @@ export function ExternalAuthorFeed({
           isRetrying={query.isFetching}
           onRetry={retry}
         />
-      ) : null}
-      {display.kind === "more" ? (
-        <div className="my-4">{moreButton(`Load more ${tab}`)}</div>
       ) : null}
     </InfiniteScrollContainer>
   );

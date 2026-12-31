@@ -968,23 +968,26 @@ export async function POST(
   } catch {
     console.error("Failed to increment unread message count");
   }
-  // Register the running enqueue with the request so a slow push does not
-  // delay live delivery. Direct route callers have no Next request scope.
-  const pushMessageId = createdMessageId;
-  const pushes = Promise.all(
-    unreadRecipientIds.map(async (recipientId) => {
-      try {
-        await enqueueMessagePush(pushMessageId, recipientId);
-      } catch {
-        console.error("Failed to queue message push");
-      }
-    })
-  );
-  let waitForPush = false;
-  try {
-    after(pushes);
-  } catch {
-    waitForPush = true;
+  // Dens already dispatch a grouped notification. Only direct messages need a push here.
+  // Register the enqueue after commit so it cannot delay live delivery.
+  let pushesToWait: Promise<unknown> | undefined;
+  if (conversation.type === "DM" && unreadRecipientIds.length > 0) {
+    const pushMessageId = createdMessageId;
+    const pushes = Promise.all(
+      unreadRecipientIds.map(async (recipientId) => {
+        try {
+          await enqueueMessagePush(pushMessageId, recipientId);
+        } catch {
+          console.error("Failed to queue message push");
+        }
+      })
+    );
+    try {
+      after(pushes);
+    } catch {
+      // Direct route calls outside Next have no request scope.
+      pushesToWait = pushes;
+    }
   }
   try {
     // The message is guaranteed present after a committed transaction.
@@ -1014,8 +1017,8 @@ export async function POST(
     console.error("Failed to publish message activity");
   }
 
-  if (waitForPush) {
-    await pushes;
+  if (pushesToWait) {
+    await pushesToWait;
   }
 
   // `membershipSeq` is a sibling of `message`, not a field on it: it describes the

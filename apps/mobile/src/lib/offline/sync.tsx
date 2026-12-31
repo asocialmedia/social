@@ -34,6 +34,7 @@ export function OfflineSync() {
                 ? "An offline change expired before it could sync"
                 : "An offline change was rejected",
             description: "Check access before trying again.",
+            variant: "destructive",
           })
         );
       } catch {

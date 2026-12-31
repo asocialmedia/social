@@ -7,3 +7,5 @@ a6ff8cf17e1363e3f76eb53f620ba42a47e3c190:packages/notifications/src/server/fcm.t
 2d64f8eb383e3c17418f11c7fe1dd4d765c04647:apps/web/src/lib/posts/idempotency.test.ts:generic-api-key:12
 abaf8c482f604c126c68e17bbe2e37bb47c666c3:apps/docs/src/content/setup/verification.mdx:curl-auth-header:145
 abaf8c482f604c126c68e17bbe2e37bb47c666c3:apps/docs/src/content/setup/troubleshooting.mdx:curl-auth-header:487
+d955ebb6ae793f3fd6da53f15d4c98e426ebc14d:packages/auth/src/core/security/passkey-origins.ts:generic-api-key:14
+d955ebb6ae793f3fd6da53f15d4c98e426ebc14d:packages/auth/src/core/security/passkey-origins.ts:generic-api-key:15

@@ -21,9 +21,11 @@ import { FeedScrollbar } from "@/components/layouts/feed/feed-scrollbar";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import NotificationsSkeleton from "@/components/layouts/skeletons/notifications-skeleton";
 import { useFeedSwipeNavigation } from "@/hooks/feed/use-feed-swipe-navigation";
+import { useSession } from "@/lib/auth/session-context";
 import kyInstance from "@/lib/ky";
 import { groupNotifications } from "@/lib/notifications/grouping";
 
+import { DenPreviews } from "./den-previews";
 import Notification from "./notification";
 
 type NotificationTab = "all" | "mentions";
@@ -32,6 +34,7 @@ type NotificationTab = "all" | "mentions";
 const TAB_ORDER: NotificationTab[] = ["all", "mentions"];
 
 export default function Notifications() {
+  const { user } = useSession();
   const feedScrollRef = useRef<HTMLDivElement>(null);
 
   const [activeTab, setActiveTab] = useState<NotificationTab>("all");
@@ -90,7 +93,8 @@ export default function Notifications() {
             : { searchParams: { membership: "1", type: activeTab } }
         )
         .json<NotificationsPage>(),
-    queryKey: ["notifications", activeTab],
+    queryKey: ["notifications", activeTab, user?.id],
+    enabled: Boolean(user?.id),
   });
 
   const queryClient = useQueryClient();
@@ -147,12 +151,14 @@ export default function Notifications() {
     feedBody = (
       <InfiniteScrollContainer onBottomReached={handleBottomReached}>
         <div className="flex flex-col">
-          {notifications.map((notification, index) => (
-            <div key={notification.id}>
-              {index > 0 && <Separator className="bg-border/60" />}
-              <Notification notification={notification} />
-            </div>
-          ))}
+          <DenPreviews rows={notifications}>
+            {notifications.map((notification, index) => (
+              <div key={notification.id}>
+                {index > 0 && <Separator className="bg-border/60" />}
+                <Notification notification={notification} />
+              </div>
+            ))}
+          </DenPreviews>
         </div>
         {isFetchingNextPage ? <NotificationsSkeleton /> : null}
       </InfiniteScrollContainer>

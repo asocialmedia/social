@@ -28,6 +28,8 @@ import { blueskyMediaIsExplicit } from "@/lib/protocols/content-labels";
 import type { RecommendedAccount } from "@/lib/recommendations/suggestion-types";
 import { cn } from "@/lib/utils";
 
+import { ExploreGustTile } from "./explore-gust-tile";
+
 export function ExploreNetworkAccount({
   account,
 }: {
@@ -90,13 +92,9 @@ export function ExploreNetworkPost({
       ? (media.thumbnailUrl ?? media.url)
       : (poster ?? post.externalLink?.thumbnailUrl);
   const explicit = blueskyMediaIsExplicit(post);
-  const href = gust
-    ? `/gusts?id=${encodeURIComponent(post.id)}`
-    : externalDetailPath(post.id);
+  const href = externalDetailPath(post.id);
   let aspectRatio = "4 / 5";
-  if (gust) {
-    aspectRatio = "9 / 16";
-  } else if (media?.width && media.height) {
+  if (media?.width && media.height) {
     aspectRatio = `${media.width} / ${media.height}`;
   }
   if (
@@ -108,6 +106,28 @@ export function ExploreNetworkPost({
   ) {
     return null;
   }
+  if (gust) {
+    return (
+      <RecommendationTracker
+        exposureFeed={exposureFeed}
+        networkSource={post.source}
+        networkToken={post.networkRecommendationToken}
+        postId={post.id}
+      >
+        <ExploreGustTile
+          entry={{ source: post.source, post }}
+          grid
+          likeAction={
+            <ExternalLikeButton
+              post={post}
+              className="pointer-events-auto -mx-1.5 -my-1 text-white/70 aria-pressed:text-rose-400"
+              iconClassName="size-3.5 sm:size-3.5"
+            />
+          }
+        />
+      </RecommendationTracker>
+    );
+  }
   const sourceName = post.source === "mastodon" ? "Mastodon" : "Bluesky";
   return (
     <RecommendationTracker
@@ -117,15 +137,12 @@ export function ExploreNetworkPost({
       postId={post.id}
     >
       <article
-        className={cn(
-          "surface-3d group break-inside-avoid overflow-hidden rounded-2xl!",
-          !gust && "mb-4"
-        )}
+        className="surface-3d group mb-4 break-inside-avoid overflow-hidden rounded-2xl!"
         data-source={post.source}
         data-post-id={post.id}
       >
         <Link className="block" href={href}>
-          {thumbnail || gust ? (
+          {thumbnail ? (
             <div
               className="bg-muted relative overflow-hidden"
               style={{ aspectRatio }}
@@ -167,7 +184,7 @@ export function ExploreNetworkPost({
               ) : null}
               <span className="chip-3d absolute top-2 left-2 flex items-center gap-1 rounded-full! px-2 py-1 text-[10px] font-semibold">
                 <ExternalSourceIcon source={post.source} tooltip={false} />
-                {gust ? "Gust" : sourceName}
+                {sourceName}
               </span>
             </div>
           ) : null}

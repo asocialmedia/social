@@ -52,3 +52,15 @@ Shell settings and SDK installations are machine-local and are not committed.
 The GitHub release download `asocialmedia-latest.apk` targets ARM64. An x86_64 emulator can run it if Android lists `arm64-v8a` in `adb shell getprop ro.product.cpu.abilist`. For native x86_64 execution, use the `mobile-apk-x86_64` artifact from the CI workflow's `emulator_apk` dispatch.
 
 After installing the APK, run `ANDROID_SERIAL=emulator-5554 bun scripts/smoke/native-startup-smoke.ts` from `apps/mobile`. The check cold-starts the app and waits for interactive controls without clearing stored data.
+
+### Recommendation delivery
+
+Run `bun test src/features/gusts/lib/{recommendation-tracker,gusts-api}.test.ts src/features/feed/lib/{view-batcher,feed-api}.test.ts` here. In a disposable session verify a failed send followed by success, a pending request during navigation and a reader change. Home and Gusts send the original reader with ASM feedback. A 409 ends the attempt. Keep the [compatible Web handler](../../docs/architecture/recommendation-replay.md#web-feedback-delivery) installed. Public view snapshots survive ordinary restarts separately. Home and Gusts share a session queue. Leaving either screen requests a flush and allows transient failures to retry.
+
+### Verify a local APK
+
+Use `ASM_ANDROID_ABI=x86_64` for the release script on an x86_64 emulator. For a direct Gradle build pass `-PreactNativeArchitectures=x86_64` to `assembleRelease`. Run Expo prebuild after updating the split plugin. The APK splits now follow the native libraries selected for that invocation. The release packager checks the actual module paths before copying a signed artifact. Discard stale outputs from earlier invocations. An APK name and successful installation alone do not establish that its native modules can load. App bundles retain the existing Play-managed split behavior.
+
+### Signed network acknowledgements
+
+Run `bun test src/features/network/lib/observation-queue.test.ts`. The queue sends the observing reader and requests ordered receipts from Web. Test a failed send without further scrolling, a partial result, an account switch and a delayed reply. Keep the feedback endpoint compatible with aggregate responses for older apps. Run `bun test src/features/network/lib/feedback-recovery.test.ts` for an interrupted write, encrypted recovery and logout. Use only synthetic records. Confirm an ordinary process restart with the same session keeps pending rows while a new sign-in cannot replay them. Cache eviction or unavailable secure storage can lose pending work.

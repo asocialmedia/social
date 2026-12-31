@@ -14,6 +14,7 @@ import {
 } from "@asm/protocols/discovery";
 
 import { networkNativeFeed } from "./network-native-feed";
+import { verifyNetworkObservation } from "./network-observation";
 
 const [viewer = "", friend = "", author = ""] = Array.from({ length: 3 }, () =>
   crypto.randomUUID()
@@ -111,6 +112,21 @@ test("followed amplifications carry real attribution but never override the acti
     page.posts.find((post) => post.id === postId)?.recommendationSources?.[0]
       ?.id
   ).toBe(friend);
+  const card = page.posts.find((post) => post.id === postId);
+  const evidence = await verifyNetworkObservation(
+    viewer,
+    card?.networkRecommendationToken ?? ""
+  );
+  expect(evidence.postId).toBe(postId);
+  expect(evidence.decision).toMatchObject({
+    policy: "native-v15",
+    mode: "personalized",
+    surface: "home",
+    position: 0,
+    contentKind: "post",
+    revisionAt: card?.createdAt ? new Date(card.createdAt).getTime() : null,
+  });
+  expect(card?.recommendation?.requestId).toBeUndefined();
   expect(page.posts.some((post) => post.id === offTopicId)).toBe(false);
 });
 

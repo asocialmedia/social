@@ -12,9 +12,17 @@ import {
   notificationCommunitySlug,
   presentNotification,
 } from "../shared/presenter";
+import {
+  excerpt,
+  mediaLabel,
+  previewImagePath,
+  notificationPreview,
+} from "../shared/preview";
 import type { NotificationRecord, NotificationType } from "../shared/types";
 
 export interface PushPayload {
+  image?: string;
+  focus?: string;
   body: string;
   // Root-relative web path. Native maps the path onto its own routes; web opens
   // it directly.
@@ -26,7 +34,7 @@ export interface PushPayload {
 }
 
 export type PushDelivery =
-  | NotificationRecord
+  | (NotificationRecord & { allowPublicPreview?: boolean })
   | { id: string; recipientId: string; payload: PushPayload };
 
 export function notificationPath(notification: NotificationRecord): string {
@@ -44,6 +52,12 @@ export function notificationPath(notification: NotificationRecord): string {
     case "FOLLOW": {
       return notification.issuer.username
         ? `/users/${notification.issuer.username}`
+        : "/notifications";
+    }
+    case "COMMUNITY_JOIN_APPROVED":
+    case "COMMUNITY_JOIN_DECLINED": {
+      return notification.community
+        ? `/a/${encodeURIComponent(notification.community.slug)}`
         : "/notifications";
     }
     case "COMMUNITY_JOIN_REQUEST": {
@@ -84,6 +98,13 @@ export function pushTag(notification: NotificationRecord): string {
     }
     case "COMMUNITY_JOIN_REQUEST": {
       return `community_join_request:${notification.membershipRequestId ?? notification.id}`;
+    }
+    case "COMMENT":
+    case "MENTION": {
+      return `${notification.type.toLowerCase()}:${notification.commentId ?? notification.postId ?? notification.id}`;
+    }
+    case "COMMUNITY_CHAT": {
+      return `chat:${notification.threadId ?? notification.channelId ?? notification.id}`;
     }
     case "AMPLIFY": {
       const entity = notification.commentId ?? notification.postId;
@@ -149,12 +170,34 @@ export function buildPushPayload(notification: PushDelivery): PushPayload {
   // fleet in a/anime"); only append it when it does not.
   const suffix =
     community && !action.includes("a/") ? ` in a/${community}` : "";
+  // Only authenticated inboxes can show private content. An absent worker
+  // decision (including an old job) never opts a row into a rich push.
+  const preview =
+    notification.allowPublicPreview && notification.type !== "COMMUNITY_CHAT"
+      ? notificationPreview(notification)
+      : null;
+  const media = preview?.media;
+  const detail = [media ? mediaLabel(media) : "", excerpt(preview?.text, 120)]
+    .filter(Boolean)
+    .join(" · ");
+  // Comment attachments need a session. Neither Android nor a browser
+  // notification may be given a signed URL or a storage key.
+  const path =
+    notification.commentId || notification.comment
+      ? null
+      : previewImagePath(media, true);
+  const origin = URL.parse(process.env.APP_URL ?? "https://asocialmedia.cc");
+  const image =
+    path && origin?.protocol === "https:"
+      ? new URL(path, origin.origin).href
+      : undefined;
   return {
-    body: `${action}${suffix}`,
+    ...(image ? { image } : {}),
+    body: excerpt(`${action}${suffix}`, 110) + (detail ? `\n${detail}` : ""),
     path: notificationPath(notification),
     tag: pushTag(notification),
     title: PRODUCT_TITLED.has(notification.type)
       ? "asocialmedia"
-      : issuerName(notification),
+      : excerpt(issuerName(notification), 60),
   };
 }

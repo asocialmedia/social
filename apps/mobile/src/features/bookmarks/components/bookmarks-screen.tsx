@@ -10,7 +10,6 @@ import {
   Bookmark,
   Clapperboard,
   Radio,
-  PanelRight,
   Search,
 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -27,6 +26,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import noBookmarksImage from "@/assets/images/nonotibook.webp";
 import { toast } from "@/components/feedback/toast";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { SidebarButton } from "@/components/surface/sidebar-button";
 import {
   SidebarReveal,
   useSidebarBack,
@@ -557,12 +557,9 @@ export function BookmarksScreen() {
                 icon={Search}
                 onPress={() => useSearchStore.getState().open()}
               />
-              <IconButton3D
+              <SidebarButton
                 accessibilityLabel="Bookmark stats and history"
                 size={40}
-                iconSize={20}
-                icon={PanelRight}
-                inset
                 onPress={() => setSidebarOpen(true)}
               />
             </View>

@@ -2,7 +2,11 @@ import { Stack } from "expo-router";
 import { Platform } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
-import { postEnterAnimation } from "@/lib/interaction/navigation-motion";
+import {
+  mediaTransition,
+  postMediaRoute,
+  postEnterAnimation,
+} from "@/lib/interaction/navigation-motion";
 import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 
 export default function PostsLayout() {
@@ -23,13 +27,8 @@ export default function PostsLayout() {
         }}
       />
       <Stack.Screen
-        name="[postId]/media/[index]"
-        options={{
-          animation,
-          animationDuration: 200,
-          contentStyle: { backgroundColor: "#000000" },
-          presentation: "card",
-        }}
+        name={postMediaRoute}
+        options={mediaTransition(presented, reducedMotion)}
       />
     </Stack>
   );

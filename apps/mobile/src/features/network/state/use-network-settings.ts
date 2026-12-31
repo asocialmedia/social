@@ -24,7 +24,7 @@ import {
   networkSettingsSchema,
 } from "../lib/network-api";
 import {
-  setNetworkLearningViewer,
+  setFeedbackSession,
   flushNetworkObservations,
 } from "../lib/network-learning";
 import {
@@ -408,6 +408,12 @@ export function useNetworkSettings({
 
 export function NetworkSettingsSync() {
   const { viewer } = useNetworkSettings();
+  const { sessionId, isPending } = useSessionContext();
+  useEffect(() => {
+    if (!isPending || (sessionId && viewer !== "guest")) {
+      setFeedbackSession(viewer, sessionId ?? undefined);
+    }
+  }, [viewer, sessionId, isPending]);
   const entry = useNetworkStore((state) => state.entries[viewer]);
   // Better Auth may finish restoring the viewer after the first disk read.
   // Recover their preview alongside the live read without waiting on a response.
@@ -430,12 +436,12 @@ export function NetworkSettingsSync() {
     }
   }, [viewer, entry?.settings, entry?.updatedAt]);
   useEffect(() => {
-    setNetworkLearningViewer(viewer);
     let active = true;
     const watcher = watchFeedConnectivity((online) => {
       if (!online || viewer === "guest") {
         return;
       }
+      void flushNetworkObservations();
       void recoverPreferences(
         reads.get(viewer),
         () =>

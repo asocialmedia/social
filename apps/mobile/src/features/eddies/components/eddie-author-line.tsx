@@ -35,7 +35,7 @@ export function EddieAuthorLine({
     lineHeight: 20,
   };
   return (
-    <View className="min-w-0 flex-1">
+    <View className="min-w-0 flex-1" style={mastodon ? { gap: 2 } : undefined}>
       <View className="min-w-0 flex-row items-center gap-2">
         {deleted ? (
           <Text style={metadata}>
@@ -49,11 +49,11 @@ export function EddieAuthorLine({
               numberOfLines={1}
               style={{
                 color: theme.inputText,
-                flexShrink: 0,
+                flexShrink: mastodon ? 1 : 0,
                 fontFamily: "SofiaProBold",
-                fontSize: 14,
+                fontSize: mastodon ? 15 : 14,
                 lineHeight: 20,
-                maxWidth: "55%",
+                maxWidth: mastodon ? undefined : "55%",
               }}
             >
               {name}
@@ -85,8 +85,16 @@ export function EddieAuthorLine({
             )}
           </>
         )}
-        <Text style={[metadata, { flexShrink: 0 }]}>·</Text>
-        <Text style={[metadata, { flexShrink: 0 }]}>{date}</Text>
+        {mastodon ? null : <Text style={[metadata, { flexShrink: 0 }]}>·</Text>}
+        <Text
+          style={[
+            metadata,
+            { flexShrink: 0 },
+            mastodon && { marginLeft: "auto", fontSize: 12 },
+          ]}
+        >
+          {date}
+        </Text>
       </View>
       {mastodon && !deleted ? (
         <ExternalAddress handle={username} onPress={onOpenAuthor} />

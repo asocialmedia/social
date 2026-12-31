@@ -298,3 +298,49 @@ test("a cold process resumes only fresh observations with the same API and accou
   await replay(OPTIONS);
   expect(batches).toEqual([["pending"]]);
 });
+
+test("only unresolved observations survive a partial acknowledgement", async () => {
+  const batches: string[][] = [];
+  const batcher = new ViewBatcher((ids) => {
+    batches.push(ids);
+    return Promise.resolve<Record<string, number | null>>(
+      batches.length === 1
+        ? { found: 0, deleted: null, invalid: -1, extra: 42 }
+        : { missing: 2, invalid: 3 }
+    );
+  });
+  batcher.markVisible(
+    ["found", "deleted", "missing", "invalid"],
+    "reader",
+    OPTIONS
+  );
+  expect(await batcher.flush()).toEqual({ found: 0 });
+  expect(batcher.size).toBe(2);
+  expect(await batcher.flush()).toEqual({ missing: 2, invalid: 3 });
+  expect(batches[1]).toEqual(["missing", "invalid"]);
+  expect(batcher.size).toBe(0);
+});
+
+test("late acknowledgements cannot retire a newer observation of the same post", async () => {
+  let now = 1;
+  const response = Promise.withResolvers<Record<string, number>>();
+  const batcher = new ViewBatcher(() => response.promise, { now: () => now });
+  batcher.mark("post", OPTIONS);
+  const first = batcher.flush();
+  now += 15 * 60_000;
+  batcher.mark("post", OPTIONS);
+  response.resolve({ post: 1 });
+  await first;
+  expect(batcher.size).toBe(1);
+  expect(batcher.count("post", 0)).toBe(0);
+  batcher.reset();
+});
+
+test("pending work cannot cross API origins with identical viewer IDs", async () => {
+  const { batches, submit } = recorder();
+  const batcher = new ViewBatcher(submit);
+  batcher.mark("old", OPTIONS);
+  batcher.mark("new", { ...OPTIONS, apiBase: "https://other.test" });
+  await batcher.flush();
+  expect(batches).toEqual([["new"]]);
+});

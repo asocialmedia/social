@@ -11,16 +11,19 @@ import {
   DialogDescription,
 } from "@asm/ui/shadui/dialog";
 import { Input } from "@asm/ui/shadui/input";
-import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Globe, Unlink } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { FaMastodon } from "react-icons/fa6";
 import { z } from "zod";
 
+import {
+  mastodonConnectionPath,
+  useMastodonConnection,
+} from "@/components/protocols/use-mastodon-connection";
+
 import { NetworkConnectionCard } from "./network-connection-card";
 
-const path = "/api/protocols/mastodon/oauth";
 export function MastodonConnectCard({
   userId,
   emailVerified,
@@ -33,25 +36,14 @@ export function MastodonConnectCard({
   const [open, setOpen] = useState(false);
   const params = useSearchParams();
   const [error, setError] = useState(params.get("mastodon") === "error");
-  const account = useQuery({
-    queryKey: ["mastodon-connection", userId],
-    queryFn: async ({ signal }) => {
-      const response = await fetch(path, { signal });
-      if (!response.ok) {
-        throw new Error("Account unavailable");
-      }
-      return z
-        .object({ connected: z.boolean(), handle: z.string() })
-        .parse(await response.json());
-    },
-  });
+  const account = useMastodonConnection(userId);
   const linked = account.data?.connected;
   const host = mastodonInstance.safeParse(instance.trim().toLowerCase()).data;
   async function update() {
     setBusy(true);
     setError(false);
     try {
-      const response = await fetch(path, {
+      const response = await fetch(mastodonConnectionPath, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(

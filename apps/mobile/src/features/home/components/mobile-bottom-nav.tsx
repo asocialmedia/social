@@ -43,6 +43,7 @@ import { Path, Svg } from "react-native-svg";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
   NAV_ACTIVE_DARK,
+  NAV_PRESSED_DARK,
   NAV_ACTIVE_LIGHT,
 } from "@/components/surface/navigation-pill";
 import { useSessionContext } from "@/features/auth/state/session";
@@ -102,13 +103,6 @@ const NAV_PRESSED_LIGHT = {
     "inset 0 0 0 1px rgba(255, 255, 255, 0.7), inset 0 1.5px 2px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 1px rgba(0, 0, 0, 0.05), 0 2px 4px rgba(0, 0, 0, 0.06)",
   tint: ["#e4e7ec", "#c6ccd5"],
 } as const;
-const NAV_PRESSED_DARK = {
-  color: "#ffffff",
-  shadows:
-    "inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(45, 50, 60, 0.95), 0 1px 1px rgba(255, 255, 255, 0.4), 0 3px 5px rgba(0, 0, 0, 0.12)",
-  tint: ["#8f96a3", "#5c6370"],
-} as const;
-
 // `.panel-3d`: the dock floats, so it takes the floating-surface recipe on
 // hsl(var(--background-alt)) (light 220 14% 96%, dark 0 0% 9%), not the
 // in-page card. The recipe's shadows match `.apple-panel` exactly.

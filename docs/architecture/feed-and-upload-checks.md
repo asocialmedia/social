@@ -81,3 +81,68 @@ For RSS, the single-interest edition grew from 139 to 140 matching stories in La
 After the depth change, four of the five seeds requested deeper tag pages during the first complete rotation. The seed requests included six depth hints. Additional origins received none. An older reader can still return twenty rows. OpenObserve showed 207 candidates at the time of the signed-in check. One matched on the personalized head and none qualified for delivery. Latest and Trending had no matches. Three pages in each mode returned 60 Bluesky posts with zero repeated IDs and no Mastodon posts. The separate RSS edition had 141 stories in Mixed and Latest, with five and three outlets in the first thirty respectively. Trending had six stories from four outlets.
 
 Check the rendered articles by their post IDs, since outbound links may stay fixed while the feed changes. In the final browser check, accepting two pending posts on Trending and six on Latest changed the first visible article and cleared both alerts. The number of mounted articles can also change as the browser fills the viewport. The alerts are independent of the number of new Mastodon matches.
+
+### Partial public view acknowledgements
+
+Run `cd apps/mobile && bun test src/features/feed/lib/{feed-api,view-batcher}.test.ts` from the repository root. Exercise zero counts, explicit unavailability, partial responses and account or API changes during retry. Reopen with the same viewer and origin within 15 minutes. Only unresolved rows should return. A successful public view claim says nothing about delivery to the separate recommendation events endpoint.
+
+### Local recommendation comparisons
+
+Use [offline recommendation replay](recommendation-replay.md) for first-loss accounting and paired synthetic comparisons. For the isolated World directory benchmark set `ASM_WORLD_BENCH=1` in the integration runner. Keep cold reads, continuation pages, prepared hits and actual client visibility separate.
+
+### Web feedback retries
+
+Run `bun test apps/web/src/lib/recommendations/feedback-delivery.test.ts` and include `apps/web/src/app/api/recommendations/events/route.integration.test.ts` in the disposable integration suite. Lose one endpoint reply, throttle the other, switch accounts mid-flight, revoke collection and expire the batch. Check that no successful endpoint is called twice and concurrent retries of the same unattributed dwell create one row. Verify legacy submissions separately. Compare [join coverage](../../scripts/observability/dashboards/README.md#recommendation-joins) with public view outcomes only as separate populations.
+
+### Native feedback retries
+
+Use the [mobile queue tests](../../apps/mobile/README.md#recommendation-delivery) with the viewer mismatch integration test above. A delayed submission must retain its viewer and event ID. Recheck the final drain on screen teardown, timeout after commit, denied identity and restart loss separately from the public view queue. Reverting the APK leaves the server compatible with older submissions.
+
+### Signed feedback outcomes
+
+Run the network preferences and events integration suite with the native social and focused feed fixtures. Verify a mismatched reader produces 409 and a mixed batch preserves receipt order. When the disposable signal hash has an invalid type, both the write and its undo must remain pending. A signed impression alone must leave the interest signal count unchanged. Check aggregate signed coverage separately from native request IDs.
+
+### World Trending work per request
+
+Run `bun test --env-file=.env.test apps/web/src/lib/world/ranking.test.ts` and enable `ASM_WORLD_BENCH=1` in the disposable integration suite. The reference test compares the full article scoring and coverage path with the shorter edition pass, including identical timestamps, repeated headlines and URLs, rejected votes, partial verification and withdrawal. Require identical keys and scores. The 12,000-story timing fixture uses one cold and twelve warm reads per sort, each followed by a continuation. Compare both halves, retain the raw samples when profiling and report local CPU measurements separately from live API latency.
+
+### Ranking restart drill
+
+On Linux with unprivileged user and network namespaces, Python 3, iproute2, redis-server and redis-cli, run the following from the repository root.
+
+```sh
+cargo build --release --locked -p asm-scheduler -p asm-recsys
+bash scripts/testing/operations/ranking-restart.sh
+```
+
+The [drill](../../scripts/testing/operations/ranking-restart.sh) starts an isolated Redis process, two schedulers and one worker on loopback. Only generated numeric rows and temporary credentials enter that network. It stops the ranker and checks that the scheduler returns the control permutation for a new live request while preparation reports 503. It restarts the ranker, pauses it during a separate preparation and stops the scheduler holding that lease. The other scheduler must respect the lease, serve fresh live work and recover preparation after expiry. Both schedulers then handle a burst of matching requests. The timings include polling and local process startup. They do not measure production availability or HTTP router failover.
+
+### Publisher recovery
+
+Run `bun test --env-file=.env.test apps/web/src/lib/world/feed.test.ts` for malformed cache entries, lost leases, delayed publication and the 24-hour serving limit. The [outage test](../../apps/web/src/lib/world/publisher-outage.integration.test.ts) also needs a disposable, empty Redis instance on IPv4 loopback. Use the test environment with REDIS_URL pointing to that instance. The tests write synthetic editions under normal reader keys. Never use a shared cache.
+
+```sh
+ASM_TEST_CONTAINERS=1 ASM_WORLD_OUTAGE=1 bun test --env-file=.env.test --isolate --parallel=1 apps/web/src/lib/world/publisher-outage.integration.test.ts
+```
+
+The opt-in run simulates a publisher returning 503 for ten wall-clock minutes. It samples 60 Latest pages, replaces the reader during the outage and checks item identity, original verification time, fill, uniqueness and recovery. A separate test evicts a section result and corrupts its replacement. Six cold readers must share one new request per incident and release the lease. The timings cover the reader and local page construction. One generated publisher and correlated samples cannot establish a fleet-wide availability target.
+
+### Delayed thumbnail decisions
+
+Run `apps/web/src/lib/world/thumbnails.integration.test.ts` in the disposable integration suite. The test expires the safe verdict for an existing image while keeping the bytes. Six simultaneous requests wait for a delayed explicit verdict and must all return empty. A later safe decision releases the same bytes without another download. A changed byte digest still blocks the image. The test supplies the verdicts in Redis and does not measure classifier accuracy or provider latency.
+
+### World preview status
+
+Run the World thumbnail integration test with disposable Redis and the safety queue. Check that a pending or expired verdict leaves the preview unknown, a denied verdict hides it and only a current safe verdict marks it ready. Repeat a story in one page, vary its text and tamper with the bytes. Verify ordering, a single acquisition and no unsafe response. Compare successful and withheld image requests by sort alongside page latency. A withheld image alone does not establish whether a publisher failed or review is pending.
+
+### First visible Home card
+
+During a cold navigation, pause the entrance animation at its first frame and inspect the first populated article. Its text and controls must remain legible even if the compositor has not advanced the animation. Resume and repeat with reduced motion. A populated DOM node by itself does not establish visible content. Check native, external and World cards separately and keep skeletons out of useful-content timings.
+
+For a mixed feed, inspect the first two groups and a later one before and after prepending new items. The leading groups retain layout, paint and style containment with normal content visibility. Later rows keep automatic content visibility. Check the first in-viewport article with `checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true })`, rendered text, bounds and usable controls. Record timeouts alongside passing runs. Test both a deep scroll restoration and a cold head load. Do not conflate a hidden loading shell with a skipped row.
+
+Check complete and unsolicited partial image responses both directly and after a redirect. Web rejects an HTTP 206 image from a full fetch before decoding or returning its bytes. For image retries, supply unsupported bytes, a corrupt header and an image over the pixel limit. Verify that a second worker cannot overwrite a published pointer with a missing marker. Recheck the unchanged revision after the short lock expires and a changed revision immediately. Simulate a timeout separately and confirm it can retry.
+
+### World Trending policy reads
+
+Use disposable PostgreSQL and Redis. Set `ASM_WORLD_BENCH=1` for the World pages integration suite. Run the thumbnail and promotion policy integration tests in the same environment. Compare the first page and continuation under a fixed clock with 12,000 generated stories. Verify page order, a newly withheld story and its return after clearing the decision. Record cold and warm latency separately. Redis command counts measure work dispatched, not network round trips. Exercise slot conflicts, campaign dismissals, a changed publisher revision and a concurrent image warm-up with a delayed unsafe verdict. No interactive request may receive those bytes.

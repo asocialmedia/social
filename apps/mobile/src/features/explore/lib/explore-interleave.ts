@@ -51,3 +51,25 @@ export function interleaveExploreStream<Post, User, Account>(
   }
   return result;
 }
+
+// One network can finish paging much earlier than the other. Keep existing
+// cards in their columns and append newly eligible rows in mixed order.
+export function keepExploreOrder<T>(
+  order: readonly string[],
+  items: T[],
+  key: (item: T) => string
+): T[] {
+  if (!order.length) {
+    return items;
+  }
+  const remaining = new Map(items.map((item) => [key(item), item]));
+  const result: T[] = [];
+  for (const id of order) {
+    const item = remaining.get(id);
+    if (item !== undefined) {
+      result.push(item);
+      remaining.delete(id);
+    }
+  }
+  return [...result, ...remaining.values()];
+}

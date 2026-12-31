@@ -117,6 +117,7 @@ function Destinations({
     setPending,
     (count) => {
       toast({
+        symbol: "Share2",
         title: count === 1 ? "Post shared" : `Shared to ${count} chats`,
       });
       close();

@@ -15,6 +15,8 @@ import { Animated, StyleSheet, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MediaBackButton } from "./media-back-button";
+
 const STRONG = "rgba(255, 255, 255, 0.15)";
 const FAINT = "rgba(255, 255, 255, 0.1)";
 
@@ -67,14 +69,14 @@ function Block({
   );
 }
 
-export function MediaRouteSkeleton() {
+export function MediaRouteSkeleton({ onClose }: { onClose: () => void }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.root}>
       <Pulse>
         {/* Mobile header: clears the status bar like the viewer chrome */}
         <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-          <Block borderRadius={9999} color={STRONG} height={36} width={36} />
+          <View style={{ width: 40, height: 40 }} />
           <View style={styles.headerUser}>
             <Block borderRadius={9999} color={STRONG} height={40} width={40} />
             <View style={styles.headerTitles}>
@@ -106,6 +108,7 @@ export function MediaRouteSkeleton() {
           </View>
         </View>
       </Pulse>
+      <MediaBackButton onClose={onClose} />
     </View>
   );
 }

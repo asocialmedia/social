@@ -314,3 +314,23 @@ describe("Notification component (grouped rendering)", () => {
     expect(html).toMatch(/12 new messages/);
   });
 });
+
+test("shows the eddie text and a playable-looking poster with no raw video source", () => {
+  const notice = createMockNotificationItem({
+    id: "notice",
+    issuerId: "alice",
+    type: "COMMENT",
+    commentId: "e1",
+    preview: {
+      text: "That last shot!",
+      media: { id: "clip1", type: "VIDEO", count: 2 },
+    },
+  });
+  const html = renderNotificationComponent(notice);
+  expect(html).toContain("That last shot!");
+  expect(html).not.toContain("Snippet of user post");
+  expect(html).toContain("/api/media/clip1?thumb=1");
+  expect(html).not.toContain("<video");
+  expect(html).toContain("Video +1");
+  expect(html).toContain("comment=e1");
+});

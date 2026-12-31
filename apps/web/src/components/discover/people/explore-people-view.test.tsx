@@ -76,10 +76,10 @@ function renderDirectory(overrides: Partial<ExplorePeopleResponse>) {
   return html;
 }
 
-test("an empty continuation still mounts infinite scroll and a manual fallback", () => {
+test("an empty continuation keeps automatic pagination without a manual button", () => {
   const pending = renderDirectory({ nextCursor: "another-page" });
   expect(pending).toContain("data-feed-sentinel");
-  expect(pending).toContain("Load more people");
+  expect(pending).not.toContain("Load more people");
   expect(pending).not.toContain("No people match");
   expect(renderDirectory({})).toContain("No people match");
 });

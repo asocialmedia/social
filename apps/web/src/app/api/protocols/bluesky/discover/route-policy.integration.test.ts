@@ -46,6 +46,12 @@ import {
 import { discoveryTopics } from "@/lib/protocols/recommendations";
 import type { readBlueskyDiscovery } from "@/lib/protocols/service";
 import { recordTrendGrowth } from "@/lib/protocols/trend-growth";
+import {
+  approvedDiscoveryReader,
+  composeDiscoveryPage,
+  discoveryApprovalKey,
+  discoveryTrial,
+} from "@/lib/recommendations/discovery-trial";
 import { networkFeedContext } from "@/lib/recommendations/network-context";
 import { verifyNetworkObservation } from "@/lib/recommendations/network-observation";
 import {
@@ -87,6 +93,21 @@ mock.module("@/lib/protocols/service", () => ({
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({ ...nextServer, after: () => {} }));
 
+const coverage: Record<string, unknown>[] = [];
+const telemetry = await import("@/lib/otel");
+mock.module("@/lib/otel", () => ({
+  ...telemetry,
+  getWebLogger: () => ({
+    info: (fields: Record<string, unknown>) => {
+      if (fields.event === "feed.discovery.coverage") {
+        coverage.push(fields);
+      }
+    },
+    warn: () => {},
+    error: () => {},
+    debug: () => {},
+  }),
+}));
 const { GET } = await import("./route");
 const { ProtocolGatewayError } = await import("@/lib/protocols/gateway");
 
@@ -2197,6 +2218,14 @@ test("Gusts only returns a reviewed Mastodon clip for a capable client and an ex
   await redis.set(mastodonInventoryKey, JSON.stringify([item]), "EX", 60);
   const unknown = await getMixedDiscovery(`${query}&clips=1`);
   expect(unknown.items).toEqual([]);
+  expect(coverage.at(-1)).toMatchObject({
+    mastodon_window_videos: 1,
+    mastodon_visible_videos: 1,
+    clip_engagement_loss: 0,
+    mastodon_matched: 1,
+    mastodon_review_input: 1,
+    mastodon_eligible: 0,
+  });
   await markSafe(item);
   const legacy = await getMixedDiscovery(query);
   expect(legacy.items).toEqual([]);
@@ -2260,7 +2289,20 @@ test("cold Gusts allows endorsed recent local clips only after review and never 
       .map((clip) => clip.id)
       .toSorted()
   );
+  coverage.length = 0;
   const trending = await getMixedDiscovery(`${flags}&mode=trending`);
+  expect(coverage.at(-1)).toMatchObject({
+    mastodon_window_videos: 5,
+    mastodon_visible_videos: 5,
+    clip_engagement_loss: 5,
+    clip_label_loss: 0,
+    clip_topic_loss: 0,
+    clip_preference_loss: 0,
+    clip_language_loss: 0,
+    clip_age_loss: 0,
+    mastodon_matched: 0,
+    serving_surface: "default",
+  });
   const explore = await getMixedDiscovery(
     `${flags}&mode=latest&surface=explore`
   );
@@ -2361,4 +2403,163 @@ test("a corroborated origin fills spare capacity, rejects foreign rows and disap
   await redis.del(mastodonSubjectKey);
   const after = await getMixedDiscovery(query);
   expect(after.items).toEqual([]);
+});
+test("internal discovery requires a fresh reader grant and signs the final page slots", async () => {
+  const previousMode = process.env.ASM_DISCOVERY_V2;
+  const previousReaders = process.env.ASM_DISCOVERY_V2_READERS;
+  const key = discoveryApprovalKey(viewerId);
+  keys.add(key);
+  const context = await networkFeedContext(viewerId);
+  const grant = {
+    issuedAt: Date.now(),
+    study: "discovery-mmr-v2",
+    viewer: viewerId,
+    profileId: context.selected.id,
+    revision: context.revision,
+    internal: true,
+    consent: true,
+    review: crypto.randomUUID(),
+    gradedPairs: 50,
+    expiresAt: Date.now() + 60_000,
+    safetyPassed: true,
+    qualityPassed: true,
+    performancePassed: true,
+    attributionPassed: true,
+    shadowPassed: true,
+  };
+  const reader = {
+    viewer: viewerId,
+    profileId: grant.profileId,
+    revision: grant.revision,
+  };
+  for (const override of [
+    { internal: false },
+    { consent: false },
+    { viewer: "other" },
+    { profileId: "other" },
+    { revision: grant.revision + 1 },
+    { gradedPairs: 0 },
+    { review: undefined },
+    { study: "other" },
+    { safetyPassed: false },
+    { qualityPassed: false },
+    { performancePassed: false },
+    { attributionPassed: false },
+    { shadowPassed: false },
+    { expiresAt: Date.now() },
+    { issuedAt: Date.now() + 10_000 },
+    { expiresAt: Date.now() + 2 * 86_400_000 },
+  ]) {
+    expect(
+      approvedDiscoveryReader(
+        reader,
+        JSON.stringify({ ...grant, ...override }),
+        Date.now()
+      )
+    ).toBe(false);
+  }
+  const rows = Array.from({ length: 10 }, (_, index) => ({
+    ...post(`item${index}`, `Software tutorial about React compiler ${index}`),
+    externalLink: {
+      url: `https://example.test/${index === 1 ? 0 : index}`,
+      title: "Software",
+      description: "Programming",
+    },
+  }));
+  const ordered = composeDiscoveryPage(rows);
+  expect(ordered.slice(0, 2)).toEqual([rows[0], rows[2]]);
+  expect(new Set(ordered)).toEqual(new Set(rows));
+  expect(composeDiscoveryPage([rows[0], rows[0]])).toEqual([rows[0], rows[0]]);
+  upstream = { cursor: null, items: rows, partial: false };
+  await seedHead("personalized", upstream);
+  const readHead = async (options = "") => {
+    const response = await GET(
+      new Request(
+        `http://localhost/api/protocols/bluesky/discover?mode=personalized&mixed=1&federated=1${options}`
+      )
+    );
+    expect(response.status).toBe(200);
+    const page: DiscoveryPage = await response.json();
+    expect(page.items.length).toBeGreaterThan(1);
+    return await Promise.all(
+      page.items.map((item) =>
+        verifyNetworkObservation(
+          viewerId,
+          item.networkRecommendationToken ?? ""
+        )
+      )
+    );
+  };
+  try {
+    delete process.env.ASM_DISCOVERY_V2;
+    process.env.ASM_DISCOVERY_V2_READERS = viewerId;
+    await redis.set(key, JSON.stringify(grant), "EX", 60);
+    const control = await readHead("&trial=mmr");
+    expect(control[0]?.discovery).toBeUndefined();
+    process.env.ASM_DISCOVERY_V2 = "internal";
+    process.env.ASM_DISCOVERY_V2_READERS = "other";
+    const [outside] = await readHead();
+    expect(outside?.discovery).toBeUndefined();
+    process.env.ASM_DISCOVERY_V2_READERS = viewerId;
+    const [prefetch] = await readHead("&prefetch=1");
+    expect(prefetch?.discovery).toBeUndefined();
+    const assigned = await readHead();
+    const arm = assigned[0]?.discovery?.arm;
+    expect(["control", "mmr"]).toContain(arm);
+    expect(new Set(assigned.map((item) => item.postId))).toEqual(
+      new Set(control.map((item) => item.postId))
+    );
+    for (const [position, observation] of assigned.entries()) {
+      expect(observation.discovery).toEqual({
+        policy: grant.study,
+        arm,
+        position,
+      });
+    }
+    const [repeat] = await readHead();
+    expect(repeat?.discovery?.arm).toBe(arm);
+    await redis.del(key);
+    const [revoked] = await readHead();
+    expect(revoked?.discovery).toBeUndefined();
+    const arms = new Set<string>();
+    const cohort = Array.from(
+      { length: 16 },
+      (_, index) => `synthetic-trial-${index}`
+    );
+    process.env.ASM_DISCOVERY_V2_READERS = cohort.join(",");
+    await Promise.all(
+      cohort.map(async (viewer) => {
+        const approvalKey = discoveryApprovalKey(viewer);
+        keys.add(approvalKey);
+        await redis.set(
+          approvalKey,
+          JSON.stringify({ ...grant, viewer }),
+          "EX",
+          60
+        );
+        const trial = await discoveryTrial(
+          { ...reader, viewer },
+          rows,
+          new AbortController().signal
+        );
+        if (!trial) {
+          throw new Error("Expected an approved assignment");
+        }
+        arms.add(trial.arm);
+        expect(trial.items).toEqual(trial.arm === "control" ? rows : ordered);
+      })
+    );
+    expect(arms).toEqual(new Set(["control", "mmr"]));
+  } finally {
+    if (previousMode === undefined) {
+      delete process.env.ASM_DISCOVERY_V2;
+    } else {
+      process.env.ASM_DISCOVERY_V2 = previousMode;
+    }
+    if (previousReaders === undefined) {
+      delete process.env.ASM_DISCOVERY_V2_READERS;
+    } else {
+      process.env.ASM_DISCOVERY_V2_READERS = previousReaders;
+    }
+  }
 });

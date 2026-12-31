@@ -543,6 +543,11 @@ test("a Den send notifies only eligible readers, folds the next send and publish
     expect(activity.has(departedChannel)).toBe(false);
     const first = await tables.Notifications.where({ conversationId }).all();
     expect(first).toMatchObject([{ recipientId: active }]);
+    expect(
+      await getQueue(NOTIFICATIONS_QUEUE).getJob(
+        `message-push-${body.message.id}-${active}`
+      )
+    ).toBeUndefined();
     expect(await unreadMessageCache.get(active)).toBe(1);
     expect(await unreadMessageCache.get(peer)).toBeNull();
     expect(await unreadMessageCache.get(departed)).toBeNull();

@@ -2,11 +2,15 @@
 
 import { toast as gooeyToast } from "gooey-toast";
 import type { ToastButton, ToastOptions } from "gooey-toast";
-import { isValidElement } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import type { Root } from "react-dom/client";
+
+import { toastFeedback } from "./toast-feedback";
+import type { ToastSymbol } from "./toast-feedback";
+import { toastGlyph } from "./toast-symbols";
+
+export { GOOEY_FILL } from "./toast-feedback";
 
 type ToastVariant = "default" | "destructive";
 
@@ -19,97 +23,73 @@ interface ToastMessage {
   duration?: number;
   icon?: ReactNode;
   styles?: ToastOptions["styles"];
+  symbol?: ToastSymbol;
   title?: string;
   variant?: ToastVariant;
 }
 
-export const GOOEY_FILL = "#232323";
+function resolveNode(node: ReactNode) {
+  if (node === null || node === undefined || typeof node === "boolean") {
+    return;
+  }
+  if (typeof node === "string" || typeof node === "number") {
+    return node;
+  }
+  const container = document.createElement("span");
+  const root = createRoot(container);
+  try {
+    flushSync(() => root.render(node));
+    // The library clones the node again whenever another toast joins the stack.
+    return container.cloneNode(true);
+  } finally {
+    root.unmount();
+  }
+}
 
-const noop = (): void => undefined;
+function renderSymbol(symbol: ToastSymbol, error: boolean) {
+  const glyph = toastGlyph(symbol, error);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.dataset.toastSymbol = symbol;
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("fill", glyph.color);
+  path.setAttribute("fill-rule", "evenodd");
+  path.setAttribute("d", glyph.path);
+  svg.append(path);
+  return svg;
+}
 
-function buildGooeyOptions(
-  title: string | undefined,
-  resolvedDescription: string | number | Node | undefined,
-  resolvedIcon: string | number | Node | undefined,
-  duration: number,
-  styles: ToastOptions["styles"] | undefined,
-  button: ToastButton | undefined
-): ToastOptions {
-  return {
+function showToast(message: ToastMessage) {
+  const { button, description, duration = 5000, icon, styles } = message;
+  const { error, fill, symbol, title } = toastFeedback(message);
+  const options: ToastOptions = {
     button,
-    description: resolvedDescription,
+    description: resolveNode(description),
     duration,
-    fill: GOOEY_FILL,
-    icon: resolvedIcon,
+    fill,
+    icon: resolveNode(icon) ?? renderSymbol(symbol, error),
     roundness: 12,
-    styles,
+    styles: button ? { button: "btn-3d", ...styles } : styles,
     title,
   };
-}
-
-function reactNodeToDom(node: ReactNode): { node: Node; unmount: () => void } {
-  const container = document.createElement("span");
-  if (isValidElement(node)) {
-    const root: Root = createRoot(container);
-    flushSync(() => {
-      root.render(node as ReactElement);
-    });
-    return {
-      node: container,
-      unmount: () => root.unmount(),
-    };
-  }
-  container.textContent =
-    node === null || node === undefined ? "" : String(node);
-  return { node: container, unmount: noop };
-}
-
-export function toast({
-  button,
-  title,
-  description,
-  icon,
-  styles,
-  variant,
-  duration = 5000,
-}: ToastMessage) {
-  const resolved = resolveNode(description);
-  const resolvedIcon = resolveNode(icon);
-  const options = buildGooeyOptions(
-    title,
-    resolved?.node,
-    resolvedIcon?.node,
-    duration,
-    styles,
-    button
-  );
-
-  if (variant === "destructive") {
+  if (error) {
     gooeyToast.error(options);
   } else {
     gooeyToast.success(options);
   }
-
-  // gooeyToast.success/error synchronously clones the rendered nodes, so the
-  // temporary React roots can be unmounted now to clean up effects, timers
-  // and subscriptions.
-  resolved?.unmount();
-  resolvedIcon?.unmount();
 }
 
-function resolveNode(
-  node: ReactNode | undefined
-):
-  | { node: string | number | Node | undefined; unmount: () => void }
-  | undefined {
-  if (node === undefined || node === null) {
+export function toast(message: ToastMessage) {
+  if (typeof document === "undefined") {
     return;
   }
-  if (typeof node === "string" || typeof node === "number") {
-    return { node, unmount: noop };
+  // Only caller-supplied React nodes need a separate render after commit.
+  if (message.icon || typeof message.description === "object") {
+    queueMicrotask(() => showToast(message));
+  } else {
+    showToast(message);
   }
-  const rendered = reactNodeToDom(node);
-  return { node: rendered.node, unmount: rendered.unmount };
 }
 
 export function useToast() {

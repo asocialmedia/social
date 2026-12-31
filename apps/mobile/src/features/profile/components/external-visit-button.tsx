@@ -40,7 +40,7 @@ export function ExternalVisitButton({
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="link"
-      hitSlop={4}
+      hitSlop={6}
       onPress={onPress}
       className="rounded-full"
       style={({ pressed }) => ({
@@ -53,9 +53,9 @@ export function ExternalVisitButton({
         style={{
           flexDirection: "row",
           gap: 5,
-          minHeight: 42,
+          minHeight: 34,
           paddingHorizontal: 12,
-          paddingVertical: 9,
+          paddingVertical: 6,
           ...(provider === "Lemmy" && {
             minHeight: 36,
             gap: 6,

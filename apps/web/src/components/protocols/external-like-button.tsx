@@ -28,6 +28,7 @@ import { cn, formatNumber } from "@/lib/utils";
 
 import { BlueskyIcon } from "./bluesky-icon";
 import { MastodonActions } from "./mastodon-actions";
+import { useMastodonConnection } from "./use-mastodon-connection";
 
 const settingsHref = "/settings?tab=account#settings-bluesky-connection";
 const connectionSchema = z.object({
@@ -49,23 +50,63 @@ export function ExternalLikeButton(
   }
   return <BlueskyLikeButton {...props} />;
 }
-function MastodonLikeAction({
+function MastodonLikeAction(props: Parameters<typeof BlueskyLikeButton>[0]) {
+  const { user } = useSession();
+  const { ref, inView } = useInView({
+    rootMargin: "200px",
+    triggerOnce: true,
+    fallbackInView: true,
+  });
+  const account = useMastodonConnection(user?.id, {
+    enabled: props.interactive !== false && inView,
+    staleTime: 30_000,
+  });
+  const connected = Boolean(
+    user && account.data?.connected && !account.isError
+  );
+  return (
+    <MastodonHeart
+      key={JSON.stringify([
+        props.post.id,
+        user?.id,
+        account.data?.handle,
+        connected,
+      ])}
+      {...props}
+      interactive={props.interactive !== false && connected}
+      buttonRef={ref}
+    />
+  );
+}
+
+function MastodonHeart({
   post,
   className,
   iconClassName,
-  interactive = true,
-}: Parameters<typeof BlueskyLikeButton>[0]) {
+  interactive,
+  buttonRef,
+}: Parameters<typeof BlueskyLikeButton>[0] & {
+  buttonRef: (node: Element | null) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [liked, setLiked] = useState(false);
   const count = post.upstreamCounts.likes ?? null;
+  const label = interactive
+    ? "Mastodon actions"
+    : "Mastodon actions unavailable";
   return (
     <>
       <button
         type="button"
+        ref={buttonRef}
         disabled={!interactive}
-        title="Favourite, boost, follow or reply on Mastodon"
-        aria-haspopup="dialog"
-        aria-label={`Mastodon actions, ${count ?? "unknown"} favourites`}
+        title={
+          interactive
+            ? "Favourite, boost, follow or reply on Mastodon"
+            : "A connected Mastodon account is required"
+        }
+        aria-haspopup={interactive ? "dialog" : undefined}
+        aria-label={`${label}, ${count ?? "unknown"} favourites`}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -80,13 +121,14 @@ function MastodonLikeAction({
           aria-hidden
           className={cn(
             "size-4 sm:size-4.5",
+            !interactive && "opacity-50",
             liked && "fill-current text-rose-500",
             iconClassName
           )}
         />
         <span>{count === null ? "—" : formatNumber(count)}</span>
       </button>
-      {open ? (
+      {interactive && open ? (
         <MastodonActions
           post={post}
           close={() => setOpen(false)}

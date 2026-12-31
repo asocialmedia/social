@@ -100,3 +100,9 @@ The [saved-reference sweep](../../apps/protocols/src/discovery/mastodon-saved.ts
 Set `ASM_MASTODON_READS=0` on web, media, the coordinator and every reader. Restart through the normal deployment workflow. This disables public reads, OAuth exchanges and upstream actions. Local unlink remains available. Confirm refreshes stop, allow existing snapshots to expire and check native and Bluesky delivery. Leave shared Redis data, PostgreSQL references, discussions, follows and bookmarks intact.
 
 To resume, set the flag to `1` on the same services and redeploy. Open a supported feed, check each origin's refresh and verify a current post in the client before concluding that delivery has recovered.
+
+### Trending video diagnostics
+
+In `feed.discovery.coverage`, compare non-prefetched federated video heads within a single release. Group by mode, requested surface, refresh and expansion. The default surface includes callers without an explicit Explore selection. The older `mastodon_clips` count checks the first media element before merging. `mastodon_window_videos` checks for video anywhere in the deduplicated window after client capability and time boundaries. `mastodon_visible_videos` is the remainder after hidden targets, exclusions and authentication notices.
+
+Subtract the visible count from the window count to measure visibility exclusions. Each visible clip either matches or contributes to its first failure in serving order. Engagement includes the existing local and focused exceptions. Label checks cover visibility and explicit content. Topic checks apply to related requests, then the network recommendation policy, language and freshness gates run. A matched clip can still lose context, promotion or review eligibility. A reviewed clip can lose its slot in composition. No row contains the excluded item, viewer preference, author, or reason text. A missing counter on an older release is unknown.

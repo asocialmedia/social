@@ -1,0 +1,92 @@
+import type { ToastSymbol } from "./toast-feedback";
+
+// Both renderers use a 24-unit grid and even-odd fill. Cutouts stay transparent
+// on both toast surfaces, including the check and minus inside the bookmark.
+const up =
+  "M11 2Q12 1 13 2L22 12Q23 14 21 14H16V21Q16 22 15 22H9Q8 22 8 21V14H3Q1 14 2 12Z";
+const down =
+  "M11 22Q12 23 13 22L22 12Q23 10 21 10H16V3Q16 2 15 2H9Q8 2 8 3V10H3Q1 10 2 12Z";
+const bookmark =
+  "M4 5Q4 2 7 2H17Q20 2 20 5V21Q20 23 18 22L12 18L6 22Q4 23 4 21Z";
+const bubble = "M2 11A10 9 0 1 1 7 19L2 22L3 15Q2 13 2 11Z";
+const user = "M4 7A5 5 0 1 0 14 7A5 5 0 1 0 4 7M1 21V19C1 11 17 11 17 19V21Z";
+const shield = "M2.5 5L12 1L21.5 5V10Q21 19 12 23Q3 19 2.5 10Z";
+const heart =
+  "M12 22C9 19 1 14 1 8C1 1 9 0 12 5C15 0 23 1 23 8C23 14 15 19 12 22Z";
+const bell =
+  "M2 18L5 13V9Q5 3 10.5 2.5V1H13.5V2.5Q19 3 19 9V13L22 18ZM9 20H15Q12 26 9 20Z";
+const check = "M6.5 11L8.5 9L11 11.5L15.5 7L17.5 9L11 15.5Z";
+const minus = "M7 9.5H17V12.5H7Z";
+const circle = "M1 12A11 11 0 1 0 23 12A11 11 0 1 0 1 12Z";
+
+const paths = {
+  AtSign:
+    "M16 7V14Q16 16 18 15Q20 14 20 11A8 8 0 1 0 15 19.5L16 22A11 11 0 1 1 23 11Q23 18 17 18Q15 18 14 16.5A5.5 5.5 0 1 1 13.5 7.5V7ZM9 12A2.5 2.5 0 1 0 14 12A2.5 2.5 0 1 0 9 12Z",
+  Ban: `${
+    circle
+  }M5.5 8L16 18.5A7.7 7.7 0 0 1 5.5 8M8 5.5L18.5 16A7.7 7.7 0 0 0 8 5.5`,
+  BellOff: bell + minus,
+  BellRing: bell,
+  BookmarkCheck: bookmark + check,
+  BookmarkX: bookmark + minus,
+  Check: "M3 12L6 9L10 13L18.5 4.5L21.5 7.5L10 19Z",
+  Clock: `${circle}M10.5 5H13.5V11L18 14L16 16L10.5 12.5Z`,
+  Copy: "M7 3Q7 1 9 1H20Q22 1 22 3V15Q22 17 20 17H9Q7 17 7 15ZM2 6H5V19H17V22H5Q2 22 2 19Z",
+  Downvote: down,
+  DownvoteRemoved: `${down}M7 10.5H17V13H7Z`,
+  Download: "M9 1H15V10H21L12 19L3 10H9ZM2 20H22V23H2Z",
+  EyeOff:
+    "M1 4L3 2L23 22L21 24L17 20Q7 23 0 12Q2 8 5 8ZM7 5Q17 1 24 12Q22 16 20 18L17 15Q19 8 10 8Z",
+  Heart: heart,
+  HeartOff: heart + minus,
+  Info: `${circle}M10.4 5H13.6V8H10.4ZM10.4 10H13.6V19H10.4Z`,
+  KeyRound:
+    "M2 16L10 8A7 7 0 1 1 16 14L14 16H11V19H8V22H2ZM15 7A2 2 0 1 0 19 7A2 2 0 1 0 15 7",
+  Link2:
+    "M10 5H7A7 7 0 0 0 7 19H10V15H7A3 3 0 0 1 7 9H10ZM14 5H17A7 7 0 0 1 17 19H14V15H17A3 3 0 0 0 17 9H14ZM7 10.5H17V13.5H7Z",
+  LockKeyhole:
+    "M5 9V8A7 7 0 1 1 19 8V9Q22 9 22 12V20Q22 22 20 22H4Q2 22 2 20V12Q2 9 5 9ZM8 9H16V8A4 4 0 1 0 8 8ZM10.5 13H13.5V18H10.5Z",
+  LogOut: "M2 2H12V5H5V19H12V22H2ZM8 10H16V5L23 12L16 19V14H8Z",
+  Mail: "M1 5Q1 3 3 3H21Q23 3 23 5V19Q23 21 21 21H3Q1 21 1 19ZM3 6V9L12 15L21 9V6L12 12Z",
+  MessageCirclePlus: `${bubble}M7 10H10.5V6.5H13.5V10H17V13H13.5V16H10.5V13H7Z`,
+  MessageCircleX: bubble + minus,
+  MicOff:
+    "M8 3Q12 -1 16 3V11ZM2 4L4 2L22 20L20 22L16 18L13.5 19V23H10.5V19Q3 18 3 10H6Q6 16 13 16L11 14Q8 14 8 10Z",
+  Pencil: "M2 16L14 4L20 10L8 22H2ZM16 2Q18 0 20 2L22 4Q24 6 22 8Z",
+  QrCode:
+    "M2 2H11V11H2ZM5 5V8H8V5ZM13 2H22V11H13ZM16 5V8H19V5ZM2 13H11V22H2ZM5 16V19H8V16ZM13 13H17V17H13ZM19 13H22V19H19ZM13 19H17V22H13ZM19 20H22V22H19Z",
+  Save: "M2 2H17L22 7V22H2ZM7 2V9H16V2ZM9 16A3 3 0 1 0 15 16A3 3 0 1 0 9 16Z",
+  Send: "M1 2L23 12L1 22L3 14L15 12L3 10Z",
+  Share2: "M2 21Q2 7 14 7V1L23 10L14 19V13Q7 13 2 21Z",
+  ShieldCheck: shield + check,
+  ShieldOff: shield + minus,
+  Sparkles:
+    "M9 3Q10 12 18 13Q10 14 9 23Q8 14 0 13Q8 12 9 3ZM19 0Q19.5 5 24 5.5Q19.5 6 19 11Q18.5 6 14 5.5Q18.5 5 19 0Z",
+  Trash2:
+    "M2 4H8V2H16V4H22V7H2ZM4 9H20L19 21Q19 23 17 23H7Q5 23 5 21ZM8 11V20H10V11ZM14 11V20H16V11Z",
+  TriangleAlert:
+    "M10 3Q12 0 14 3L23 19Q24 22 21 22H3Q0 22 1 19ZM10.3 8H13.7L13.3 14.5H10.7ZM10.5 16.5H13.5V19.5H10.5Z",
+  Unlink:
+    "M9 6H7A6 6 0 0 0 7 18H9V15H7A3 3 0 0 1 7 9H9ZM15 6H17A6 6 0 0 1 17 18H15V15H17A3 3 0 0 0 17 9H15ZM13 2H16L11 22H8Z",
+  Upload: "M9 18H15V10H21L12 1L3 10H9ZM2 20H22V23H2Z",
+  Upvote: up,
+  UpvoteRemoved: `${up}M7 11H17V13.5H7Z`,
+  UserCheck: `${user}M14 10L16 8L18 10L22 6L24 8L18 14Z`,
+  UserMinus: `${user}M15 8H24V11H15Z`,
+  UserPlus: `${user}M15 8H18V5H21V8H24V11H21V14H18V11H15Z`,
+  Users: `${
+    user
+  }M15 3A4.5 4.5 0 1 1 15 11Q18 7 15 3ZM16 13Q23 13 23 19V21H19V19Q19 15 16 13Z`,
+} satisfies Record<ToastSymbol, string>;
+
+export function toastGlyph(symbol: ToastSymbol, error: boolean) {
+  let color = "#ff9500";
+  if (error) {
+    color = "#ff6874";
+  } else if (symbol === "Downvote" || symbol === "DownvoteRemoved") {
+    color = "#a58aff";
+  } else if (symbol === "Check") {
+    color = "#ffffff";
+  }
+  return { color, path: paths[symbol] };
+}

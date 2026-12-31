@@ -1,12 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  BADGE_BOTTOM_COLOR,
   BADGE_ICON_SIZE,
-  BADGE_SHADOW,
   BADGE_SIZE,
   BADGE_TOP_COLOR,
-  BUTTON_TINT_RATIO,
   CONTENT_REVEAL_RATIO,
   DEFAULT_FILL,
   DEFAULT_ROUNDNESS,
@@ -14,7 +11,6 @@ import {
   GOOEY_DURATION_MS,
   GOOEY_EASE,
   GOOEY_JOIN,
-  INSET_SHADOW,
   OUTER_SHADOW,
   STATE_TONES,
   TITLE_COLOR,
@@ -103,8 +99,8 @@ describe("toneAlpha", () => {
 
   test("works for every declared state tone", () => {
     for (const state of STATES) {
-      expect(toneAlpha(STATE_TONES[state], BUTTON_TINT_RATIO)).toMatch(
-        /^rgba\(\d{1,3}, \d{1,3}, \d{1,3}, 0\.15\)$/
+      expect(toneAlpha(STATE_TONES[state], TRACK_TINT_RATIO)).toMatch(
+        /^rgba\(\d{1,3}, \d{1,3}, \d{1,3}, 0\.18\)$/
       );
     }
   });
@@ -120,16 +116,8 @@ describe("toneAlpha", () => {
   });
 
   test("the tint ratios stay inside the alpha range", () => {
-    expect(BUTTON_TINT_RATIO).toBeGreaterThan(0);
-    expect(BUTTON_TINT_RATIO).toBeLessThan(1);
     expect(TRACK_TINT_RATIO).toBeGreaterThan(0);
     expect(TRACK_TINT_RATIO).toBeLessThan(1);
-  });
-
-  test("the track is tinted a little harder than the action button", () => {
-    // Upstream mixes both from the same tone; the track has to stay readable
-    // against the fill without competing with the title.
-    expect(TRACK_TINT_RATIO).toBeGreaterThan(BUTTON_TINT_RATIO);
   });
 });
 describe("geometry constants", () => {
@@ -154,18 +142,10 @@ describe("geometry constants", () => {
 });
 
 describe("animation constants", () => {
-  test("the gooey duration matches the exit window the store uses", () => {
-    // A pill that morphs for longer than its exit takes would be cut off
-    // mid-transition.
-    expect(GOOEY_DURATION_MS).toBe(260);
-  });
-
-  test("content reveals faster than the pill morphs", () => {
+  test("the native morph fits the web shell's animation window", () => {
+    expect(GOOEY_DURATION_MS).toBe(240);
     expect(CONTENT_REVEAL_RATIO).toBeGreaterThan(0);
     expect(CONTENT_REVEAL_RATIO).toBeLessThan(1);
-    expect(GOOEY_DURATION_MS * CONTENT_REVEAL_RATIO).toBeLessThan(
-      GOOEY_DURATION_MS
-    );
   });
 
   test("the easing is the four upstream cubic-bezier control values", () => {
@@ -184,43 +164,16 @@ describe("badge constants", () => {
     expect(BADGE_ICON_SIZE).toBeLessThan(BADGE_SIZE);
   });
 
-  test("the gradient runs light to dark, top to bottom", () => {
-    expect(BADGE_TOP_COLOR).toMatch(/^#[0-9a-f]{6}$/);
-    expect(BADGE_BOTTOM_COLOR).toMatch(/^#[0-9a-f]{6}$/);
-    expect(BADGE_TOP_COLOR).not.toBe(BADGE_BOTTOM_COLOR);
-    const top = toneChannels(BADGE_TOP_COLOR);
-    const bottom = toneChannels(BADGE_BOTTOM_COLOR);
-    expect(top.red + top.green + top.blue).toBeGreaterThan(
-      bottom.red + bottom.green + bottom.blue
-    );
-  });
-
-  test("the badge shadow is a CSS shadow string with inset layers", () => {
-    expect(BADGE_SHADOW).toContain("inset");
-    expect(BADGE_SHADOW).toContain("rgba(");
+  test("the reference uses a solid orange disc", () => {
+    expect(BADGE_TOP_COLOR).toBe("#ff9500");
+    expect(BADGE_SIZE).toBe(22.4);
   });
 });
 
 describe("shadow and text colours", () => {
-  test("both shadow stacks parse as box-shadow values", () => {
-    // RN's `boxShadow` takes the same syntax, so an unbalanced rgba would be
-    // rejected by the platform at render time.
-    for (const shadow of [OUTER_SHADOW, INSET_SHADOW, BADGE_SHADOW]) {
-      for (const layer of shadow.split(/,(?![^()]*\))/)) {
-        expect(layer.trim().length).toBeGreaterThan(0);
-      }
-      expect((shadow.match(/\(/g) ?? []).length).toBe(
-        (shadow.match(/\)/g) ?? []).length
-      );
-    }
-  });
-
-  test("the outer stack has no inset layer and the inset stack is all inset", () => {
+  test("both shadow layers follow the outline", () => {
+    expect(OUTER_SHADOW.match(/drop-shadow/g)).toHaveLength(2);
     expect(OUTER_SHADOW).not.toContain("inset");
-    expect(INSET_SHADOW.split(/,(?![^()]*\))/)).toHaveLength(2);
-    for (const layer of INSET_SHADOW.split(/,(?![^()]*\))/)) {
-      expect(layer.trim().startsWith("inset")).toBe(true);
-    }
   });
 
   test("the title is opaque and the description is translucent", () => {

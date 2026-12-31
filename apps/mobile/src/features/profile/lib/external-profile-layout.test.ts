@@ -11,12 +11,11 @@ test("profile actions fit beside the avatar only with room for both labels", () 
   expect(externalProfileLayout(320, 1, false).besideAvatar).toBe(true);
 });
 
-test("large fonts give labels full rows and keep all tabs reachable", () => {
+test("large fonts give labels full rows and stack the stats", () => {
   expect(externalProfileLayout(412, 2, true)).toEqual({
     besideAvatar: false,
     stackedActions: true,
     stackedStats: true,
-    scrollTabs: true,
   });
   expect(externalProfileLayout(800, 2, true).stackedActions).toBe(false);
 });

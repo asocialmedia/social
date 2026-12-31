@@ -66,31 +66,96 @@ import { ExternalVisitButton } from "./external-visit-button";
 import { ProfileCommunityRoles } from "./profile-community-roles";
 import { ProfileMutualAvatars } from "./profile-mutual-avatars";
 
-function BannerContent({
-  avatar,
-  banner,
+const BIO_TEXT = { fontSize: 14, lineHeight: 22 };
+const BIO_LINES = 4;
+
+function ExternalProfileBio({
+  apiBase,
+  bio,
+  source,
 }: {
-  avatar: string | null;
-  banner: string | null;
+  apiBase: string;
+  bio: string;
+  source: ExternalAuthor["source"];
 }) {
-  if (banner) {
+  const { theme } = useAppTheme();
+  const { fontScale } = useWindowDimensions();
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const limit = Math.ceil(BIO_LINES * BIO_TEXT.lineHeight * fontScale);
+  // Measure the rich content once. A native text preview can ellipsize at
+  // the actual line boundary without cutting a link or hashtag pill in half.
+  return (
+    <View>
+      {overflows && !expanded ? (
+        <Text
+          numberOfLines={BIO_LINES}
+          ellipsizeMode="tail"
+          style={[
+            BIO_TEXT,
+            {
+              fontFamily: "SofiaProReg",
+              color: theme.inputText,
+              height: limit,
+            },
+          ]}
+        >
+          {bio}
+        </Text>
+      ) : (
+        <View
+          style={
+            expanded ? undefined : { maxHeight: limit, overflow: "hidden" }
+          }
+        >
+          <View
+            onLayout={(event) =>
+              setOverflows(event.nativeEvent.layout.height > limit + 1)
+            }
+          >
+            <BioContent
+              apiBase={apiBase}
+              bio={bio}
+              blueskyBio={source === "bluesky"}
+              sourceProvider={source}
+              textSize={BIO_TEXT}
+            />
+          </View>
+        </View>
+      )}
+      {overflows ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          hitSlop={6}
+          className="self-start pt-1"
+          onPress={() => setExpanded((value) => !value)}
+        >
+          <Text
+            style={{
+              fontFamily: "SofiaProMed",
+              fontSize: 14,
+              color: theme.auxLink,
+            }}
+          >
+            {expanded ? "Show less" : "Show more"}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function BannerContent({ banner }: { banner: string | null }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (banner && banner !== failed) {
     return (
       <Image
         cachePolicy={imageCachePolicy(banner)}
         contentFit="cover"
+        onError={() => setFailed(banner)}
         source={{ uri: banner }}
         style={styles.banner}
-      />
-    );
-  }
-  if (avatar) {
-    return (
-      <Image
-        blurRadius={10}
-        cachePolicy={imageCachePolicy(avatar)}
-        contentFit="cover"
-        source={{ uri: avatar }}
-        style={[styles.banner, styles.blurred]}
       />
     );
   }
@@ -192,7 +257,6 @@ export function ProfileHeader({
   const router = useRouter();
   const apiBase = getApiBaseUrl();
   const banner = resolveProfileImageUrl(profile.bannerUrl, apiBase);
-  const avatar = resolveProfileImageUrl(profile.avatarUrl, apiBase);
   const socials = getSocialLinks(profile);
   const flame = getAuraFlameStyle(profile.aura);
   const providerName = external?.source === "mastodon" ? "Mastodon" : "Bluesky";
@@ -216,7 +280,7 @@ export function ProfileHeader({
         disabled: followPending,
       }}
       disabled={followPending}
-      hitSlop={4}
+      hitSlop={6}
       onPress={onFollow}
       style={({ pressed }) => [
         styles.buttonPressable,
@@ -250,7 +314,7 @@ export function ProfileHeader({
       accessibilityLabel={`Message ${profile.displayName || profile.username}`}
       accessibilityRole="button"
       disabled={!canMessage}
-      hitSlop={4}
+      hitSlop={6}
       onPress={contact}
       style={({ pressed }) => [
         styles.buttonPressable,
@@ -263,67 +327,67 @@ export function ProfileHeader({
         shadows={grayStyles.shadows}
         style={styles.messageButton}
       >
-        <MessageCircle color={grayStyles.text} size={16} />
+        <MessageCircle color={grayStyles.text} size={14} />
         <Text style={[styles.messageText, { color: grayStyles.text }]}>
           Message
         </Text>
       </Gradient3D>
     </Pressable>
   );
-  const actions = (
+  const moreAction = hasOptions ? (
+    <IconButton3D
+      accessibilityLabel={`More options for @${profile.username}`}
+      icon={MoreHorizontal}
+      size={32}
+      iconSize={18}
+      onPress={() => setOptionsOpen(true)}
+    />
+  ) : null;
+  const externalActions = external ? (
     <View
       style={[
-        styles.actions,
-        external && styles.externalActions,
-        external && layout.stackedActions && styles.stackedActions,
-        external && layout.besideAvatar && styles.byAvatar,
+        styles.externalActions,
+        layout.stackedActions && styles.stackedActions,
+        layout.besideAvatar && styles.byAvatar,
       ]}
     >
-      {isOwnProfile ? (
-        <Pressable
-          accessibilityLabel="Edit profile"
-          accessibilityRole="button"
-          onPress={onEdit}
-          style={({ pressed }) => [
-            styles.buttonPressable,
-            { transform: [{ translateY: pressed ? 1 : 0 }] },
-          ]}
-        >
-          <Gradient3D
-            colors={editStyles.gradient}
-            shadows={editStyles.shadows}
-            style={styles.editButton}
-          >
-            <Pencil color={editStyles.color} size={14} />
-            <Text style={[styles.editText, { color: editStyles.color }]}>
-              Edit profile
-            </Text>
-          </Gradient3D>
-        </Pressable>
-      ) : (
-        <>
-          {followAction}
-          <View style={styles.accountRow}>
-            {hasOptions ? (
-              <IconButton3D
-                accessibilityLabel={`More options for @${profile.username}`}
-                icon={MoreHorizontal}
-                size={40}
-                iconSize={20}
-                onPress={() => setOptionsOpen(true)}
-              />
-            ) : null}
-            {contactAction}
-          </View>
-        </>
-      )}
+      {followAction}
+      <View style={styles.accountRow}>
+        {moreAction}
+        {contactAction}
+      </View>
     </View>
+  ) : null;
+  const identityAction = isOwnProfile ? (
+    <Pressable
+      hitSlop={6}
+      accessibilityLabel="Edit profile"
+      accessibilityRole="button"
+      onPress={onEdit}
+      style={({ pressed }) => [
+        styles.buttonPressable,
+        { transform: [{ translateY: pressed ? 1 : 0 }] },
+      ]}
+    >
+      <Gradient3D
+        colors={editStyles.gradient}
+        shadows={editStyles.shadows}
+        style={styles.editButton}
+      >
+        <Pencil color={editStyles.color} size={14} />
+        <Text style={[styles.editText, { color: editStyles.color }]}>
+          Edit profile
+        </Text>
+      </Gradient3D>
+    </Pressable>
+  ) : (
+    contactAction
   );
 
   return (
     <View style={styles.root}>
-      <View style={[styles.bannerWrap, { height: 128 + insets.top }]}>
-        <BannerContent avatar={avatar} banner={banner} />
+      <View style={[styles.bannerWrap, { height: 112 + insets.top }]}>
+        <BannerContent banner={banner} />
         <LinearGradient
           colors={["transparent", theme.containerBg]}
           end={{ x: 0.5, y: 1 }}
@@ -340,19 +404,20 @@ export function ProfileHeader({
             <UserAvatar
               radius={14}
               seed={profile.username || profile.id}
-              size={96}
+              size={80}
               url={profile.avatarUrl}
               userId={profile.id}
               username={profile.username}
             />
           </View>
-          {external && layout.besideAvatar ? actions : null}
-          {!external && socials.length > 0 ? (
+          {external && layout.besideAvatar ? externalActions : null}
+          {!external && (socials.length > 0 || followAction || moreAction) ? (
             <View style={styles.socials}>
               {socials.map((social) => {
                 const href = safeSocialUrl(social);
                 return href ? (
                   <Pressable
+                    hitSlop={5}
                     accessibilityLabel={social.label}
                     accessibilityRole="link"
                     key={social.href}
@@ -372,19 +437,26 @@ export function ProfileHeader({
                   </Pressable>
                 ) : null;
               })}
+              {followAction}
+              {moreAction}
             </View>
           ) : null}
         </View>
-        <View style={styles.identity}>
-          <View style={styles.identityText}>
+        <View
+          style={[
+            styles.identity,
+            fontScale > 1.5 && !external && styles.wrapIdentity,
+          ]}
+        >
+          <View
+            style={
+              fontScale > 1.5 && !external ? undefined : styles.identityText
+            }
+          >
             <View style={[styles.nameRow, external && { flexWrap: "nowrap" }]}>
               <Text
                 accessibilityRole="header"
-                style={[
-                  styles.name,
-                  external && styles.externalName,
-                  { color: theme.inputText },
-                ]}
+                style={[styles.name, { color: theme.inputText }]}
               >
                 {profile.displayName || profile.username}
               </Text>
@@ -392,34 +464,29 @@ export function ProfileHeader({
                 <ExternalSourceIcon source={external.source} />
               ) : (
                 <UserBadge
+                  compact
                   badge={profile.badge}
                   badges={profile.badges}
                   communityRoles={profile.communityMemberships}
                 />
               )}
             </View>
-            <Text
-              style={[
-                styles.username,
-                external && { fontSize: 14, lineHeight: 20 },
-                { color: theme.dividerText },
-              ]}
-            >
+            <Text style={[styles.username, { color: theme.dividerText }]}>
               @{profile.username}
             </Text>
             {/* Web keeps Joined inside the identity column, under the handle. */}
             {joined ? (
               <View style={styles.metaRow}>
-                <CalendarDays color={theme.dividerText} size={16} />
+                <CalendarDays color={theme.dividerText} size={13} />
                 <Text style={[styles.meta, { color: theme.dividerText }]}>
                   Joined {joined}
                 </Text>
               </View>
             ) : null}
           </View>
-          {external ? null : actions}
+          {external ? null : identityAction}
         </View>
-        {external && !layout.besideAvatar ? actions : null}
+        {external && !layout.besideAvatar ? externalActions : null}
         {hasOptions && optionsOpen ? (
           <DialogPanel
             title={profile.displayName || profile.username}
@@ -437,7 +504,7 @@ export function ProfileHeader({
                     overflow: "hidden",
                   }}
                 >
-                  <BannerContent avatar={avatar} banner={banner} />
+                  <BannerContent banner={banner} />
                 </View>
                 <View
                   style={{
@@ -565,13 +632,25 @@ export function ProfileHeader({
         <ProfileCommunityRoles roles={profile.communityMemberships} />
         {profile.bio ? (
           <View style={styles.bio}>
-            <BioContent
-              apiBase={apiBase}
-              bio={profile.bio}
-              blueskyBio={external?.source === "bluesky"}
-              sourceProvider={external?.source}
-              textSize={{ fontSize: 14, lineHeight: 22 }}
-            />
+            {external ? (
+              <ExternalProfileBio
+                key={JSON.stringify([
+                  external.id,
+                  profile.bio,
+                  width,
+                  fontScale,
+                ])}
+                apiBase={apiBase}
+                bio={profile.bio}
+                source={external.source}
+              />
+            ) : (
+              <BioContent
+                apiBase={apiBase}
+                bio={profile.bio}
+                textSize={BIO_TEXT}
+              />
+            )}
           </View>
         ) : null}
         {external ? (
@@ -661,7 +740,7 @@ export function ProfileHeader({
               <Flame
                 color={flame.color}
                 fill={flame.filled ? flame.color : "none"}
-                size={16}
+                size={14}
               />
               <Text style={[styles.auraValue, { color: theme.inputText }]}>
                 {formatNumber(profile.aura)}
@@ -697,6 +776,7 @@ function InlineStat({
     <Pressable
       accessibilityLabel={`View ${value} ${label.toLowerCase()}${mutuals?.length ? `. ${profileMutualLabel(kind, mutuals, mutualCount)}` : ""}`}
       accessibilityRole="button"
+      hitSlop={5}
       onPress={onPress}
       style={styles.inlineStat}
     >
@@ -715,38 +795,33 @@ function InlineStat({
 
 const styles = StyleSheet.create({
   accountRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  actions: {
-    alignItems: "flex-end",
-    flexDirection: "column",
-    gap: 8,
-  },
+  wrapIdentity: { flexDirection: "column" },
   externalActions: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    marginTop: 14,
+    marginTop: 8,
   },
   byAvatar: { marginTop: 0, marginBottom: 6 },
   stackedActions: { flexDirection: "column", alignItems: "stretch" },
   externalButton: {
     height: "auto",
-    minHeight: 42,
-    paddingVertical: 9,
+    minHeight: 34,
+    paddingVertical: 6,
     paddingHorizontal: 12,
   },
-  externalName: { fontSize: 21, lineHeight: 27 },
   externalStats: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    marginVertical: 16,
-    gap: 6,
+    flexWrap: "wrap",
+    marginVertical: 9,
+    gap: 14,
   },
-  externalStat: { alignItems: "center", flex: 1, gap: 2 },
-  stackedStats: { flexDirection: "column", alignItems: "stretch" },
+  externalStat: { alignItems: "center", flexDirection: "row", gap: 4 },
+  stackedStats: { flexDirection: "column", alignItems: "stretch", gap: 5 },
   statRow: { flex: 0, flexDirection: "row", gap: 8, flexWrap: "wrap" },
   statValue: {
     fontFamily: "SofiaProBold",
-    fontSize: 17,
+    fontSize: 13,
     fontVariant: ["tabular-nums"],
   },
   auraLabel: { fontFamily: "SofiaProBold", fontSize: 13 },
@@ -757,7 +832,7 @@ const styles = StyleSheet.create({
   },
   auraValue: {
     fontFamily: "SofiaProBold",
-    fontSize: 14,
+    fontSize: 13,
     fontVariant: ["tabular-nums"],
   },
   avatarOverlap: {
@@ -770,7 +845,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: -48,
+    marginTop: -40,
   },
   banner: { height: "100%", width: "100%" },
   bannerFade: {
@@ -778,8 +853,7 @@ const styles = StyleSheet.create({
   },
   bannerGradient: { opacity: 0.8 },
   bannerWrap: { overflow: "hidden" },
-  bio: { marginTop: 12 },
-  blurred: { opacity: 0.75, transform: [{ scale: 1.15 }] },
+  bio: { marginTop: 8 },
   // The Pressable only carries the press feedback. The 3D surface itself is the
   // Gradient3D inside it, so this wrapper must not clip or round anything: the
   // recipe's outer ring (0 0 0 1px) is drawn outside the element's bounds and an
@@ -791,15 +865,16 @@ const styles = StyleSheet.create({
   editButton: {
     flexDirection: "row",
     gap: 6,
-    height: 36,
-    paddingHorizontal: 16,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
   editText: { fontFamily: "SofiaProBold", fontSize: 13 },
   externalNote: {
     alignItems: "flex-start",
     flexDirection: "row",
     gap: 6,
-    paddingBottom: 16,
+    paddingBottom: 11,
   },
   externalNoteText: {
     flexShrink: 1,
@@ -810,8 +885,9 @@ const styles = StyleSheet.create({
   followButton: {
     flexDirection: "row",
     gap: 5,
-    height: 36,
-    paddingHorizontal: 16,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
   followText: { fontFamily: "SofiaProBold", fontSize: 13 },
   identity: {
@@ -819,7 +895,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 12,
     justifyContent: "space-between",
-    marginTop: 12,
+    marginTop: 8,
   },
   identityText: { flex: 1, minWidth: 0 },
   inlineLabel: { fontFamily: "SofiaProMed", fontSize: 13 },
@@ -828,29 +904,29 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     flexDirection: "row",
     gap: 4,
-    paddingHorizontal: 4,
     paddingVertical: 2,
   },
   inlineValue: { fontFamily: "SofiaProBold", fontSize: 13 },
   messageButton: {
     flexDirection: "row",
     gap: 5,
-    height: 36,
-    paddingHorizontal: 14,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
   messageText: { fontFamily: "SofiaProMed", fontSize: 13 },
   meta: { fontFamily: "SofiaProReg", fontSize: 13 },
   metaRow: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 6,
-    marginTop: 8,
+    gap: 4,
+    marginTop: 6,
   },
   name: {
     flexShrink: 1,
     fontFamily: "SofiaProBold",
-    fontSize: 16,
-    lineHeight: 20,
+    fontSize: 15,
+    lineHeight: 18,
   },
   nameRow: {
     alignItems: "center",
@@ -862,9 +938,9 @@ const styles = StyleSheet.create({
   social: {
     alignItems: "center",
     borderRadius: 18,
-    height: 36,
+    height: 32,
     justifyContent: "center",
-    width: 36,
+    width: 32,
   },
   socials: {
     flex: 1,
@@ -872,23 +948,23 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 8,
     justifyContent: "flex-end",
-    marginTop: 48,
-    paddingBottom: 8,
-    paddingLeft: 12,
+    marginTop: 40,
+    alignItems: "center",
+    paddingBottom: 6,
+    paddingLeft: 10,
   },
   stats: {
     alignItems: "center",
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 12,
-    marginTop: 10,
-    paddingBottom: 16,
+    marginTop: 8,
+    paddingBottom: 11,
   },
   username: {
     flexShrink: 1,
     fontFamily: "SofiaProReg",
     fontSize: 13,
-    lineHeight: 18,
-    marginTop: 2,
+    lineHeight: 17,
   },
 });

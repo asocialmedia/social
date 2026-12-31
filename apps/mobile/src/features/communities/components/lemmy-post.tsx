@@ -20,6 +20,7 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import { btnSurface, themeText } from "@/components/surface/recipes";
 import { useSessionContext } from "@/features/auth/state/session";
 import { useComposerStore } from "@/features/composer/state/composer-store";
+import { EddieBody } from "@/features/eddies/components/eddie-body";
 import { EddieRowLayout } from "@/features/eddies/components/eddie-row-layout";
 import { COMMENT_AVATAR_SIZE } from "@/features/eddies/lib/eddie-rail";
 import {
@@ -470,7 +471,9 @@ export function LemmyReply({
     >
       <Byline item={comment} />
       <View className="mt-1 gap-1.5">
-        <LemmyText text={comment.body} />
+        <EddieBody key={comment.id} lineHeight={23}>
+          <LemmyText text={comment.body} />
+        </EddieBody>
         <Text
           className="font-sofiaProSoft text-[12px] tabular-nums"
           style={{ color: theme.dividerText }}

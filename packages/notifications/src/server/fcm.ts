@@ -286,11 +286,42 @@ export async function getFcmAccessToken(
   }
 }
 
+function statusIcon(type: string) {
+  switch (type) {
+    case "AMPLIFY": {
+      return { icon: "upvote", color: "#ff8200" };
+    }
+    case "FOLLOW":
+    case "COMMUNITY_JOIN_REQUEST": {
+      return { icon: "follow", color: "#ff8200" };
+    }
+    case "MENTION": {
+      return { icon: "mention", color: "#8052ef" };
+    }
+    case "DEN_MESSAGE":
+    case "COMMUNITY_CHAT":
+    case "REPLY":
+    case "COMMENT": {
+      return { icon: "message", color: "#008ed6" };
+    }
+    case "MODERATION":
+    case "DEN_MEMBERSHIP_ENDED": {
+      return { icon: "alert", color: "#e64b55" };
+    }
+    default: {
+      return { icon: "bell", color: "#ff9500" };
+    }
+  }
+}
+
 interface FcmMessage {
   android: {
     collapseKey: string;
     notification: {
       channelId: string;
+      visibility: "PRIVATE";
+      color: string;
+      icon: string;
       defaultSound?: boolean;
       defaultVibrateTimings?: boolean;
       notificationPriority?: string;
@@ -299,7 +330,7 @@ interface FcmMessage {
     priority: "HIGH";
   };
   data: Record<string, string>;
-  notification: { body: string; title: string };
+  notification: { body: string; title: string; image?: string };
   token: string;
 }
 
@@ -316,6 +347,10 @@ export function buildFcmMessage(
 ): FcmMessage {
   const payload = buildPushPayload(notification);
   const channel = pushChannel(pushChannelForDelivery(notification));
+  const style =
+    "payload" in notification
+      ? { icon: "message", color: "#0891b2" }
+      : statusIcon(notification.type);
   return {
     android: {
       collapseKey: payload.tag,
@@ -323,6 +358,9 @@ export function buildFcmMessage(
         // The channel decides sound and heads-up on Android 8+; the priority
         // only matters on older releases, so it follows the channel too.
         channelId: channel.id,
+        color: style.color,
+        icon: `asm_notice_${style.icon}`,
+        visibility: "PRIVATE",
         defaultSound: channel.importance !== "low",
         defaultVibrateTimings: channel.importance !== "low",
         notificationPriority: FCM_PRIORITY[channel.importance],
@@ -333,10 +371,16 @@ export function buildFcmMessage(
     data: {
       body: payload.body,
       notificationId: notification.id,
+      channelId: channel.id,
+      ...(payload.focus ? { focus: payload.focus } : {}),
       path: payload.path,
       title: payload.title,
     },
-    notification: { body: payload.body, title: payload.title },
+    notification: {
+      body: payload.body,
+      title: payload.title,
+      ...(payload.image ? { image: payload.image } : {}),
+    },
     token,
   };
 }

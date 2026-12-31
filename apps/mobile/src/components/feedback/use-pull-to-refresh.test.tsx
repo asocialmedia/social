@@ -206,3 +206,58 @@ test("positive scroll offsets keep Android drags from refreshing mid-list", asyn
     await act(() => root.unmount());
   }
 });
+
+test("one drag can extend the top once without also triggering refresh", async () => {
+  const refresh = mock(() => {});
+  const jump = mock(() => {});
+  const extend = mock(() => jump);
+  let offset = 0;
+  const scrollOffset = { get: () => offset };
+  function Probe({ pending }: { pending: boolean }) {
+    usePullToRefresh({
+      failed: false,
+      onPullAbove: pending ? extend : undefined,
+      onRefresh: refresh,
+      refreshing: false,
+      scrollOffset,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe pending />));
+    const gesture = pans.at(-1);
+    gesture?.begin?.();
+    gesture?.update?.({ translationY: 10 });
+    gesture?.update?.({ translationY: 18 });
+    expect(extend).not.toHaveBeenCalled();
+    gesture?.update?.({ translationY: 55 });
+    gesture?.update?.({ translationY: 65 });
+    gesture?.finalize?.({ translationY: 65 }, true);
+    expect(extend).toHaveBeenCalledTimes(1);
+    expect(jump).toHaveBeenCalledWith("previous");
+    expect(refresh).not.toHaveBeenCalled();
+
+    gesture?.begin?.();
+    gesture?.update?.({ translationY: 8 });
+    gesture?.update?.({ translationY: 60 });
+    offset = 400;
+    await act(() => root.render(<Probe pending={false} />));
+    expect(pans.at(-1)).toBe(gesture);
+    gesture?.update?.({ translationY: 280 });
+    gesture?.finalize?.({ translationY: 280 }, true);
+    expect(extend).toHaveBeenCalledTimes(2);
+    expect(jump).toHaveBeenCalledTimes(2);
+    expect(jump).toHaveBeenLastCalledWith("newest");
+    expect(refresh).not.toHaveBeenCalled();
+
+    offset = 0;
+    gesture?.begin?.();
+    gesture?.update?.({ translationY: 8 });
+    gesture?.update?.({ translationY: 220 });
+    gesture?.finalize?.({ translationY: 220 }, true);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => root.unmount());
+  }
+});

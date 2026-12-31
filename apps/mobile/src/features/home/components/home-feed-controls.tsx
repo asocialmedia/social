@@ -1,14 +1,10 @@
 import {
-  discoveryFeedPress,
   followingFleetAvatars,
   homeFeedTabs,
 } from "@asm/ui/lib/home-feed-controls";
 import type { DiscoveryFleetFeed } from "@asm/ui/lib/home-feed-controls";
-import { ChevronDown, Flame, Sparkles, PanelRight } from "lucide-react-native";
-import type { LucideProps } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
-import type { ViewInstance } from "react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -17,24 +13,18 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { SidebarButton } from "@/components/surface/sidebar-button";
 import { authClient } from "@/features/auth/lib/auth-client";
-import { FeedTabs } from "@/features/feed/components/feed-tabs";
-import { MoreMenu } from "@/features/feed/components/more-menu";
-import type { MenuAnchor } from "@/features/feed/components/more-menu";
+import { DiscoveryTabs } from "@/features/feed/components/discovery-tabs";
 import { feedCache } from "@/features/feed/state/feed-store";
 import type { HomeTab } from "@/features/feed/state/tab-store";
+import {
+  HEADER_ACTION_SIZE,
+  HEADER_HORIZONTAL_PADDING,
+} from "@/features/home/lib/header-layout";
 import { fetchProfileUserList } from "@/features/profile/lib/profile-api";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
-
-function FilledSparkles(props: LucideProps) {
-  return <Sparkles {...props} fill={props.color ?? "currentColor"} />;
-}
-
-function FilledFlame(props: LucideProps) {
-  return <Flame {...props} fill={props.color ?? "currentColor"} />;
-}
 
 const peopleCache = new Map<
   string,
@@ -145,18 +135,9 @@ export function HomeFeedControls({
   userId?: string;
 }) {
   const { theme } = useAppTheme();
-  const trigger = useRef<ViewInstance>(null);
-  const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
-  const [discoveryLabelX, setDiscoveryLabelX] = useState(0);
-  const [discoveryTextLayouts, setDiscoveryTextLayouts] = useState<
-    Partial<Record<DiscoveryFleetFeed, { x: number; width: number }>>
-  >({});
-  const discoveryText = discoveryTextLayouts[discovery];
   const tabs = homeFeedTabs(discovery);
   return (
-    // Web's phone header: `grid-cols-[2.75rem_minmax(0,1fr)_2.75rem]`, an empty
-    // 44px column balancing the sidebar button, so the tabs stay centred on
-    // the screen rather than on the space the button leaves.
+    // Mirror the Search column on the left to keep the tabs centered.
     <View
       renderToHardwareTextureAndroid
       style={[
@@ -168,132 +149,45 @@ export function HomeFeedControls({
       ]}
     >
       <View style={styles.side} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <FeedTabs<HomeTab>
+      <View collapsable={false} style={styles.tabs}>
+        <DiscoveryTabs<HomeTab>
           active={active}
-          bordered={false}
           tabs={tabs}
-          onPressActive
-          indicatorLabelLayout={(tab) => {
-            if (tab.value !== discovery) {
-              return;
-            }
-            if (!discoveryText) {
-              return null;
-            }
-            return {
-              width: discoveryText.width,
-              x: discoveryLabelX + discoveryText.x,
-            };
-          }}
-          indicatorWidth={(tab, width) => {
-            if (tab.value === discovery) {
-              return width * 0.6;
-            }
-            return tab.value === "following" ? Math.max(48, width * 0.6) : 24;
-          }}
-          onChange={(value) => {
-            if (value === discovery) {
-              const action = discoveryFeedPress(active, discovery);
-              if (action.type === "navigate") {
-                onChange(action.feed);
-                return;
-              }
-              trigger.current?.measureInWindow((x, y, width, height) =>
-                setAnchor({ height, width, x, y })
-              );
-            } else {
-              onChange(value);
-            }
-          }}
-          renderLabel={(tab, selected) => (
-            <View
-              ref={tab.value === discovery ? trigger : undefined}
-              onLayout={(event) => {
-                if (tab.value === discovery) {
-                  setDiscoveryLabelX(event.nativeEvent.layout.x);
-                }
-              }}
-              style={styles.label}
-            >
-              <Text
-                testID={
-                  tab.value === discovery ? "home-discovery-label" : undefined
-                }
-                onLayout={(event) => {
-                  if (tab.value !== discovery) {
-                    return;
-                  }
-                  const { width, x } = event.nativeEvent.layout;
-                  setDiscoveryTextLayouts((current) =>
-                    current[discovery]?.width === width &&
-                    current[discovery]?.x === x
-                      ? current
-                      : { ...current, [discovery]: { width, x } }
-                  );
-                }}
-                style={{
-                  color: selected ? theme.inputText : theme.dividerText,
-                  fontFamily: selected ? "SofiaProBold" : "SofiaProMed",
-                  fontSize: 14,
-                }}
-              >
-                {tab.label}
-              </Text>
-              {tab.value === discovery ? (
-                <ChevronDown
-                  color={selected ? theme.inputText : theme.dividerText}
-                  size={14}
-                />
-              ) : null}
-              {tab.value === "following" && selected && userId ? (
-                <FollowingAvatars key={userId} userId={userId} />
-              ) : null}
-            </View>
-          )}
+          bordered={false}
+          labelTestID="home-discovery-label"
+          onChange={onChange}
+          onDiscoveryChange={onChange}
+          activeAccessory={
+            active === "following" && userId ? (
+              <FollowingAvatars key={userId} userId={userId} />
+            ) : null
+          }
         />
       </View>
       <View style={styles.side}>
-        <IconButton3D
-          icon={PanelRight}
-          inset
+        <SidebarButton
           accessibilityLabel="Home sidebar"
-          size={36}
-          iconSize={16}
+          size={HEADER_ACTION_SIZE}
           onPress={onOpenSidebar}
         />
       </View>
-      <MoreMenu<{ type: "personalized" | "trending" }>
-        align="start"
-        anchor={anchor}
-        minWidth={128}
-        entries={(["personalized", "trending"] as const)
-          .filter((value) => value !== discovery)
-          .map((value) => ({
-            action: { type: value },
-            icon: value === "personalized" ? FilledSparkles : FilledFlame,
-            label: value === "personalized" ? "For you" : "Trending",
-          }))}
-        onClose={() => setAnchor(null)}
-        onAction={({ type }) => {
-          onChange(type);
-        }}
-      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  label: { alignItems: "center", flexDirection: "row", gap: 5 },
   // The home composer slides under this row, so it is lifted and filled like
   // FeedTabs' strip (zIndex only; elevation would draw a shadow on Android).
   row: {
     alignItems: "center",
     borderBottomWidth: 1,
     flexDirection: "row",
+    paddingHorizontal: HEADER_HORIZONTAL_PADDING,
     position: "relative",
     zIndex: 10,
   },
-  side: { alignItems: "center", justifyContent: "center", width: 44 },
+  // Leave space for the ring and hit slop outside the raised tab strip.
+  side: { alignItems: "flex-end", width: HEADER_ACTION_SIZE + 6 },
+  tabs: { flex: 1, minWidth: 0 },
   stack: { flexDirection: "row", marginLeft: 3 },
 });

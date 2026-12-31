@@ -21,6 +21,7 @@ import { resolveCommunityAccentColor } from "@/features/communities/lib/communit
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { postMediaHref } from "@/features/post/lib/post-path";
 import { openExternalUrl as openUrlSafely } from "@/lib/interaction/open-url";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
@@ -41,6 +42,7 @@ import { ExternalResponseParent } from "./external-response-parent";
 import { ExternalSourceIcon } from "./mastodon-icon";
 import { PostLinkEmbeds } from "./post-link-embeds";
 import { MediaGallery } from "./post-media";
+import { usePostNavigation } from "./use-post-navigation";
 
 // `.hn-story-solid` panel shadows, light + dark.
 const HN_CARD_SHADOWS =
@@ -76,6 +78,7 @@ export function ResponseParentRow({
   const { theme, isDark } = useAppTheme();
   const router = useRouter();
   const apiBase = getApiBaseUrl();
+  const navigateOnce = usePostNavigation();
   const panel = panel3d(isDark);
   const external = externalSource ?? post.external?.quote;
   const parent = external ? externalPostView(external) : post.parentPost;
@@ -316,7 +319,9 @@ export function ResponseParentRow({
           {aiBadge ? <AiGeneratedBadge inline media={aiBadge} /> : null}
           {firstMedia ? (
             <View
-              pointerEvents="none"
+              pointerEvents={
+                parent.explicitContent || !parentPostId ? "none" : "box-none"
+              }
               style={[
                 styles.parentThumb,
                 {
@@ -341,13 +346,26 @@ export function ResponseParentRow({
                   active={false}
                   apiBase={apiBase}
                   attachments={parent.attachments ?? []}
+                  onPressMedia={(index) => {
+                    if (parentPostId) {
+                      navigateOnce(() =>
+                        router.push(
+                          postMediaHref(parentPostId, index, external?.id)
+                        )
+                      );
+                    }
+                  }}
                   postId={parentPostId ?? post.id}
                 />
               )}
             </View>
           ) : null}
           {embeds.length > 0 && !parent.explicitContent ? (
-            <PostLinkEmbeds apiBase={apiBase} embeds={embeds} />
+            <PostLinkEmbeds
+              apiBase={apiBase}
+              embeds={embeds}
+              postId={post.id}
+            />
           ) : null}
           {!parent.content && !firstMedia && embeds.length === 0 ? (
             <Text style={[styles.parentEmpty, { color: theme.dividerText }]}>

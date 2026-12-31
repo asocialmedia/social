@@ -2,15 +2,44 @@ import type { GustFollowingAvatar } from "./gust-header";
 
 export type DiscoveryFleetFeed = "personalized" | "trending";
 
+// Both clients expand from the selected tab and collapse before navigating.
+export const discoveryMenuMotion = {
+  open: { durationMs: 200, ease: [0.22, 1, 0.36, 1] },
+  close: { durationMs: 150, ease: [0.4, 0, 0.8, 0.5] },
+} as const;
+
+const discoveryOptions = {
+  personalized: { label: "For you", value: "personalized" },
+  trending: { label: "Trending", value: "trending" },
+} as const;
+
+export function discoveryFeedOptions(discovery: DiscoveryFleetFeed) {
+  return {
+    current: discoveryOptions[discovery],
+    alternative:
+      discoveryOptions[
+        discovery === "personalized" ? "trending" : "personalized"
+      ],
+  };
+}
+
 // Discovery is one visible slot, regardless of which feed its menu selects.
 export function homeFeedTabs(discovery: DiscoveryFleetFeed) {
   return [
-    {
-      label: discovery === "personalized" ? "For you" : "Trending",
-      value: discovery,
-    },
+    discoveryOptions[discovery],
     { label: "Latest", value: "latest" },
     { label: "Following", value: "following" },
+  ] as const;
+}
+
+export function explorePages(discovery: "for-you" | "trending") {
+  const { current } = discoveryFeedOptions(
+    discovery === "for-you" ? "personalized" : discovery
+  );
+  return [
+    { label: current.label, value: discovery },
+    { label: "Gusts", value: "gusts" },
+    { label: "People", value: "people" },
   ] as const;
 }
 

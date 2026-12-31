@@ -18,19 +18,23 @@
 
 import { Stack } from "expo-router";
 import { Platform } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 
 import { MessagesIdentityProvider } from "@/features/messages/state/message-identity";
+import { pageTransition } from "@/lib/interaction/navigation-motion";
+import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 import { useAppTheme } from "@/theme";
 
 export default function MessagesLayout() {
   const { theme } = useAppTheme();
+  const presented = useStartupPresented();
+  const reducedMotion = useReducedMotion();
 
   return (
     <MessagesIdentityProvider>
       <Stack
         screenOptions={{
-          animation: Platform.OS === "ios" ? "default" : "slide_from_right",
-          animationDuration: 200,
+          ...pageTransition(presented, Platform.OS, reducedMotion),
           contentStyle: { backgroundColor: theme.containerBg },
           headerShown: false,
         }}

@@ -1,3 +1,5 @@
+import { excerpt } from "@asm/notifications/shared";
+import type { NotificationPreview } from "@asm/notifications/shared";
 import type {
   ExternalAiSource,
   RecommendationSource,
@@ -788,11 +790,24 @@ export function getNotificationDataQuery(orm: PrismaOrm) {
   return (
     orm.public.Notifications.include("comment", (comment) =>
       comment
-        .select("id", "parentId")
+        .select("id", "parentId", "content", "postId", "deleted")
+        .include("postMedias", (media) =>
+          media
+            .where({
+              status: "READY",
+              visibility: "PUBLIC",
+              messageLifecycleProtected: false,
+              messageViewOnce: false,
+              incognitoSessionId: null,
+            })
+            .select("id", "_type", "altText")
+            .orderBy((item) => item.createdAt.asc())
+            .limit(10)
+        )
         .include("parent", (parent) => parent.select("userId"))
     )
       .include("community", (community) =>
-        community.select("accentColor", "id", "name", "slug", "mature")
+        community.select("accentColor", "id", "name", "slug", "mature", "_type")
       )
       // The den a den row names, and nothing else about it. `name` is the second
       // half of the copy for a message ("Alice in Study group: sent a message")
@@ -808,9 +823,32 @@ export function getNotificationDataQuery(orm: PrismaOrm) {
       )
       .include("post", (post) =>
         post
-          .select("content", "id", "isGust", "parentPostId")
+          .select(
+            "content",
+            "id",
+            "isGust",
+            "parentPostId",
+            "moderated",
+            "explicitContent"
+          )
+          .include("postMedias", (media) =>
+            media
+              .where({
+                status: "READY",
+                visibility: "PUBLIC",
+                messageLifecycleProtected: false,
+                messageViewOnce: false,
+                incognitoSessionId: null,
+              })
+              .select("id", "_type", "altText")
+              .orderBy((item) => item.createdAt.asc())
+              .limit(10)
+          )
+          .include("communityPostShares", (shares) =>
+            shares.select("id").limit(1)
+          )
           .include("community", (community) =>
-            community.select("slug", "mature")
+            community.select("slug", "mature", "_type")
           )
       )
   );
@@ -822,6 +860,9 @@ export type NotificationQueryData = ResultType<
 
 export interface NotificationData extends Omit<
   NotificationQueryData,
+  | "comment"
+  | "post"
+  | "community"
   | "_type"
   | "createdAt"
   | "issuer"
@@ -831,6 +872,23 @@ export interface NotificationData extends Omit<
   | "chatMessageId"
   | "safetyCaseId"
 > {
+  preview?: NotificationPreview | null;
+  comment: Pick<
+    NonNullable<NotificationQueryData["comment"]>,
+    "id" | "parentId" | "parent"
+  > | null;
+  post:
+    | (Pick<
+        NonNullable<NotificationQueryData["post"]>,
+        "id" | "isGust" | "content" | "parentPostId"
+      > & {
+        community: { slug: string; mature: boolean } | null;
+      })
+    | null;
+  community: Omit<
+    NonNullable<NotificationQueryData["community"]>,
+    "_type"
+  > | null;
   channelId?: string | null;
   threadId?: string | null;
   chatMessageId?: string | null;
@@ -842,24 +900,91 @@ export interface NotificationData extends Omit<
   type: NotificationQueryData["_type"];
 }
 
+// The feed and worker select the same bounded, authorized subject. Storage
+// keys, visibility metadata and raw comment bodies never enter the wire row.
+function previewForRow(row: NotificationQueryData): NotificationPreview | null {
+  const { post, comment } = row;
+  if (
+    !post ||
+    post.moderated ||
+    (row._type === "COMMUNITY_POST" && row.count > 1) ||
+    ![
+      "COMMENT",
+      "AMPLIFY",
+      "MENTION",
+      "REPLY",
+      "PUBLISHED",
+      "TRANSCRIPTION",
+      "COMMUNITY_POST",
+    ].includes(row._type)
+  ) {
+    return null;
+  }
+  if (
+    (row.commentId || row._type === "COMMENT") &&
+    (!comment || comment.deleted || comment.postId !== post.id)
+  ) {
+    return null;
+  }
+  const subject = comment ?? post;
+  const text = excerpt(subject.content);
+  const [first] = subject.postMedias;
+  if (!first) {
+    return text ? { text } : null;
+  }
+  return {
+    text,
+    media: {
+      id: first.id,
+      type: first._type,
+      count: subject.postMedias.length,
+      alt: excerpt(first.altText, 100) || undefined,
+    },
+  };
+}
+
 export function mapNotificationData(
   notification: NotificationQueryData
 ): NotificationData {
-  const { _type, createdAt, issuer, ...rest } = notification;
+  const { _type, createdAt, issuer, post, comment, community, ...rest } =
+    notification;
   if (!issuer) {
     throw new Error(`Notification ${notification.id} has no issuer`);
   }
   const visibleIssuer =
-    _type === "COMMUNITY_JOIN_DECLINED" && rest.community
+    _type === "COMMUNITY_JOIN_DECLINED" && community
       ? {
           avatarUrl: null,
-          displayName: rest.community.name,
-          id: rest.community.id,
-          username: rest.community.slug,
+          displayName: community.name,
+          id: community.id,
+          username: community.slug,
         }
       : issuer;
   return {
     ...rest,
+    comment: comment && {
+      id: comment.id,
+      parentId: comment.parentId,
+      parent: comment.parent,
+    },
+    community: community && {
+      accentColor: community.accentColor,
+      id: community.id,
+      name: community.name,
+      slug: community.slug,
+      mature: community.mature,
+    },
+    post: post && {
+      id: post.id,
+      content: post.moderated ? "" : excerpt(post.content),
+      isGust: post.isGust,
+      parentPostId: post.parentPostId,
+      community: post.community && {
+        slug: post.community.slug,
+        mature: post.community.mature,
+      },
+    },
+    preview: previewForRow(notification),
     createdAt: fromPrismaDateTime(createdAt),
     issuer: visibleIssuer,
     issuerId: visibleIssuer.id,

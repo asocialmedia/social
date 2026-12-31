@@ -32,10 +32,11 @@ import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { SidebarSkeleton } from "@/components/feedback/sidebar-skeleton";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
-import { btnSurface, metaChip, well3d } from "@/components/surface/recipes";
+import { btnSurface, well3d } from "@/components/surface/recipes";
 import { AuthPrimaryButton } from "@/features/auth/components/auth-primary-button";
 import { useSessionContext } from "@/features/auth/state/session";
 import { openPostComposer } from "@/features/composer/state/open-post-composer";
+import { chip3d } from "@/features/messages/lib/message-recipes";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { haptic } from "@/lib/interaction/haptics";
 import { sidebarRevealLayout } from "@/lib/interaction/sidebar-reveal";
@@ -52,7 +53,11 @@ import { useThemePreference } from "@/theme/theme-preference-native";
 import { NAV_ACTIVE_DARK, NAV_ACTIVE_LIGHT } from "./mobile-bottom-nav";
 import type { PopupProfile } from "./profile-data";
 import { ProfileDrawerCover } from "./profile-drawer-cover";
-import { RecentChats, JoinedCommunities } from "./profile-shortcuts";
+import {
+  RecentChats,
+  JoinedCommunities,
+  MessagesBadge,
+} from "./profile-shortcuts";
 import {
   formatNumber,
   getAuraFlameStyle,
@@ -70,6 +75,18 @@ const icons = {
   Users,
 };
 
+function FooterButtonBackground() {
+  const { isDark } = useAppTheme();
+  const neutral = btnSurface(isDark).resting;
+  return (
+    <Gradient3D
+      colors={neutral.colors}
+      shadows={neutral.shadows}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+}
+
 function AppearanceSwitch() {
   const { theme, isDark } = useAppTheme();
   const setPreference = useThemePreference((state) => state.setPreference);
@@ -80,13 +97,14 @@ function AppearanceSwitch() {
       accessibilityLabel={
         isDark ? "Switch to light mode" : "Switch to dark mode"
       }
-      hitSlop={4}
+      hitSlop={2}
       onPress={() => {
         haptic();
         setPreference(isDark ? "light" : "dark");
       }}
       style={({ pressed }) => [styles.themeButton, pressed && styles.subdued]}
     >
+      <FooterButtonBackground />
       <Icon size={20} color={theme.dividerText} />
     </Pressable>
   );
@@ -247,7 +265,7 @@ function DrawerPages({
   const router = useRouter();
   const pathname = usePathname();
   const active = isDark ? NAV_ACTIVE_DARK : NAV_ACTIVE_LIGHT;
-  const chip = metaChip(isDark);
+  const chip = chip3d(isDark);
   return (
     <View style={styles.pages}>
       {profileNavigation.map(({ label, icon, href }) => {
@@ -289,6 +307,7 @@ function DrawerPages({
               ) : null}
               <Icon color={color} size={24} />
               <Text style={[styles.label, { color }]}>{label}</Text>
+              {href === "/messages" ? <MessagesBadge /> : null}
               {href === "/bookmarks" && bookmarks && bookmarks > 0 ? (
                 <View
                   style={[
@@ -300,7 +319,7 @@ function DrawerPages({
                     },
                   ]}
                 >
-                  <Text style={[styles.small, { color: chip.color }]}>
+                  <Text style={[styles.small, { color: theme.dividerText }]}>
                     {formatNumber(bookmarks)}
                   </Text>
                 </View>
@@ -334,7 +353,6 @@ export function ProfileDrawer({
   const { user } = useSessionContext();
   const router = useRouter();
   const pathname = usePathname();
-  const neutral = btnSurface(isDark).resting;
   const { drawerWidth } = sidebarRevealLayout(width, "left");
   const available = drawerWidth - insets.left - 40;
   const stacked = profileSidebarColumns(available, fontScale) === 1;
@@ -505,11 +523,7 @@ export function ProfileDrawer({
           onPress={onLogout}
           style={({ pressed }) => [styles.logout, pressed && styles.subdued]}
         >
-          <Gradient3D
-            colors={neutral.colors}
-            shadows={neutral.shadows}
-            style={StyleSheet.absoluteFill}
-          />
+          <FooterButtonBackground />
           <LogOut size={18} color={isDark ? "#f87171" : "#dc2626"} />
           <Text style={[styles.name, { color: theme.dividerText }]}>
             Log out
@@ -644,10 +658,10 @@ const styles = StyleSheet.create({
   },
   subdued: { opacity: 0.55 },
   themeButton: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     justifyContent: "center",
     alignItems: "center",
-    borderRadius: 20,
+    borderRadius: 22,
   },
 });

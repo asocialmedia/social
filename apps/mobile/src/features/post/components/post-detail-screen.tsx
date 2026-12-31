@@ -31,20 +31,26 @@ import {
   Animated,
   Dimensions,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import Reanimated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import errorImage from "@/assets/images/error.png";
 import notFoundImage from "@/assets/images/notfound.png";
+import {
+  PageBoundaries,
+  usePageBoundaries,
+  PageBoundary,
+} from "@/components/feedback/page-boundary";
 import { toast } from "@/components/feedback/toast";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { FloatingEddieBar } from "@/features/eddies/components/floating-eddie-bar";
 import { ExternalRelatedFeed } from "@/features/feed/components/external-related-feed";
+import { FeedSkeleton } from "@/features/feed/components/feed-skeleton";
 import {
   buildMoreEntries,
   MoreMenu,
@@ -54,6 +60,8 @@ import { PostCard } from "@/features/feed/components/post-card";
 import { PostComments } from "@/features/feed/components/post-comments";
 import { ShareSheet } from "@/features/feed/components/share-sheet";
 import { usePostOverflow } from "@/features/feed/components/use-post-overflow";
+import { fetchCommentsPage } from "@/features/feed/lib/feed-api";
+import type { CommentsPage } from "@/features/feed/lib/feed-api";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { normalizePostData } from "@/features/feed/lib/feed-types";
 import { viewBatcher } from "@/features/feed/lib/view-batcher";
@@ -70,9 +78,12 @@ import { fetchPostDetail, recordPostVisit } from "../lib/post-api";
 import { postDetailCache, postDetailKey } from "../lib/post-cache";
 import { postHeaderImage, postHeaderTitles } from "../lib/post-header";
 import { useRelatedPages } from "../lib/use-related-pages";
+import { useRelatedWindow } from "../lib/use-related-window";
 import { PostDetailCard } from "./post-detail-card";
 import { PostDetailHeader } from "./post-detail-header";
 import { PostDetailSkeleton } from "./post-detail-skeleton";
+import { RelatedPostsHeader } from "./related-posts-header";
+import { usePostEntrance } from "./use-post-entrance";
 
 // Scroll offsets survive detail detours like web's useFeedScrollMemory with
 // memoryKey `post:<id>`. Module scope: one entry per post id.
@@ -94,6 +105,7 @@ export function PostDetailScreen({
 }) {
   const { theme } = useAppTheme();
   const router = useRouter();
+  const entering = usePostEntrance();
   const insets = useSafeAreaInsets();
   const { isPending, user } = useSessionContext();
   const viewerId = user?.id;
@@ -115,13 +127,33 @@ export function PostDetailScreen({
   const [ancestors, setAncestors] = useState<FeedPost[]>(
     () => postDetailCache.read(cacheKey)?.ancestors ?? []
   );
-  const loadExternal = useRef<(() => void) | null>(null);
-  const retryExternal = useRef<(() => void) | null>(null);
+  const firstEddies = useRef<{
+    key: string;
+    page: Promise<CommentsPage>;
+  } | null>(null);
+  const takeFirstEddies = useCallback(() => {
+    const request = firstEddies.current;
+    if (request?.key !== cacheKey) {
+      return;
+    }
+    firstEddies.current = null;
+    return request.page;
+  }, [cacheKey]);
+  const boundaries = usePageBoundaries();
   const related = useRelatedPages(
-    post?.externalParent ? undefined : post?.id,
-    post?.community?.slug,
+    post?.externalParent || status === "not-found"
+      ? undefined
+      : (post?.id ?? postId),
+    post ? post.community?.slug : communitySlug,
     viewerId
   );
+  const cards = useRelatedWindow(related.key, related.pages.posts);
+  const loadRelated = () => {
+    cards.advance();
+    if (!cards.buffered) {
+      void related.load();
+    }
+  };
   const [ancestorsExpanded, setAncestorsExpanded] = useState(false);
   const [showEddies, setShowEddies] = useState(true);
   // Cold-start route compiles and flaky links fail the first load; the error
@@ -252,6 +284,17 @@ export function PostDetailScreen({
       try {
         const apiBase = getApiBaseUrl();
         const cookie = await authClient.getCookie();
+        if (cancelled) {
+          return;
+        }
+        // Cached cards already mount the thread immediately. On cold opens start
+        // its head alongside the original, then hand it off once to the thread.
+        if (!cached) {
+          const page = fetchCommentsPage(postId, null, { apiBase, cookie });
+          firstEddies.current = { key: cacheKey, page };
+          // The thread handles the error on mount, even if the post finishes later.
+          void page.catch(() => null);
+        }
         const detail = await postDetailCache.load(cacheKey, () =>
           fetchPostDetail(postId, { apiBase, cookie })
         );
@@ -472,6 +515,7 @@ export function PostDetailScreen({
   if (status === "loading") {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
+        <PostDetailHeader onBack={handleGoBack} />
         <PostDetailSkeleton post={post} />
       </View>
     );
@@ -537,6 +581,7 @@ export function PostDetailScreen({
   if (!post || !headerTitles) {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
+        <PostDetailHeader onBack={handleGoBack} />
         <PostDetailSkeleton post={post} />
       </View>
     );
@@ -555,115 +600,92 @@ export function PostDetailScreen({
         subtitle={headerTitles.subtitle}
         title={headerTitles.title}
       />
-      <ScrollView
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        onScroll={({ nativeEvent }) => {
-          if (
-            (post.externalParent || related.status === "ready") &&
-            nativeEvent.contentOffset.y +
-              nativeEvent.layoutMeasurement.height >=
-              nativeEvent.contentSize.height - 600
-          ) {
-            if (post.externalParent) {
-              loadExternal.current?.();
-            } else {
-              void related.load();
-            }
+      <PageBoundaries value={boundaries}>
+        <Reanimated.ScrollView
+          entering={entering}
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onScroll={() => boundaries.check()}
+          onContentSizeChange={() => boundaries.check()}
+          onScrollEndDrag={(event) =>
+            detailScrollMemory.set(
+              `post:${postId}`,
+              event.nativeEvent.contentOffset.y
+            )
           }
-        }}
-        onScrollEndDrag={(event) =>
-          detailScrollMemory.set(
-            `post:${postId}`,
-            event.nativeEvent.contentOffset.y
-          )
-        }
-        contentContainerStyle={{ paddingBottom: feedBottomPad }}
-        onMomentumScrollEnd={(event) => {
-          detailScrollMemory.set(
-            `post:${postId}`,
-            event.nativeEvent.contentOffset.y
-          );
-        }}
-        ref={scrollRef}
-        scrollEventThrottle={16}
-        showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-      >
-        {renderThread()}
-        {showEddies ? (
-          <View onLayout={handleThreadLayout} style={styles.threadWrap}>
-            <PostComments
-              restriction={replyRestriction(post, viewerId)}
-              onCommentOffset={handleCommentOffset}
-              postId={post.id}
-              scrollToCommentId={commentParam}
-              variant="page"
-              viewerId={viewerId}
-            />
-          </View>
-        ) : null}
-        {post.externalParent ? (
-          <ExternalRelatedFeed
-            excludePostId={post.id}
-            excludeUri={post.externalParent.uri}
-            combinedRetry={false}
-            retryRef={retryExternal}
-            loadMoreRef={loadExternal}
-            onViewAll={() => router.replace("/")}
-          />
-        ) : (
-          <>
-            <View style={styles.moreRow}>
-              <Text style={[styles.moreTitle, { color: theme.inputText }]}>
-                View more content
-              </Text>
-              <Pressable
-                accessibilityLabel="View all posts on the global feed"
-                accessibilityRole="link"
-                onPress={() => router.replace("/")}
-              >
-                <Text style={styles.moreLink}>View all posts</Text>
-              </Pressable>
+          contentContainerStyle={{ paddingBottom: feedBottomPad }}
+          onMomentumScrollEnd={(event) => {
+            detailScrollMemory.set(
+              `post:${postId}`,
+              event.nativeEvent.contentOffset.y
+            );
+          }}
+          ref={scrollRef}
+          scrollEventThrottle={100}
+          showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+        >
+          {renderThread()}
+          {showEddies ? (
+            <View onLayout={handleThreadLayout} style={styles.threadWrap}>
+              <PostComments
+                takeFirstPage={takeFirstEddies}
+                restriction={replyRestriction(post, viewerId)}
+                onCommentOffset={handleCommentOffset}
+                postId={post.id}
+                scrollToCommentId={commentParam}
+                variant="page"
+                viewerId={viewerId}
+              />
             </View>
-            {related.pages.posts.map((entry) => (
-              <View
-                key={entry.id}
-                style={[styles.related, { borderTopColor: theme.cardBorder }]}
-              >
-                <PostCard
-                  hasThreadChild={false}
-                  hasThreadParent={false}
-                  onMore={handleMore}
-                  onShare={handleShare}
-                  post={entry}
-                  showAlt={altVisibleIds.has(entry.id)}
-                  showCommunityReason
-                  viewerId={viewerId}
-                />
-              </View>
-            ))}
-            {related.pages.done ? null : (
-              <View className="items-center p-3">
-                <SettingsButton
-                  label={
-                    related.status === "error"
-                      ? "Retry related posts"
-                      : "Load more posts"
-                  }
-                  size="sm"
-                  tone="gray"
-                  loading={related.status === "loading"}
-                  onPress={() => {
-                    void related.load();
-                  }}
-                />
-              </View>
-            )}
-          </>
-        )}
-        <View style={styles.endPad} />
-      </ScrollView>
+          ) : null}
+          {post.externalParent ? (
+            <ExternalRelatedFeed
+              excludePostId={post.id}
+              excludeUri={post.externalParent.uri}
+            />
+          ) : (
+            <>
+              <RelatedPostsHeader />
+              {cards.rows.map((entry) => (
+                <View
+                  key={entry.id}
+                  style={[styles.related, { borderTopColor: theme.cardBorder }]}
+                >
+                  <PostCard
+                    hasThreadChild={false}
+                    hasThreadParent={false}
+                    onMore={handleMore}
+                    onShare={handleShare}
+                    post={entry}
+                    showAlt={altVisibleIds.has(entry.id)}
+                    showCommunityReason
+                    viewerId={viewerId}
+                  />
+                </View>
+              ))}
+              {related.status === "idle" || related.status === "loading" ? (
+                <FeedSkeleton count={1} source="asm" />
+              ) : null}
+              {related.status === "ready" &&
+              (!related.pages.done || cards.buffered) ? (
+                <PageBoundary key={cards.rows.length} onReach={loadRelated} />
+              ) : null}
+              {related.status === "error" ? (
+                <View className="items-center p-3">
+                  <SettingsButton
+                    label="Retry related posts"
+                    size="sm"
+                    tone="gray"
+                    onPress={loadRelated}
+                  />
+                </View>
+              ) : null}
+            </>
+          )}
+          <View style={styles.endPad} />
+        </Reanimated.ScrollView>
+      </PageBoundaries>
       {showGuestBar ? (
         <Animated.View
           onLayout={(event) => {
@@ -810,25 +832,6 @@ const styles = StyleSheet.create({
   },
   loginText: {
     color: "#ffffff",
-    fontFamily: "SofiaProBold",
-    fontSize: 14,
-    fontWeight: "normal",
-  },
-  moreLink: {
-    color: "#ff9500",
-    flexShrink: 0,
-    fontFamily: "SofiaProMed",
-    fontSize: 14,
-    fontWeight: "normal",
-  },
-  moreRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  moreTitle: {
     fontFamily: "SofiaProBold",
     fontSize: 14,
     fontWeight: "normal",

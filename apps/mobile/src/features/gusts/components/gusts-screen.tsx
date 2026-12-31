@@ -64,7 +64,11 @@ import {
 import { useVideoCaptionsStore } from "@/features/feed/state/video-captions-store";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { networkRequest } from "@/features/network/lib/network-api";
-import { trackNetworkObservation } from "@/features/network/lib/network-learning";
+import {
+  trackNativeObservation,
+  trackNetworkObservation,
+  flushNetworkObservations,
+} from "@/features/network/lib/network-learning";
 import { externalShareUrl } from "@/features/network/lib/network-paths";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { SafetyDialog } from "@/features/settings/components/safety-dialog";
@@ -80,16 +84,15 @@ import {
   advanceGustNavigation,
   initialGustNavigation,
 } from "../lib/gust-navigation";
+import { reportGustObservation } from "../lib/gust-observation";
 import { failedGustSources, showGustFeedError } from "../lib/gust-sources";
 import {
   gustShareUrl,
   markPostVisited,
   parseGustTab,
   setNotInterested,
-  submitRecommendationEvents,
 } from "../lib/gusts-api";
 import type { GustTab } from "../lib/gusts-api";
-import { RecommendationQueue } from "../lib/recommendation-tracker";
 import {
   gustPullIntent,
   gustSwipeTarget,
@@ -412,26 +415,12 @@ export function GustsScreen() {
   }, [feed, posts.length, safeIndex]);
 
   // Signals for the active gust: views, history, recommendation dwell.
-  const queueRef = useRef<RecommendationQueue | null>(null);
-
-  useEffect(() => {
-    const queue = new RecommendationQueue(async (events) => {
-      try {
-        await submitRecommendationEvents(events, {
-          apiBase: getApiBaseUrl(),
-          cookie: await authClient.getCookie(),
-        });
-      } catch (error) {
-        logWarn("gusts.signals_failed", { reason: reason(error) });
-        throw error;
-      }
-    });
-    queueRef.current = queue;
-    return () => {
-      void queue.flush();
-      queueRef.current = null;
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      void flushNetworkObservations();
+    },
+    []
+  );
 
   useEffect(() => {
     if (!viewerId || !activeId || activeId.startsWith("at://") || !focused) {
@@ -767,21 +756,12 @@ export function GustsScreen() {
   // memoised); the other mounted cards and their players stay untouched.
   const handleRecommendation = useCallback(
     (post: FeedPost, event: GustEngagementEvent) => {
-      if (post.external) {
-        trackNetworkObservation(
-          viewerId ?? "guest",
-          post,
-          event.eventType,
-          event.durationMs
-        );
-        return;
-      }
-      queueRef.current?.push(
-        event.eventType,
-        post.id,
-        event.durationMs,
-        undefined,
-        post.recommendation?.requestId
+      reportGustObservation(
+        viewerId,
+        post,
+        event,
+        trackNativeObservation,
+        trackNetworkObservation
       );
     },
     [viewerId]

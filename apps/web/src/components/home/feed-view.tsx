@@ -49,8 +49,10 @@ import PostCard from "./feedview/post-card";
 
 // A physical border stays visible at fractional zoom where a 1px-tall
 // child inside a paint-contained row can round to zero device pixels.
-const FEED_ROW =
-  "border-border/60 flex flex-col border-b [contain-intrinsic-block-size:auto_400px] [content-visibility:auto]";
+const FEED_ROW = "border-border/60 flex flex-col border-b";
+// Preserve the paint boundary without waiting for viewport detection at the head.
+const LEADING_ROW = `${FEED_ROW} [contain:layout_style_paint]`;
+const DEFERRED_ROW = `${FEED_ROW} [contain-intrinsic-block-size:auto_400px] [content-visibility:auto]`;
 const EMPTY_WORLD: WorldEntry[] = [];
 const EMPTY_EXTERNAL_POSTS: ExternalPost[] = [];
 const DEFAULT_FEED_CACHE_KEY: QueryKey = ["post-feed", "for-you"];
@@ -546,7 +548,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
   return (
     <div className="flex flex-col">
       {leadStory && <HomeStory key={leadStory.key} story={leadStory} />}
-      {renderedGroups.map((entry) => {
+      {renderedGroups.map((entry, rowIndex) => {
+        const rowClass = rowIndex < 2 ? LEADING_ROW : DEFERRED_ROW;
         const story = slots.get(entry.id);
         const updates = grouped.toggles.get(entry.id);
         const toggle = updates ? (
@@ -566,7 +569,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
         if (entry.kind !== "asm") {
           return (
             <React.Fragment key={entry.id}>
-              <div className={FEED_ROW} ref={observeFeedRow}>
+              <div className={rowClass} ref={observeFeedRow}>
                 <BlueskyPostCard
                   exposureFeed={String(cacheKey[1])}
                   isJoined={true}
@@ -581,7 +584,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
         const group = entry.value;
         return (
           <React.Fragment key={group.id}>
-            <div className={FEED_ROW} ref={observeFeedRow}>
+            <div className={rowClass} ref={observeFeedRow}>
               {group.posts.map((post, index) => {
                 const isFirst = index === 0;
                 const isLast = index === group.posts.length - 1;

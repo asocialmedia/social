@@ -165,13 +165,10 @@ export function ExternalPostPage({
         ) : (
           <BlueskyUnavailable
             retrying={query.isFetching}
-            onRetry={
-              query.isError
-                ? () => {
-                    void query.refetch();
-                  }
-                : undefined
-            }
+            message={query.isError ? "Couldn’t reach the original." : undefined}
+            onRetry={() => {
+              void query.refetch({ cancelRefetch: false });
+            }}
           />
         )}
       </div>

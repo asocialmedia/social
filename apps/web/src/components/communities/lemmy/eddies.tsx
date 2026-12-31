@@ -4,6 +4,7 @@ import { lemmyReplyTree } from "@asm/protocols/contracts";
 import type { LemmyReplyNode, LemmyDiscussion } from "@asm/protocols/contracts";
 
 import { CommentAvatarFallback } from "@/components/comments/composer/comment-attachments";
+import { EddieBody } from "@/components/comments/item/eddie-body";
 import { EddieView } from "@/components/comments/item/eddie-view";
 import { CommentsThreadView } from "@/components/comments/thread/comments-thread-view";
 import { formatNumber } from "@/lib/utils";
@@ -40,7 +41,9 @@ function LemmyReplies({ items }: { items: LemmyReplyNode[] }) {
       createdAt={comment.published}
       replies={replies.length > 0 && <LemmyReplies items={replies} />}
     >
-      <LemmyMarkdown text={comment.body} />
+      <EddieBody content={comment.body}>
+        <LemmyMarkdown text={comment.body} />
+      </EddieBody>
       <span className="text-muted-foreground mr-4 text-xs tabular-nums">
         {formatNumber(comment.score)} {comment.score === 1 ? "point" : "points"}
       </span>

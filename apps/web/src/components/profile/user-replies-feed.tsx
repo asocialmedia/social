@@ -12,6 +12,7 @@ import type { UserRepliesPage } from "@/app/api/users/[userId]/replies/route";
 import { CommentAttachments } from "@/components/comments/composer/comment-attachments";
 import { CommentLinkEmbeds } from "@/components/comments/item/comment-link-embeds";
 import CommentMoreButton from "@/components/comments/item/comment-more-button";
+import { EddieBody } from "@/components/comments/item/eddie-body";
 import { FeedErrorState } from "@/components/feeds/feed-error-state";
 import InfiniteScrollContainer from "@/components/layouts/feed/infinite-scroll-container";
 import CommentsSkeleton from "@/components/layouts/skeletons/comments-skeleton";
@@ -300,20 +301,22 @@ const UserRepliesFeed: React.FC<UserRepliesFeedProps> = ({ userId }) => {
                     <span className="text-primary">@{repliedToUsername}</span>
                   </p>
                 </Link>
-                <ReplyContentLink href={postHref}>
-                  <p
-                    className={cn(
-                      "text-foreground text-[15px] leading-relaxed break-words whitespace-pre-line",
-                      reply.deleted && "italic"
-                    )}
-                  >
-                    {reply.deleted ? (
-                      "This eddie has been deleted."
-                    ) : (
-                      <Linkify>{reply.content}</Linkify>
-                    )}
-                  </p>
-                </ReplyContentLink>
+                <EddieBody content={reply.content}>
+                  <ReplyContentLink href={postHref}>
+                    <p
+                      className={cn(
+                        "text-foreground text-[15px] leading-relaxed break-words whitespace-pre-line",
+                        reply.deleted && "italic"
+                      )}
+                    >
+                      {reply.deleted ? (
+                        "This eddie has been deleted."
+                      ) : (
+                        <Linkify>{reply.content}</Linkify>
+                      )}
+                    </p>
+                  </ReplyContentLink>
+                </EddieBody>
 
                 {!reply.deleted && (reply.attachments?.length ?? 0) > 0 ? (
                   <div className="mt-2">

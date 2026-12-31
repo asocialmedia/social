@@ -4,7 +4,6 @@ import * as WebBrowser from "expo-web-browser";
 import { ArrowRight, Globe, Unlink } from "lucide-react-native";
 import { useState } from "react";
 import { View, Text } from "react-native";
-import { z } from "zod";
 
 import { showDialog } from "@/components/feedback/dialog-queue";
 import { toast } from "@/components/feedback/toast";
@@ -20,9 +19,10 @@ import { useAppTheme } from "@/theme";
 import { authorizeNativeMastodon } from "../lib/bluesky-native-auth";
 import { networkRequest } from "../lib/network-api";
 import {
-  useProtocolResource,
-  invalidateProtocolResources,
-} from "../state/use-protocol-resource";
+  mastodonConnectionPath,
+  useMastodonConnection,
+} from "../state/use-mastodon-connection";
+import { invalidateProtocolResources } from "../state/use-protocol-resource";
 import {
   ConnectionCard,
   CardButton,
@@ -31,7 +31,6 @@ import {
   styles,
 } from "./connection-card";
 
-const path = "/api/protocols/mastodon/oauth";
 export function MastodonConnectCard({
   userId,
   emailVerified,
@@ -43,21 +42,14 @@ export function MastodonConnectCard({
   const { theme } = useAppTheme();
   const [instance, setInstance] = useState("");
   const [busy, setBusy] = useState(false);
-  const account = useProtocolResource(
-    `mastodon-connection:${userId}`,
-    async (signal) =>
-      z
-        .object({ connected: z.boolean(), handle: z.string() })
-        .parse(await networkRequest(path, { signal })),
-    true
-  );
+  const account = useMastodonConnection(userId);
   const linked = account.data?.connected;
   const host = mastodonInstance.safeParse(instance.trim().toLowerCase()).data;
   async function update() {
     setBusy(true);
     try {
       if (linked) {
-        await networkRequest(path, {
+        await networkRequest(mastodonConnectionPath, {
           method: "POST",
           body: JSON.stringify({ action: "unlink" }),
         });

@@ -680,3 +680,134 @@ test("a slow Hacker News section gets one smaller issue under the remaining dead
   expect(result.stories).toHaveLength(1);
   expect(result.headers).toEqual({});
 });
+
+test("broken publisher cache entries are repaired under lease without forwarding headers", async () => {
+  const good = await createReader(() => new Response(xml))("nasa");
+  const [first] = good.stories;
+  const corrupt = [
+    "{",
+    ...[
+      { stories: null },
+      { stories: [] },
+      { stories: [null] },
+      { stories: [{ ...first, source: "bbc" }] },
+      { stories: [{ ...first, tags: [null] }] },
+      { stories: [{ ...first, image: "data:text/html,bad" }] },
+      {
+        stories: [
+          { ...first, media: { kind: "audio", url: "file:///tmp/foo" } },
+        ],
+      },
+      { stories: [{ ...first, url: "data:text/html,bad" }] },
+      { stories: [{ ...first, published: "tomorrow" }] },
+      { stories: [{ ...first, imageStatus: "ready" }] },
+      { refresh: Date.now() + 2 * 86_400_000 },
+      { checked: Date.now() + 86_400_000 },
+      { failures: -1 },
+      { headers: { "If-None-Match": "bad\nheader" } },
+      { headers: { Authorization: "untrusted" }, refresh: 1 },
+    ].map((fields) => JSON.stringify({ ...good, ...fields })),
+  ];
+  await Promise.all(
+    corrupt.map(async (value) => {
+      let writes = 0;
+      let sent: Headers | undefined;
+      const read = createReader(
+        (_url, options) => {
+          sent = new Headers(options.headers);
+          return new Response(xml);
+        },
+        {
+          claim: () => Promise.resolve(true),
+          commit: () => {
+            writes += 1;
+            return Promise.resolve(true);
+          },
+          get: () => Promise.resolve(value),
+          release: () => Promise.resolve(),
+        }
+      );
+      const repaired = await read("nasa");
+      expect(repaired.stories).toEqual(good.stories);
+      expect(writes).toBe(1);
+      expect(sent?.has("authorization")).toBe(false);
+    })
+  );
+});
+
+test("a damaged lease winner cannot replace the previous usable issue", async () => {
+  const prior = await createReader(
+    () => new Response(xml, { headers: { etag: '"good"' } })
+  )("nasa");
+  const previous = { ...prior, refresh: 1 };
+  let finished = false;
+  let conditional: string | null = null;
+  const read = createReader(
+    (_url, options) => {
+      conditional = new Headers(options.headers).get("If-None-Match");
+      return new Response(xml.replace("First", "Obsolete"));
+    },
+    {
+      claim: () => Promise.resolve(true),
+      commit: () => {
+        finished = true;
+        return Promise.resolve(false);
+      },
+      get: () => Promise.resolve(finished ? "{" : JSON.stringify(previous)),
+      release: () => Promise.resolve(),
+    }
+  );
+  expect(await read("nasa")).toEqual(previous);
+  expect(conditional).toBe('"good"');
+});
+
+test("cold sections isolate a damaged neighbor before the first response", async () => {
+  const issue = await createReader(() => new Response(xml))("bbc");
+  const shared = {
+    get: (key: string) =>
+      Promise.resolve(
+        JSON.stringify(
+          key.endsWith("good") ? issue : { ...issue, stories: null }
+        )
+      ),
+    claim: () => Promise.resolve(false),
+    commit: () => Promise.resolve(false),
+    release: () => Promise.resolve(),
+  };
+  const read = sectionReader(
+    createReader(() => new Response(null, { status: 503 }), shared),
+    { bbc: ["https://example.org/bad", "https://example.org/good"] },
+    shared
+  );
+  const sections = await read(() => null);
+  expect(sections.get("bbc")).toEqual([issue]);
+});
+
+test("lease acquisition retains a late stale issue through an outage only until its original expiry", async () => {
+  const [source] = sources;
+  const issue = await createReader(() => new Response(xml))(source);
+  const checked = Date.now() - 86_390_000;
+  let claimed = false;
+  const read = createReader(() => new Response(null, { status: 503 }), {
+    claim: () => {
+      claimed = true;
+      return Promise.resolve(true);
+    },
+    get: () =>
+      Promise.resolve(
+        claimed ? JSON.stringify({ ...issue, checked, refresh: 1 }) : null
+      ),
+    commit: () => Promise.resolve(true),
+    release: () => Promise.resolve(),
+  });
+  const restored = await read(source);
+  expect(restored.checked).toBe(checked);
+  expect(restored.failures).toBe(1);
+  const inventory = createWorldInventory();
+  expect(inventory.update([restored], new Map(), checked + 86_399_999)).toEqual(
+    issue.stories
+  );
+  expect(inventory.update([restored], new Map(), checked + 86_400_000)).toEqual(
+    []
+  );
+});

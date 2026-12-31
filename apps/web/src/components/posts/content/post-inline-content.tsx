@@ -161,12 +161,7 @@ export function PostInlineContent({
   // username and returns the node to render in its place.
   renderMention?: (username: string) => ReactNode;
 }) {
-  const externalMention =
-    source === "mastodon"
-      ? (username: string) => <span>@{username}</span>
-      : (username: string) => (
-          <BlueskyMention actor={username} username={username} />
-        );
+  const provider = source ?? (sourceSegments ? "bluesky" : "asm");
   const parts =
     source === "mastodon" && sourceSegments
       ? expandMastodonLinks(sourceSegments)
@@ -187,72 +182,96 @@ export function PostInlineContent({
   return (
     <p
       className={cn(
-        // `post-prose` scopes the inline-chip sizing in globals.css: chips in
-        // flowing text need slimmer metrics plus a vertical margin, or wrapped
-        // lines collide.
         "post-prose text-foreground max-w-full text-[15px] leading-relaxed wrap-break-word whitespace-pre-wrap",
         className
       )}
     >
-      {segments.map((segment, index) => {
-        if (segment.url === undefined) {
+      {inlineParts(segments, provider, compactBlankLines).map(
+        (segment, index) => {
+          switch (segment.type) {
+            case "text": {
+              return segment.text;
+            }
+            case "break": {
+              return (
+                <span className="block h-2 whitespace-normal" key={index}>
+                  {segment.text}
+                </span>
+              );
+            }
+            case "gap": {
+              // A collapsible space disappears at a wrap, keeping the new line flush.
+              return (
+                <span
+                  className="text-[0px] whitespace-normal [word-spacing:4px]"
+                  key={index}
+                >
+                  {segment.text || " "}
+                </span>
+              );
+            }
+            case "tag": {
+              return (
+                <InlineHashtagChip key={index} tag={segment.text.slice(1)} />
+              );
+            }
+            case "mention": {
+              const username = segment.text.slice(1);
+              return provider === "bluesky" ? (
+                <BlueskyMention
+                  key={index}
+                  actor={username}
+                  username={username}
+                />
+              ) : (
+                <InlineMention
+                  key={index}
+                  renderMention={renderMention}
+                  username={username}
+                />
+              );
+            }
+            default: {
+              break;
+            }
+          }
+          if (
+            source !== "mastodon" &&
+            sourceSegments &&
+            segment.text?.startsWith("@")
+          ) {
+            const destination = new URL(segment.url);
+            if (
+              destination.hostname === "bsky.app" &&
+              destination.pathname.startsWith("/profile/")
+            ) {
+              const actor = decodeURIComponent(
+                destination.pathname.slice("/profile/".length)
+              );
+              return (
+                <BlueskyMention
+                  key={`mention-${index}`}
+                  actor={actor}
+                  username={segment.text.slice(1)}
+                />
+              );
+            }
+          }
+          let title = findEmbedForUrl(segment.url, embeds)?.title;
+          if (source === "mastodon" || linkBadge === "chip") {
+            title = hostLabel(segment.url);
+          }
           return (
-            <InlineRichText
-              key={`text-${index}`}
-              compactBlankLines={compactBlankLines}
-              external={
-                Boolean(sourceSegments) ||
-                source === "bluesky" ||
-                source === "mastodon"
-              }
-              renderMention={
-                sourceSegments || source === "bluesky" || source === "mastodon"
-                  ? externalMention
-                  : renderMention
-              }
-              text={segment.text ?? ""}
+            <LinkBadge
+              index={segment.index}
+              fallbackTitle={sourceSegments ? segment.text : undefined}
+              key={`${segment.url}-${index}`}
+              title={title}
+              url={segment.url}
             />
           );
         }
-        if (
-          source !== "mastodon" &&
-          sourceSegments &&
-          segment.text?.startsWith("@")
-        ) {
-          const destination = new URL(segment.url);
-          if (
-            destination.hostname === "bsky.app" &&
-            destination.pathname.startsWith("/profile/")
-          ) {
-            const actor = decodeURIComponent(
-              destination.pathname.slice("/profile/".length)
-            );
-            return (
-              <BlueskyMention
-                key={`mention-${index}`}
-                actor={actor}
-                username={segment.text.slice(1)}
-              />
-            );
-          }
-        }
-        let title = findEmbedForUrl(segment.url, embeds)?.title;
-        if (source === "mastodon" || linkBadge === "chip") {
-          title = hostLabel(segment.url);
-        }
-        const linkIndex = segments
-          .slice(0, index)
-          .filter((entry) => entry.url && !entry.text?.startsWith("@")).length;
-        return (
-          <LinkBadge
-            index={linkIndex}
-            fallbackTitle={sourceSegments ? segment.text : undefined}
-            key={`${segment.url}-${index}`}
-            title={title}
-            url={segment.url}
-          />
-        );
-      })}
+      )}
     </p>
   );
 }
@@ -274,74 +293,78 @@ function InlineMention({
   return <InlineMentionChip username={username} />;
 }
 
-// Renders a plain-text segment with inline mention/tag chips. URLs never reach
-// here (they are split out above), so this only decorates the author's own
-// @mention and #hashtag tokens.
-function InlineRichText({
-  text,
-  renderMention,
-  external = false,
-  compactBlankLines = false,
-}: {
-  text: string;
-  external?: boolean;
-  compactBlankLines?: boolean;
-  renderMention?: (username: string) => ReactNode;
-}) {
-  if (!text) {
-    return null;
-  }
-  const nodes: ReactNode[] = [];
-  let cursor = 0;
-  let key = 0;
-  let tokenPattern = external
-    ? EXTERNAL_INLINE_TOKEN_PATTERN
-    : INLINE_TOKEN_PATTERN;
+type Pill =
+  | { type: "link"; url: string; text?: string; index: number }
+  | { type: "tag" | "mention"; text: string };
+
+type InlinePart = Pill | { type: "text" | "break" | "gap"; text: string };
+
+// Facets can abut, contain their own whitespace or be separated by several
+// fragments. Only horizontal whitespace between two pills is a layout gap.
+function inlineParts(
+  segments: ContentSegment[],
+  provider: "asm" | "bluesky" | "mastodon",
+  compactBlankLines: boolean
+) {
+  const external = provider !== "asm";
+  let pattern = external ? EXTERNAL_INLINE_TOKEN_PATTERN : INLINE_TOKEN_PATTERN;
   if (compactBlankLines) {
-    tokenPattern = external
+    pattern = external
       ? COMPACT_EXTERNAL_INLINE_TOKEN_PATTERN
       : COMPACT_INLINE_TOKEN_PATTERN;
   }
-  for (const match of text.matchAll(tokenPattern)) {
-    const [token] = match;
-    const matchIndex = match.index ?? -1;
-    if (matchIndex < 0) {
+  const parts: InlinePart[] = [];
+  let text = "";
+  let linkIndex = 0;
+  const appendPill = (pill: Pill) => {
+    const previous = parts.at(-1);
+    if (previous && previous.type !== "break" && /^[ \t]*$/u.test(text)) {
+      parts.push({ type: "gap", text });
+    } else if (text) {
+      parts.push({ type: "text", text });
+    }
+    text = "";
+    parts.push(pill);
+  };
+
+  for (const segment of segments) {
+    if (segment.url !== undefined) {
+      appendPill({
+        type: "link",
+        url: segment.url,
+        text: segment.text,
+        index: linkIndex,
+      });
+      if (!segment.text?.startsWith("@")) {
+        linkIndex += 1;
+      }
       continue;
     }
-    if (matchIndex > cursor) {
-      nodes.push(text.slice(cursor, matchIndex));
+    const value = segment.text ?? "";
+    let cursor = 0;
+    for (const match of value.matchAll(pattern)) {
+      const [token] = match;
+      text += value.slice(cursor, match.index);
+      if (token.startsWith("\n") || token.startsWith("\r")) {
+        if (text) {
+          parts.push({ type: "text", text });
+          text = "";
+        }
+        parts.push({ type: "break", text: token });
+      } else if (provider === "mastodon" && token.startsWith("@")) {
+        text += token;
+      } else {
+        appendPill({
+          type: token.startsWith("@") ? "mention" : "tag",
+          text: token,
+        });
+      }
+      cursor = match.index + token.length;
     }
-    if (token.startsWith("\n") || token.startsWith("\r")) {
-      nodes.push(
-        <span
-          className="block h-2 whitespace-normal"
-          key={`break-${(key += 1)}`}
-        >
-          {token}
-        </span>
-      );
-    } else if (token.startsWith("@")) {
-      const username = token.slice(1);
-      nodes.push(
-        <InlineMention
-          key={`mention-${(key += 1)}-${username}`}
-          renderMention={renderMention}
-          username={username}
-        />
-      );
-    } else {
-      const tag = token.slice(1);
-      nodes.push(
-        <InlineHashtagChip key={`tag-${(key += 1)}-${tag}`} tag={tag} />
-      );
-    }
-    cursor = matchIndex + token.length;
+    text += value.slice(cursor);
   }
-  if (cursor < text.length) {
-    nodes.push(text.slice(cursor));
+  if (text) {
+    parts.push({ type: "text", text });
   }
-  if (nodes.length === 0) {
-    return text;
-  }
-  return nodes;
+  return parts;
 }

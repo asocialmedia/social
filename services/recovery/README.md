@@ -6,7 +6,7 @@ Beta is the intended PostgreSQL standby host. PG_PRIVATE_LINK must be the privat
 
 Before failover, verify Redis replication offsets and the PostgreSQL WAL receiver and replay position. A healthy process alone does not establish zero lag. Fence the old writer, stop incoming writes, promote exactly one verified copy, configure private authenticated access, and change application routes before resuming traffic. The standby Compose commands explicitly configure follower mode. Replace them before restarting a promoted service. Never promote on a failed network probe alone.
 
-Run `bash scripts/testing/recovery-drill.sh` with local PostgreSQL 19 and Redis tools. The drill runs the Compose bootstrap commands in temporary directories on random loopback ports, verifies replicated writes and promotes disposable instances. It never contacts production.
+Run `bash scripts/testing/operations/recovery-drill.sh` with local PostgreSQL 19 and Redis tools. The drill runs the Compose bootstrap commands in temporary directories on random loopback ports, verifies replicated writes and promotes disposable instances. It never contacts production.
 
 ## Web and object storage
 

@@ -7,7 +7,6 @@ import type {
   CommunityRoleBadgeType,
   CommunityRoleLike,
 } from "@/features/home/components/profile-utils";
-import { UserBadge } from "@/features/home/components/user-badge";
 import { useAppTheme } from "@/theme";
 
 const ROLE_LABEL: Record<CommunityRoleBadgeType, string> = {
@@ -31,12 +30,6 @@ export function ProfileCommunityRoles({
     <View style={styles.groups}>
       {groups.map(({ communities, role }) => (
         <View key={role} style={styles.row}>
-          <UserBadge
-            communityRoles={communities.map((community) => ({
-              community,
-              role,
-            }))}
-          />
           <View style={styles.communities}>
             <Text style={[styles.label, { color: theme.dividerText }]}>
               {ROLE_LABEL[role]}
@@ -51,6 +44,7 @@ export function ProfileCommunityRoles({
                 <Pressable
                   accessibilityLabel={`Open a/${community.slug}`}
                   accessibilityRole="link"
+                  hitSlop={4}
                   onPress={() =>
                     router.push({
                       params: { slug: community.slug },
@@ -66,7 +60,7 @@ export function ProfileCommunityRoles({
                       name: community.name ?? community.slug,
                       slug: community.slug,
                     }}
-                    size={18}
+                    size={15}
                   />
                   <Text
                     numberOfLines={1}
@@ -104,8 +98,8 @@ const styles = StyleSheet.create({
     gap: 5,
     maxWidth: "100%",
   },
-  groups: { gap: 6, marginTop: 10 },
-  label: { fontFamily: "SofiaProReg", fontSize: 13, lineHeight: 20 },
+  groups: { gap: 6, marginTop: 8 },
+  label: { fontFamily: "SofiaProReg", fontSize: 12, lineHeight: 18 },
   link: {
     alignItems: "center",
     flexDirection: "row",
@@ -114,5 +108,5 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   row: { alignItems: "flex-start", flexDirection: "row", gap: 8 },
-  slug: { flexShrink: 1, fontFamily: "SofiaProMed", fontSize: 13 },
+  slug: { flexShrink: 1, fontFamily: "SofiaProMed", fontSize: 12 },
 });

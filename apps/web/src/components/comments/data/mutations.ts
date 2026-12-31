@@ -6,8 +6,6 @@ import { firstEddieChange } from "@asm/ui/lib/eddie-outbox";
 import { eddieSessionSignal } from "@asm/ui/lib/eddie-session";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
-import { MessageCirclePlus, MessageCircleX } from "lucide-react";
-import { createElement } from "react";
 
 import { useToast } from "@/lib/gooey-toast";
 import { applyCommentCountDeltaToCaches } from "@/lib/posts/cache-sync";
@@ -80,11 +78,6 @@ export function useSubmitCommentMutation(
 
       toast({
         description: "Your eddie is live, nice one!",
-        icon: createElement(MessageCirclePlus, {
-          color: "#ff7a00",
-          fill: "#ff7a00",
-        } as never),
-        styles: { badge: "message-only" },
         title: "Eddie Created",
       });
     },
@@ -116,7 +109,6 @@ export function useDeleteCommentMutation(
 
       toast({
         description: "Your eddie is gone",
-        icon: createElement(MessageCircleX),
         title: "Eddie Deleted",
       });
     },

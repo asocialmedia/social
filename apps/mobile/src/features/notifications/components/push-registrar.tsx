@@ -7,7 +7,7 @@
 // Mounted once in the root layout, inside the session provider so it can read
 // the current user. All operations are best-effort; a push failure never
 // affects the app.
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 
@@ -21,6 +21,7 @@ import {
   registerForPushNotifications,
   resetPushRegistration,
   syncAppBadge,
+  setPushScreen,
   subscribeToPushReceived,
   subscribeToPushTokenChanges,
   subscribeToPushTaps,
@@ -33,6 +34,11 @@ export function PushRegistrar() {
   const { isPending, user } = useSessionContext();
   const { runWithInstallToken } = useInstall();
   const userId = user?.id ?? null;
+  const pathname = usePathname();
+  useEffect(() => {
+    setPushScreen(userId ? pathname : "");
+    return () => setPushScreen("");
+  }, [pathname, userId]);
   const previousUserId = useRef<string | null>(null);
   const presented = useStartupPresented();
   const routerReady = useRef(false);

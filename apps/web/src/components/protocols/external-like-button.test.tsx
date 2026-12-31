@@ -96,24 +96,50 @@ test("a connected heart renders the account's saved like state and upstream coun
   expect(html).toContain(">13</span>");
 });
 
-test("Mastodon displays the upstream count without mounting Bluesky account or mutation hooks", () => {
-  const html = renderToStaticMarkup(
-    <ExternalLikeButton
-      post={{
-        ...post,
-        source: "mastodon",
-        author: {
-          ...post.author,
-          source: "mastodon",
-          id: "https://mastodon.social/users/team",
-          handle: "team@mastodon.social",
-          url: "https://mastodon.social/@team",
-        },
-        url: "https://mastodon.social/@team/42",
-        id: "https://mastodon.social/users/team/statuses/42",
-      }}
-    />
-  );
+function renderMastodon(connected: boolean, interactive = true) {
+  const client = new QueryClient();
+  client.setQueryData(["mastodon-connection", "like-viewer"], {
+    connected,
+    handle: connected ? "me@test.social" : "",
+  });
+  try {
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <ExternalLikeButton
+          interactive={interactive}
+          post={{
+            ...post,
+            source: "mastodon",
+            author: {
+              ...post.author,
+              source: "mastodon",
+              id: "https://mastodon.social/users/team",
+              handle: "team@mastodon.social",
+              url: "https://mastodon.social/@team",
+            },
+            url: "https://mastodon.social/@team/42",
+            id: "https://mastodon.social/users/team/statuses/42",
+          }}
+        />
+      </QueryClientProvider>
+    );
+  } finally {
+    client.clear();
+  }
+}
+
+test("unlinked and read-only Mastodon hearts keep the count visible and disable actions", () => {
+  for (const html of [renderMastodon(false), renderMastodon(true, false)]) {
+    expect(html).toContain("disabled=");
+    expect(html).toContain("opacity-50");
+    expect(html).toContain(">12</span>");
+    expect(html).not.toContain("aria-haspopup");
+  }
+});
+
+test("a linked Mastodon heart opens account actions without Bluesky controls", () => {
+  const html = renderMastodon(true);
+  expect(html).not.toContain("disabled=");
   expect(html).toContain('aria-haspopup="dialog"');
   expect(html).toContain('aria-label="Mastodon actions, 12 favourites"');
   expect(html).toContain(">12</span>");

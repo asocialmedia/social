@@ -1,17 +1,15 @@
 // Web blurs the feed behind the rail button. Use opaque stops on native so
 // the post underneath cannot show through the label in either theme.
 import { Image } from "expo-image";
-import { ArrowUp } from "lucide-react-native";
+import { ArrowUp, UserRound } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
-import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { RAIL_BUTTON } from "@/components/surface/recipes";
+import { RAIL_ACTIVE, RAIL_BUTTON } from "@/components/surface/recipes";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { getApiBaseUrl } from "@/lib/network/api-env";
-import { useAppTheme } from "@/theme";
 
 import {
   bskyAvatarForSize,
@@ -46,10 +44,10 @@ export interface NewContentPillProps {
   style?: StyleProp<ViewStyle>;
 }
 
-// Web renders these avatars through UserAvatar (seeded default fallback,
-// placeholder only after a real load error). The native pill matches that:
-// every author resolves to a displayable uri, and a failed fetch swaps that
-// tile to the placeholder instead of going blank.
+const avatarFills = ["#ffca91", "#b8c8ff", "#9ce0d0"];
+
+// Paint the fallback locally. Keep it behind the image until the native view
+// displays the matching URI, including while a recycled image is decoding.
 function PillAvatar({
   apiBase,
   author,
@@ -59,26 +57,39 @@ function PillAvatar({
   author: PillAuthor;
   index: number;
 }) {
-  const { theme } = useAppTheme();
-  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const [displayedUri, setDisplayedUri] = useState<string | null>(null);
   const uri = bskyAvatarForSize(
     resolveAvatarWithFallback(author.avatarUrl, apiBase, author.id),
-    24
+    26
   );
-  const failed = failedUri === uri;
+  const initial = author.username?.match(/[\p{L}\p{N}]/u)?.[0].toUpperCase();
   return (
-    <Image
-      cachePolicy={imageCachePolicy(uri)}
-      contentFit="cover"
-      recyclingKey={uri}
-      onError={() => setFailedUri(uri)}
-      source={failed ? avatarPlaceholder : { uri }}
+    <View
+      aria-hidden
       style={[
         styles.stackAvatar,
-        { borderColor: theme.backgroundAlt },
+        { backgroundColor: avatarFills[index] },
         index === 0 && styles.stackFirst,
       ]}
-    />
+    >
+      {displayedUri !== uri &&
+        (initial ? (
+          <Text allowFontScaling={false} style={styles.initial}>
+            {initial}
+          </Text>
+        ) : (
+          <UserRound color="#22252e" size={14} />
+        ))}
+      <Image
+        cachePolicy={imageCachePolicy(uri)}
+        contentFit="cover"
+        recyclingKey={uri}
+        onDisplay={() => setDisplayedUri(uri)}
+        onError={() => setDisplayedUri(null)}
+        source={{ uri }}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
   );
 }
 
@@ -102,6 +113,7 @@ export function NewContentPill({
       <Pressable
         accessibilityLabel={`Show ${label}`}
         accessibilityRole="button"
+        hitSlop={{ top: 4, bottom: 4 }}
         onPress={onPress}
       >
         {({ pressed }) => {
@@ -127,7 +139,13 @@ export function NewContentPill({
               <Text style={[styles.label, { color: recipe.color }]}>
                 {label}
               </Text>
-              <ArrowUp color={recipe.color} size={16} />
+              <Gradient3D
+                colors={RAIL_ACTIVE.orange.colors}
+                shadows={RAIL_ACTIVE.orange.shadows}
+                style={styles.arrow}
+              >
+                <ArrowUp color="#fff" size={15} strokeWidth={2.5} />
+              </Gradient3D>
             </Gradient3D>
           );
         }}
@@ -137,6 +155,7 @@ export function NewContentPill({
 }
 
 const styles = StyleSheet.create({
+  arrow: { width: 22, height: 22 },
   float: {
     alignItems: "center",
     left: 0,
@@ -150,7 +169,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   label: {
-    fontFamily: "SofiaProMed",
+    fontFamily: "SofiaProBold",
     fontSize: 14,
     fontWeight: "normal",
     includeFontPadding: false,
@@ -160,18 +179,30 @@ const styles = StyleSheet.create({
   pill: {
     flexDirection: "row",
     gap: 8,
-    paddingHorizontal: 12,
+    minHeight: 40,
+    paddingLeft: 10,
+    paddingRight: 9,
     paddingVertical: 6,
   },
   stack: {
     flexDirection: "row",
   },
   stackAvatar: {
-    borderRadius: 7,
-    borderWidth: 2,
-    height: 24,
-    marginLeft: -8,
-    width: 24,
+    alignItems: "center",
+    borderColor: "#2a2d35",
+    borderRadius: 9,
+    borderWidth: 1.5,
+    height: 26,
+    justifyContent: "center",
+    marginLeft: -6,
+    overflow: "hidden",
+    width: 26,
+  },
+  initial: {
+    color: "#22252e",
+    fontFamily: "SofiaProBold",
+    fontSize: 13,
+    includeFontPadding: false,
   },
   stackFirst: {
     marginLeft: 0,

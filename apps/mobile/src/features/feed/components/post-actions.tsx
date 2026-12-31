@@ -10,8 +10,6 @@ import {
   ArrowBigDown,
   ArrowBigUp,
   Bookmark,
-  BookmarkCheck,
-  BookmarkX,
   CornerDownRight,
   Eye,
   Flame,
@@ -22,7 +20,7 @@ import {
 } from "lucide-react-native";
 import { useRef } from "react";
 import type { ReactNode } from "react";
-import type { ViewInstance } from "react-native";
+import type { StyleProp, TextStyle, ViewInstance } from "react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
@@ -53,19 +51,25 @@ import { usePostEngagement } from "../state/use-post-engagement";
 import { usePostViews } from "../state/use-post-views";
 import type { MenuAnchor } from "./more-menu";
 
-function ActionLabel({
+export function ActionLabel({
   children,
   color,
   fontSize = 12,
+  style,
 }: {
   children: string;
   color?: string;
   fontSize?: number;
+  style?: StyleProp<TextStyle>;
 }) {
   const { theme } = useAppTheme();
   return (
     <Text
-      style={[styles.label, { color: color ?? theme.dividerText, fontSize }]}
+      style={[
+        styles.label,
+        { color: color ?? theme.dividerText, fontSize },
+        style,
+      ]}
     >
       {children}
     </Text>
@@ -170,25 +174,21 @@ export function VoteCluster({
       if (info.userVote === 1) {
         toast({
           description: `Amplified ${authorName}'s ${noun}, nice boost!`,
-          icon: <Flame color="#ff7a00" fill="#ff7a00" />,
           title: "+1 Aura",
         });
       } else if (info.userVote === -1) {
         toast({
           description: `You muted ${authorName}'s ${noun}, we'll show you fewer like this`,
-          icon: <ArrowBigDown color="#7c5cff" fill="#7c5cff" />,
           title: "Muted",
         });
       } else if (previousVote === 1) {
         toast({
           description: "You can always amplify it again later",
-          icon: <Flame color="#ff7a00" fill="#ff7a00" />,
           title: "Amplification Removed",
         });
       } else if (previousVote === -1) {
         toast({
           description: "It'll show up normally again",
-          icon: <ArrowBigUp color="#7c5cff" fill="#7c5cff" />,
           title: "Mute Removed",
         });
       }
@@ -388,11 +388,6 @@ export function BookmarkToggle({
       description: bookmarked
         ? "Removed from your bookmarks"
         : "Post saved, find it anytime in your bookmarks",
-      icon: bookmarked ? (
-        <BookmarkX color="#fbbf24" fill="#fbbf24" />
-      ) : (
-        <BookmarkCheck color="#fbbf24" fill="#fbbf24" />
-      ),
       title: bookmarked ? "Bookmark Removed" : "Bookmarked",
     });
     try {
@@ -473,12 +468,19 @@ export function BookmarkAction({
 
 interface CountButtonProps {
   count: number;
+  expanded?: boolean;
   icon: ReactNode;
   label: string;
   onPress?: () => void;
 }
 
-export function CountButton({ count, icon, label, onPress }: CountButtonProps) {
+export function CountButton({
+  count,
+  expanded,
+  icon,
+  label,
+  onPress,
+}: CountButtonProps) {
   const body = (
     <View style={styles.countBtn}>
       {icon}
@@ -496,8 +498,12 @@ export function CountButton({ count, icon, label, onPress }: CountButtonProps) {
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
       hitSlop={6}
-      onPress={onPress}
+      onPress={(event) => {
+        event.stopPropagation();
+        onPress();
+      }}
     >
       {body}
     </Pressable>
@@ -565,7 +571,11 @@ export function RespondButton({
                 return;
               }
               if (restriction) {
-                toast({ description: restriction });
+                toast({
+                  description: restriction,
+                  symbol: "LockKeyhole",
+                  title: "Replies restricted",
+                });
                 return;
               }
               openComposer("post", replyTargetFromPost(post));

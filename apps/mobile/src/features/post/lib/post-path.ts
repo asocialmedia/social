@@ -51,3 +51,20 @@ export function resolvePostMediaIndex(
     ? matched
     : Math.min(Math.max(0, initialIndex), attachments.length - 1);
 }
+
+export function postMediaHref(
+  postId: string,
+  index: number,
+  externalUri?: string
+) {
+  if (externalUri) {
+    return {
+      pathname: "/external-media",
+      params: { uri: externalUri, index: String(index) },
+    } as const;
+  }
+  return {
+    pathname: "/posts/[postId]/media/[index]",
+    params: { postId, index: String(index) },
+  } as const;
+}

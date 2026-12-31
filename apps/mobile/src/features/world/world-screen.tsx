@@ -18,7 +18,7 @@ import type {
   WorldStory,
 } from "@asm/ui/lib/world-stories";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
-import { ArrowUp, LayoutGrid, PanelRight } from "lucide-react-native";
+import { ArrowUp, LayoutGrid } from "lucide-react-native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import {
@@ -35,12 +35,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "@/components/feedback/toast";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
   ORANGE_GRADIENT,
   panel3d,
   orangeSurfaceShadows,
 } from "@/components/surface/recipes";
+import { SidebarButton } from "@/components/surface/sidebar-button";
 import {
   SidebarReveal,
   SidebarHorizontalScroll,
@@ -479,10 +479,7 @@ export function WorldScreen() {
                 bordered={false}
               />
             </View>
-            <IconButton3D
-              size={36}
-              icon={PanelRight}
-              inset
+            <SidebarButton
               accessibilityLabel="World sidebar"
               onPress={() => setSidebarOpen(true)}
             />

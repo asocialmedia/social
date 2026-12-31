@@ -65,7 +65,7 @@ const PostMetaEditorDialog = dynamic(() =>
 );
 
 const mediaButtonClass =
-  "group inline-flex h-10 w-10 items-center justify-center rounded-full border-0 bg-linear-to-b from-[#3a3f4a] to-[#23262e] p-0 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15),inset_0_1px_2px_rgba(255,255,255,0.18),0_2px_6px_rgba(0,0,0,0.35)] transition-all duration-200 hover:brightness-110 active:translate-y-px";
+  "rail-3d-btn group inline-flex size-10 items-center justify-center active:scale-95";
 
 interface PostMoreButtonProps {
   className?: string;

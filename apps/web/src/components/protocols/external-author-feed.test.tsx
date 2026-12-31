@@ -43,7 +43,7 @@ for (const tab of ["posts", "replies", "media"] as const) {
 }
 
 test.each([null, "older"])(
-  "an empty Media tab uses the profile mascot and at most one continuation (%s)",
+  "an empty Media tab automatically continues until the last page (%s)",
   (cursor) => {
     const actor = "https://mastodon.social/users/team";
     const client = new QueryClient();
@@ -57,9 +57,15 @@ test.each([null, "older"])(
           <ExternalAuthorFeed actor={actor} tab="media" />
         </QueryClientProvider>
       );
-      expect(html).toContain("nomedia.png");
-      expect(html).toContain(cursor ? "No recent media" : "No media to show");
-      expect(html.match(/<button/g) ?? []).toHaveLength(cursor ? 1 : 0);
+      if (cursor) {
+        expect(html).toContain("data-feed-sentinel");
+        expect(html).not.toContain("nomedia.png");
+        expect(html).not.toContain("Check older");
+      } else {
+        expect(html).toContain("nomedia.png");
+        expect(html).toContain("No media to show");
+      }
+      expect(html).not.toContain("<button");
       expect(html).not.toContain("Load more posts");
       expect(html).not.toContain("No posts to show here.");
     } finally {

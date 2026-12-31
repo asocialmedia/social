@@ -6,7 +6,7 @@ import { prisma, SYSTEM_MODERATION_USER_ID } from "@asm/db";
 // exposed to the person being moderated. The account is hidden from profile
 // and discovery surfaces (see SYSTEM_MODERATION_USER_ID exclusions).
 const MODERATION_SYSTEM_USER = {
-  avatarUrl: "/avatars/avatar-placeholder.png",
+  avatarUrl: "/avatars/default-1.png",
   displayName: "Zeph",
   email: "zeph@asocialmedia.cc",
   id: SYSTEM_MODERATION_USER_ID,

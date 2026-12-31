@@ -202,3 +202,32 @@ test("Rust compilation is shared per native architecture before image publicatio
     );
   }
 });
+
+test("Google Play closed testing deploy runs only after mobile build for [RELEASE] PRs", () => {
+  const play = jobs["publish-play-store"] as Job & { if?: string };
+  expect(play).toBeDefined();
+  expect(play.needs).toEqual([
+    "quality",
+    "detect-pr-merge",
+    "determine-build-matrix",
+    "build-mobile-apk",
+  ]);
+  expect(play.if).toContain(
+    "needs.detect-pr-merge.outputs.play-release == 'true'"
+  );
+  expect(play.if).toContain(
+    "needs.determine-build-matrix.outputs.has-mobile-changes == 'true'"
+  );
+  expect(play.if).toContain("needs.build-mobile-apk.result == 'success'");
+  const upload = play.steps.find((step) =>
+    step.run?.includes("publish-play-store.ts")
+  );
+  expect(upload?.env?.PLAY_TRACK).toBe("alpha");
+  expect(upload?.env?.PLAY_PACKAGE_NAME).toBe("cc.asocialmedia.mobile");
+  expect(upload?.env?.PLAY_SERVICE_ACCOUNT_JSON).toBe(
+    `\${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}`
+  );
+  expect(upload?.env?.PLAY_RELEASE_NOTES_SOURCE).toBe(
+    `\${{ needs.detect-pr-merge.outputs.pr-title }}`
+  );
+});

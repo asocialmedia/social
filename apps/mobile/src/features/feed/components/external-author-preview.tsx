@@ -58,14 +58,18 @@ function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
                   <View className="flex-row items-center gap-2">
                     <Text
                       selectable
-                      className="text-lg font-semibold"
+                      className="font-sofiaProSoftBold text-lg"
                       style={{ color: theme.inputText }}
                     >
                       {author.displayName}
                     </Text>
                     <ExternalSourceIcon source={author.source} />
                   </View>
-                  <Text selectable style={{ color: theme.dividerText }}>
+                  <Text
+                    className="font-sofiaProSoft"
+                    selectable
+                    style={{ color: theme.dividerText }}
+                  >
                     @{author.handle}
                   </Text>
                   {author.description ? (
@@ -89,7 +93,10 @@ function ExternalAuthorPreviewContent({ actor }: { actor: string }) {
                 </>
               </BlueskyWarning>
             ) : (
-              <Text style={{ color: theme.dividerText }}>
+              <Text
+                className="font-sofiaProSoft"
+                style={{ color: theme.dividerText }}
+              >
                 {query.loading ? "Loading profile…" : query.error}
               </Text>
             )}

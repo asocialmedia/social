@@ -15,9 +15,19 @@ import type { WorldStory } from "@asm/ui/lib/world-stories";
 
 import { installSegment } from "@/lib/protocols/semantic-retrieval";
 
-import { recentCoverage } from "./coverage";
+import {
+  coverageGroups,
+  coverageScores,
+  supportedCoverage,
+  recentCoverage,
+} from "./coverage";
 import { publisherEdition } from "./editions";
-import { editionTrends, homeCandidates, rankArticles } from "./ranking";
+import {
+  editionTrends,
+  homeCandidates,
+  rankArticles,
+  scoreArticles,
+} from "./ranking";
 
 const now = Date.UTC(2026, 11, 27, 12);
 function article(
@@ -982,4 +992,64 @@ test("Mixed rewards a relevant less frequent outlet without changing Latest or f
   expect(mixed.slice(0, 5).some((row) => row.key === "rare")).toBe(true);
   expect(latest.findIndex((row) => row.key === "rare")).toBe(20);
   expect(mixed.slice(0, 10).some((row) => row.key === "older")).toBe(false);
+});
+
+test("edition coverage matches the reference scan under ties, exclusions and missing evidence", async () => {
+  const records = Array.from({ length: 240 }, (_, i) => ({
+    ...article(
+      String(i),
+      [i % 3 ? "Robotics" : "Astronomy"],
+      i % 2 ? "verge" : "anime"
+    ),
+    title: `Research dispatch for an independent release ${Math.floor(i / 2)}`,
+    published: now - Math.floor(i / 3) * 3_600_000,
+    url: `https://example.org/${i % 9 === 0 ? i - 1 : i}`,
+  }));
+  const votes = new Map([
+    ["2", -1],
+    ["8", -1],
+  ]);
+  const removed = new Set(
+    records.filter((_, i) => i % 11 === 0).map((row) => row.key)
+  );
+  const retained = (row: WorldStory) => !removed.has(row.key);
+  const verify = (list: WorldStory[]) => Promise.resolve(list.filter(retained));
+  const recent = records.filter(
+    (row) =>
+      row.published >= now - 48 * 3_600_000 && row.published <= now + 60_000
+  );
+  const ranked = scoreArticles(
+    recent,
+    undefined,
+    {},
+    votes,
+    now,
+    false,
+    new Set(),
+    "Latest"
+  );
+  const reference = coverageGroups(
+    ranked.map((row) => row.post.item),
+    now
+  );
+  const expected = coverageScores(
+    supportedCoverage(
+      reference,
+      now,
+      new Set(recent.filter(retained).map((row) => row.key))
+    )
+  );
+  expect(expected.size).toBeGreaterThan(0);
+  expect(
+    await editionTrends(records, undefined, votes, now, false, verify)
+  ).toEqual(expected);
+  const withdrawn = await editionTrends(
+    records,
+    undefined,
+    votes,
+    now,
+    false,
+    () => Promise.resolve([])
+  );
+  expect(withdrawn.size).toBe(0);
 });

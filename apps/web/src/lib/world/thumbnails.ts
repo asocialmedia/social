@@ -22,6 +22,22 @@ const digest = (data: Uint8Array | string) =>
   createHash("sha256").update(data).digest("hex");
 const pointer = (story: WorldStory) =>
   `asm:world:thumbnail:v1:${digest(JSON.stringify([story.key, story.image, story.title, story.summary]))}`;
+const validReference = /^world:[a-f0-9]{64}$/u;
+interface ThumbnailRead {
+  deadline: AbortSignal;
+  interactive: boolean;
+  stage:
+    | "warm"
+    | "pointer"
+    | "admission"
+    | "peer"
+    | "preview"
+    | "download"
+    | "transform"
+    | "store"
+    | "review"
+    | "verify";
+}
 const waiting = new Map<string, Promise<Buffer | null>>();
 
 // Image acquisition is bounded separately from classifier admission. Interactive
@@ -29,38 +45,99 @@ const waiting = new Map<string, Promise<Buffer | null>>();
 const admission = `
 local n=tonumber(redis.call('GET',KEYS[1]) or '0')
 if n>=tonumber(ARGV[1]) then return 0 end
-if not redis.call('SET',KEYS[2],'1','EX',15,'NX') then return 0 end
+if not redis.call('SET',KEYS[2],'1','EX',15,'NX') then return -1 end
 if redis.call('INCR',KEYS[1])==1 then redis.call('EXPIRE',KEYS[1],90) end
 return 1`;
 
-async function acquire(story: WorldStory, key: string, interactive: boolean) {
+function normalizePointer(value: string | null) {
+  return value && (value === "missing" || validReference.test(value))
+    ? value
+    : null;
+}
+
+// Sharp reports these input failures without error codes. Leave unrecognized
+// exceptions and processing timeouts retryable after the normal transfer lock.
+const invalidInputs = new Set([
+  "Input buffer contains unsupported image format",
+  "Input buffer has corrupt header:",
+  "vipspng: libpng read error",
+  "VipsJpeg: premature end of JPEG image",
+]);
+
+function rejectedInput(error: unknown) {
+  if (!(error instanceof Error)) {
+    return null;
+  }
+  if (error.message === "Input image exceeds pixel limit") {
+    return "pixel_limit";
+  }
+  return invalidInputs.has(error.message) ? "invalid_input" : null;
+}
+
+async function acquire(story: WorldStory, key: string, read: ThumbnailRead) {
   const budget = `asm:world:downloads:${Math.floor(Date.now() / 60_000)}`;
-  if (
-    (await redis.eval(
-      admission,
-      2,
-      budget,
-      `${key}:lock`,
-      interactive ? 36 : 12
-    )) !== 1
-  ) {
+  read.stage = "admission";
+  const status = await redis.eval(
+    admission,
+    2,
+    budget,
+    `${key}:lock`,
+    read.interactive ? 36 : 12
+  );
+  if (status !== 1) {
+    if (status === -1 && read.interactive) {
+      // Another process owns the transfer. Reuse only its pointer, never its verdict.
+      read.stage = "peer";
+      for (const wait of [80, 160, 320, 640]) {
+        // oxlint-disable-next-line no-await-in-loop -- Stagger the shared cache reads.
+        await delay(wait, undefined, { signal: read.deadline });
+        // oxlint-disable-next-line no-await-in-loop -- Stop as soon as the publisher writes a pointer.
+        const published = normalizePointer(await cacheRedis.get(key));
+        if (published) {
+          return published;
+        }
+      }
+    }
     counter.add(1, { outcome: "deferred" });
     return null;
   }
+  read.stage = "preview";
   const preview = story.image ? null : await resolveLinkEmbed(story.url);
   const link = story.image ?? preview?.imageUrl;
+  read.stage = "download";
   const image = link && (await fetchEmbedImage(link));
+  read.stage = "store";
   if (!image) {
     counter.add(1, { outcome: "unavailable" });
     await cacheRedis.set(key, "missing", "EX", 600);
     return null;
   }
-  const bytes = await sharp(image.body, { limitInputPixels: 16_000_000 })
-    .rotate()
-    .resize(768, 768, { fit: "inside", withoutEnlargement: true })
-    .jpeg({ quality: 78 })
-    .timeout({ seconds: 3 })
-    .toBuffer();
+  read.stage = "transform";
+  let bytes: Buffer;
+  try {
+    bytes = await sharp(image.body, { limitInputPixels: 16_000_000 })
+      .rotate()
+      .resize(768, 768, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 78 })
+      .timeout({ seconds: 3 })
+      .toBuffer();
+  } catch (error) {
+    const cause = rejectedInput(error);
+    if (!cause || read.deadline.aborted) {
+      throw error;
+    }
+    counter.add(1, {
+      outcome: "error",
+      stage: "transform",
+      cause,
+      interactive: read.interactive,
+    });
+    // A delayed rejection must never replace a pointer published by a peer.
+    read.stage = "store";
+    await cacheRedis.set(key, "missing", "EX", 600, "NX");
+    return null;
+  }
+  read.stage = "store";
   if (bytes.length > 196_608) {
     counter.add(1, { outcome: "oversize" });
     await cacheRedis.set(key, "missing", "EX", 600);
@@ -72,23 +149,28 @@ async function acquire(story: WorldStory, key: string, interactive: boolean) {
   return reference;
 }
 
-async function assess(story: WorldStory, key: string, interactive: boolean) {
+function thumbnailSafetyInput(story: WorldStory, reference: string) {
+  return mediaSafetyInput([reference], `${story.title}\n${story.summary}`);
+}
+
+async function assess(story: WorldStory, key: string, read: ThumbnailRead) {
+  read.stage = "pointer";
   const reference =
-    (await cacheRedis.get(key)) ?? (await acquire(story, key, interactive));
-  if (!reference || !/^world:[a-f0-9]{64}$/u.test(reference)) {
+    normalizePointer(await cacheRedis.get(key)) ??
+    (await acquire(story, key, read));
+  if (!reference || reference === "missing") {
     return null;
   }
-  const input = mediaSafetyInput(
-    [reference],
-    `${story.title}\n${story.summary}`
-  );
+  read.deadline.throwIfAborted();
+  read.stage = "review";
+  const input = thumbnailSafetyInput(story, reference);
   const verdicts = await externalMediaVerdicts([input], { enqueueLimit: 1 });
   let verdict = verdicts.get(input.key);
-  if (interactive && !verdict) {
+  if (read.interactive && !verdict) {
     // Poll only on a visible thumbnail request. The timeline itself never waits for inference.
     for (const wait of [180, 360, 720, 1200]) {
       // oxlint-disable-next-line no-await-in-loop -- Allow the shared queue to finish without duplicate inference.
-      await delay(wait);
+      await delay(wait, undefined, { signal: read.deadline });
       // oxlint-disable-next-line no-await-in-loop -- Stop on the first definitive verdict.
       verdict = await cacheRedis.get(input.key);
       if (verdict) {
@@ -98,9 +180,10 @@ async function assess(story: WorldStory, key: string, interactive: boolean) {
   }
   const outcome = verdict ? "withheld" : "pending";
   counter.add(1, { outcome: verdict === "safe" ? "safe" : outcome });
-  if (verdict !== "safe" || !interactive) {
+  if (verdict !== "safe" || !read.interactive) {
     return null;
   }
+  read.stage = "verify";
   const bytes = await cacheRedis.getBuffer(`asm:thumbnail:${reference}`);
   if (
     !bytes ||
@@ -123,12 +206,24 @@ export function worldThumbnail(story: WorldStory, interactive = true) {
   if (waiting.size >= 8) {
     return null;
   }
+  // The warmer owns the download lock until the pointer is published. Wait for
+  // it locally, then check the current verdict and bytes on the visible path.
+  const warming = interactive && waiting.get(`${key}:false`);
+  const deadline = AbortSignal.timeout(10_000);
+  const read: ThumbnailRead = { deadline, interactive, stage: "warm" };
   const task = abortable(
-    assess(story, key, interactive),
-    AbortSignal.timeout(10_000)
+    warming
+      ? warming.then(() => assess(story, key, read))
+      : assess(story, key, read),
+    deadline
   )
     .catch(() => {
-      counter.add(1, { outcome: "error" });
+      counter.add(1, {
+        outcome: "error",
+        stage: read.stage,
+        cause: deadline.aborted ? "deadline" : "exception",
+        interactive,
+      });
       return null;
     })
     .finally(() => waiting.delete(taskKey));
@@ -142,18 +237,32 @@ export async function worldImageStatuses(
   if (!stories.length) {
     return [];
   }
+  const deadline = AbortSignal.timeout(300);
   const cached = await abortable(
     cacheRedis.mget(...stories.map(pointer)),
-    AbortSignal.timeout(300)
+    deadline
   ).catch(() => stories.map(() => null));
-  return cached.map((value) => {
-    if (typeof value === "string" && /^world:[a-f0-9]{64}$/u.test(value)) {
+  const keys = cached.map((reference, index) =>
+    reference && validReference.test(reference)
+      ? thumbnailSafetyInput(stories[index], reference).key
+      : null
+  );
+  const unique = [...new Set(keys.filter((key) => key !== null))];
+  const verdicts = new Map<string, string | null>();
+  if (unique.length && !deadline.aborted) {
+    const values = await abortable(cacheRedis.mget(...unique), deadline).catch(
+      () => []
+    );
+    for (const [index, value] of values.entries()) {
+      verdicts.set(unique[index], value);
+    }
+  }
+  return keys.map((key, index) => {
+    const verdict = key && verdicts.get(key);
+    if (verdict === "safe") {
       return "ready";
     }
-    if (value === "missing") {
-      return "missing";
-    }
-    return "unknown";
+    return verdict || cached[index] === "missing" ? "missing" : "unknown";
   });
 }
 
@@ -187,7 +296,9 @@ export async function warmWorldThumbnails(stories: WorldStory[]) {
     (_, i) => ordered[(offset + i) % ordered.length]
   );
   const cached = await cacheRedis.mget(...slice.map(pointer));
-  const candidates = slice.filter((_, i) => !cached[i]).slice(0, 12);
+  const candidates = slice
+    .filter((_, i) => !normalizePointer(cached[i]))
+    .slice(0, 12);
   async function warm() {
     for (let item = candidates.shift(); item; item = candidates.shift()) {
       // oxlint-disable-next-line no-await-in-loop -- Bound background transfers and decodes to two.

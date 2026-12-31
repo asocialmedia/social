@@ -294,3 +294,48 @@ test("pausing cancels a queued continuation and restarting retains automatic loa
     host.remove();
   }
 });
+
+test("thread pagination waits for idle, shows a skeleton and stops after a failed page", async () => {
+  const { ThreadContinuation } = await import("./thread-continuation");
+  const host = dom.document.createElement("div");
+  dom.document.body.append(host);
+  const root = createRoot(host as unknown as HTMLElement);
+  const fetchNextPage = mock(() => Promise.resolve());
+  const query = {
+    isError: false,
+    isFetching: false,
+    isFetchingNextPage: false,
+    fetchNextPage,
+  };
+  try {
+    await act(() =>
+      root.render(
+        <ThreadContinuation eddies query={{ ...query, isFetching: true }} />
+      )
+    );
+    expect(fetchNextPage).not.toHaveBeenCalled();
+    await act(() => root.render(<ThreadContinuation eddies query={query} />));
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
+    expect(host.querySelector("button")).toBeNull();
+    await act(() =>
+      root.render(
+        <ThreadContinuation
+          eddies
+          query={{ ...query, isFetchingNextPage: true, isFetching: true }}
+        />
+      )
+    );
+    expect(host.querySelector(".animate-pulse")).not.toBeNull();
+    await act(() =>
+      root.render(
+        <ThreadContinuation eddies query={{ ...query, isError: true }} />
+      )
+    );
+    expect(host.querySelector("[data-feed-sentinel]")).toBeNull();
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => root.unmount());
+    host.remove();
+  }
+});

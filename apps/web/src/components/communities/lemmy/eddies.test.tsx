@@ -77,6 +77,7 @@ test("collapsing one Lemmy branch leaves its siblings visible and restores its n
   const originals = new Map<string, PropertyDescriptor | undefined>();
   for (const [name, value] of Object.entries({
     window: dom,
+    ResizeObserver: dom.ResizeObserver,
     document: dom.document,
     IS_REACT_ACT_ENVIRONMENT: true,
   })) {

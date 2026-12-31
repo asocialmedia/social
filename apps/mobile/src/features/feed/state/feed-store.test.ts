@@ -9,7 +9,7 @@ import {
   feedHeadExpired,
   findCachedFeedPost,
   FEED_CACHE_RETENTION_MS,
-  reconcileFeedHead,
+  stageFeedHead,
   feedFetchStatus,
   clearFeedTopRequest,
   consumeFeedTop,
@@ -462,18 +462,27 @@ test("silent startup revalidation updates counts and retains deep feed history",
   const cache = new FeedCache();
   cache.applyPage("feed", [old], "older-page", {}, false);
   cache.applyPage("feed", [deep], "next-page", {}, true);
+  const staged = stageFeedHead(cache.get("feed").pages, [
+    post("arrival"),
+    deep,
+    updated,
+    post("arrival"),
+  ]);
+  expect(staged.unseen.map((item) => item.id)).toEqual(["arrival"]);
   cache.patch("feed", {
-    pages: reconcileFeedHead(cache.get("feed").pages, [
-      post("arrival"),
-      deep,
-      updated,
-    ]),
+    pages: staged.pages,
     status: "success",
   });
   expect(
     flattenUniquePosts(cache.get("feed").pages).map((item) => item.id)
-  ).toEqual(["arrival", "old", "deep"]);
-  expect(flattenUniquePosts(cache.get("feed").pages)[1]?._count?.vote).toBe(9);
+  ).toEqual(["old", "deep"]);
+  expect(flattenUniquePosts(cache.get("feed").pages)[0]?._count?.vote).toBe(9);
+  const accepted = prependPosts(staged.pages, staged.unseen);
+  expect(flattenUniquePosts(accepted.pages).map((item) => item.id)).toEqual([
+    "arrival",
+    "old",
+    "deep",
+  ]);
   expect(cache.get("feed").cursor).toBe("next-page");
   expect(cache.get("feed").pageCursors).toEqual(["older-page", "next-page"]);
   expect(cache.get("feed").status).toBe("success");

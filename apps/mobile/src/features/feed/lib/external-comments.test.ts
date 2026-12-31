@@ -34,8 +34,7 @@ describe("externalCommentsToFeed", () => {
   });
   test("maps comments onto eddie rows with null defaults", () => {
     const [row] = externalCommentsToFeed([comment("c1")]);
-    // EddieRow reads the untyped source field to label Bluesky comments.
-    expect((row as { source?: string }).source).toBe("asm");
+    expect(row?.source).toBe("asm");
     expect(row).toMatchObject({
       content: "c1",
       createdAt: "2026-10-01T00:00:00.000Z",

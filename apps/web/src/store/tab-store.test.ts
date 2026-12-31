@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
+  resolveExploreDiscoveryTab,
   resolveExploreTab,
   resolveHomeTab,
   resolveProfileTab,
@@ -67,6 +68,39 @@ describe("home tab resolution", () => {
 });
 
 describe("explore tab resolution", () => {
+  test("the selected feed survives switching to Gusts and People", () => {
+    const { setExploreTab } = useTabStore.getState();
+    setExploreTab("trending");
+    for (const tab of ["gusts", "people"] as const) {
+      setExploreTab(tab);
+      const { explore, exploreDiscovery } = useTabStore.getState();
+      expect(explore?.value).toBe(tab);
+      expect(
+        resolveExploreDiscoveryTab(tab, true, exploreDiscovery, true)
+      ).toBe("trending");
+    }
+    setExploreTab("for-you");
+    expect(useTabStore.getState().exploreDiscovery?.value).toBe("for-you");
+  });
+
+  test("active feeds override memory and stale choices expire", () => {
+    const stored = { updatedAt: FRESH, value: "trending" } as const;
+    expect(resolveExploreDiscoveryTab("for-you", true, stored, true)).toBe(
+      "for-you"
+    );
+    expect(resolveExploreDiscoveryTab("people", true, stored, false)).toBe(
+      "for-you"
+    );
+    expect(resolveExploreDiscoveryTab("gusts", false, null, true)).toBe(
+      "trending"
+    );
+    useTabStore.setState({
+      exploreDiscovery: { ...stored, updatedAt: EXPIRED },
+    });
+    useTabStore.getState().pruneExpired();
+    expect(useTabStore.getState().exploreDiscovery).toBeNull();
+  });
+
   test("explicit ?tab= wins, even for-you as guest", () => {
     expect(resolveExploreTab("for-you", false, null, true)).toBe("for-you");
   });

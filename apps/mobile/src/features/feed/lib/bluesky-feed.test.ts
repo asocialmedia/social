@@ -7,7 +7,100 @@ import { createBlueskyFeed } from "./bluesky-feed";
 
 const page = { cursor: "next", items: [external("baseline")], partial: false };
 
-test("foreground activation merges an expired Bluesky head without replacing earlier cursors", async () => {
+test("a slow opening read preserves an exposed preview and adopts the live cursor", async () => {
+  const response = Promise.withResolvers<Response>();
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "latest",
+    () => response.promise
+  );
+  const saved = external("saved");
+  const arrival = external("arrival");
+  try {
+    store.activate(0);
+    store.showPreview([saved]);
+    expect(store.snapshot().pages[0]?.items).toEqual([saved]);
+    response.resolve(Response.json({ ...page, items: [arrival, saved] }));
+    await Bun.sleep(0);
+    expect(store.snapshot().pages[0]?.items).toEqual([saved]);
+    expect(store.snapshot().newItems).toEqual([arrival]);
+    expect(store.snapshot().pages[0]?.cursor).toBe("next");
+    store.acceptNew();
+    expect(store.snapshot().pages[0]?.items).toEqual([arrival, saved]);
+  } finally {
+    store.dispose();
+  }
+});
+
+test("a preview arriving after the live result cannot replace it", async () => {
+  const store = createBlueskyFeed("https://asm.test", "latest", () =>
+    Promise.resolve(Response.json(page))
+  );
+  try {
+    store.activate(0);
+    await Bun.sleep(0);
+    store.showPreview([external("stale")]);
+    expect(store.snapshot().pages).toEqual([page]);
+    expect(store.snapshot().newItems).toEqual([]);
+  } finally {
+    store.dispose();
+  }
+});
+
+test("resuming with an unchanged follow revision keeps the feed and never starts a pull", async () => {
+  const fetchFeed = mock(() => Promise.resolve(Response.json(page)));
+  const store = createBlueskyFeed("https://asm.test", "latest", fetchFeed);
+  try {
+    store.activate(7);
+    await Bun.sleep(0);
+    const { pages } = store.snapshot();
+    store.pause();
+    store.activate(7);
+    store.activate();
+    expect(fetchFeed).toHaveBeenCalledTimes(1);
+    expect(store.snapshot().pages).toBe(pages);
+    store.activate(8);
+    expect(store.snapshot().refreshing).toBe(false);
+    await Bun.sleep(0);
+    store.pause();
+    store.activate(8);
+    expect(fetchFeed).toHaveBeenCalledTimes(2);
+    const pull = store.refresh();
+    expect(store.snapshot().refreshing).toBe(true);
+    await pull;
+    expect(store.snapshot().refreshing).toBe(false);
+  } finally {
+    store.dispose();
+  }
+});
+
+test("suspending during a follow change resumes the interrupted read silently", async () => {
+  const fetchFeed = mock()
+    .mockResolvedValueOnce(Response.json(page))
+    .mockReturnValueOnce(Promise.withResolvers<Response>().promise)
+    .mockResolvedValueOnce(
+      Response.json({ ...page, items: [external("updated")] })
+    );
+  const store = createBlueskyFeed("https://asm.test", "latest", fetchFeed);
+  try {
+    store.activate(1);
+    await Bun.sleep(0);
+    store.activate(2);
+    store.pause();
+    store.activate(2);
+    expect(store.snapshot().refreshing).toBe(false);
+    await Bun.sleep(0);
+    expect(store.snapshot().pages[0]?.items[0]?.id).toBe(
+      external("updated").id
+    );
+    store.activate(2);
+    expect(fetchFeed).toHaveBeenCalledTimes(3);
+  } finally {
+    store.dispose();
+  }
+});
+
+test("foreground activation buffers an expired Bluesky head without replacing earlier cursors", async () => {
   const start = Date.now();
   const now = spyOn(Date, "now").mockReturnValue(start);
   const fresh = external("fresh-on-return");
@@ -33,7 +126,7 @@ test("foreground activation merges an expired Bluesky head without replacing ear
     now.mockReturnValue(start + feedHeadFreshMs);
     const arrival = Promise.withResolvers<boolean>();
     const unsubscribe = store.subscribe(() => {
-      if (store.snapshot().pages[0]?.items[0]?.id === fresh.id) {
+      if (store.snapshot().newItems[0]?.id === fresh.id) {
         arrival.resolve(true);
       }
     });
@@ -43,6 +136,9 @@ test("foreground activation merges an expired Bluesky head without replacing ear
     unsubscribe();
     expect(queries).toHaveLength(3);
     expect(queries[2]?.get("mode")).toBe("personalized");
+    expect(store.snapshot().pages[0]?.items).toEqual(page.items);
+    expect(store.snapshot().newItems).toEqual([fresh]);
+    store.acceptNew();
     expect(store.snapshot().pages[0]?.items).toEqual([fresh, ...page.items]);
     expect(store.snapshot().pages[0]?.cursor).toBe("next");
     expect(store.snapshot().pages[1]).toBe(tail);
@@ -102,13 +198,16 @@ test.each([
         await Bun.sleep(0);
       }
       expect(fetchFeed).toHaveBeenCalledTimes(3);
-      expect(store.snapshot().pages[0]?.items[0]).toEqual(fresh);
       if (status === 503) {
+        expect(store.snapshot().pages[0]?.items).toEqual(page.items);
+        expect(store.snapshot().newItems).toEqual([fresh]);
+        store.acceptNew();
         expect(store.snapshot().pages[0]?.items).toEqual([
           fresh,
           ...page.items,
         ]);
       }
+      expect(store.snapshot().pages[0]?.items[0]).toEqual(fresh);
     } finally {
       now.mockRestore();
       store.dispose();

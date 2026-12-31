@@ -73,7 +73,11 @@ export function buildGustsPath(query: GustsQuery): string {
 
 function request(
   path: string,
-  options: ApiCallOptions & { body?: unknown; method?: string }
+  options: ApiCallOptions & {
+    body?: unknown;
+    method?: string;
+    signal?: AbortSignal;
+  }
 ): Promise<Response> {
   const baseFetch = options.baseFetch ?? fetch;
   const headers = withAuthHeaders({}, options.cookie);
@@ -83,6 +87,7 @@ function request(
   const init = {
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     headers,
+    signal: options.signal,
     method: options.method ?? "GET",
   } satisfies RequestInit;
   return (options.method ?? "GET").toUpperCase() === "GET"
@@ -258,17 +263,39 @@ export interface RecommendationEvent {
 
 export async function submitRecommendationEvents(
   events: readonly RecommendationEvent[],
-  options: ApiCallOptions
+  options: ApiCallOptions & { viewerId: string }
 ): Promise<void> {
-  if (events.length === 0) {
+  if (!events.length || !options.viewerId) {
     return;
   }
-  const response = await request("/api/recommendations/events", {
-    ...options,
-    body: { events },
-    method: "POST",
-  });
-  ensureOk(response, "Recommendation events");
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? 10_000
+  );
+  try {
+    const response = await request("/api/recommendations/events", {
+      ...options,
+      body: { events, viewerId: options.viewerId },
+      method: "POST",
+      signal: controller.signal,
+    });
+    ensureOk(response, "Recommendation events");
+    const body = await readJson(response);
+    if (
+      !body ||
+      typeof body !== "object" ||
+      !("accepted" in body) ||
+      typeof body.accepted !== "number" ||
+      !Number.isInteger(body.accepted) ||
+      body.accepted < 0 ||
+      body.accepted > events.length
+    ) {
+      throw new Error("Unconfirmed recommendation batch");
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // The shareable gust URL: web's getPostPath sends gusts to /gusts?id=<full>.

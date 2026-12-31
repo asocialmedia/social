@@ -72,6 +72,9 @@ export function createBlueskyFeed(
   let retryAt = 0;
   let headRetryAt = 0;
   let headLoadedAt = 0;
+  let showingPreview = false;
+  let followRevision: number | undefined;
+  let pendingFollowRefresh = false;
   let failedRead: {
     cursor: string | null;
     replace: boolean;
@@ -87,7 +90,8 @@ export function createBlueskyFeed(
   async function load(
     cursor: string | null,
     replace: boolean,
-    position = initialDiscoveryPosition
+    position = initialDiscoveryPosition,
+    manual = false
   ) {
     if (controller) {
       return;
@@ -107,7 +111,7 @@ export function createBlueskyFeed(
     update({
       error: null,
       loadingMore: !replace,
-      refreshing: replace && state.pages.length > 0,
+      refreshing: manual && state.pages.length > 0,
       status: state.pages.length === 0 ? "loading" : state.status,
     });
     try {
@@ -199,6 +203,23 @@ export function createBlueskyFeed(
       for (const item of page.items) {
         receivedAt.set(item, startedAt);
       }
+      // A slow first read may finish after saved rows have become readable.
+      // Keep that window and adopt the live cursor without moving the reader.
+      if (replace && showingPreview && !manual && !pendingFollowRefresh) {
+        const [preview] = state.pages;
+        if (preview) {
+          const known = new Set(preview.items.map((item) => item.id));
+          showingPreview = false;
+          update({
+            newItems: page.items.filter((item) => !known.has(item.id)),
+            pages: [{ ...page, items: preview.items }],
+            sourceStatus: page.sourceStatus,
+            status: "success",
+          });
+          return;
+        }
+      }
+      showingPreview = false;
       const admitted = new Set(page.items.map((item) => item.id));
       update({
         newItems:
@@ -237,6 +258,9 @@ export function createBlueskyFeed(
       clearTimeout(timer);
       if (controller === current) {
         controller = null;
+        if (replace) {
+          pendingFollowRefresh = false;
+        }
         update({ loadingMore: false, refreshing: false });
       }
     }
@@ -248,7 +272,7 @@ export function createBlueskyFeed(
     headController?.abort();
     headController = null;
   };
-  const probe = async (mergeHead = false) => {
+  const probe = async (revalidateHead = false) => {
     if (
       headController ||
       controller ||
@@ -260,7 +284,7 @@ export function createBlueskyFeed(
     }
     // An empty timeline cannot expose the new-post pill. Admit the first
     // recovered window immediately, using the original feed mode.
-    if (!state.pages.some((entry) => entry.items.length)) {
+    if (showingPreview || !state.pages.some((entry) => entry.items.length)) {
       return load(null, true);
     }
     const tail = state.pages.at(-1);
@@ -284,7 +308,7 @@ export function createBlueskyFeed(
         following,
         // A restored continuation must use the feed's mode, not the latest-post probe.
         mode:
-          !mergeHead &&
+          !revalidateHead &&
           !recoverContinuation &&
           !following &&
           mode === "personalized"
@@ -317,7 +341,7 @@ export function createBlueskyFeed(
         ];
         headLoadedAt = Date.now();
       }
-      if (mergeHead && !page.sourceStatus) {
+      if (revalidateHead && !page.sourceStatus) {
         headLoadedAt = Date.now();
         headRetryAt = 0;
         if (failedRead?.replace) {
@@ -326,26 +350,18 @@ export function createBlueskyFeed(
           patch.error = null;
           patch.status = "success";
         }
-        const [first, ...rest] = patch.pages ?? state.pages;
-        const admitted = new Set(fresh.map((item) => item.id));
-        patch.pages = [
-          { ...first, items: [...fresh, ...first.items] },
-          ...rest,
-        ];
-        patch.newItems = state.newItems.filter(
-          (item) => !admitted.has(item.id)
-        );
-      } else {
-        const pending = new Set(state.newItems.map((post) => post.id));
-        const unseen = fresh.filter((item) => !pending.has(item.id));
-        if (unseen.length) {
-          patch.newItems = [...unseen, ...state.newItems].slice(0, 100);
-        }
+      }
+      // A foreground check may repair the continuation, but changing the first
+      // page while returning from a post would move the reader's anchor.
+      const pending = new Set(state.newItems.map((post) => post.id));
+      const unseen = fresh.filter((item) => !pending.has(item.id));
+      if (unseen.length) {
+        patch.newItems = [...unseen, ...state.newItems].slice(0, 100);
       }
       update(patch);
     } catch (error) {
       // A background failure retains both the visible content and continuation cursor.
-      if (mergeHead && !current.signal.aborted) {
+      if (revalidateHead && !current.signal.aborted) {
         headRetryAt = canRetryRead(error) ? nextReadRetryAt(error) : Infinity;
       }
     } finally {
@@ -364,6 +380,17 @@ export function createBlueskyFeed(
       : load(failedRead.cursor, failedRead.replace, failedRead.position);
   };
   return {
+    showPreview: (posts: ExternalPost[]) => {
+      if (
+        !posts.length ||
+        state.pages.some((page) => page.items.length) ||
+        (state.status === "success" && !state.sourceStatus)
+      ) {
+        return;
+      }
+      showingPreview = true;
+      update({ pages: [{ items: posts, cursor: null, partial: true }] });
+    },
     acceptNew: () => {
       const [first, ...rest] = state.pages;
       if (first && state.newItems.length) {
@@ -376,13 +403,26 @@ export function createBlueskyFeed(
         });
       }
     },
-    activate: () => {
+    activate: (revision = followRevision) => {
+      // A previously applied follow change must not replace the window every
+      // time Android resumes the activity or the reader switches tabs.
+      const followsChanged =
+        followRevision !== undefined && revision !== followRevision;
+      followRevision = revision;
+      if (followsChanged) {
+        cancel();
+        pendingFollowRefresh = true;
+      }
+      if (pendingFollowRefresh && !controller) {
+        void load(null, true);
+        return;
+      }
       if (controller || (state.sourceStatus?.retryAt ?? 0) > Date.now()) {
         return;
       }
       if (failedRead) {
         void recover();
-      } else if (state.pages.length === 0) {
+      } else if (showingPreview || state.pages.length === 0) {
         void load(null, true);
       } else if (
         headLoadedAt > 0 &&
@@ -393,6 +433,9 @@ export function createBlueskyFeed(
     },
     dispose: () => {
       cancel();
+      pendingFollowRefresh = false;
+      followRevision = undefined;
+      showingPreview = false;
       failedRead = null;
       retryable = false;
       headRetryAt = 0;
@@ -425,11 +468,12 @@ export function createBlueskyFeed(
       cancel();
       update({ loadingMore: false, refreshing: false });
     },
+    headLoadedAt: () => headLoadedAt,
     probe,
     recover,
     refresh: () => {
       cancel();
-      return load(null, true);
+      return load(null, true, initialDiscoveryPosition, true);
     },
     // A manual retry of whatever read failed, ignoring the background backoff:
     // a failed later page re-reads its cursor and keeps the loaded pages.

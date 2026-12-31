@@ -15,6 +15,8 @@ export async function purgeOfflineViewer(user?: string) {
   clearMemoryResume();
   const tasks = [
     () => secure.deleteItemAsync(RESUME_KEY),
+    () => secure.deleteItemAsync("asm.feedback-native-v1"),
+    () => secure.deleteItemAsync("asm.feedback-signed-v1"),
     () => clearPages(),
     () => clearDrafts(),
     () => {

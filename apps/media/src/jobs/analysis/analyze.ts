@@ -687,7 +687,7 @@ export function processMediaAnalyze(
                     await transaction.orm.public.Users.upsert({
                       conflictOn: ["id"],
                       create: {
-                        avatarUrl: "/avatars/avatar-placeholder.png",
+                        avatarUrl: "/avatars/default-1.png",
                         displayName: "Zeph",
                         email: "zeph@asocialmedia.cc",
                         emailVerified: false,
