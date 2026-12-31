@@ -119,3 +119,23 @@ test("a different conversation clear does not drop an early acknowledgement", ()
   store.setPages("chat", { messages: [], previousCursor: null });
   expect(store.getSnapshot("chat").messages).toEqual([early]);
 });
+
+test("a page started before a live reaction preserves the new reaction", () => {
+  const store = new TranscriptStore();
+  const row = { ...message("reacted", 1), revision: 1, reactions: [] };
+  const stalePage = { messages: [row], previousCursor: null };
+  store.setPages("chat", stalePage);
+  const atRequest = store.getSnapshot("chat").messages;
+  const reactions = [{ count: 1, emoji: "👍", reactedByMe: false }];
+  store.applyMessageReactions("chat", row.id, reactions);
+  store.setPages("chat", stalePage, Date.now(), atRequest);
+  expect(store.getSnapshot("chat").messages[0]?.reactions).toEqual(reactions);
+
+  store.setPages(
+    "chat",
+    stalePage,
+    Date.now(),
+    store.getSnapshot("chat").messages
+  );
+  expect(store.getSnapshot("chat").messages[0]?.reactions).toEqual([]);
+});

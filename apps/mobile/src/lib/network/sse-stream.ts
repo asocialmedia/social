@@ -72,14 +72,14 @@ export type SseFetch = (
 }>;
 
 export interface SseStreamOptions {
-  // Full URL of the stream endpoint.
-  url: string;
+  // Recompute the endpoint at connection time when the replay cursor changes.
+  url: string | (() => string);
   // Cookies for the session, sent as a Cookie header.
   cookie?: string | null;
   // Read cookies at every connection attempt, including backoff retries.
   getCookie?: () => Promise<string | null | undefined>;
   // Called for each frame that parses and passes the name filter.
-  onEvent: (event: string, data: unknown) => void;
+  onEvent: (event: string, data: unknown) => void | Promise<void>;
   // Only frames with this `event:` name are delivered.
   eventName: string | readonly string[];
   baseFetch?: SseFetch;
@@ -160,7 +160,7 @@ export async function readSseStream({
       if (currentCookie) {
         headers.cookie = currentCookie;
       }
-      const response = await baseFetch(url, {
+      const response = await baseFetch(typeof url === "string" ? url : url(), {
         headers,
         signal: controller.signal,
       });
@@ -192,14 +192,17 @@ export async function readSseStream({
         const drained = drainSseFrames(buffer);
         buffer = drained.rest;
         for (const frame of drained.frames) {
+          if (stopped || attempt.signal.aborted) {
+            return;
+          }
           if (!acceptedEventNames.includes(frame.event)) {
             continue;
           }
           try {
-            onEvent(frame.event, JSON.parse(frame.data));
+            // oxlint-disable-next-line no-await-in-loop -- Apply changes before advancing to the next frame.
+            await onEvent(frame.event, JSON.parse(frame.data));
           } catch {
-            // A malformed frame must not tear down a stream that is otherwise
-            // healthy, so it is dropped and the reader continues.
+            // A bad frame or failed handler must not stop later updates.
           }
         }
       }

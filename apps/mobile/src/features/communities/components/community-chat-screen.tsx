@@ -413,6 +413,11 @@ function CommunityChatTimelineScreen() {
   const [pending, setPending] = useState<
     Parameters<typeof sendCommunityChatMessage>[2] | null
   >(null);
+  const clearSubmission = useCallback(() => {
+    sendStateRef.current = { kind: "idle" };
+    setSendState({ kind: "idle" });
+    setPending(null);
+  }, []);
   const [actionError, setActionError] = useState<string | null>(null);
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -561,10 +566,23 @@ function CommunityChatTimelineScreen() {
     }, 1000);
   }, []);
 
+  const viewerId = user?.id;
   const mergeMessages = useCallback(
     (incoming: CommunityChatMessage[], edge?: "newer" | "older") => {
       if (incoming.length === 0) {
         return;
+      }
+      const submission = sendStateRef.current;
+      if (
+        submission.kind !== "idle" &&
+        viewerId &&
+        incoming.some(
+          (message) =>
+            message.senderId === viewerId &&
+            message.clientId === submission.clientId
+        )
+      ) {
+        clearSubmission();
       }
       for (const message of incoming) {
         if (BigInt(message.sequence) > BigInt(latestSequence.current)) {
@@ -593,7 +611,7 @@ function CommunityChatTimelineScreen() {
         );
       });
     },
-    []
+    [clearSubmission, viewerId]
   );
 
   const loadPage = useCallback(async () => {
@@ -611,9 +629,7 @@ function CommunityChatTimelineScreen() {
     setLoadError(null);
     setMessages([]);
     setReplyTarget(null);
-    setPending(null);
-    sendStateRef.current = { kind: "idle" };
-    setSendState({ kind: "idle" });
+    clearSubmission();
     latestSequence.current = "0";
     latestChangeSequence.current = "0";
     try {
@@ -701,7 +717,7 @@ function CommunityChatTimelineScreen() {
         setLoading(false);
       }
     }
-  }, [anchorId, channelId, options, roomId, slug, threadId]);
+  }, [anchorId, channelId, clearSubmission, options, roomId, slug, threadId]);
 
   // Remember this channel as the community's last-visited chat destination so
   // the Posts tab's Chat button deep-links back here, mirroring web's
@@ -770,9 +786,7 @@ function CommunityChatTimelineScreen() {
         setAccessRevoked(true);
         setMessages([]);
         setThreads([]);
-        setPending(null);
-        sendStateRef.current = { kind: "idle" };
-        setSendState({ kind: "idle" });
+        clearSubmission();
         setReplyTarget(null);
         setActionMessage(null);
         setDetailsOpen(false);
@@ -928,7 +942,8 @@ function CommunityChatTimelineScreen() {
               return !controller.signal.aborted && result?.status !== "expired";
             },
             signal: controller.signal,
-            url: `${apiBase}${communityChatUrl(slug, roomId, `/events?after=${encodeURIComponent(latestChangeSequence.current)}`)}`,
+            url: () =>
+              `${apiBase}${communityChatUrl(slug, roomId, `/events?after=${encodeURIComponent(latestChangeSequence.current)}`)}`,
           });
         } catch {
           if (!controller.signal.aborted) {
@@ -955,6 +970,7 @@ function CommunityChatTimelineScreen() {
     }, [
       apiBase,
       channelId,
+      clearSubmission,
       draftKey,
       loading,
       mergeMessages,
@@ -986,6 +1002,7 @@ function CommunityChatTimelineScreen() {
   }, [anchorId, loading, messages]);
 
   const jumpToLatest = useCallback(async () => {
+    const generation = roomGenRef.current;
     try {
       const page = await fetchCommunityChatMessages(
         slug,
@@ -993,6 +1010,9 @@ function CommunityChatTimelineScreen() {
         { limit: HISTORY_LIMIT },
         await options()
       );
+      if (roomGenRef.current !== generation) {
+        return;
+      }
       atLatestRef.current = true;
       windowAtLiveTail.current = true;
       setAtLatest(true);
@@ -1007,6 +1027,9 @@ function CommunityChatTimelineScreen() {
         listRef.current?.scrollToOffset({ animated: false, offset: 0 })
       );
     } catch (error) {
+      if (roomGenRef.current !== generation) {
+        return;
+      }
       setActionError(
         error instanceof Error
           ? error.message
@@ -1230,6 +1253,14 @@ function CommunityChatTimelineScreen() {
       }
       // A response from a previous room cannot change the current transcript.
       const generation = roomGenRef.current;
+      const active = () => {
+        const { current } = sendStateRef;
+        return (
+          roomGenRef.current === generation &&
+          current.kind === "sending" &&
+          current.clientId === outgoing.clientId
+        );
+      };
       try {
         const result = await sendCommunityChatMessage(
           slug,
@@ -1237,7 +1268,7 @@ function CommunityChatTimelineScreen() {
           outgoing,
           await options()
         );
-        if (roomGenRef.current !== generation) {
+        if (!active()) {
           return;
         }
         if (atLatestRef.current) {
@@ -1245,17 +1276,14 @@ function CommunityChatTimelineScreen() {
         } else {
           setNewActivity(true);
         }
-        setPending(null);
-        const idle: CommunityChatSendState = { kind: "idle" };
-        sendStateRef.current = idle;
-        setSendState(idle);
+        clearSubmission();
         if (atLatestRef.current) {
           requestAnimationFrame(() =>
             listRef.current?.scrollToOffset({ animated: false, offset: 0 })
           );
         }
       } catch (error) {
-        if (roomGenRef.current !== generation) {
+        if (!active()) {
           return;
         }
         setPending(outgoing);
@@ -1269,6 +1297,7 @@ function CommunityChatTimelineScreen() {
       }
     },
     [
+      clearSubmission,
       draftKey,
       roomId,
       mergeMessages,
@@ -1429,13 +1458,10 @@ function CommunityChatTimelineScreen() {
   );
   const listFooter = useMemo(() => <CommunityChatRowsSkeleton />, []);
   const discardFailedSend = useCallback(() => {
-    if (sendStateRef.current.kind !== "failed") {
-      return;
+    if (sendStateRef.current.kind === "failed") {
+      clearSubmission();
     }
-    setPending(null);
-    sendStateRef.current = { kind: "idle" };
-    setSendState({ kind: "idle" });
-  }, []);
+  }, [clearSubmission]);
   const handleClearReply = useCallback(() => {
     setReplyTarget(null);
   }, []);

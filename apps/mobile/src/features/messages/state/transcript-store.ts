@@ -222,8 +222,8 @@ export class TranscriptStore {
       if (!old && issued?.has(message.id)) {
         continue;
       }
-      const changedDuringRead =
-        !atRequest || (issued && issued.get(message.id) !== old);
+      const original = issued?.get(message.id);
+      const changedDuringRead = !atRequest || (issued && original !== old);
       // Reactions can change without incrementing the ciphertext revision.
       if (
         old &&
@@ -234,7 +234,12 @@ export class TranscriptStore {
       ) {
         continue;
       }
-      byId.set(message.id, message);
+      const reactionsChanged =
+        old && issued && old.reactions !== original?.reactions;
+      byId.set(
+        message.id,
+        reactionsChanged ? { ...message, reactions: old.reactions } : message
+      );
     }
     const messages = orderedCopy(
       [...byId.values()],
