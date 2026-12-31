@@ -98,3 +98,36 @@ Run at least 30 trials per condition on the same physical Android release device
 - Halve web median time to start the first data request and keep warm web returns below 100 ms median.
 - Target p95 local pending feedback below 100 ms even with 300 ms injected delay. No lost or duplicate messages, authorization leaks or false sign-outs.
 - Roll out each change independently behind a switch. Revert on access or delivery failures, rising error rates or sustained p95 regressions. Compare production read-only timings and opt-in test-room delivery before expanding.
+
+## Implementation and verification
+
+Android now opens a validated history page while community details, channels and threads load independently. The directory starts the first public feed page at card activation. Reconnect recovery follows the durable change cursor across pages, including edits and deletions, and stops applying results after navigation or revocation. A temporary auth failure no longer becomes an anonymous request or triggers a direct native sign-out.
+
+Both community composers clear submitted text before reading credentials or starting the POST. They display a pending preview, preserve the next draft and retry a failed send with its original client ID. The sender's retry ID is private in event delivery. A receiver sees the confirmed row through the regular stream.
+
+Web renders authorized public feed and chat data from the server, seeds the first directory page and uses viewer-scoped client caches. Set `COMMUNITY_SERVER_PREFETCH=false` for the client-loading fallback. Private room history and private or mature feeds use the client authorization path. The Lemmy proxy distinguishes retryable capacity and processing conditions from unavailable images. The card fallbacks remain in place.
+
+Message history now resolves room authorization once per GET. Its response exposes auth, community lookup and history durations through Server-Timing. The server logs timing breakdowns for writes exceeding 100 ms. Notification enqueue ordering stays in place pending measured reply and mention fan-out data.
+
+### Repeat send controls on this branch
+
+The current branch ran the same two suites with disposable PostgreSQL and Redis. The all-services harness timed out starting ClamAV, so the repeat provisioned only the dependencies for ordinary text. Both conditions passed two tests with 163 assertions. Each number is a median of ten sends from each client.
+
+| Added delay per request | Mobile API acknowledgement | Chrome acknowledgement | Mobile API read 50 | Chrome read 50 |
+| --: | --: | --: | --: | --: |
+| 0 ms | 40.11 ms | 42.40 ms | 15.85 ms | 18.50 ms |
+| 300 ms | 349.67 ms | 368.80 ms | 325.07 ms | 334.40 ms |
+
+The Android release build was running during these controls. Host load was about 28 on 16 logical cores at startup. Use these results to verify writes, the 50-message response and second-member events. This run cannot determine a change in server latency. These acknowledgement numbers exclude the input clearing and pending preview.
+
+### Local Chrome with server prefetch off and on
+
+Same disposable data and warmed Next development routes in both conditions. Each trial used a fresh guest browser context. The fixture contained eight posts and 50 chat messages. Builds and emulator startup shared this host during the run. The control and changed conditions ran sequentially.
+
+| Visible content | Off median and range | On median and range | Separate browser data requests |
+| --- | --- | --- | --- |
+| Directory cards | 2.22 s (1.65–3.18 s, n=5) | 1.70 s (1.19–5.30 s, n=5) | 5 → 0 |
+| Community posts | 7.71 s (5.00–9.15 s, n=5) | 6.65 s (3.27–10.21 s, n=4) | 5 → 0 |
+| Direct channel history | 4.23 s (2.87–38.73 s, n=5) | 3.78 s (2.58–12.62 s, n=4) | 5 → 0 |
+
+One navigation aborted with prefetch enabled. Directory observations included 503s from the unconfigured local Lemmy service. The Asocialmedia cards rendered in every directory trial. Timing ranges overlap. The repeat establishes that authorized content reached the screen without the follow-up browser request, with production speedup still to be measured. To repeat against a loopback fixture, set `COMMUNITY_BENCH_ORIGIN` and optionally `COMMUNITY_BENCH_ROOM` before running the Chrome script.
