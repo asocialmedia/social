@@ -1,4 +1,5 @@
 import type {
+  CommunityChatChange,
   CommunityChatMessage,
   CommunityChatMessagePage,
   CommunityChatPermissions,
@@ -70,6 +71,22 @@ async function requestJson<T>(
     throw new CommunityChatApiError(message, response.status);
   }
   return (await response.json()) as T;
+}
+
+export function fetchCommunityChatChanges(
+  slug: string,
+  roomId: string,
+  after: string,
+  options: ApiCallOptions
+) {
+  return requestJson<{
+    changes: CommunityChatChange[];
+    hasMore: boolean;
+    nextChangeSequence: string;
+  }>(
+    `/api/communities/${encodeURIComponent(slug)}/chat/rooms/${encodeURIComponent(roomId)}/changes?limit=50&after=${encodeURIComponent(after)}`,
+    options
+  );
 }
 
 export function fetchCommunityChatChannels(
