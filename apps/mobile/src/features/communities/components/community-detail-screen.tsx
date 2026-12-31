@@ -105,6 +105,7 @@ import { createCommunityHeaderPan } from "../lib/community-header-pan";
 import {
   communityMediaUrl,
   communityPageCache,
+  communityFeedCacheKey,
 } from "../lib/community-page-cache";
 import { canReviewCommunityRequests } from "../lib/community-requests-api";
 import {
@@ -242,7 +243,10 @@ export function CommunityDetailScreen() {
       });
     }, [apiBase, detail, matureAccepted, user, visiblePostIds])
   );
-  const cacheKey = `${apiBase}:${user?.id ?? "guest"}:${slug}:${communityFeedSearchParams({ ...deferredFilters, sort: deferredSort })}`;
+  const cacheKey = communityFeedCacheKey(apiBase, user?.id, slug, {
+    ...deferredFilters,
+    sort: deferredSort,
+  });
   useEffect(() => {
     if (!user?.id || !slug) {
       return;
