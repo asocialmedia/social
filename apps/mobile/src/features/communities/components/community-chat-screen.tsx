@@ -890,7 +890,7 @@ function CommunityChatTimelineScreen() {
                 setReconnecting(status === "reconnecting");
               }
             },
-            onEvent: async (event, data) => {
+            onEvent: (event, data) => {
               if (event === "access-revoked") {
                 revoke();
                 return;
@@ -899,7 +899,8 @@ function CommunityChatTimelineScreen() {
                 return;
               }
               if (event === "reset") {
-                await recover();
+                // Replay is coalesced. Keep reading the stream so revocation can cancel it.
+                void recover();
                 return;
               }
               if (event !== "change") {
@@ -916,7 +917,7 @@ function CommunityChatTimelineScreen() {
                 BigInt(change.changeSequence) !==
                 BigInt(latestChangeSequence.current) + 1n
               ) {
-                await recover();
+                void recover();
                 return;
               }
               for (const action of classifyCommunityChatChange(change)) {
@@ -928,7 +929,7 @@ function CommunityChatTimelineScreen() {
                   action.kind === "reload" ||
                   action.kind === "refresh-message"
                 ) {
-                  await recover();
+                  void recover();
                   return;
                 }
               }
