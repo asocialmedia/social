@@ -131,3 +131,16 @@ Same disposable data and warmed Next development routes in both conditions. Each
 | Direct channel history | 4.23 s (2.87–38.73 s, n=5) | 3.78 s (2.58–12.62 s, n=4) | 5 → 0 |
 
 One navigation aborted with prefetch enabled. Directory observations included 503s from the unconfigured local Lemmy service. The Asocialmedia cards rendered in every directory trial. Timing ranges overlap. The repeat establishes that authorized content reached the screen without the follow-up browser request, with production speedup still to be measured. To repeat against a loopback fixture, set `COMMUNITY_BENCH_ORIGIN` and optionally `COMMUNITY_BENCH_ROOM` before running the Chrome script.
+
+### Updated Android release build
+
+The APK ran on the same Asocial_Test emulator against the deployed public community. This local 0.6.59 release used x86_64, guest access, Hermes, and Java shrinking disabled. The earlier 0.6.42 deployed APK used ARM translation and a signed-in account. Each process restart retained the app's caches. The reference came from the running build and each timed sample had to match visible content. These measurements characterize the updated build and the earlier rows document the deployed baseline under its original conditions.
+
+| Action | Median visibility interval | Earliest lower to latest upper bound |
+| --- | --: | --: |
+| Process restart to directory card | 2128–2610 ms | 1927–3035 ms |
+| Process restart to community post | 1897–2332 ms | 1770–2550 ms |
+| Process restart to General message | 1424–1858 ms | 1367–2014 ms |
+| Directory card tap to post | 848–1441 ms | 513–1544 ms |
+
+Five successful trials per row. No messages were sent to the public community. This emulator exercise verifies updated native navigation and history rendering. The disposable send control verifies API acknowledgement and delivery. Signed-in physical device and deployed before-and-after measurements remain open.
