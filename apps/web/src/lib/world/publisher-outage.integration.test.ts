@@ -7,7 +7,13 @@ import { createReader } from "./feed";
 import { worldPage } from "./pages";
 
 function expectLocalRedis() {
-  const { hostname } = new URL(process.env.REDIS_URL ?? "");
+  const url = process.env.REDIS_URL;
+  if (!url || (process.env.REDIS_CACHE_URL ?? url) !== url) {
+    throw new Error(
+      "World tests require the disposable Redis endpoint for cache reads and writes"
+    );
+  }
+  const { hostname } = new URL(url);
   expect(["localhost", "127.0.0.1", "[::1]"]).toContain(hostname);
 }
 

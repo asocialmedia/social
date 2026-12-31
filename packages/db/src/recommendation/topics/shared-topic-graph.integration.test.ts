@@ -25,14 +25,11 @@ afterAll(async () => {
 
 test("topic normalization trims long edge runs and preserves internal separators", () => {
   const padding = "-".repeat(100_000);
+  expect(cleanTopics([`${padding}Ｆoo--日本語${padding}`])).toEqual([
+    "foo--日本語",
+  ]);
   expect(
-    cleanTopics([
-      padding,
-      `${padding}Ｆoo--日本語${padding}`,
-      "Foo--日本語",
-      "  Déjà vu!",
-      `x${padding}y`,
-    ])
+    cleanTopics([padding, "Foo--日本語", "  Déjà vu!", `x${padding}y`])
   ).toEqual(["foo--日本語", "déjà-vu"]);
 });
 

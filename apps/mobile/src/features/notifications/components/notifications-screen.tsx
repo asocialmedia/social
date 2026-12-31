@@ -129,7 +129,11 @@ function emptyTab(): TabState {
 
 export function NotificationsScreen() {
   const { isPending, user } = useSessionContext();
-  useUnreadNotificationCount(user?.id, !isPending && Boolean(user));
+  useEffect(() => {
+    if (isPending || !user) {
+      unreadCountStore.stop();
+    }
+  }, [isPending, user]);
   if (isPending || !user) {
     return isPending ? null : <Redirect href="/" />;
   }
@@ -138,6 +142,8 @@ export function NotificationsScreen() {
 }
 
 function NotificationInbox({ viewerId }: { viewerId: string }) {
+  // Start the viewer's store before the first focus effect marks the inbox read.
+  useUnreadNotificationCount(viewerId, true);
   const { theme } = useAppTheme();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<NotificationTab>("all");
