@@ -1,9 +1,5 @@
 import type { SafetyTarget } from "@asm/messages";
-import {
-  runChatTask,
-  nearbyMessageText,
-  messageIsRetained,
-} from "@asm/messages";
+import { nearbyMessageText, messageIsRetained } from "@asm/messages";
 import * as Clipboard from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
@@ -106,8 +102,16 @@ import type { MessageGroupMeta } from "@/features/messages/lib/message-grouping"
 import { visibleMessageReceipt } from "@/features/messages/lib/message-receipts";
 import { messageReadRetryDelay } from "@/features/messages/lib/read-retry";
 import { senderRatchet } from "@/features/messages/lib/sender-ratchet";
-import { buildTranscriptRows } from "@/features/messages/lib/transcript-rows";
-import type { TranscriptItem } from "@/features/messages/lib/transcript-rows";
+import {
+  buildTranscriptRows,
+  settleOutgoingMessage,
+  startOutgoingMessage,
+  withPendingOutgoing,
+} from "@/features/messages/lib/transcript-rows";
+import type {
+  OutgoingMessage,
+  TranscriptItem,
+} from "@/features/messages/lib/transcript-rows";
 import type {
   MessageConversationData,
   MessageData,
@@ -370,6 +374,10 @@ function NormalMessageThreadScreen({
   const cachedPeer = conversationListStore
     .getSnapshot()
     .rows.find((row) => row.conversation.id === conversationId);
+  const currentConversation = conversation ?? cachedPeer?.conversation ?? null;
+  const isDen = currentConversation
+    ? conversationKind(currentConversation) === "DEN"
+    : false;
   const cachedPeerUser = cachedPeer?.conversation.members.find(
     (member) => member.userId === cachedPeer.peerId
   )?.user;
@@ -611,6 +619,18 @@ function NormalMessageThreadScreen({
 
   // ---- transcript rows -------------------------------------------------------
 
+  const [outgoingMessages, setOutgoingMessages] = useState<OutgoingMessage[]>(
+    []
+  );
+  const outgoing = useMemo(
+    () =>
+      outgoingMessages.filter((entry) => entry.revision === contentRevision),
+    [contentRevision, outgoingMessages]
+  );
+  const outgoingById = useMemo(
+    () => new Map(outgoing.map((entry) => [entry.id, entry])),
+    [outgoing]
+  );
   const unreadId = useMemo(
     () => unreadBoundaryId(transcript.snapshot, userId ?? ""),
     [transcript.snapshot, userId]
@@ -619,8 +639,19 @@ function NormalMessageThreadScreen({
   // Newest-first, because the list is inverted. Dividers become list items so they
   // scroll with the transcript rather than being positioned against it.
   const items = useMemo(
-    () => buildTranscriptRows(messages, unreadId, lifecycle?.notices),
-    [messages, unreadId, lifecycle?.notices]
+    () =>
+      withPendingOutgoing(
+        buildTranscriptRows(messages, unreadId, lifecycle?.notices),
+        outgoing,
+        !transcript.snapshot.initialLoaded
+      ),
+    [
+      messages,
+      unreadId,
+      lifecycle?.notices,
+      outgoing,
+      transcript.snapshot.initialLoaded,
+    ]
   );
 
   // ---- send ------------------------------------------------------------------
@@ -748,23 +779,61 @@ function NormalMessageThreadScreen({
         }
         throw new Error("Reconnect to send this message.");
       }
-      setSending({ id: messageId, summary: messageSummary(payload) });
-      await runChatTask(
-        async () => {
-          const acknowledged = await runWithInstallToken(
-            async () => {
-              await send(payload, messageId);
-              return true;
-            },
-            () => false
+      const attempt =
+        !isDen && !activeIncognito
+          ? {
+              id: messageId,
+              payload,
+              revision: contentRevision,
+              startedAt: Date.now(),
+              acknowledged: false,
+            }
+          : null;
+      const hasLiveReceipt = () =>
+        transcriptStore
+          .getSnapshot(conversationId)
+          .messages.some(
+            (row) => row.id === messageId && row.senderId === userId
           );
-          if (!acknowledged) {
-            throw new Error("Message wasn’t sent. Your draft has been kept.");
-          }
+      if (attempt) {
+        if (hasLiveReceipt()) {
+          return;
+        }
+        setOutgoingMessages((current) =>
+          startOutgoingMessage(current, attempt)
+        );
+      } else {
+        setSending({ id: messageId, summary: messageSummary(payload) });
+      }
+      const outcome = await runWithInstallToken(
+        async () => {
+          await send(payload, messageId);
+          return true;
         },
-        () =>
-          setSending((current) => (current?.id === messageId ? null : current))
-      );
+        () => false
+      )
+        .then((sent) =>
+          sent
+            ? { ok: true as const }
+            : {
+                ok: false as const,
+                error: new Error(
+                  "Message wasn’t sent. Your draft has been kept."
+                ),
+              }
+        )
+        .catch((error: unknown) => ({ ok: false as const, error }));
+      const received = outcome.ok || Boolean(attempt && hasLiveReceipt());
+      if (attempt) {
+        setOutgoingMessages((current) =>
+          settleOutgoingMessage(current, attempt, received)
+        );
+      } else {
+        setSending((current) => (current?.id === messageId ? null : current));
+      }
+      if (!outcome.ok && !received) {
+        throw outcome.error;
+      }
     },
     [
       runWithInstallToken,
@@ -774,6 +843,8 @@ function NormalMessageThreadScreen({
       privateKey,
       identity,
       conversationId,
+      contentRevision,
+      isDen,
     ]
   );
 
@@ -1131,6 +1202,16 @@ function NormalMessageThreadScreen({
     onReact: handleDefaultReaction,
     onReply: handleReply,
   });
+  const sendFromComposer = useCallback(
+    (payload: MessagePayload, messageId?: string) => {
+      const result = handleSend(payload, messageId);
+      if (!isDen && !atLiveEnd.current) {
+        threadListRef.current?.scrollToOffset({ offset: 0, animated: false });
+      }
+      return result;
+    },
+    [handleSend, isDen, threadListRef]
+  );
   const selectionActive = selectedIds.size > 0;
   useEffect(() => {
     if (!selectionActive || activeIncognito) {
@@ -1323,10 +1404,6 @@ function NormalMessageThreadScreen({
     return () => clearTimeout(timer);
   }, [requestedMessageId, status, transcriptReady]);
 
-  const currentConversation = conversation ?? cachedPeer?.conversation ?? null;
-  const isDen = currentConversation
-    ? conversationKind(currentConversation) === "DEN"
-    : false;
   const hasLeft = currentConversation
     ? conversationLeft(currentConversation, userId)
     : false;
@@ -1407,9 +1484,15 @@ function NormalMessageThreadScreen({
           </View>
         );
       }
-      const { message } = item;
-      const mine = message.senderId === userId;
-      const entry = decrypted.get(message.id);
+      const message = item.kind === "message" ? item.message : null;
+      const messageId = item.key;
+      const mine = !message || message.senderId === userId;
+      const local = mine ? outgoingById.get(messageId) : undefined;
+      const decryptedEntry = decrypted.get(messageId);
+      const entry =
+        !isPayload(decryptedEntry) && !message?.editedAt && !message?.deletedAt
+          ? (local?.payload ?? decryptedEntry)
+          : decryptedEntry;
       const replyId = isPayload(entry) ? entry.replyToId : undefined;
       const quoted = replyId ? decrypted.get(replyId) : undefined;
       const quotedMessage = replyId
@@ -1424,15 +1507,17 @@ function NormalMessageThreadScreen({
           quoteText = messageSummary(quoted);
         }
       }
-      const receipt = visibleMessageReceipt(
-        message,
-        entry,
-        receiptOwner,
-        transcript.snapshot.peerWatermarks
-      );
-      const group = groupMap.get(message.id) ?? SELF_GROUP;
+      const receipt =
+        message &&
+        visibleMessageReceipt(
+          message,
+          entry,
+          receiptOwner,
+          transcript.snapshot.peerWatermarks
+        );
+      const group = groupMap.get(messageId) ?? SELF_GROUP;
       const denSenderName =
-        isDen && !mine && group.isFirstInGroup
+        message && isDen && !mine && group.isFirstInGroup
           ? (message.sender?.displayName ??
             currentConversation?.members.find(
               (member) => member.userId === message.senderId
@@ -1443,11 +1528,15 @@ function NormalMessageThreadScreen({
         <TranscriptMessageRow
           conversationId={conversationId}
           denSenderName={denSenderName}
-          entrances={entrances}
+          entrances={message ? entrances : undefined}
           entry={entry}
           group={group}
           maxBubbleWidth={width - 32}
-          message={message}
+          messageId={messageId}
+          deleted={Boolean(message?.deletedAt)}
+          edited={Boolean(message?.editedAt)}
+          deliveryPending={!message && !local?.acknowledged}
+          localSendStartedAt={local?.startedAt}
           mine={mine}
           onOpenViewOnce={openViewOnce}
           onCloseViewOnce={closeViewOnce}
@@ -1457,22 +1546,22 @@ function NormalMessageThreadScreen({
           onToggle={toggleSelected}
           peerAvatarUrl={
             isDen
-              ? (message.sender?.avatarUrl ??
+              ? (message?.sender?.avatarUrl ??
                 currentConversation?.members.find(
-                  (member) => member.userId === message.senderId
+                  (member) => member.userId === message?.senderId
                 )?.user.avatarUrl)
               : (peer?.avatarUrl ?? cachedPeer?.avatarUrl ?? null)
           }
           quotedSenderId={quotedMessage?.senderId ?? ""}
           quotedText={quoteText}
-          reactionPending={reactionPendingIds.has(message.id)}
-          reactions={message.reactions}
+          reactionPending={reactionPendingIds.has(messageId)}
+          reactions={message?.reactions}
           receiptAt={receipt?.at ?? null}
           receiptStatus={receipt?.status ?? null}
-          searchJump={search.activeId === message.id ? search.jump : 0}
-          selected={selectedIds.has(message.id)}
-          selectionActive={selectionActive}
-          showReceipt={Boolean(receipt)}
+          searchJump={search.activeId === messageId ? search.jump : 0}
+          selected={selectedIds.has(messageId)}
+          selectionActive={Boolean(message) && selectionActive}
+          showReceipt={!message || Boolean(receipt)}
           swipeId={swipeId}
           swipeX={swipeX}
           theme={chatTheme}
@@ -1483,6 +1572,7 @@ function NormalMessageThreadScreen({
       conversationId,
       entrances,
       groupMap,
+      outgoingById,
       search.activeId,
       search.jump,
       currentConversation,
@@ -1738,7 +1828,7 @@ function NormalMessageThreadScreen({
             </View>
           ) : null}
           {(status === "loading" || transcript.snapshot.loading) &&
-          messages.length === 0 ? (
+          items.length === 0 ? (
             <ThreadSkeleton />
           ) : (
             <GestureDetector gesture={gesture}>
@@ -1888,7 +1978,7 @@ function NormalMessageThreadScreen({
             editing={editing}
             onCancelEdit={() => setEditing(null)}
             onCancelReply={() => setReplyTo(null)}
-            onSend={handleSend}
+            onSend={sendFromComposer}
             onSaveEdit={handleSaveEdit}
             onTyping={() => {
               if (useConnectivity.getState().offline) {

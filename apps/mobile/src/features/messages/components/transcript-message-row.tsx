@@ -16,7 +16,6 @@ import type { ConversationTheme } from "@/features/messages/lib/conversation-the
 import type { DecryptEntry } from "@/features/messages/lib/decryptor";
 import type { MessageGroupMeta } from "@/features/messages/lib/message-grouping";
 import type { MessageReceipt } from "@/features/messages/lib/message-receipts";
-import type { MessageData } from "@/features/messages/lib/types";
 import { useAppTheme } from "@/theme";
 
 import { MessageBubble } from "./message-bubble";
@@ -31,11 +30,15 @@ function isPayload(entry: DecryptEntry | undefined) {
 export interface TranscriptMessageRowProps {
   conversationId: string;
   denSenderName: string | null;
-  entrances: BubbleEntranceRegistry;
+  entrances?: BubbleEntranceRegistry;
   entry: DecryptEntry | undefined;
   group: MessageGroupMeta;
   maxBubbleWidth: number;
-  message: MessageData;
+  messageId: string;
+  deleted: boolean;
+  edited: boolean;
+  deliveryPending: boolean;
+  localSendStartedAt?: number;
   mine: boolean;
   onOpenViewOnce: (
     mediaId: string,
@@ -65,11 +68,11 @@ export interface TranscriptMessageRowProps {
 
 function TranscriptMessageRowInner(props: TranscriptMessageRowProps) {
   const { theme } = useAppTheme();
-  const { entry, group, message, mine } = props;
+  const { entry, group, messageId, mine } = props;
   const failed = entry === "error";
   return (
     <SelectableMessageRow
-      id={message.id}
+      id={messageId}
       mine={mine}
       selected={props.selected}
       selectionActive={props.selectionActive}
@@ -93,24 +96,29 @@ function TranscriptMessageRowInner(props: TranscriptMessageRowProps) {
         ) : null}
         <MessageBubble
           entrances={props.entrances}
-          messageId={message.id}
+          messageId={messageId}
           searchJump={props.searchJump}
-          deleted={Boolean(message.deletedAt)}
-          edited={Boolean(message.editedAt)}
+          deleted={props.deleted}
+          edited={props.edited}
           failed={failed}
           group={group}
           maxBubbleWidth={props.maxBubbleWidth}
           mine={mine}
-          onPressImage={(index) =>
-            props.selectionActive
-              ? props.onToggle(message.id)
-              : props.onPressImage(message.id, index)
+          onPressImage={
+            props.deliveryPending
+              ? undefined
+              : (index) =>
+                  props.selectionActive
+                    ? props.onToggle(messageId)
+                    : props.onPressImage(messageId, index)
           }
-          onOpenViewOnce={props.onOpenViewOnce}
+          onOpenViewOnce={
+            props.deliveryPending ? undefined : props.onOpenViewOnce
+          }
           conversationId={props.conversationId}
           onCloseViewOnce={props.onCloseViewOnce}
-          onRetry={() => props.onRetry(message.id)}
-          onReact={(emoji) => props.onReact(message.id, emoji)}
+          onRetry={() => props.onRetry(messageId)}
+          onReact={(emoji) => props.onReact(messageId, emoji)}
           reactionPending={props.reactionPending}
           payload={isPayload(entry) ? entry : null}
           reactions={props.reactions ?? EMPTY_REACTIONS}
@@ -126,6 +134,8 @@ function TranscriptMessageRowInner(props: TranscriptMessageRowProps) {
               : null
           }
           showReceipt={props.showReceipt}
+          deliveryPending={props.deliveryPending}
+          localSendStartedAt={props.localSendStartedAt}
           theme={props.theme}
         />
       </View>

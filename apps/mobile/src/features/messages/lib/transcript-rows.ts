@@ -4,14 +4,86 @@ import type { IncognitoSession } from "@asm/messages";
 // Dividers remain above the messages they label even after the list is inverted.
 import { reversedCopy } from "@/lib/format/ordered-copy";
 
+import type { MessagePayload } from "./crypto";
 import { formatTimeDivider, getMessageGroupMeta } from "./message-grouping";
 import type { MessageData } from "./types";
+
+export interface OutgoingMessage {
+  id: string;
+  payload: MessagePayload;
+  startedAt: number;
+  revision: number;
+  acknowledged: boolean;
+}
 
 export type TranscriptItem =
   | { key: string; kind: "incognito"; session: IncognitoSession }
   | { key: string; kind: "message"; message: MessageData }
+  | { key: string; kind: "outgoing"; outgoing: OutgoingMessage }
   | { key: string; kind: "divider"; label: string }
   | { key: string; kind: "unread" };
+
+export function startOutgoingMessage(
+  current: OutgoingMessage[],
+  outgoing: OutgoingMessage
+): OutgoingMessage[] {
+  return [
+    outgoing,
+    ...current.filter(
+      (entry) =>
+        !entry.acknowledged &&
+        entry.id !== outgoing.id &&
+        entry.revision === outgoing.revision
+    ),
+    ...current
+      .filter(
+        (entry) =>
+          entry.acknowledged &&
+          entry.id !== outgoing.id &&
+          entry.revision === outgoing.revision
+      )
+      .slice(0, 16),
+  ];
+}
+
+export function settleOutgoingMessage(
+  current: OutgoingMessage[],
+  outgoing: OutgoingMessage,
+  acknowledged: boolean
+): OutgoingMessage[] {
+  if (!acknowledged) {
+    return current.filter((entry) => entry !== outgoing);
+  }
+  return current.map((entry) =>
+    entry === outgoing ? { ...entry, acknowledged } : entry
+  );
+}
+
+export function withPendingOutgoing(
+  rows: TranscriptItem[],
+  outgoing: readonly OutgoingMessage[],
+  waitingForInitialHistory = false
+): TranscriptItem[] {
+  // Before the first page, the store can stage an acknowledged row without publishing it.
+  const pending = outgoing.filter(
+    (entry) => !entry.acknowledged || waitingForInitialHistory
+  );
+  if (!pending.length) {
+    return rows;
+  }
+  const keys = new Set(rows.map((row) => row.key));
+  // Keep the client ID as the list key so the receipt survives the handoff to the transcript.
+  return [
+    ...pending
+      .filter((entry) => !keys.has(entry.id))
+      .map((entry) => ({
+        key: entry.id,
+        kind: "outgoing" as const,
+        outgoing: entry,
+      })),
+    ...rows,
+  ];
+}
 
 export function buildTranscriptRows(
   messages: MessageData[],
