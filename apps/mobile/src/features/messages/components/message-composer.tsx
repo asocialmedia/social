@@ -105,6 +105,13 @@ export interface ComposerTarget {
   text: string;
 }
 
+interface OutgoingDraft {
+  attachments: StagedAttachment[];
+  caption: string;
+  postId?: string;
+  replyTo: ComposerTarget | null;
+}
+
 export const MessageComposer = memo(
   ({
     stickersEnabled,
@@ -227,8 +234,7 @@ export const MessageComposer = memo(
     // Synchronous in-flight guard. State commits on the next render, so two rapid
     // taps would both read `idle` from the closure; the ref flips in the same
     // tick as the first tap and the second tap no-ops.
-    const delivery = useRef(createDraftDelivery(randomUUID));
-    const draftRevision = useRef(0);
+    const delivery = useRef(createDraftDelivery<OutgoingDraft>(randomUUID));
     const sendFlight = useRef<string | null>(null);
     const viewOnceMode = attachments.some((attachment) => attachment.viewOnce);
     const typingSent = useRef(false);
@@ -266,6 +272,7 @@ export const MessageComposer = memo(
     useEffect(() => {
       composerMounted.current = true;
       const uploadControllers = aborts.current;
+      const outgoing = delivery.current;
       return () => {
         composerMounted.current = false;
         for (const controller of uploadControllers.values()) {
@@ -276,7 +283,10 @@ export const MessageComposer = memo(
         if (!discardBase) {
           return;
         }
-        for (const item of attachmentsRef.current) {
+        for (const item of [
+          ...attachmentsRef.current,
+          ...(outgoing.pending()?.attachments ?? []),
+        ]) {
           if (item.mediaId && item.owned) {
             void discardMessageMedia(item.mediaId, discardBase);
           }
@@ -293,6 +303,7 @@ export const MessageComposer = memo(
     const canSend =
       !disabled &&
       canStartSend(sendState) &&
+      !(sendState.kind === "failed" && sendState.retryDraft) &&
       !isUploading &&
       (!viewOnceMode || attachments.length > 0) &&
       (fieldValue.trim().length > 0 ||
@@ -346,7 +357,6 @@ export const MessageComposer = memo(
         const end = Math.min(Math.max(start, selection.end), fieldValue.length);
         const next = `${fieldValue.slice(0, start)}${emoji}${fieldValue.slice(end)}`;
         const caret = start + emoji.length;
-        draftRevision.current += 1;
         setDraft(next);
         setSelection({ end: caret, start: caret });
         if (!incognitoSessionId) {
@@ -651,8 +661,9 @@ export const MessageComposer = memo(
       });
     }, []);
 
-    const handleSend = useCallback(() => {
-      if (!canSend || sendFlight.current) {
+    function handleSend(retry = false) {
+      const pending = retry ? delivery.current.pending() : undefined;
+      if (disabled || sendFlight.current || (!pending && !canSend)) {
         return;
       }
       // The flight ref is the double-tap guard; the union is the state machine.
@@ -669,7 +680,7 @@ export const MessageComposer = memo(
       // An edit rewrites the targeted message in place instead of sending a new
       // one. The same state machine guards it: a failure keeps the draft and the
       // failed state so the user can retry.
-      if (editing && onSaveEdit) {
+      if (!pending && editing && onSaveEdit) {
         const text = fieldValue.trim();
         void (async () => {
           try {
@@ -703,16 +714,36 @@ export const MessageComposer = memo(
         })();
         return;
       }
-      const submittedRevision = draftRevision.current;
+      const outgoing =
+        pending ??
+        delivery.current.begin(
+          {
+            attachments,
+            caption: fieldValue.trim(),
+            postId: sharedPostId,
+            replyTo,
+          },
+          () => {
+            setDraft("");
+            setSelection({ start: 0, end: 0 });
+            setAttachments([]);
+            if (!incognitoSessionId) {
+              useMessageTextDraft.getState().clear(draftKey);
+              saveDraft(draftKey, "");
+              useSharedPostDraft.getState().clear(conversationId);
+            }
+            onCancelReply();
+            stopTyping();
+          }
+        );
       void runSend({
-        attachments,
-        caption: fieldValue.trim(),
+        ...outgoing,
         onFailure: (message) => {
           if (sendFlight.current !== clientId) {
             return;
           }
           sendFlight.current = null;
-          setSendState(failSend(clientId, message));
+          setSendState(failSend(clientId, message, true));
         },
         onSuccess: () => {
           if (sendFlight.current !== clientId) {
@@ -721,44 +752,27 @@ export const MessageComposer = memo(
           sendFlight.current = null;
           delivery.current.clear();
           setSendState(idleSendState());
-          useSharedPostDraft.getState().clear(conversationId);
-          if (submittedRevision === draftRevision.current) {
-            if (!incognitoSessionId) {
-              useMessageTextDraft.getState().clear(draftKey);
-              saveDraft(draftKey, "");
-            }
-            setDraft("");
-            stopTyping();
-          }
-          setAttachments((current) =>
-            current.filter(
-              (item) => !attachments.some((sent) => sent.id === item.id)
-            )
-          );
-          onCancelEdit();
-          onCancelReply();
         },
-        postId: sharedPostId,
-        replyTo,
         send: (payload) => delivery.current.deliver(payload, onSend),
       });
-    }, [
-      conversationId,
-      incognitoSessionId,
-      sharedPostId,
-      attachments,
-      canSend,
-      sendState,
-      onCancelEdit,
-      fieldValue,
-      onCancelReply,
-      onSend,
-      onSaveEdit,
-      editing,
-      replyTo,
-      stopTyping,
-      draftKey,
-    ]);
+    }
+
+    const discardFailedSend = () => {
+      if (sendFlight.current) {
+        return;
+      }
+      const pending = delivery.current.pending();
+      delivery.current.clear();
+      setSendState(idleSendState());
+      for (const item of pending?.attachments ?? []) {
+        if (item.mediaId && item.owned) {
+          void discardMessageMedia(item.mediaId, {
+            apiBase: getApiBaseUrl(),
+            baseFetch: fetch,
+          });
+        }
+      }
+    };
 
     const atCapacity = attachments.length >= MAX_MESSAGE_ATTACHMENTS;
     const attachDisabled = Boolean(
@@ -973,16 +987,26 @@ export const MessageComposer = memo(
             </ScrollView>
           ) : null}
           {sendState.kind === "failed" ? (
-            <Pressable
-              accessibilityLabel="Retry sending message"
-              accessibilityRole="button"
-              onPress={handleSend}
-              style={styles.retryRow}
-            >
-              <Text style={styles.retryText}>
-                Couldn&apos;t send. Tap to try again.
-              </Text>
-            </Pressable>
+            <View style={styles.retryRow}>
+              <Pressable
+                accessibilityLabel="Retry sending message"
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={() => handleSend(true)}
+              >
+                <Text style={styles.retryText}>
+                  Couldn&apos;t send. Tap to try again.
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityLabel="Dismiss failed send"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={discardFailedSend}
+              >
+                <X color="#ff3b30" size={16} />
+              </Pressable>
+            </View>
           ) : null}
           <View
             style={[
@@ -1024,7 +1048,6 @@ export const MessageComposer = memo(
               underlineColorAndroid="transparent"
               selectionColor="#f66b15"
               onChangeText={(value) => {
-                draftRevision.current += 1;
                 setDraft(value);
                 if (!incognitoSessionId) {
                   if (value) {
@@ -1065,7 +1088,7 @@ export const MessageComposer = memo(
               accessibilityRole="button"
               disabled={!canSend}
               hitSlop={8}
-              onPress={handleSend}
+              onPress={() => handleSend()}
               style={styles.sendWrap}
             >
               {({ pressed }) => (
@@ -1119,15 +1142,13 @@ function runMessageAttachmentPicker(
  * the three setters a successful send needs cannot be expressed as an `await`
  * chain here without the compiler refusing to lower it.
  */
-async function runSend(input: {
-  attachments: StagedAttachment[];
-  postId?: string;
-  caption: string;
-  onFailure: (message: string) => void;
-  onSuccess: () => void;
-  replyTo: ComposerTarget | null;
-  send: (payload: MessagePayload) => Promise<void>;
-}): Promise<void> {
+async function runSend(
+  input: OutgoingDraft & {
+    onFailure: (message: string) => void;
+    onSuccess: () => void;
+    send: (payload: MessagePayload) => Promise<void>;
+  }
+): Promise<void> {
   const delivery = deliverMessages({
     attachments: input.attachments,
     caption: input.caption,
@@ -1138,14 +1159,6 @@ async function runSend(input: {
   try {
     await delivery;
   } catch (error) {
-    // The draft stays in the field. Losing what someone typed because a send
-    // failed is the one outcome a composer must never produce.
-    //
-    // Web raises the same pair from its send path
-    // (`apps/web/src/components/messages/message-composer.tsx`): "Message not
-    // sent", with the thrown message as the description when there is one. The
-    // draft surviving is not a substitute for saying so -- without this the
-    // send fails silently and the only symptom is the text still sitting there.
     const message =
       error instanceof Error ? error.message : "Couldn't send message";
     toast({
@@ -1426,6 +1439,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "#ff3b3014",
     borderRadius: 12,
+    flexDirection: "row",
+    justifyContent: "space-between",
     marginBottom: 8,
     marginHorizontal: 12,
     paddingHorizontal: 12,

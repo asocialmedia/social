@@ -9,7 +9,7 @@
 export type ComposerSendState =
   | { kind: "idle" }
   | { kind: "sending"; clientId: string }
-  | { kind: "failed"; clientId: string; error: string };
+  | { kind: "failed"; clientId: string; error: string; retryDraft?: true };
 
 export function idleSendState(): ComposerSendState {
   return { kind: "idle" };
@@ -33,8 +33,12 @@ export function beginSend(
   return { clientId, kind: "sending" };
 }
 
-export function failSend(clientId: string, error: string): ComposerSendState {
-  return { clientId, error, kind: "failed" };
+export function failSend(
+  clientId: string,
+  error: string,
+  retryDraft?: true
+): ComposerSendState {
+  return { clientId, error, kind: "failed", retryDraft };
 }
 
 // True when this completion belongs to the in-flight attempt; a stale settle
