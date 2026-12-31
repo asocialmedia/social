@@ -80,6 +80,7 @@ import { markNotificationRowsSeen } from "../lib/seen-state";
 import { DenPreviews } from "./den-previews";
 import { NotificationRow } from "./notification-row";
 import { NotificationsSkeleton } from "./notifications-skeleton";
+import type { NotificationMediaAuth } from "./preview-tile";
 import { PushSetupCard } from "./push-setup-card";
 
 const TAB_DEFS = [
@@ -107,6 +108,7 @@ function tabSlideEntering(direction: -1 | 0 | 1) {
 }
 
 interface TabState {
+  mediaAuth: NotificationMediaAuth | null;
   cursor: string | null;
   error: string | null;
   hasMore: boolean;
@@ -116,6 +118,7 @@ interface TabState {
 
 function emptyTab(): TabState {
   return {
+    mediaAuth: null,
     cursor: null,
     error: null,
     hasMore: true,
@@ -125,11 +128,24 @@ function emptyTab(): TabState {
 }
 
 export function NotificationsScreen() {
+  const { isPending, user } = useSessionContext();
+  useEffect(() => {
+    if (isPending || !user) {
+      unreadCountStore.stop();
+    }
+  }, [isPending, user]);
+  if (isPending || !user) {
+    return isPending ? null : <Redirect href="/" />;
+  }
+  // A late response from a previous account must never populate the next inbox.
+  return <NotificationInbox key={user.id} viewerId={user.id} />;
+}
+
+function NotificationInbox({ viewerId }: { viewerId: string }) {
+  // Start the viewer's store before the first focus effect marks the inbox read.
+  useUnreadNotificationCount(viewerId, true);
   const { theme } = useAppTheme();
   const router = useRouter();
-  const { isPending, user } = useSessionContext();
-  const viewerId = user?.id ?? null;
-  const showUser = !isPending && Boolean(user);
   const [activeTab, setActiveTab] = useState<NotificationTab>("all");
   // Web slides the incoming tab 30px in from the side it was reached from.
   // 0 means the first paint, which web renders without the slide.
@@ -155,7 +171,6 @@ export function NotificationsScreen() {
   });
   const inflight = useRef<NotificationTab | null>(null);
   const seenThrough = useRef(0);
-  useUnreadNotificationCount(viewerId, showUser);
   const insets = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(56);
   const { runWithInstallToken } = useInstall();
@@ -222,6 +237,7 @@ export function NotificationsScreen() {
         );
 
         updateTab(tab, {
+          mediaAuth: cookie ? { apiBase, cookie, viewerId } : null,
           cursor: page.nextCursor,
           hasMore: page.nextCursor !== null,
           items: mode === "append" ? [...current.items, ...grouped] : grouped,
@@ -247,55 +263,43 @@ export function NotificationsScreen() {
         }
       }
     },
-    [tabs, updateTab]
+    [tabs, updateTab, viewerId]
   );
 
   // Load a tab the first time it is shown. `tabs` in the deps keeps the guard
   // reading the latest cursor/status rather than a stale closure.
   useEffect(() => {
-    if (!showUser) {
-      return;
-    }
     if (tabs[activeTab].status === "idle") {
       // oxlint-disable-next-line react/set-state-in-effect -- mount-fill: an idle tab enters loading here; the fetch settles it
       void loadPage(activeTab, "replace");
     }
-  }, [activeTab, loadPage, showUser, tabs]);
+  }, [activeTab, loadPage, tabs]);
 
   // Opening the screen marks everything read and zeroes the badge, like web.
-  useReconnect(() => {
-    if (user) {
-      return loadPage(activeTab, "replace");
-    }
-  });
+  useReconnect(() => loadPage(activeTab, "replace"));
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      if (showUser && viewerId) {
-        const openedAt = Date.now();
-        void (async () => {
-          if ((await unreadCountStore.markAllRead()) && !cancelled) {
-            seenThrough.current = openedAt;
-            setTabs((current) => ({
-              all: {
-                ...current.all,
-                items: markNotificationRowsSeen(current.all.items, openedAt),
-              },
-              mentions: {
-                ...current.mentions,
-                items: markNotificationRowsSeen(
-                  current.mentions.items,
-                  openedAt
-                ),
-              },
-            }));
-          }
-        })();
-      }
+      const openedAt = Date.now();
+      void (async () => {
+        if ((await unreadCountStore.markAllRead()) && !cancelled) {
+          seenThrough.current = openedAt;
+          setTabs((current) => ({
+            all: {
+              ...current.all,
+              items: markNotificationRowsSeen(current.all.items, openedAt),
+            },
+            mentions: {
+              ...current.mentions,
+              items: markNotificationRowsSeen(current.mentions.items, openedAt),
+            },
+          }));
+        }
+      })();
       return () => {
         cancelled = true;
       };
-    }, [showUser, viewerId])
+    }, [])
   );
 
   const handleOpen = useCallback(
@@ -403,14 +407,6 @@ export function NotificationsScreen() {
         </Text>
       </View>
     );
-  }
-
-  // Notifications are personal; web redirects signed-out visitors away from
-  // /notifications. Guests can browse the feed, so a guest who lands here
-  // (signed out elsewhere, or a stale push tap) goes back to it instead of a
-  // dead-end placeholder.
-  if (!showUser) {
-    return isPending ? null : <Redirect href="/" />;
   }
 
   return (
@@ -525,7 +521,11 @@ export function NotificationsScreen() {
                       : undefined
                   }
                 >
-                  <NotificationRow notification={item} onOpen={handleOpen} />
+                  <NotificationRow
+                    mediaAuth={active.mediaAuth}
+                    notification={item}
+                    onOpen={handleOpen}
+                  />
                 </View>
               )}
               scrollEventThrottle={16}

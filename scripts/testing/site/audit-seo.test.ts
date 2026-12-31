@@ -18,3 +18,24 @@ test("sitemap sampling excludes image locations and decodes query separators", (
     )
   ).toEqual(["https://asocialmedia.cc/posts/abc?a=1&b=2"]);
 });
+
+test("only parsed markup contributes metadata and post links", () => {
+  const report = inspectSeoHtml(`
+    <!-- <meta name="robots" content="none"> -->
+    <script>const fake = '<article><a href="/posts/script">';</script >
+    <style>p::after { content: '<meta name="robots" content="noindex">' }</style >
+    <title>Actual title</title>
+    <link rel="canonical" data-value=">" href="/posts/real">
+    <a href='/posts/real'>Read</a><a href="/posts/real">Again</a>
+    <meta name="description" content="Actual description">
+  `);
+  expect(report).toEqual({
+    canonicals: ["/posts/real"],
+    description: "Actual description",
+    hasArticle: false,
+    noindex: false,
+    postLinks: ["/posts/real"],
+    robots: [],
+    title: "Actual title",
+  });
+});

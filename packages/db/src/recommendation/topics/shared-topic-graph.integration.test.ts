@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 
 import { redis } from "../../redis";
 import {
+  cleanTopics,
   directTopicNeighbors,
   loadSharedTopicGraph,
   recordSharedTopicRelations,
@@ -20,6 +21,16 @@ afterAll(async () => {
     await redis.del(...keys);
   }
   redis.disconnect();
+});
+
+test("topic normalization trims long edge runs and preserves internal separators", () => {
+  const padding = "-".repeat(100_000);
+  expect(cleanTopics([`${padding}Ｆoo--日本語${padding}`])).toEqual([
+    "foo--日本語",
+  ]);
+  expect(
+    cleanTopics([padding, "Foo--日本語", "  Déjà vu!", `x${padding}y`])
+  ).toEqual(["foo--日本語", "déjà-vu"]);
 });
 
 test("independent graph instances share Unicode relations and replay does not double-count", async () => {
