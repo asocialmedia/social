@@ -52,6 +52,29 @@ The x86_64 emulator used four virtual cores, 3,584 MiB of RAM and host graphics.
 - Opening that chat displayed the existing JPEG between 1.32 and 1.90 seconds after the tap, then between 0.71 and 1.34 seconds on immediate reopen. Each interval spans the last negative screenshot and the first matching capture. The image was already present on the server. Cache state was uncontrolled.
 - The separate x86_64 release-mode APK used the messaging fixes through `630476c46` with a local test signature. Android reported 1,985 ms to initial display after installation and 980 ms on a subsequent process cold start. The startup smoke test found enabled controls. These signed-out observations cannot establish a change in authenticated chat performance.
 
+### Signed-in Android verification
+
+The same x86_64 emulator ran a release-mode build from `15e900ce9` in a disposable session using the official application ID and a local test signature. Google sign-in succeeded. The side-by-side package had received a forbidden response during browser sign-in. No server authorization changes were made. These tests used the deployed backend with the local Android changes. The server and web changes were still local.
+
+| Observation | Measured time |
+| --- | --- |
+| Process cold start after login, initial Android display | 1.106 s |
+| Communities to cached inbox, known conversation row visible | 0.33–0.88 s, 0.30–0.80 s, 0.58–1.05 s |
+| First thread open in this install, existing JPEG visible | 1.53–2.08 s |
+| Immediately reopening the thread, existing JPEG visible | All three intervals fell within 0.35–0.93 s |
+| Thread open after process restart, existing JPEG visible | 0.41–0.97 s |
+| Tap inline JPEG to matching fullscreen image | 0.03–0.62 s |
+
+The tap intervals use the start of the last negative screenshot and the end of the first positive screenshot, rounded outward. Initial display comes from Android's activity launch timer. The images were already on the server. None of these measures a new upload or the time for another device to receive it.
+
+| Four-swipe window           |    Janky frames |     Median |        p95 |
+| --------------------------- | --------------: | ---------: | ---------: |
+| Thread, three runs combined |  12/615 (1.95%) | 16 ms each | 16 ms each |
+| Communities                 |   6/208 (2.88%) |      16 ms |      16 ms |
+| Home                        | 18/144 (12.50%) |      28 ms |      38 ms |
+
+Two keyboard cycles kept the composer and send control 30 pixels above the keyboard and restored the original layout after dismissal. The thread's steady scrolling was similar to the translated release. Home still had more missed frames. Different CPU architectures, content, disk activity and cache histories limit comparisons. The repeat-open photo intervals overlap the earlier release observation. They do not prove a device speedup.
+
 ## Verified settings and acknowledgement
 
 In one local run with a fixed 50 ms delay per request, both clients acknowledged sends faster when they reused verified settings. Each pair used the same authenticated thread, encryption, server and pool. A skipped request accounts for 50 ms plus roughly 5 ms of lifecycle handler time. The server still checks retention and membership in the write transaction.
