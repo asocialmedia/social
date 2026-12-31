@@ -9,7 +9,7 @@ import { readCommunityFeedSelection } from "@asm/db/communities";
 import { createLogger } from "@asm/logger";
 import { isFeedPromotion } from "@asm/protocols/discovery";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 import { postsForReader } from "@/lib/posts/reader-content-policy";
 import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
@@ -23,8 +23,11 @@ export async function GET(
   context: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id ?? "";
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id ?? "";
   const url = new URL(request.url);
   const cursor = url.searchParams.get("cursor")?.trim() || undefined;
   const { sort, ...filters } = readCommunityFeedSelection(url.searchParams);

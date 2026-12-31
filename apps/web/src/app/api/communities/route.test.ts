@@ -17,13 +17,19 @@ const createCommunity = mock((input: unknown) => {
 });
 
 mock.module("@/communities/actions", () => ({ createCommunity }));
+let failure: 429 | 503 | undefined;
 mock.module("@/lib/auth/session", () => ({
   getSessionFromApi: () => Promise.resolve({ user: { id: "user-1" } }),
+  getSessionCheckFromApi: () =>
+    failure
+      ? { status: failure, retryAfter: "5" }
+      : { result: { user: { id: "user-1" } } },
 }));
 
-const { POST } = await import("./route");
+const { GET, POST } = await import("./route");
 
 beforeEach(() => {
+  failure = undefined;
   createCommunity.mockClear();
 });
 
@@ -59,3 +65,15 @@ describe("POST /api/communities", () => {
     expect(await response.json()).toEqual({ error: "Invalid community" });
   });
 });
+
+test.each([429, 503] as const)(
+  "directory preserves a temporary auth %i",
+  async (status) => {
+    failure = status;
+    const response = await GET(new Request("http://localhost/api/communities"));
+    expect(response.status).toBe(status);
+    expect(response.headers.get("retry-after")).toBe(
+      status === 429 ? "5" : null
+    );
+  }
+);

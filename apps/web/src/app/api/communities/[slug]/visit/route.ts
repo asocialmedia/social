@@ -5,7 +5,7 @@ import {
 } from "@asm/db";
 import { createLogger } from "@asm/logger";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 
 const logger = createLogger({ serviceName: "community-visit-api" });
 
@@ -17,8 +17,11 @@ export async function POST(
   context: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id;
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id;
   if (!userId) {
     return Response.json({ recorded: false });
   }

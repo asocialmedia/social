@@ -7,15 +7,18 @@ import {
 import { isStickerMessagePayload } from "@asm/messages/payload";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import { ASMOB_BUCKET, asmobClient } from "@/lib/media/object-storage";
 
 export async function GET(
   _request: Request,
   context: { params: Promise<{ messageId: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id ?? "";
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id ?? "";
   const { messageId } = await context.params;
   try {
     const access = await getCommunityChatMessageRoomAccess(messageId, userId);

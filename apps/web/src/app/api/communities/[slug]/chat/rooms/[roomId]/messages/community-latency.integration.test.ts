@@ -14,7 +14,7 @@ import { disposableUsers } from "@/lib/test-support/disposable-users";
 const users = disposableUsers("Community chat latency");
 let viewer = "";
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => ({ user: { id: viewer } }),
+  getSessionCheckFromApi: () => ({ result: { user: { id: viewer } } }),
 }));
 const { GET, POST } = await import("./route");
 const events = await import("../events/route");

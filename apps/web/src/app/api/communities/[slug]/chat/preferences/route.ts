@@ -6,7 +6,7 @@ import {
   setCommunityChatMuted,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import {
   communityChatAvailabilityResponse,
   communityChatErrorResponse,
@@ -21,8 +21,11 @@ export async function GET(
     return unavailable;
   }
   const { slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id;
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id;
   if (!userId) {
     return Response.json(
       { error: "Sign in to view chat preferences" },
@@ -54,8 +57,11 @@ export async function PATCH(
     return unavailable;
   }
   const { slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id;
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id;
   if (!userId) {
     return Response.json(
       { error: "Sign in to update chat preferences" },

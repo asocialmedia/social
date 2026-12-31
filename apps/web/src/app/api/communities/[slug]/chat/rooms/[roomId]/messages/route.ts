@@ -6,7 +6,7 @@ import {
   sendCommunityChatMessage,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import {
   communityChatAvailabilityResponse,
   communityChatErrorResponse,
@@ -23,8 +23,11 @@ export async function GET(request: Request, context: RouteContext) {
     return unavailable;
   }
   const { roomId, slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id ?? "";
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id ?? "";
   const community = await getCommunityBySlug(slug);
   if (!community) {
     return Response.json({ error: "Community not found" }, { status: 404 });
@@ -58,8 +61,11 @@ export async function POST(request: Request, context: RouteContext) {
     return unavailable;
   }
   const { roomId, slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id;
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id;
   if (!userId) {
     return Response.json(
       { error: "Sign in to send a message" },

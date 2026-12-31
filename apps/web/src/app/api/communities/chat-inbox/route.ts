@@ -1,12 +1,15 @@
 import { getCommunityChatInbox } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import { communityChatAvailabilityResponse } from "@/lib/communities/chat-api";
 import { orderShareDestinations } from "@/lib/communities/share-order";
 
 export async function GET(request: Request) {
-  const session = await getSessionFromApi();
-  if (!session?.user?.id) {
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  if (!viewer?.id) {
     return Response.json(
       { error: "Sign in to view your communities" },
       { status: 401 }
@@ -17,12 +20,12 @@ export async function GET(request: Request) {
     return unavailable;
   }
   try {
-    const inbox = await getCommunityChatInbox(session.user.id);
+    const inbox = await getCommunityChatInbox(viewer.id);
     const communities =
       new URL(request.url).searchParams.get("share") === "1"
         ? await orderShareDestinations(
             inbox,
-            session.user.id,
+            viewer.id,
             "community",
             (entry) => entry.community.id
           )

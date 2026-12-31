@@ -7,7 +7,7 @@ import {
   setCommunityChatThreadFollowing,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import {
   communityChatAvailabilityResponse,
   communityChatErrorResponse,
@@ -23,8 +23,11 @@ export async function GET(_request: Request, context: RouteContext) {
     return unavailable;
   }
   const { slug, threadId } = await context.params;
-  const session = await getSessionFromApi();
-  const actorId = session?.user?.id;
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const actorId = viewer?.id;
   if (!actorId) {
     return Response.json(
       { error: "Sign in to follow threads" },
@@ -57,8 +60,11 @@ export async function PATCH(request: Request, context: RouteContext) {
     return unavailable;
   }
   const { slug, threadId } = await context.params;
-  const session = await getSessionFromApi();
-  const actorId = session?.user?.id;
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const actorId = viewer?.id;
   if (!actorId) {
     return Response.json(
       { error: "Sign in to follow threads" },
