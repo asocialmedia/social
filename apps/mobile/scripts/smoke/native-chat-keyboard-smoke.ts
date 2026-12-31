@@ -4,14 +4,17 @@
 import { adb, dumpHierarchy, parseUiNodes } from "./android";
 
 async function snapshot() {
-  const path = "/sdcard/asm-chat-keyboard.xml";
-  await adb("shell", "rm", "-f", path);
-  await dumpHierarchy(path, { compressed: true });
-  const xml = await adb("shell", "cat", path);
-  if (!xml.includes('package="cc.asocialmedia.mobile"')) {
-    throw new Error("The app lost foreground focus");
+  const path = `/data/local/tmp/asm-chat-keyboard-${process.pid}.xml`;
+  try {
+    await dumpHierarchy(path, { compressed: true });
+    const xml = await adb("shell", "cat", path);
+    if (!xml.includes('package="cc.asocialmedia.mobile"')) {
+      throw new Error("The app lost foreground focus");
+    }
+    return parseUiNodes(xml);
+  } finally {
+    await adb("shell", "rm", "-f", path);
   }
-  return parseUiNodes(xml);
 }
 type UiNode = Awaited<ReturnType<typeof snapshot>>[number];
 
@@ -48,7 +51,7 @@ async function verifyCycle() {
     throw new Error("Keyboard did not open or its bounds are unavailable");
   }
   const focused = find(opened, "Message");
-  const send = find(opened, "Send");
+  const send = find(opened, "Send message");
   if (
     (focused.bounds[3] ?? Infinity) > top ||
     (send.bounds[3] ?? Infinity) > top

@@ -94,7 +94,7 @@ test("community tools sit above the field and room drafts survive reply jumps an
   dom.document.body.append(host);
   const root = createRoot(host as unknown as HTMLElement);
   const submit = mock();
-  const edit = mock();
+  const discard = mock();
   const props = {
     accent: "#ff9500",
     channelName: "general",
@@ -102,7 +102,7 @@ test("community tools sit above the field and room drafts survive reply jumps an
     thread: true,
     inputRef: { current: null },
     onClearReply: mock(),
-    onEditFailedDraft: edit,
+    onDiscardFailedSend: discard,
     onSubmit: submit,
     onSticker: () => Promise.resolve(),
     onRetry: mock(),
@@ -143,7 +143,13 @@ test("community tools sit above the field and room drafts survive reply jumps an
     );
     expect(input()?.value).toBe("  hello  ");
     await act(() => input()?.onChangeText("try again"));
-    expect(edit).toHaveBeenCalledTimes(1);
+    expect(discard).not.toHaveBeenCalled();
+    expect(input()?.value).toBe("try again");
+    await act(() => root.render(<CommunityChatComposer {...props} sending />));
+    await act(() => input()?.onChangeText("next draft"));
+    expect(input()?.value).toBe("next draft");
+    await act(() => input()?.onSubmitEditing());
+    expect(submit).toHaveBeenCalledTimes(1);
     await act(() => useMessageTextDraft.getState().clear(props.draftKey));
     expect(input()?.value).toBe("");
     expect(

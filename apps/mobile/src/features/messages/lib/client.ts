@@ -46,6 +46,7 @@ import type {
   GlobalMessageSearchPage,
 } from "./global-message-search";
 import { HistoryThrottledError, historyRetrySeconds } from "./history-throttle";
+import { boundedChatRead } from "./lifecycle-recovery";
 import type {
   MessageConversationData,
   MessageData,
@@ -247,7 +248,8 @@ async function request<T>(
     headers?: Record<string, string>;
     method?: string;
     signal?: AbortSignal;
-  }
+  },
+  fresh = false
 ): Promise<T> {
   const baseFetch = options.baseFetch ?? fetch;
   const url = `${options.apiBase}${path}`;
@@ -265,8 +267,12 @@ async function request<T>(
   // A cancellable history page owns its transport; aborting it must remain
   // independent of shared screen reads.
   const response =
-    (init?.method ?? "GET") === "GET" && !init?.signal
-      ? await getWithTimeout(url, requestInit, { baseFetch })
+    (init?.method ?? "GET") === "GET"
+      ? await getWithTimeout(url, requestInit, {
+          baseFetch,
+          readBody: true,
+          fresh: fresh || !!init?.signal,
+        })
       : await baseFetch(url, requestInit);
   if (!response.ok) {
     throw await parseError(response);
@@ -370,9 +376,15 @@ export function fetchConversationList(
 
 export function fetchConversationDetail(
   conversationId: string,
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  fresh = false
 ): Promise<ConversationDetailResponse> {
-  return request(`/api/messages/conversations/${conversationId}`, options);
+  return request(
+    `/api/messages/conversations/${conversationId}`,
+    options,
+    undefined,
+    fresh
+  );
 }
 
 // Writes the caller's own DM preferences. Only the keys present in `prefs` are
@@ -457,11 +469,13 @@ export function fetchMessages(
 // link so the cleanup job can reclaim the objects and quota.
 export async function discardMessageMedia(
   mediaId: string,
-  options: ApiCallOptions
+  options: ApiCallOptions,
+  signal?: AbortSignal
 ): Promise<void> {
   try {
     await request(`/api/media/${mediaId}/message-discard`, options, {
       method: "DELETE",
+      signal,
     });
   } catch {
     // Reconcile safely on the next request; do not expose source errors.
@@ -535,7 +549,8 @@ export async function sendEncryptedMessage(
   ratchetIndex: number,
   payload: MessagePayload,
   options: ApiCallOptions,
-  clientMessageId?: string
+  clientMessageId?: string,
+  verifiedRetentionVersion?: number
 ): Promise<MessageData> {
   let index = ratchetIndex;
   for (let attempt = 0; ; attempt += 1) {
@@ -548,7 +563,8 @@ export async function sendEncryptedMessage(
         index,
         payload,
         options,
-        clientMessageId
+        clientMessageId,
+        verifiedRetentionVersion
       );
     } catch (error) {
       if (
@@ -573,7 +589,8 @@ async function sendEncryptedMessageAtIndex(
   ratchetIndex: number,
   payload: MessagePayload,
   options: ApiCallOptions,
-  clientMessageId?: string
+  clientMessageId?: string,
+  verifiedRetentionVersion?: number
 ): Promise<MessageData> {
   const encrypted = await encryptMessage(
     rootKey,
@@ -582,10 +599,13 @@ async function sendEncryptedMessageAtIndex(
     conversationId,
     payload
   );
-  const lifecycle = await request<{
-    retentionVersion: number;
-    activeSession: unknown;
-  }>(`/api/messages/conversations/${conversationId}/lifecycle`, options);
+  const lifecycle =
+    verifiedRetentionVersion === undefined
+      ? await request<{
+          retentionVersion: number;
+          activeSession: unknown;
+        }>(`/api/messages/conversations/${conversationId}/lifecycle`, options)
+      : { retentionVersion: verifiedRetentionVersion, activeSession: null };
   if (lifecycle.activeSession) {
     throw new MessagesApiError(
       "Incognito is active. Open it to send a message.",
@@ -601,21 +621,27 @@ async function sendEncryptedMessageAtIndex(
           attachment.kind === "view-once" ? [attachment.ref] : []
         )
       : [];
-  const body = await request<{ message: MessageData }>(
-    `/api/messages/conversations/${conversationId}/messages`,
-    options,
-    {
-      body: JSON.stringify({
-        clientMessageId,
-        ciphertext: encrypted.ciphertext,
-        iv: encrypted.iv,
-        mediaIds,
-        ratchetIndex: encrypted.ratchetIndex,
-        retentionVersion: lifecycle.retentionVersion,
-        viewOnceMediaIds,
-      }),
-      method: "POST",
-    }
+  const body = await boundedChatRead(
+    (signal) =>
+      request<{ message: MessageData }>(
+        `/api/messages/conversations/${conversationId}/messages`,
+        options,
+        {
+          body: JSON.stringify({
+            clientMessageId,
+            ciphertext: encrypted.ciphertext,
+            iv: encrypted.iv,
+            mediaIds,
+            ratchetIndex: encrypted.ratchetIndex,
+            retentionVersion: lifecycle.retentionVersion,
+            viewOnceMediaIds,
+          }),
+          method: "POST",
+          signal,
+        }
+      ),
+    undefined,
+    options.timeoutMs ?? 30_000
   );
   if (!body.message?.id) {
     throw new Error(
@@ -1042,6 +1068,8 @@ export async function ensureConversationKeys(
       keys: WrappedKeyPayload[]
     ) => Promise<void> | Promise<{ applied: number }>;
     refreshConversation?: () => Promise<MessageConversationData | null>;
+    // A caller holding a just-fetched roster needs another read only if a competing write won.
+    refreshAfterConflict?: () => Promise<MessageConversationData | null>;
   }
 ): Promise<Uint8Array | null> {
   const current = options.refreshConversation
@@ -1144,7 +1172,9 @@ export async function ensureConversationKeys(
   if (keys.length > 0) {
     const written = await options.postKeys(current.id, keys);
     if (written?.applied === 0) {
-      const fresh = await options.refreshConversation?.();
+      const fresh = await (
+        options.refreshAfterConflict ?? options.refreshConversation
+      )?.();
       return fresh
         ? ensureConversationKeys(fresh, privateKey, myUserId, {
             postKeys: options.postKeys,

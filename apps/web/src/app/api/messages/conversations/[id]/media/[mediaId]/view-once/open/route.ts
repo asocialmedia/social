@@ -9,7 +9,7 @@ import { isUuid } from "@asm/messages";
 import { GetObjectCommand, S3ServiceException } from "@aws-sdk/client-s3";
 import type { GetObjectCommandOutput } from "@aws-sdk/client-s3";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { ASMOB_BUCKET, asmobClient } from "@/lib/media/object-storage";
 
 const VIEW_ONCE_IMAGE_TYPES = new Set([
@@ -46,10 +46,9 @@ function errorResponse(error: unknown): Response {
 }
 
 async function openRequest(request: Request, context: Context) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const { id: conversationId, mediaId } = await context.params;
   const grantId = request.headers.get("X-View-Once-Grant");

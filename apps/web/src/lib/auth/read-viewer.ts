@@ -5,8 +5,8 @@ import { getSessionCheckFromApi } from "./session";
 const logger = createLogger({ serviceName: "web" });
 
 // An unavailable session lookup must never authorize a request or tell a
-// signed-in client its credentials were rejected. Only retryable reads use this.
-export async function readViewer() {
+// signed-in client its credentials were rejected.
+export async function readOptionalViewer() {
   const check = await getSessionCheckFromApi();
   if ("status" in check) {
     const headers = new Headers({ "Cache-Control": "private, no-store" });
@@ -15,7 +15,7 @@ export async function readViewer() {
     }
     logger.warn(
       { event: "auth.session.read.unavailable", status: check.status },
-      "Session lookup unavailable for authenticated read"
+      "Session lookup unavailable for request"
     );
     return Response.json(
       {
@@ -25,8 +25,15 @@ export async function readViewer() {
       { headers, status: check.status }
     );
   }
-  if (!check.result?.user?.id) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  return check.result.user;
+  return check.result?.user?.id ? check.result.user : null;
+}
+
+export async function readViewer() {
+  return (
+    (await readOptionalViewer()) ??
+    Response.json(
+      { error: "Unauthorized" },
+      { headers: { "Cache-Control": "private, no-store" }, status: 401 }
+    )
+  );
 }

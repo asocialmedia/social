@@ -1,12 +1,12 @@
 import {
   consumeRateLimit,
   getCommunityBySlug,
-  getCommunityChatMessages,
+  getCommunityChatRoomHistory,
   getCommunityChatRoomAccess,
   sendCommunityChatMessage,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import {
   communityChatAvailabilityResponse,
   communityChatErrorResponse,
@@ -22,20 +22,23 @@ export async function GET(request: Request, context: RouteContext) {
   if (unavailable) {
     return unavailable;
   }
+  const requestStarted = performance.now();
   const { roomId, slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id ?? "";
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const authenticated = performance.now();
+  const userId = viewer?.id ?? "";
   const community = await getCommunityBySlug(slug);
   if (!community) {
     return Response.json({ error: "Community not found" }, { status: 404 });
   }
   const url = new URL(request.url);
   try {
-    const access = await getCommunityChatRoomAccess(roomId, userId);
-    if (access.communityId !== community.id) {
-      return Response.json({ error: "Chat room not found" }, { status: 404 });
-    }
-    const page = await getCommunityChatMessages({
+    const querying = performance.now();
+    const page = await getCommunityChatRoomHistory({
+      communityId: community.id,
       afterSequence: url.searchParams.get("after") ?? undefined,
       aroundMessageId: url.searchParams.get("around") ?? undefined,
       beforeSequence: url.searchParams.get("before") ?? undefined,
@@ -43,10 +46,13 @@ export async function GET(request: Request, context: RouteContext) {
       roomId,
       userId,
     });
-    return Response.json(
-      { ...page, permissions: access.permissions, room: access.room },
-      { headers: { "cache-control": "private, no-store", vary: "Cookie" } }
-    );
+    return Response.json(page, {
+      headers: {
+        "cache-control": "private, no-store",
+        "server-timing": `auth;dur=${(authenticated - requestStarted).toFixed(1)}, community;dur=${(querying - authenticated).toFixed(1)}, history;dur=${(performance.now() - querying).toFixed(1)}`,
+        vary: "Cookie",
+      },
+    });
   } catch (error) {
     return communityChatErrorResponse(error);
   }
@@ -58,8 +64,11 @@ export async function POST(request: Request, context: RouteContext) {
     return unavailable;
   }
   const { roomId, slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id;
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id;
   if (!userId) {
     return Response.json(
       { error: "Sign in to send a message" },

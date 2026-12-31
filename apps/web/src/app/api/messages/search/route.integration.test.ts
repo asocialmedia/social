@@ -18,7 +18,7 @@ const rateKey = () =>
   `ratelimit:${DEN_USER_SEARCH_RATE_LIMIT.bucket}:${viewer}:sliding`;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => ({ user: { id: viewer } }),
+  getSessionCheckFromApi: () => ({ result: { user: { id: viewer } } }),
 }));
 const { GET } = await import("./route");
 

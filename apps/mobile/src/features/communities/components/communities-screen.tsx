@@ -54,6 +54,7 @@ import { useAppTheme } from "@/theme";
 import {
   COMMUNITY_DISCOVERY_CATEGORIES,
   fetchCommunitiesPage,
+  fetchCommunityPosts,
   fetchCreationQuota,
 } from "../lib/communities-api";
 import type {
@@ -73,6 +74,11 @@ import type {
   CommunitySource,
 } from "../lib/community-discovery";
 import { COMMUNITY_HIDE_AFTER } from "../lib/community-header-identity";
+import {
+  communityFeedCacheKey,
+  communityPageCache,
+} from "../lib/community-page-cache";
+import { communityRouteSelection } from "../lib/community-section-links";
 import { useLemmy } from "../state/use-lemmy";
 import { CommunityCard } from "./community-card";
 import { CommunityCreateDialog } from "./community-create-dialog";
@@ -160,6 +166,7 @@ export function CommunitiesScreen() {
     { staleMs: 0, retainMs: deferredSearch ? 0 : 300_000 }
   );
   const [firstPage] = native.items;
+  const nativeReady = Boolean(firstPage) || !showNative;
   const handleEndReached = native.fetchNext;
   const page = firstPage
     ? {
@@ -207,7 +214,7 @@ export function CommunitiesScreen() {
   useEffect(() => {
     let active = true;
     void (async () => {
-      if (!viewerId) {
+      if (!viewerId || !nativeReady) {
         return;
       }
       try {
@@ -231,12 +238,12 @@ export function CommunitiesScreen() {
     return () => {
       active = false;
     };
-  }, [viewerId]);
+  }, [nativeReady, viewerId]);
 
   useEffect(() => {
     let active = true;
     void (async () => {
-      if (!viewerId) {
+      if (!viewerId || !nativeReady) {
         return;
       }
       try {
@@ -254,7 +261,7 @@ export function CommunitiesScreen() {
     return () => {
       active = false;
     };
-  }, [viewerId]);
+  }, [nativeReady, viewerId]);
 
   const refreshAll = async () => {
     await Promise.all([directory.refetch(), native.refresh()]);
@@ -275,9 +282,33 @@ export function CommunitiesScreen() {
   });
 
   const openCommunity = useCallback(
-    (community: CommunityData) =>
-      router.push({ params: { slug: community.slug }, pathname: "/a/[slug]" }),
-    [router]
+    (community: CommunityData) => {
+      if (community.type === "PUBLIC" && !community.mature) {
+        const apiBase = getApiBaseUrl();
+        const filters = communityRouteSelection({});
+        const key = communityFeedCacheKey(
+          apiBase,
+          viewerId,
+          community.slug,
+          filters
+        );
+        void communityPageCache
+          .load(key, async () =>
+            fetchCommunityPosts(
+              community.slug,
+              null,
+              { apiBase, cookie: viewerId ? await authClient.getCookie() : "" },
+              filters.sort,
+              filters
+            )
+          )
+          .catch(() => {
+            // The destination handles errors and foreground retry.
+          });
+      }
+      router.push({ params: { slug: community.slug }, pathname: "/a/[slug]" });
+    },
+    [router, viewerId]
   );
 
   const handleCreate = () => {

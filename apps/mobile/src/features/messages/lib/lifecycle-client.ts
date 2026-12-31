@@ -4,6 +4,8 @@ import type { ChatLifecycleSnapshot, IncognitoMessage } from "@asm/messages";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
+import { boundedChatRead } from "./lifecycle-recovery";
+
 export class NativeChatControlError extends Error {
   readonly status: number;
   readonly expectedIndex?: number;
@@ -33,30 +35,40 @@ export async function nativeChatRequest<T>(
       ),
     }
   );
-  const data = (await response.json()) as {
-    error?: string;
-    expectedIndex?: number;
-  };
   if (!response.ok) {
+    // A gateway can return HTML or an empty body. Keep the status for access checks.
+    const body: unknown = await response.json().catch(() => null);
+    const detail = body && typeof body === "object" ? body : {};
     throw new NativeChatControlError(
-      data.error ?? "This action couldn't be completed. Try again.",
+      "error" in detail && typeof detail.error === "string"
+        ? detail.error
+        : "This action couldn't be completed. Try again.",
       response.status,
-      data.expectedIndex
+      "expectedIndex" in detail && typeof detail.expectedIndex === "number"
+        ? detail.expectedIndex
+        : undefined
     );
   }
+  const data: unknown = await response.json();
   return data as T;
 }
 export function nativeLifecycle(
   conversationId: string,
   options: ApiCallOptions,
   signal?: AbortSignal,
-  before?: string
+  before?: string,
+  timeoutMs?: number
 ) {
-  return nativeChatRequest<ChatLifecycleSnapshot>(
-    conversationId,
-    `lifecycle${before ? `?before=${before}` : ""}`,
-    options,
-    { signal }
+  return boundedChatRead(
+    (requestSignal) =>
+      nativeChatRequest<ChatLifecycleSnapshot>(
+        conversationId,
+        `lifecycle${before ? `?before=${before}` : ""}`,
+        options,
+        { signal: requestSignal }
+      ),
+    signal,
+    timeoutMs
   );
 }
 export function nativeIncognitoPage(

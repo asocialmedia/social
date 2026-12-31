@@ -28,7 +28,9 @@ const flags = {
 };
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { POST } = await import("./route");
 

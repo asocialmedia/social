@@ -39,11 +39,12 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -69,6 +70,12 @@ import {
   communityChatRoomMatchesLocation,
   navigateCommunityChat,
 } from "@/lib/communities/chat-navigation";
+import type { CommunityChatSeed } from "@/lib/communities/chat-seed";
+import {
+  createCommunityChatSender,
+  postCommunityChatMessage,
+} from "@/lib/communities/chat-submission";
+import type { CommunitySubmission } from "@/lib/communities/chat-submission";
 import {
   captureCommunityChatAnchor,
   centerCommunityChatMessage,
@@ -95,6 +102,7 @@ import {
 import JoinButton from "./join-button";
 
 interface CommunityChatProps {
+  initial?: CommunityChatSeed;
   accentColor: string;
   avatarUrl: string | null;
   channelId: string;
@@ -122,12 +130,6 @@ interface ThreadResponse {
 interface MemberResponse {
   members: CommunityChatMemberOption[];
   nextCursor: string | null;
-}
-
-interface PendingDraft {
-  clientId: string;
-  content: string;
-  replyToId?: string;
 }
 
 function displayName(user: CommunityChatMessage["sender"]): string {
@@ -305,6 +307,7 @@ function CommunityChatWorkspace({
 }
 
 function CommunityChatTimeline({
+  initial,
   canReviewRequests,
   accentColor,
   avatarUrl,
@@ -340,6 +343,13 @@ function CommunityChatTimeline({
   const queryClient = useQueryClient();
   const { user } = useSession();
   const isLoggedIn = Boolean(user);
+  const routeAnchor = useSearchParams().get("message");
+  const seededPage =
+    initial?.userId === (user?.id ?? "") &&
+    initial.anchor === routeAnchor &&
+    communityChatRoomMatchesLocation(initial.page.room, channelId, threadId)
+      ? initial.page
+      : null;
   const viewerPresent = useSyncExternalStore(
     subscribeToChatForeground,
     chatIsForeground,
@@ -348,27 +358,47 @@ function CommunityChatTimeline({
   const transcriptRef = useRef<HTMLDivElement>(null);
   const atLatestRef = useRef(true);
   const windowAtLiveTail = useRef(true);
-  const latestSequence = useRef("0");
-  const latestChangeSequence = useRef("0");
+  const latestSequence = useRef(seededPage?.room.nextSequence ?? "0");
+  const latestChangeSequence = useRef(seededPage?.room.changeSequence ?? "0");
   const lastReadSequence = useRef("0");
   const viewportAnchor = useRef<CommunityChatViewportAnchor | null>(null);
   const targetMessage = useRef<string | null>(null);
   const [threads, setThreads] = useState<CommunityChatThreadSummary[]>([]);
-  const [messages, setMessages] = useState<CommunityChatMessage[]>([]);
+  const [messages, setMessages] = useState<CommunityChatMessage[]>(
+    seededPage?.messages ?? []
+  );
   const [permissions, setPermissions] =
-    useState<CommunityChatPermissions | null>(null);
-  const [room, setRoom] = useState<CommunityChatRoom | null>(null);
+    useState<CommunityChatPermissions | null>(seededPage?.permissions ?? null);
+  const [room, setRoom] = useState<CommunityChatRoom | null>(
+    seededPage?.room ?? null
+  );
   const [accessRevoked, setAccessRevoked] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!seededPage);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [hasOlder, setHasOlder] = useState(false);
+  const [hasOlder, setHasOlder] = useState(
+    Boolean(seededPage?.nextBeforeSequence)
+  );
   const [threadsError, setThreadsError] = useState(false);
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [content, setContent] = useState("");
-  const [pendingDraft, setPendingDraft] = useState<PendingDraft | null>(null);
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const roomUrl = `/api/communities/${slug}/chat/rooms/${threadId ?? channelId}`;
+  const [submission, setSubmission] = useState<CommunitySubmission | null>(
+    null
+  );
+  const sender = useMemo(
+    () =>
+      createCommunityChatSender(
+        (outgoing, signal) =>
+          postCommunityChatMessage(roomUrl, outgoing, signal),
+        setSubmission
+      ),
+    [roomUrl]
+  );
+  const handleDiscardSend = sender.discard;
+  useEffect(() => () => sender.reset(), [sender]);
+  const sending = submission?.status === "sending";
+  const sendError = submission?.status === "failed" ? submission.error : null;
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [replyTarget, setReplyTarget] = useState<CommunityChatMessage | null>(
@@ -439,7 +469,6 @@ function CommunityChatTimeline({
   const [savingThreadPreference, setSavingThreadPreference] = useState(false);
   const latestFetch = useRef<Promise<void> | null>(null);
 
-  const roomUrl = `/api/communities/${slug}/chat/rooms/${threadId ?? channelId}`;
   const threadsUrl = `/api/communities/${slug}/chat/rooms/${channelId}/threads`;
   const followingUrl = threadId
     ? `/api/communities/${slug}/chat/threads/${threadId}/following`
@@ -453,42 +482,46 @@ function CommunityChatTimeline({
     }
   }, [content]);
 
-  const appendMessages = useCallback((newMessages: CommunityChatMessage[]) => {
-    if (newMessages.length === 0) {
-      return;
-    }
-    if (!atLatestRef.current && transcriptRef.current) {
-      viewportAnchor.current = captureCommunityChatAnchor(
-        transcriptRef.current
-      );
-    }
-    for (const message of newMessages) {
-      if (BigInt(message.sequence) > BigInt(latestSequence.current)) {
-        latestSequence.current = message.sequence;
-        if (!atLatestRef.current) {
-          setHasNewActivity(true);
+  const appendMessages = useCallback(
+    (newMessages: CommunityChatMessage[]) => {
+      if (newMessages.length === 0) {
+        return;
+      }
+      sender.observe(newMessages, user?.id);
+      if (!atLatestRef.current && transcriptRef.current) {
+        viewportAnchor.current = captureCommunityChatAnchor(
+          transcriptRef.current
+        );
+      }
+      for (const message of newMessages) {
+        if (BigInt(message.sequence) > BigInt(latestSequence.current)) {
+          latestSequence.current = message.sequence;
+          if (!atLatestRef.current) {
+            setHasNewActivity(true);
+          }
+        }
+        if (
+          BigInt(message.changeSequence) > BigInt(latestChangeSequence.current)
+        ) {
+          latestChangeSequence.current = message.changeSequence;
         }
       }
-      if (
-        BigInt(message.changeSequence) > BigInt(latestChangeSequence.current)
-      ) {
-        latestChangeSequence.current = message.changeSequence;
-      }
-    }
-    setMessages((current) => {
-      const window = mergeCommunityChatTimeline(current, newMessages, {
-        edge: atLatestRef.current ? "newer" : "older",
+      setMessages((current) => {
+        const window = mergeCommunityChatTimeline(current, newMessages, {
+          edge: atLatestRef.current ? "newer" : "older",
+        });
+        if (window.trimmedBefore) {
+          setHasOlder(true);
+        }
+        if (window.trimmedAfter) {
+          windowAtLiveTail.current = false;
+          setHasNewActivity(true);
+        }
+        return window.messages;
       });
-      if (window.trimmedBefore) {
-        setHasOlder(true);
-      }
-      if (window.trimmedAfter) {
-        windowAtLiveTail.current = false;
-        setHasNewActivity(true);
-      }
-      return window.messages;
-    });
-  }, []);
+    },
+    [sender, user?.id]
+  );
 
   const fetchLatest = useCallback(async () => {
     if (latestFetch.current) {
@@ -534,6 +567,7 @@ function CommunityChatTimeline({
         throw new Error("This message is no longer available");
       }
       const page = (await response.json()) as ChatResponse;
+      sender.observe(page.messages, user?.id);
       targetMessage.current = messageId ?? null;
       viewportAnchor.current = null;
       atLatestRef.current = !messageId;
@@ -566,7 +600,7 @@ function CommunityChatTimeline({
       }
       window.history.replaceState(null, "", url);
     },
-    [roomUrl]
+    [roomUrl, sender, user?.id]
   );
 
   const refreshThreads = useCallback(async () => {
@@ -604,8 +638,15 @@ function CommunityChatTimeline({
     if (anchor) {
       historyQuery.set("around", anchor);
     }
+    const seed =
+      initial?.userId === (user?.id ?? "") &&
+      initial.anchor === anchor &&
+      communityChatRoomMatchesLocation(initial.page.room, channelId, threadId)
+        ? initial.page
+        : undefined;
     queueMicrotask(() => {
       loadCommunityChatResources<ChatResponse, ThreadResponse>({
+        history: seed,
         messagesUrl: `${roomUrl}/messages?${historyQuery}`,
         onHistory: (page) => {
           if (
@@ -653,7 +694,15 @@ function CommunityChatTimeline({
       });
     });
     return () => controller.abort();
-  }, [roomUrl, threadsUrl, channelId, threadId, clearChannels]);
+  }, [
+    roomUrl,
+    threadsUrl,
+    channelId,
+    threadId,
+    clearChannels,
+    initial,
+    user?.id,
+  ]);
 
   const roomReady = room !== null;
   useEffect(() => {
@@ -730,11 +779,11 @@ function CommunityChatTimeline({
     source.addEventListener("reset", refresh);
     source.addEventListener("access-revoked", () => {
       source.close();
+      sender.reset();
       setAccessRevoked(true);
       setMessages([]);
       setThreads([]);
       setContent("");
-      setPendingDraft(null);
       setPermissions(null);
       setRoom(null);
       clearChannels();
@@ -770,6 +819,7 @@ function CommunityChatTimeline({
     refreshThreads,
     roomReady,
     roomUrl,
+    sender,
   ]);
 
   // oxlint-disable react/exhaustive-effect-dependencies -- Re-anchor when the bounded transcript window changes, including edits and removals.
@@ -991,119 +1041,60 @@ function CommunityChatTimeline({
   }, [hasOlder, loadOlder]);
 
   const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
-  const sendSticker = async (stickerId: string, clientId: string) => {
-    if (sending || !permissions?.canSend) {
+  const recordSent = (message: CommunityChatMessage | null) => {
+    if (!message) {
       return false;
     }
-    setSending(true);
-    try {
-      const response = await fetch(`${roomUrl}/messages`, {
-        body: JSON.stringify({
-          clientId,
-          replyToId: replyTarget?.id,
-          stickerId,
-        }),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
+    if (atLatestRef.current) {
+      appendMessages([message]);
+      requestAnimationFrame(() => {
+        const transcript = transcriptRef.current;
+        if (atLatestRef.current && transcript) {
+          transcript.scrollTop = transcript.scrollHeight;
+        }
       });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.error ?? "Sticker didn't send");
-      }
-      const result = (await response.json()) as {
-        message: CommunityChatMessage;
-      };
-      if (atLatestRef.current) {
-        appendMessages([result.message]);
-      } else {
-        setHasNewActivity(true);
-      }
-      setReplyTarget(null);
-      setSendError(null);
-      return true;
-    } catch (error) {
-      setSendError(
-        error instanceof Error ? error.message : "Sticker didn't send"
-      );
-      return false;
-    } finally {
-      setSending(false);
+    } else {
+      setHasNewActivity(true);
     }
+    return true;
   };
 
-  const send = useCallback(async () => {
-    const outgoing = pendingDraft ?? {
-      clientId: crypto.randomUUID(),
-      content: content.trim(),
-      replyToId: replyTarget?.id,
-    };
-    if (!outgoing.content || sending || !permissions?.canSend) {
+  const sendSticker = async (stickerId: string, clientId: string) => {
+    if (!permissions?.canSend) {
+      return false;
+    }
+    return recordSent(
+      await sender.send(
+        { clientId, replyToId: replyTarget?.id, stickerId },
+        () => setReplyTarget(null)
+      )
+    );
+  };
+  const send = async (retry = false) => {
+    if (!permissions?.canSend) {
       return;
     }
-    setPendingDraft(outgoing);
-    setSending(true);
-    setSendError(null);
-    try {
-      const response = await fetch(`${roomUrl}/messages`, {
-        body: JSON.stringify(outgoing),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      });
-      if (!response.ok) {
-        const data = (await response.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        throw new Error(data?.error ?? "Message didn't send");
-      }
-      const result = (await response.json()) as {
-        message: CommunityChatMessage;
-      };
-      if (!atLatestRef.current) {
-        try {
-          await openWindow();
-        } catch {
-          setActionError(
-            "Your message was sent. Reconnect to jump to the latest messages."
-          );
-        }
-      }
-      if (atLatestRef.current) {
-        appendMessages([result.message]);
-      } else {
-        setHasNewActivity(true);
-      }
-      setContent("");
-      setPendingDraft(null);
-      setReplyTarget(null);
-      if (atLatestRef.current) {
-        setAtLatest(true);
-        setHasNewActivity(false);
-        requestAnimationFrame(() => {
-          if (transcriptRef.current) {
-            transcriptRef.current.scrollTop =
-              transcriptRef.current.scrollHeight;
-          }
-        });
-      }
-    } catch (error) {
-      setSendError(
-        error instanceof Error ? error.message : "Message didn't send"
-      );
-      setPendingDraft(outgoing);
-      setContent(outgoing.content);
-    } finally {
-      setSending(false);
+    if (retry) {
+      recordSent(await sender.retry());
+      return;
     }
-  }, [
-    appendMessages,
-    content,
-    pendingDraft,
-    openWindow,
-    replyTarget,
-    permissions?.canSend,
-    roomUrl,
-    sending,
-  ]);
+    const text = content.trim();
+    if (text) {
+      recordSent(
+        await sender.send(
+          {
+            clientId: crypto.randomUUID(),
+            content: text,
+            replyToId: replyTarget?.id,
+          },
+          () => {
+            setContent("");
+            setReplyTarget(null);
+          }
+        )
+      );
+    }
+  };
 
   useEffect(() => {
     const queryText = memberSearch.trim();
@@ -2138,7 +2129,7 @@ function CommunityChatTimeline({
                                 onBlocked={() => {
                                   setMessages([]);
                                   setReplyTarget(null);
-                                  setPendingDraft(null);
+                                  sender.reset();
                                   setPinnedMessages([]);
                                   setThreads([]);
                                   setPublicThreadSource(null);
@@ -2173,7 +2164,6 @@ function CommunityChatTimeline({
                                 }
                                 onReply={() => {
                                   setReplyTarget(message);
-                                  setPendingDraft(null);
                                   composerRef.current?.focus();
                                 }}
                                 onStartThread={
@@ -2414,6 +2404,18 @@ function CommunityChatTimeline({
                   </Button>
                 </div>
               ) : null}
+              {submission ? (
+                <output className="surface-3d mx-3 mb-2 max-w-[78%] shrink-0 self-end rounded-2xl px-3 py-2 sm:mx-5">
+                  <span className="text-foreground line-clamp-4 break-words whitespace-pre-wrap">
+                    {"content" in submission.outgoing
+                      ? submission.outgoing.content
+                      : "Sticker"}
+                  </span>
+                  <span className="text-muted-foreground block text-xs">
+                    {sending ? "Sending…" : "Failed to send"}
+                  </span>
+                </output>
+              ) : null}
               {callToChat}
               {canSend ? (
                 <form
@@ -2441,7 +2443,6 @@ function CommunityChatTimeline({
                         className="size-8 shrink-0 rounded-full"
                         onClick={() => {
                           setReplyTarget(null);
-                          setPendingDraft(null);
                         }}
                         size="icon"
                         type="button"
@@ -2482,17 +2483,8 @@ function CommunityChatTimeline({
                       aria-label={`Message ${channelName}`}
                       className="max-h-36 min-h-11 resize-none border-0 bg-transparent! px-0 py-2.5 text-base leading-6 shadow-none! outline-none! focus-visible:ring-0!"
                       maxLength={4000}
-                      disabled={sending}
                       ref={composerRef}
-                      onChange={(event) => {
-                        setContent(event.target.value);
-                        if (pendingDraft) {
-                          setPendingDraft(null);
-                        }
-                        if (sendError) {
-                          setSendError(null);
-                        }
-                      }}
+                      onChange={(event) => setContent(event.target.value)}
                       onKeyDown={(event) => {
                         if (
                           event.key === "Enter" &&
@@ -2514,7 +2506,7 @@ function CommunityChatTimeline({
                     <Button
                       aria-label="Send message"
                       className="grid! size-11! shrink-0 place-items-center rounded-full! p-0!"
-                      disabled={!content.trim() || sending}
+                      disabled={!content.trim() || Boolean(submission)}
                       size="sm"
                       type="submit"
                       variant="premium"
@@ -2531,13 +2523,19 @@ function CommunityChatTimeline({
                       <Button
                         className="h-7 px-2 text-xs"
                         disabled={sending}
-                        onClick={async () => {
-                          await send();
-                        }}
+                        onClick={() => void send(true)}
                         type="button"
                         variant="ghost"
                       >
                         Retry
+                      </Button>
+                      <Button
+                        className="h-7 px-2 text-xs"
+                        onClick={handleDiscardSend}
+                        type="button"
+                        variant="ghost"
+                      >
+                        Discard
                       </Button>
                     </div>
                   ) : null}

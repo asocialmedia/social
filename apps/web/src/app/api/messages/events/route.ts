@@ -5,7 +5,7 @@ import {
   subscribeToChannel,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import {
   DEN_ACTIVITY_STREAM_RATE_LIMIT,
   consumeDenRateLimit,
@@ -22,9 +22,9 @@ import {
 // Mirrors the session-events stream: one Redis subscriber per process via
 // subscribeToChannel, a heartbeat so proxies keep it open, and cleanup on abort.
 export async function GET(request: Request): Promise<Response> {
-  const session = await getSessionFromApi();
-  if (!session?.user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   // Same reasoning as the per-conversation stream, on its own bucket: this is a
@@ -33,14 +33,14 @@ export async function GET(request: Request): Promise<Response> {
   // building it is the part that costs.
   const limited = await consumeDenRateLimit(
     DEN_ACTIVITY_STREAM_RATE_LIMIT,
-    session.user.id
+    user.id
   );
   if (limited) {
     return limited;
   }
 
   const encoder = new TextEncoder();
-  const channel = messageActivityChannel(session.user.id);
+  const channel = messageActivityChannel(user.id);
   let cleanup: () => void = noopCleanup;
 
   const stream = new ReadableStream({

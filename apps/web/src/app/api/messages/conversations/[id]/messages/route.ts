@@ -22,8 +22,9 @@ import {
 } from "@asm/db";
 import type { PrismaTransaction } from "@asm/db";
 import { isUuid } from "@asm/messages";
+import { after } from "next/server";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { blockedSendPeer } from "@/lib/messages/blocks";
 import { chatCapabilityError } from "@/lib/messages/chat-capability";
 import {
@@ -263,10 +264,9 @@ export async function GET(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const { id } = await ctx.params;
@@ -572,10 +572,9 @@ export async function POST(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const { id } = await ctx.params;
@@ -969,21 +968,25 @@ export async function POST(
   } catch {
     console.error("Failed to increment unread message count");
   }
-  // Best-effort like the counter above: a queue hiccup costs a push, never the
-  // send the caller already committed. The recipients are exactly the members
-  // the counter just moved, so a muted or departed reader gets no push either.
-  const pushMessageId = createdMessageId;
-  // Dens already dispatch the folded DEN_MESSAGE receipt. A second generic
-  // DM alert would interrupt the same reader twice and bypass that grouping.
-  if (pushMessageId && conversation.type === "DM") {
+  // Dens already dispatch a grouped notification. Only direct messages need a push here.
+  // Register the enqueue after commit so it cannot delay live delivery.
+  let pushesToWait: Promise<unknown> | undefined;
+  if (conversation.type === "DM" && unreadRecipientIds.length > 0) {
+    const pushMessageId = createdMessageId;
+    const pushes = Promise.all(
+      unreadRecipientIds.map(async (recipientId) => {
+        try {
+          await enqueueMessagePush(pushMessageId, recipientId);
+        } catch {
+          console.error("Failed to queue message push");
+        }
+      })
+    );
     try {
-      await Promise.all(
-        unreadRecipientIds.map((recipientId) =>
-          enqueueMessagePush(pushMessageId, recipientId)
-        )
-      );
+      after(pushes);
     } catch {
-      console.error("Failed to queue message push");
+      // Direct route calls outside Next have no request scope.
+      pushesToWait = pushes;
     }
   }
   try {
@@ -1012,6 +1015,10 @@ export async function POST(
     );
   } catch {
     console.error("Failed to publish message activity");
+  }
+
+  if (pushesToWait) {
+    await pushesToWait;
   }
 
   // `membershipSeq` is a sibling of `message`, not a field on it: it describes the

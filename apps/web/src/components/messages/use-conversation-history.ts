@@ -10,6 +10,7 @@ import { fetchMessages } from "@/lib/messages/client";
 import type { MessagePageAxis } from "@/lib/messages/client";
 import type { MessagePage } from "@/lib/messages/types";
 
+import type { ThreadOpening } from "./thread-opening";
 import { TRANSCRIPT_MAX_HISTORY_PAGES } from "./viewer-history-window";
 
 export function evictInactiveConversationHistories(
@@ -23,7 +24,10 @@ export function evictInactiveConversationHistories(
   });
 }
 
-export function conversationHistoryOptions(conversationId: string) {
+export function conversationHistoryOptions(
+  conversationId: string,
+  opening?: ThreadOpening
+) {
   return infiniteQueryOptions<
     MessagePage,
     Error,
@@ -41,7 +45,12 @@ export function conversationHistoryOptions(conversationId: string) {
     initialPageParam: { kind: "older" },
     maxPages: TRANSCRIPT_MAX_HISTORY_PAGES,
     queryFn: ({ pageParam, signal }) =>
-      fetchMessages(conversationId, pageParam, 100, { signal }),
+      opening &&
+      pageParam.kind === "older" &&
+      !pageParam.cursor &&
+      !pageParam.walk
+        ? opening.page(signal)
+        : fetchMessages(conversationId, pageParam, 100, { signal }),
     queryKey: ["messages", conversationId],
     refetchOnMount: true,
     refetchOnReconnect: true,
@@ -50,10 +59,13 @@ export function conversationHistoryOptions(conversationId: string) {
   });
 }
 
-export function useConversationHistory(conversationId: string) {
+export function useConversationHistory(
+  conversationId: string,
+  opening: ThreadOpening
+) {
   const queryClient = useQueryClient();
   useEffect(() => {
     evictInactiveConversationHistories(queryClient, conversationId);
   }, [conversationId, queryClient]);
-  return useInfiniteQuery(conversationHistoryOptions(conversationId));
+  return useInfiniteQuery(conversationHistoryOptions(conversationId, opening));
 }

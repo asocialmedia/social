@@ -32,12 +32,12 @@ function write(user: string, items: Pending[]) {
   secure.setItem(key(user), data);
   publishPending(user, items);
 }
-export function enqueue(user: string, intent: Intent) {
+export function enqueue(user: string, intent: Intent, messageId?: string) {
   write(
     user,
     coalesce(readPending(user), {
       ...intent,
-      id: randomUUID(),
+      id: intent.kind === "message" && messageId ? messageId : randomUUID(),
       created: Date.now(),
     })
   );

@@ -2864,3 +2864,62 @@ describe("toCachedMessage", () => {
     expect(twice.createdAt.getTime()).toBe(once.createdAt.getTime());
   });
 });
+
+describe("ordinary sends with a verified chat lifecycle", () => {
+  const originalFetch = globalThis.fetch;
+  afterAll(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  test("a verified retention version goes straight to the enforcing POST", async () => {
+    const requests: string[] = [];
+    globalThis.fetch = mock((input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(String(input));
+      if (String(input).endsWith("/lifecycle")) {
+        return Promise.resolve(
+          Response.json({ activeSession: null, retentionVersion: 9 })
+        );
+      }
+      const body = JSON.parse(String(init?.body)) as {
+        retentionVersion: number;
+      };
+      expect(body.retentionVersion).toBe(9);
+      return Promise.resolve(Response.json({ message: { id: "sent" } }));
+    }) as unknown as typeof fetch;
+    const sent = await sendEncryptedMessage(
+      "room",
+      generateRootKey(),
+      "me",
+      0,
+      { type: "text", content: "hello" },
+      "stable-id",
+      9
+    );
+    expect(sent.id).toBe("sent");
+    expect(requests).toEqual(["/api/messages/conversations/room/messages"]);
+  });
+
+  test("a stale retention version surfaces the server conflict without resubmitting", async () => {
+    const request = mock(() =>
+      Promise.resolve(
+        Response.json(
+          { error: "settings changed", code: "CHAT_STATE_CHANGED" },
+          { status: 409 }
+        )
+      )
+    );
+    globalThis.fetch = request as unknown as typeof fetch;
+    await expect(
+      sendEncryptedMessage(
+        "room",
+        generateRootKey(),
+        "me",
+        0,
+        { type: "text", content: "hello" },
+        "stable-id",
+        9
+      )
+    ).rejects.toMatchObject({ status: 409, code: "CHAT_STATE_CHANGED" });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});

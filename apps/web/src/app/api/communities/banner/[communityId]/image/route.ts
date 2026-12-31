@@ -2,7 +2,7 @@ import { canViewCommunity, prisma } from "@asm/db";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import { ASMOB_BUCKET, asmobClient } from "@/lib/media/object-storage";
 
 const IMAGE_CONTENT_TYPES = new Set([
@@ -65,11 +65,14 @@ export async function GET(
     .first();
   if (community && (community.mature || community._type === "PRIVATE")) {
     restricted = true;
-    const session = await getSessionFromApi();
+    const viewer = await readOptionalViewer();
+    if (viewer instanceof Response) {
+      return viewer;
+    }
     if (
       !(await canViewCommunity(
         { ...community, type: community._type },
-        session?.user.id ?? ""
+        viewer?.id ?? ""
       ))
     ) {
       return new NextResponse("Not found", { status: 404 });

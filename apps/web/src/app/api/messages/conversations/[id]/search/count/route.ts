@@ -6,7 +6,7 @@ import {
 } from "@asm/db";
 import { readMessageSearchFeatureFlags } from "@asm/messages/search";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { readMessageSearchCountToken } from "@/lib/messages/search-count-token";
 import { getConversationForUser } from "@/lib/messages/server";
 
@@ -20,10 +20,9 @@ export async function POST(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const rateLimit = await consumeRateLimit({

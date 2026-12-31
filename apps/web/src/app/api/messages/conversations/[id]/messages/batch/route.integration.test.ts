@@ -31,7 +31,9 @@ let hiddenId: string;
 const rateKeys = new Set<string>();
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { POST } = await import("./route");
 

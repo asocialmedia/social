@@ -164,14 +164,17 @@ describe("readSseStream", () => {
   });
 });
 
-test("SSE retries a revalidated 401 with the renewed cookie", async () => {
+test("SSE retries a revalidated 401 with renewed credentials and the current cursor", async () => {
   const controller = new AbortController();
   const cookies: string[] = [];
+  const urls: string[] = [];
+  let cursor = "0";
   let cookie = "session=old";
   let retry: (() => void) | undefined;
   const seen: unknown[] = [];
   await readSseStream({
-    baseFetch: (_url, init) => {
+    baseFetch: (url, init) => {
+      urls.push(String(url));
       cookies.push(init.headers.cookie ?? "");
       return Promise.resolve(
         cookies.length === 1
@@ -190,6 +193,7 @@ test("SSE retries a revalidated 401 with the renewed cookie", async () => {
     },
     onUnauthorized: () => {
       cookie = "session=renewed";
+      cursor = "42";
       return Promise.resolve(true);
     },
     // oxlint-disable-next-line promise/prefer-await-to-callbacks -- the injected timer API is callback based
@@ -198,7 +202,7 @@ test("SSE retries a revalidated 401 with the renewed cookie", async () => {
       return 1;
     }) as unknown as typeof setTimeout,
     signal: controller.signal,
-    url: "https://api.test/session-events",
+    url: () => `https://api.test/session-events?after=${cursor}`,
   });
   expect(cookies).toEqual(["session=old"]);
   expect(retry).toBeDefined();
@@ -206,5 +210,35 @@ test("SSE retries a revalidated 401 with the renewed cookie", async () => {
   // Drain the asynchronous reader without real retry timers.
   await Bun.sleep(0);
   expect(cookies).toEqual(["session=old", "session=renewed"]);
+  expect(urls).toEqual([
+    "https://api.test/session-events?after=0",
+    "https://api.test/session-events?after=42",
+  ]);
   expect(seen).toEqual([{ ok: true }]);
+});
+
+test("async changes settle in wire order before the next event is applied", async () => {
+  const controller = new AbortController();
+  const seen: string[] = [];
+  await readSseStream({
+    baseFetch: () =>
+      Promise.resolve(
+        new Response(
+          streamOf(["event: first\ndata: {}\n\nevent: second\ndata: {}\n\n"])
+        )
+      ),
+    eventName: ["first", "second"],
+    async onEvent(event) {
+      if (event === "first") {
+        await Promise.resolve();
+      }
+      seen.push(event);
+      if (event === "second") {
+        controller.abort();
+      }
+    },
+    signal: controller.signal,
+    url: "https://api.test/stream",
+  });
+  expect(seen).toEqual(["first", "second"]);
 });

@@ -411,14 +411,18 @@ export function NativeIncognitoThread({
       throwChatError(new Error("Reconnect before sending in incognito."));
     }
     try {
-      let detail = await fetchConversationDetail(conversationId, options);
+      let detail = await fetchConversationDetail(conversationId, options, true);
+      let repaired = false;
       const root = await ensureConversationKeys(
         detail.conversation,
         privateKey,
         user.id,
         {
-          postKeys: (id, keys) => postConversationKeys(id, keys, options),
-          refreshConversation: async () => {
+          postKeys: (id, keys) => {
+            repaired = true;
+            return postConversationKeys(id, keys, options);
+          },
+          refreshAfterConflict: async () => {
             const refreshed = await fetchConversationDetail(
               conversationId,
               options
@@ -432,14 +436,15 @@ export function NativeIncognitoThread({
           new Error("Message keys are unavailable. Please retry.")
         );
       }
-      detail = await fetchConversationDetail(conversationId, options);
+      if (repaired) {
+        detail = await fetchConversationDetail(conversationId, options, true);
+      }
       const version = Math.max(
         ...detail.keys
           .filter((key) => key.ownerUserId === user.id)
           .map((key) => key.version ?? 1)
       );
-      invalidateKeys(conversationId);
-      const roots = await getBaseKeys(conversationId);
+      const roots = await getBaseKeys(conversationId, detail);
       if (!roots[0] || !Number.isSafeInteger(version)) {
         throwChatError(
           new Error("Message keys are unavailable. Please retry.")

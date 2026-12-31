@@ -25,7 +25,9 @@ let peer: string;
 let conversationId: string;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { PATCH } = await import("./route");
 

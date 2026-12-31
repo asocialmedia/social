@@ -13,7 +13,9 @@ let viewer: string | null = `telemetry-user-${runId}`;
 let account: string;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 mock.module("@/lib/messages/search-client-metrics", () => ({
   recordMessageSearchClientMetrics: (..._args: unknown[]) => {

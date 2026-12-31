@@ -46,6 +46,17 @@ const originals = new Map<string, PropertyDescriptor | undefined>();
 let root: Root | undefined;
 let dom: Window | undefined;
 
+// Query notifications and both lazy rails can finish in separate React commits.
+async function waitForSidebar(ready: () => boolean) {
+  const deadline = performance.now() + 2000;
+  while (!ready() && performance.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- Flush one React commit before inspecting the DOM again.
+    await act(async () => {
+      await Bun.sleep(5);
+    });
+  }
+}
+
 afterEach(async () => {
   if (root) {
     await act(() => root?.unmount());
@@ -162,13 +173,21 @@ test("the mobile avatar reveals account details and actions beside the current p
   const cover = () => drawer?.querySelector('header img[alt=""]');
   expect(cover()?.getAttribute("src")).toStartWith("data:image/svg+xml");
   expect(drawer?.querySelector('a[href="/bookmarks"]')).toBeTruthy();
-  await act(async () => {
+  await act(() => {
     client.setQueryData(["user", viewer.id], {
       ...viewer,
       bannerUrl: "https://storage.example/banners/viewer/cover.jpg",
     });
-    await Bun.sleep(10);
   });
+  await waitForSidebar(() =>
+    Boolean(
+      cover()
+        ?.getAttribute("src")
+        ?.endsWith("/api/users/banner/viewer/image?v=cover.jpg") &&
+      drawer?.querySelector('nav a[href="/messages?c=Mia"]') &&
+      drawer?.querySelector('nav a[href="/a/photography"]')
+    )
+  );
   expect(cover()?.getAttribute("src")).toEndWith(
     "/api/users/banner/viewer/image?v=cover.jpg"
   );
@@ -255,9 +274,7 @@ test("the mobile avatar reveals account details and actions beside the current p
   expect(composeIcon?.classList.contains("hidden")).toBe(false);
   expect(useComposerStore.getState().isOpen).toBe(false);
   await act(() => createPost?.click());
-  await act(async () => {
-    await Bun.sleep(15);
-  });
+  await waitForSidebar(() => useComposerStore.getState().isOpen);
   expect(trigger?.getAttribute("aria-expanded")).toBe("false");
   expect(useComposerStore.getState().isOpen).toBe(true);
   useComposerStore.getState().closeComposer();

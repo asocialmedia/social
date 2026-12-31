@@ -61,8 +61,20 @@ export function getQueue(name: string): Queue {
   if (!queue) {
     const chatSweep =
       name === CHAT_LIFECYCLE_QUEUE || name === CHAT_EXPORT_QUEUE;
+    // A producer can be started by a request before Redis is reachable. Bound
+    // even its first INFO command instead of waiting for readiness forever.
+    const notificationProducer = name === NOTIFICATIONS_QUEUE;
     queue = new Queue(name, {
-      connection: bullConnection(),
+      connection: notificationProducer
+        ? {
+            ...bullConnection(),
+            commandTimeout: 3000,
+            connectTimeout: 3000,
+            maxRetriesPerRequest: 1,
+            socketTimeout: 3000,
+          }
+        : bullConnection(),
+      skipWaitingForReady: notificationProducer,
       // Limit removals per completion even when upgrading a queue with a large history.
       defaultJobOptions:
         chatSweep || name === MAINTENANCE_QUEUE
@@ -73,6 +85,21 @@ export function getQueue(name: string): Queue {
           : undefined,
     });
     queueInstances.set(name, queue);
+    if (notificationProducer) {
+      const producer = queue;
+      void producer.waitUntilReady().catch(async () => {
+        // BullMQ memoizes a failed initial handshake. Allow a fresh attempt
+        // after recovery without evicting a newer connection during shutdown.
+        if (queueInstances.get(name) === producer) {
+          queueInstances.delete(name);
+          try {
+            await producer.close();
+          } catch {
+            console.error("Failed to close unavailable notification producer");
+          }
+        }
+      });
+    }
   }
   return queue;
 }

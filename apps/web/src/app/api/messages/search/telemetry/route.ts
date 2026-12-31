@@ -1,6 +1,6 @@
 import { consumeRateLimit } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { parseMessageSearchClientMetricBatch } from "@/lib/messages/search-client-metric-contract";
 import { recordMessageSearchClientMetrics } from "@/lib/messages/search-client-metrics";
 
@@ -59,18 +59,18 @@ async function readBoundedBody(
 }
 
 export async function POST(request: Request): Promise<Response> {
-  let userId: string | undefined;
+  let userId: string;
   try {
-    const session = await getSessionFromApi();
-    userId = session?.user?.id;
+    const user = await readViewer();
+    if (user instanceof Response) {
+      return user;
+    }
+    userId = user.id;
   } catch {
     return Response.json(
       { error: "Telemetry is temporarily unavailable" },
       { status: 503 }
     );
-  }
-  if (!userId) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const rateLimit = await consumeRateLimit({

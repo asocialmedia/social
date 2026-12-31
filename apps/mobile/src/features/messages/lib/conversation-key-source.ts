@@ -7,6 +7,7 @@ import {
   fetchConversationDetail,
   resolveMyConversationWraps,
 } from "./client";
+import type { ConversationDetailResponse } from "./client";
 import type { EcdhPrivateKey } from "./crypto-primitives";
 
 export function createConversationKeySource(
@@ -16,11 +17,13 @@ export function createConversationKeySource(
 ) {
   const store = createRootKeyStore(privateKey);
   const pending = new Map<string, Promise<Uint8Array[]>>();
-  const resolveKeys = async (conversationId: string): Promise<Uint8Array[]> => {
-    const detail = await fetchConversationDetail(
-      conversationId,
-      await options()
-    );
+  type FreshDetail = Pick<ConversationDetailResponse, "conversation" | "keys">;
+  const resolveKeys = async (
+    conversationId: string,
+    fresh?: FreshDetail
+  ): Promise<Uint8Array[]> => {
+    const detail =
+      fresh ?? (await fetchConversationDetail(conversationId, await options()));
     const peer = detail.conversation.members.find(
       (member) => member.userId !== userId
     );
@@ -34,12 +37,18 @@ export function createConversationKeySource(
       detail.conversation.type === "DEN" ? "" : (publicKey ?? "");
     return store.getRootKeys(conversationId, wraps, fallback);
   };
-  const getBaseKeys = (conversationId: string): Promise<Uint8Array[]> => {
+  const getBaseKeys = (
+    conversationId: string,
+    fresh?: FreshDetail
+  ): Promise<Uint8Array[]> => {
     const cached = pending.get(conversationId);
-    if (cached) {
+    if (cached && !fresh) {
       return cached;
     }
-    const promise = resolveKeys(conversationId);
+    if (fresh && fresh.conversation.id !== conversationId) {
+      return Promise.reject(new Error("Conversation details do not match"));
+    }
+    const promise = resolveKeys(conversationId, fresh);
     if (pending.size >= 64) {
       const oldest = pending.keys().next().value;
       if (oldest) {

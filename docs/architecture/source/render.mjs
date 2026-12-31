@@ -808,14 +808,14 @@ draw(
       "One encrypted root per participant",
     ],
     [466, 465, "search", "orange", "Search worker", "Decrypts for indexing"],
-    [653, 465, "Redis", "green", "Redis events", "Live notifications"],
+    [653, 465, "Redis", "green", "Redis events", "SSE after commit"],
     [
       560,
       608,
       "PostgreSQL",
       "green",
       "Message API + database",
-      "Session and membership checks",
+      "Session, roster and retention",
     ],
     [
       942,
@@ -874,7 +874,7 @@ draw(
     [354, 313, "Upload wraps", "blue"],
     [755, 313, "Member wrap", "blue"],
     [355, 596, "Ciphertext + IV + index", "blue"],
-    [756, 596, "Fetch encrypted payload", "blue"],
+    [756, 596, "History and catch-up", "blue"],
     [758, 454, "SSE", "cyan"],
   ],
   [

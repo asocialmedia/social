@@ -11,7 +11,7 @@ import { CopyObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { MEDIA_LIMITS } from "@/lib/media/media-pipeline";
 import { ASMOB_BUCKET, asmobClient } from "@/lib/media/object-storage";
 import { stickerOriginMediaId } from "@/lib/media/sticker-library";
@@ -47,10 +47,9 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const burst = await consumeRateLimit({
     bucket: "sticker-delivery-user",

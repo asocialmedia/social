@@ -65,7 +65,7 @@ interface IdentityData {
 
 export interface MessagesIdentityValue extends IdentityData {
   mediaCookie: string | null;
-  getBaseKeys: (conversationId: string) => Promise<Uint8Array[]>;
+  getBaseKeys: ReturnType<typeof createConversationKeySource>["getBaseKeys"];
   invalidateKeys: (conversationId: string) => void;
   reset: () => Promise<void>;
   retry: () => void;

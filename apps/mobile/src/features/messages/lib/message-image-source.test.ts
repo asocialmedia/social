@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { messageImageSource } from "./message-image-source";
+import { inlineMessageImage, messageImageSource } from "./message-image-source";
 
 const origin = "https://asocialmedia.cc";
 
@@ -94,4 +94,19 @@ test("album and fullscreen absolute URLs resolve to the same disk entry", () => 
       "session_token=opaque"
     ).source?.cacheKey
   ).not.toBe(album.source?.cacheKey);
+});
+
+test("large inline photos use a smaller variant without rewriting private or animated links", () => {
+  const photo = "/api/media/image-id";
+  expect(inlineMessageImage(photo, 1600, "image")).toBe(
+    `${photo}/v/md-webp.webp`
+  );
+  expect(inlineMessageImage(photo, 800, "image")).toBe(photo);
+  expect(inlineMessageImage(photo, 1600, "gif")).toBe(photo);
+  expect(inlineMessageImage(`${photo}?token=secret`, 1600, "image")).toBe(
+    `${photo}?token=secret`
+  );
+  expect(inlineMessageImage(origin + photo, 1600, "image")).toBe(
+    origin + photo
+  );
 });

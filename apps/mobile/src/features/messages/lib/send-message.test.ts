@@ -103,3 +103,36 @@ test("a missing acknowledgement or a blocked send is never treated as success", 
     ).rejects.toBeInstanceOf(Error);
   }
 });
+
+test("a verified retention version goes straight to POST and never retries stale settings", async () => {
+  const methods: string[] = [];
+  const baseFetch = Object.assign(
+    (_input: RequestInfo | URL, init?: RequestInit) => {
+      methods.push(init?.method ?? "GET");
+      if (!init?.body) {
+        return Promise.resolve(Response.json({ retentionVersion: 2 }));
+      }
+      expect(JSON.parse(String(init.body)).retentionVersion).toBe(2);
+      return Promise.resolve(
+        Response.json(
+          { code: "CHAT_STATE_CHANGED", error: "refresh" },
+          { status: 409 }
+        )
+      );
+    },
+    { preconnect: fetch.preconnect }
+  );
+  await expect(
+    sendEncryptedMessage(
+      "thread",
+      generateRootKey(),
+      "sender",
+      0,
+      { content: "draft", type: "text" },
+      { apiBase: "https://messages.invalid", baseFetch },
+      crypto.randomUUID(),
+      2
+    )
+  ).rejects.toMatchObject({ code: "CHAT_STATE_CHANGED" });
+  expect(methods).toEqual(["POST"]);
+});

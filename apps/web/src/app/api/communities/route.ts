@@ -18,7 +18,7 @@ import {
 import { createLogger } from "@asm/logger";
 
 import { createCommunity } from "@/communities/actions";
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
 
 const logger = createLogger({ serviceName: "community-api" });
@@ -77,8 +77,11 @@ async function json(payload: unknown, userId: string) {
 // response also carries the viewer's joined communities so the discovery page
 // can flag the ones already joined without a second round trip.
 export async function GET(request: Request) {
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id ?? "";
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id ?? "";
   const url = new URL(request.url);
   const q = url.searchParams.get("q")?.trim() ?? "";
   const categoryKey = url.searchParams.get("category")?.trim() || "all";

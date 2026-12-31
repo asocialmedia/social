@@ -32,7 +32,7 @@ export const CommunityChatComposer = memo(
     thread,
     inputRef,
     onClearReply,
-    onEditFailedDraft,
+    onDiscardFailedSend,
     onSubmit,
     onSticker,
     onRetry,
@@ -48,7 +48,7 @@ export const CommunityChatComposer = memo(
     thread: boolean;
     inputRef: RefObject<TextInputInstance | null>;
     onClearReply: () => void;
-    onEditFailedDraft: () => void;
+    onDiscardFailedSend: () => void;
     onSubmit: (content: string) => void;
     onSticker: (id: string) => Promise<void>;
     onRetry: () => void;
@@ -94,11 +94,9 @@ export const CommunityChatComposer = memo(
       };
     }, []);
     const trimmed = content.trim();
+    const blocked = sending || Boolean(sendError);
 
     const updateDraft = (value: string) => {
-      if (sendError) {
-        onEditFailedDraft();
-      }
       const drafts = useMessageTextDraft.getState();
       if (value) {
         drafts.save(draftKey, value);
@@ -175,7 +173,7 @@ export const CommunityChatComposer = memo(
           >
             <MessageExpressionKeyboard
               canCreate
-              disabled={sending}
+              disabled={blocked}
               stickersEnabled
               tab={expressions}
               onTabChange={setExpressions}
@@ -194,7 +192,7 @@ export const CommunityChatComposer = memo(
             label="Open stickers and GIFs"
             icon={Smile}
             active={Boolean(expressions)}
-            disabled={sending}
+            disabled={blocked}
             onPress={() => {
               Keyboard.dismiss();
               setExpressions(expressions ? null : "stickers");
@@ -208,14 +206,13 @@ export const CommunityChatComposer = memo(
             onBlur={() => setFocused(false)}
             ref={inputRef}
             accessibilityLabel={`Message ${channelName}`}
-            editable={!sending}
             maxLength={4000}
             multiline
             underlineColorAndroid="transparent"
             selectionColor={accent}
             onChangeText={updateDraft}
             onSubmitEditing={() => {
-              if (trimmed && !sending) {
+              if (trimmed && !blocked) {
                 onSubmit(trimmed);
               }
             }}
@@ -229,7 +226,7 @@ export const CommunityChatComposer = memo(
           <Pressable
             accessibilityLabel="Send message"
             accessibilityRole="button"
-            disabled={!trimmed || sending}
+            disabled={!trimmed || blocked}
             onPress={() => onSubmit(trimmed)}
           >
             {({ pressed }) => (
@@ -241,7 +238,7 @@ export const CommunityChatComposer = memo(
                 shadows={button.shadows}
                 style={[
                   styles.sendButton,
-                  { opacity: trimmed && !sending ? 1 : 0.5 },
+                  { opacity: trimmed && !blocked ? 1 : 0.5 },
                 ]}
               >
                 {sending ? (
@@ -264,6 +261,11 @@ export const CommunityChatComposer = memo(
               onPress={onRetry}
             >
               <Text style={[styles.retryAction, { color: accent }]}>Retry</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={onDiscardFailedSend}>
+              <Text style={[styles.retryAction, { color: theme.dividerText }]}>
+                Discard
+              </Text>
             </Pressable>
           </View>
         ) : null}

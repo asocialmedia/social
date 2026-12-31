@@ -114,3 +114,27 @@ test("an abandoned mount never starts its history or thread requests", async () 
   expect(requests).toBe(0);
   expect(callbacks).toBe(0);
 });
+
+test("an authorized server snapshot opens history without another GET", async () => {
+  const requests: string[] = [];
+  const received: string[] = [];
+  const tasks = loadCommunityChatResources(
+    {
+      history: "server message",
+      messagesUrl: "/messages",
+      onHistory: (message) => received.push(message),
+      onHistoryError: () => received.push("history error"),
+      onThreads: () => received.push("threads"),
+      onThreadsError: () => received.push("threads error"),
+      signal: new AbortController().signal,
+      threadsUrl: "/threads",
+    },
+    (url) => {
+      requests.push(url);
+      return Promise.resolve(Response.json({ threads: [] }));
+    }
+  );
+  expect(received).toEqual(["server message"]);
+  await Promise.all([tasks.history, tasks.threads]);
+  expect(requests).toEqual(["/threads"]);
+});

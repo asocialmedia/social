@@ -5,7 +5,7 @@ import {
   subscribeToChannel,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { ACCESS_ENDED_MESSAGE } from "@/lib/messages/access-ended";
 import {
   chatCapabilityError,
@@ -42,10 +42,9 @@ export async function GET(
   request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   // Metered before the stream is constructed, because constructing it is the

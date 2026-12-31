@@ -34,7 +34,7 @@ let mediaId: string;
 let objectKey: string;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => Promise.resolve({ user: { id: viewer } }),
+  getSessionCheckFromApi: () => ({ result: { user: { id: viewer } } }),
 }));
 const { GET } = await import("./route");
 

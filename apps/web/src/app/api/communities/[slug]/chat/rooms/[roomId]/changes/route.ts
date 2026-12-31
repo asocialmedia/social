@@ -4,7 +4,7 @@ import {
   getCommunityChatRoomChanges,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import {
   communityChatAvailabilityResponse,
   communityChatErrorResponse,
@@ -19,8 +19,11 @@ export async function GET(
     return unavailable;
   }
   const { roomId, slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id ?? "";
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id ?? "";
   const community = await getCommunityBySlug(slug);
   if (!community) {
     return Response.json({ error: "Community not found" }, { status: 404 });
@@ -37,9 +40,12 @@ export async function GET(
       roomId,
       userId,
     });
-    return Response.json(changes, {
-      headers: { "cache-control": "private, no-store", vary: "Cookie" },
-    });
+    return Response.json(
+      { ...changes, permissions: access.permissions, room: access.room },
+      {
+        headers: { "cache-control": "private, no-store", vary: "Cookie" },
+      }
+    );
   } catch (error) {
     return communityChatErrorResponse(error);
   }

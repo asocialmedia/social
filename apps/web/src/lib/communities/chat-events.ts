@@ -38,8 +38,12 @@ export function createCommunityChatLiveEventCache(
       return null;
     }
     const event = value as CommunityChatChange;
+    // Only the sender needs the idempotency key to reconcile an optimistic row.
+    const publicEvent = event.message?.clientId
+      ? { ...event, message: { ...event.message, clientId: undefined } }
+      : null;
     const bytes = encoder.encode(
-      `id: ${event.changeSequence}\nevent: change\ndata: ${raw}\n\n`
+      `id: ${event.changeSequence}\nevent: change\ndata: ${publicEvent ? JSON.stringify(publicEvent) : raw}\n\n`
     );
     const entry = {
       bytes,

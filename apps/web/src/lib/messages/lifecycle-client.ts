@@ -29,17 +29,21 @@ export async function chatControlRequest<T>(
       },
     }
   );
-  const data = (await response.json()) as {
-    error?: string;
-    expectedIndex?: number;
-  };
   if (!response.ok) {
+    // A gateway can return HTML or an empty body. Keep the status for access checks.
+    const body: unknown = await response.json().catch(() => null);
+    const detail = body && typeof body === "object" ? body : {};
     throw new ChatControlError(
-      data.error ?? "This action couldn't be completed. Please try again.",
+      "error" in detail && typeof detail.error === "string"
+        ? detail.error
+        : "This action couldn't be completed. Try again.",
       response.status,
-      data.expectedIndex
+      "expectedIndex" in detail && typeof detail.expectedIndex === "number"
+        ? detail.expectedIndex
+        : undefined
     );
   }
+  const data: unknown = await response.json();
   return data as T;
 }
 export function fetchChatLifecycle(
@@ -50,7 +54,11 @@ export function fetchChatLifecycle(
   return chatControlRequest<ChatLifecycleSnapshot>(
     conversationId,
     `lifecycle${before ? `?before=${encodeURIComponent(before)}` : ""}`,
-    { signal }
+    {
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+        : AbortSignal.timeout(15_000),
+    }
   );
 }
 export function mutateChatLifecycle(conversationId: string, body: object) {

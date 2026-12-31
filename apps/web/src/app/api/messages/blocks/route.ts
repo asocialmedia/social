@@ -12,7 +12,7 @@ import {
 } from "@asm/db";
 import { mastodonAuthorId } from "@asm/protocols/discovery";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { parseJsonBody } from "@/lib/messages/server";
 import { lockRelationship, removeFollow } from "@/lib/moderation/relationships";
 import { notifyMastodonChange } from "@/lib/protocols/mastodon-sync";
@@ -23,10 +23,9 @@ import { suggestedUsersCache } from "@/lib/users/suggested-users-cache";
 const BLOCK_LIST_LIMIT = 100;
 
 export async function GET(request?: Request) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const params = request ? new URL(request.url).searchParams : null;
@@ -124,10 +123,9 @@ export async function GET(request?: Request) {
 }
 
 export async function POST(request: Request) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const parsed = await parseJsonBody(request);

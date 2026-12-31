@@ -36,3 +36,20 @@ describe("community realtime serialization", () => {
     expect(decode("channel", raw)?.bytes).not.toBe(first?.bytes);
   });
 });
+
+test("shared stream bytes omit the sender's retry identifier", () => {
+  const decode = createCommunityChatLiveEventCache();
+  const event = decode(
+    "room",
+    JSON.stringify({
+      roomId: "room",
+      changeSequence: "1",
+      kind: "message.created",
+      message: { clientId: "client-secret", id: "visible-row" },
+    })
+  );
+  expect(event?.event.message?.clientId).toBe("client-secret");
+  const shared = new TextDecoder().decode(event?.bytes);
+  expect(shared).toContain("visible-row");
+  expect(shared).not.toContain("client-secret");
+});

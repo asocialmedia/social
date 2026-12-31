@@ -7,7 +7,7 @@ import {
   subscribeToChannel,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
 import {
   communityChatAvailabilityResponse,
   communityChatErrorResponse,
@@ -26,8 +26,11 @@ export async function GET(
     return unavailable;
   }
   const { roomId, slug } = await context.params;
-  const session = await getSessionFromApi();
-  const userId = session?.user?.id ?? "";
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return viewer;
+  }
+  const userId = viewer?.id ?? "";
   const community = await getCommunityBySlug(slug);
   if (!community) {
     return Response.json({ error: "Community not found" }, { status: 404 });
@@ -223,7 +226,12 @@ export async function GET(
             return;
           }
           if (!replaying && sequence === lastChangeSequence + 1n) {
-            if (enqueueChunk(decoded.bytes)) {
+            const delivered =
+              decoded.event.message?.clientId &&
+              decoded.event.message.senderId === userId
+                ? enqueue("change", decoded.event, decoded.event.changeSequence)
+                : enqueueChunk(decoded.bytes);
+            if (delivered) {
               lastChangeSequence = sequence;
             }
           } else {

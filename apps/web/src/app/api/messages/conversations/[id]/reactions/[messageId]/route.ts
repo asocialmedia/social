@@ -9,7 +9,7 @@ import {
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import {
   getConversationForUser,
   hasLeftConversation,
@@ -26,10 +26,9 @@ const bodySchema = z.object({
 });
 
 export async function GET(request: Request, context: RouteContext) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const limited = await consumeRateLimit({
     bucket: "message-reactions-read",
@@ -79,10 +78,9 @@ export async function GET(request: Request, context: RouteContext) {
 }
 
 export async function POST(request: Request, context: RouteContext) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const limited = await consumeRateLimit({
     bucket: "message-reactions-write",

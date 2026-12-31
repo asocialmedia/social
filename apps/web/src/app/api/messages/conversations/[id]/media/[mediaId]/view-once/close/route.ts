@@ -1,16 +1,15 @@
 import { closeViewOnceGrant } from "@asm/db";
 import { z } from "zod";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { parseBoundedJsonBody } from "@/lib/messages/server";
 
 const closeSchema = z.object({ grantId: z.uuid() });
 
 export async function POST(request: Request) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   let body: unknown;
   try {

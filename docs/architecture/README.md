@@ -20,6 +20,8 @@ Auth warms the state Redis connection at startup. The shared counter remains aut
 | [Ordinary messages](encrypted-messages.svg) | Where key recovery and search indexing apply to existing history |
 | [Private delivery](private-delivery.svg) | How devices enroll, members approve the switch and the relay handles new messages |
 
+Native [message retries](private-delivery.md#ordinary-message-history) survive leaving the chat. Before sign-out revokes the session, the app requests cleanup of abandoned uploads from failed sends.
+
 In ordinary DMs and Dens the sender sees a single check for a sent message, two checks for delivery and two accented checks for read. [Receipt tracking](private-delivery.md#ordinary-message-receipts) uses existing per-member positions, including on reopened conversations.
 
 The [private delivery guide](private-delivery.md) explains which history remains recoverable and how account deletion works.

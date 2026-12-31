@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 
-import { measureLatency } from "@asm/config/local-latency";
+import { measureLatency, reportLatency } from "@asm/config/local-latency";
 import {
   toPrismaDateTime,
   and,
@@ -63,7 +63,18 @@ const sustainedKey = (id: string) =>
   `ratelimit:${sustained.bucket}:${id}:sliding`;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
+}));
+let pendingPush: Promise<unknown>[] | undefined;
+mock.module("next/server", () => ({
+  after(task: Promise<unknown>) {
+    if (!pendingPush) {
+      throw new Error("Outside request scope");
+    }
+    pendingPush.push(task);
+  },
 }));
 const { GET, POST } = await import("./route");
 
@@ -201,6 +212,53 @@ test("persists a DM send and exposes it on the transcript", async () => {
   expect(page.status).toBe(200);
   const pageBody = (await page.json()) as { messages: { id: string }[] };
   expect(pageBody.messages.map((m) => m.id)).toContain(createdBody.message.id);
+});
+
+test("a pending push job cannot block realtime or acknowledgement after commit", async () => {
+  const queue = getQueue(NOTIFICATIONS_QUEUE);
+  const lookup = queue.getJob.bind(queue);
+  const stalled = Promise.withResolvers<boolean>();
+  const gate = spyOn(queue, "getJob").mockImplementationOnce(async (id) => {
+    await stalled.promise;
+    return lookup(id);
+  });
+  const subscriber = redis.duplicate();
+  const event = Promise.withResolvers<string>();
+  const tasks: Promise<unknown>[] = [];
+  pendingPush = tasks;
+  let responseTask: Promise<Response> | undefined;
+  try {
+    subscriber.on("message", (_channel, payload: string) =>
+      event.resolve(payload)
+    );
+    await subscriber.subscribe(messageChannel(conversationId));
+    responseTask = validSend();
+    const [response, published] = await Promise.race([
+      Promise.all([responseTask, event.promise.then(parseMessageEvent)]),
+      Bun.sleep(2000).then(() => [null, null] as const),
+    ]);
+    expect(response?.status).toBe(201);
+    const body = await response?.json();
+    expect(published).toMatchObject({
+      kind: "message.created",
+      message: { id: body.message.id },
+    });
+    expect(await unreadMessageCache.get(peer)).toBe(1);
+    expect(gate).toHaveBeenCalledTimes(1);
+    expect(tasks).toHaveLength(1);
+    stalled.resolve(true);
+    await Promise.all(tasks);
+    expect(
+      await lookup(`message-push-${body.message.id}-${peer}`)
+    ).toBeDefined();
+  } finally {
+    stalled.resolve(true);
+    await responseTask;
+    await Promise.all(tasks);
+    pendingPush = undefined;
+    gate.mockRestore();
+    subscriber.disconnect();
+  }
 });
 
 test("rejects a stale ratchet index with the expected value", async () => {
@@ -485,6 +543,11 @@ test("a Den send notifies only eligible readers, folds the next send and publish
     expect(activity.has(departedChannel)).toBe(false);
     const first = await tables.Notifications.where({ conversationId }).all();
     expect(first).toMatchObject([{ recipientId: active }]);
+    expect(
+      await getQueue(NOTIFICATIONS_QUEUE).getJob(
+        `message-push-${body.message.id}-${active}`
+      )
+    ).toBeUndefined();
     expect(await unreadMessageCache.get(active)).toBe(1);
     expect(await unreadMessageCache.get(peer)).toBeNull();
     expect(await unreadMessageCache.get(departed)).toBeNull();
@@ -855,6 +918,125 @@ test.each(["DM", "Den"])(
 );
 
 if (process.env.ASM_BENCH_CHAT === "1") {
+  if (process.env.ASM_BENCH_CLIENTS === "1") {
+    const registerClient = (client: "web" | "native") => {
+      test(`local latency ${client} DM client`, async () => {
+        const lifecycle = await import("../lifecycle/route");
+        const detail = await import("../route");
+        const delay = Number(process.env.ASM_BENCH_RTT_MS ?? 0);
+        if (!Number.isFinite(delay) || delay < 0 || delay > 200) {
+          throw new Error("Expected ASM_BENCH_RTT_MS between 0 and 200");
+        }
+        const detailTimes: number[] = [];
+        const context = { params: Promise.resolve({ id: conversationId }) };
+        const prefix = `/api/messages/conversations/${conversationId}`;
+        const bundle =
+          client === "web"
+            ? await Bun.build({
+                entrypoints: ["apps/web/scripts/chat-client-latency.ts"],
+                target: "browser",
+              })
+            : null;
+        const lifecycleTimes: number[] = [];
+        const postTimes: number[] = [];
+        let reads = 0;
+        await using server = Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          async fetch(request) {
+            const path = new URL(request.url).pathname;
+            if (path === "/") {
+              return new Response("<!doctype html><title>Chat timing</title>", {
+                headers: { "Content-Type": "text/html" },
+              });
+            }
+            if (path === "/client.js" && bundle) {
+              return new Response(bundle.outputs[0], {
+                headers: { "Content-Type": "text/javascript" },
+              });
+            }
+            if (delay && (path === prefix || path.startsWith(`${prefix}/`))) {
+              await Bun.sleep(delay);
+            }
+            if (path === prefix && request.method === "GET") {
+              const start = performance.now();
+              const response = await detail.GET(request, context);
+              detailTimes.push(performance.now() - start);
+              return response;
+            }
+            if (path === `${prefix}/lifecycle` && request.method === "GET") {
+              const start = performance.now();
+              const response = await lifecycle.GET(request, context);
+              lifecycleTimes.push(performance.now() - start);
+              return response;
+            }
+            if (path === `${prefix}/messages`) {
+              if (request.method === "POST") {
+                const start = performance.now();
+                const response = await POST(request, context);
+                postTimes.push(performance.now() - start);
+                return response;
+              }
+              reads += 1;
+              return GET(request, context);
+            }
+            return new Response(null, { status: 404 });
+          },
+        });
+        const { origin } = server.url;
+        if (client === "native") {
+          const child = Bun.spawn(
+            [
+              "bun",
+              "apps/mobile/src/features/messages/lib/client-latency.ts",
+              origin,
+              conversationId,
+              sender,
+            ],
+            { stdout: "inherit", stderr: "inherit" }
+          );
+          expect(await child.exited).toBe(0);
+        } else {
+          const { launch } = await import("puppeteer-core");
+          const browser = await launch({
+            executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome",
+          });
+          try {
+            const page = await browser.newPage();
+            page.on("console", (message) => {
+              if (message.text().startsWith("[local latency]")) {
+                console.log(message.text());
+              }
+            });
+            await page.goto(origin);
+            await page.evaluate(
+              async (id, userId) => {
+                const url = "/client.js";
+                const { run } = await import(url);
+                await run(id, userId);
+              },
+              conversationId,
+              sender
+            );
+          } finally {
+            await browser.close();
+          }
+        }
+        expect(detailTimes).toHaveLength(client === "native" ? 20 : 0);
+        if (client === "native") {
+          reportLatency("native detail handler", detailTimes.slice(2));
+        }
+        expect(reads).toBe(26);
+        // One setup snapshot and ten sends without reuse.
+        expect(lifecycleTimes).toHaveLength(11);
+        expect(postTimes).toHaveLength(20);
+        reportLatency(`${client} lifecycle handler`, lifecycleTimes.slice(2));
+        reportLatency(`${client} POST handler`, postTimes.slice(2));
+      });
+    };
+    registerClient("web");
+    registerClient("native");
+  }
   const registerLatencyTests = (kind: "DM" | "Den") => {
     test(`local latency ${kind} encrypted sends and recipient reads`, async () => {
       if (kind === "Den") {
@@ -882,15 +1064,22 @@ if (process.env.ASM_BENCH_CHAT === "1") {
         18
       );
       viewer = peer;
-      const result = await read();
-      const page = await result.json();
-      expect(page.messages).toHaveLength(20);
-      for (const row of page.messages) {
-        // oxlint-disable-next-line no-await-in-loop
-        expect(await decryptMessage(root, sender, conversationId, row)).toEqual(
-          payload
-        );
-      }
+      await measureLatency(`${kind} read + decrypt 20`, async () => {
+        const result = await read();
+        expect(result.status).toBe(200);
+        const page = await result.json();
+        expect(page.messages).toHaveLength(20);
+        for (const row of page.messages) {
+          // oxlint-disable-next-line no-await-in-loop
+          const opened = await decryptMessage(
+            root,
+            sender,
+            conversationId,
+            row
+          );
+          expect(opened).toEqual(payload);
+        }
+      });
     });
     test(`local latency ${kind} old history`, async () => {
       if (kind === "Den") {
@@ -908,6 +1097,17 @@ if (process.env.ASM_BENCH_CHAT === "1") {
       if (!anchor) {
         throw new Error("Missing history fixture");
       }
+      const latest = rows.at(-1);
+      if (!latest) {
+        throw new Error("Missing latest message");
+      }
+      await measureLatency(`${kind} latest 30 of 1000`, async () => {
+        const result = await read();
+        expect(result.status).toBe(200);
+        const page = await result.json();
+        expect(page.messages).toHaveLength(30);
+        expect(page.messages.at(-1)?.id).toBe(latest.id);
+      });
       await measureLatency(`${kind} anchored history`, async () => {
         const result = await read(`around=${anchor.id}&limit=50`);
         expect(result.status).toBe(200);

@@ -111,7 +111,6 @@ import {
   toCachedMessage,
   deleteMessage,
   editMessage,
-  fetchConversationDetail,
   fetchMessageReactions,
   fetchDenMembershipEvents,
   fetchMessages,
@@ -128,6 +127,10 @@ import type {
   ConversationDetailResponse,
   MessagePageAxis,
 } from "@/lib/messages/client";
+import {
+  conversationListQuery,
+  refreshConversationList,
+} from "@/lib/messages/conversation-list-query";
 import {
   conversationDetailKey,
   createConversationReceipts,
@@ -565,9 +568,10 @@ export function transcriptIsEmpty(
 }
 
 export function MessageThread(props: MessageThreadProps) {
+  const { user } = useSession();
   return (
     <ChatLifecycleBoundary
-      key={props.conversationId}
+      key={JSON.stringify([user?.id, props.conversationId])}
       conversationId={props.conversationId}
       onBack={props.onBack}
     >
@@ -584,6 +588,7 @@ function NormalMessageThread({
   requestedMessageNavigationId,
 }: MessageThreadProps) {
   const {
+    opening,
     snapshot: lifecycle,
     fresh: incognitoFresh,
     revision: lifecycleRevision,
@@ -1004,7 +1009,7 @@ function NormalMessageThread({
   const { data: detail } = useQuery({
     ...receipts.options,
     enabled: Boolean(userId),
-    queryFn: () => fetchConversationDetail(conversationId),
+    queryFn: ({ signal }) => opening.detail(signal),
     staleTime: 5 * 60 * 1000,
   });
   const selectedDetailsTab =
@@ -1012,13 +1017,18 @@ function NormalMessageThread({
       ? detailsTabState.tab
       : undefined;
 
-  const messagesQuery = useConversationHistory(conversationId);
+  const messagesQuery = useConversationHistory(conversationId, opening);
 
-  // The den's durable membership log, rendered as lines between messages. A DM
-  // answers with an empty list, so this fetch is harmless there; it is enabled
-  // with the thread rather than gated on the type because the type arrives with
-  // the detail, and the first render would otherwise be a second round trip.
+  // The inbox already knows the conversation type on most opens. Keep deep
+  // links parallel when there is no cached roster yet.
+  const knownType =
+    detail?.conversation.type ??
+    queryClient
+      .getQueryData(conversationListQuery(userId).queryKey)
+      ?.items.find((item) => item.conversation.id === conversationId)
+      ?.conversation.type;
   const denEventsQuery = useQuery({
+    enabled: knownType !== "DM",
     queryFn: () => fetchDenMembershipEvents(conversationId),
     queryKey: ["den-events", conversationId] as const,
     refetchOnWindowFocus: false,
@@ -1474,9 +1484,7 @@ function NormalMessageThread({
         queryKey: ["messages", result.conversationId],
       });
       if (userId) {
-        await queryClient.invalidateQueries({
-          queryKey: ["message-conversations", userId],
-        });
+        await refreshConversationList(queryClient, userId);
       }
     },
     [
@@ -4105,9 +4113,9 @@ function NormalMessageThread({
         void queryClient.invalidateQueries({
           queryKey: ["unread-message-count"],
         });
-        void queryClient.invalidateQueries({
-          queryKey: ["message-conversations", myUserId],
-        });
+        if (myUserId) {
+          void refreshConversationList(queryClient, myUserId);
+        }
       } catch {
         // Reconcile safely on the next request; do not expose source errors.
         // Best-effort read marking; the next open, send, or peer message

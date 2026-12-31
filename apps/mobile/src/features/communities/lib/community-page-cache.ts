@@ -1,9 +1,26 @@
+import { communityFeedSearchParams } from "@asm/db/communities";
+import type { CommunityFeedSelection } from "@asm/db/communities";
+
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 
 export interface CommunityFeedPage {
   posts: FeedPost[];
   nextCursor: string | null;
 }
+export function communityFeedCacheKey(
+  apiBase: string,
+  viewerId: string | undefined,
+  slug: string,
+  selection: CommunityFeedSelection
+) {
+  return JSON.stringify([
+    apiBase,
+    viewerId ?? null,
+    slug,
+    communityFeedSearchParams(selection).toString(),
+  ]);
+}
+
 const FRESH_MS = 30 * 60 * 1000;
 export class CommunityPageCache {
   readonly entries = new Map<

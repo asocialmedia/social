@@ -29,7 +29,7 @@ const jobs = new Set<string>();
 const budget = (userId: string) => `ratelimit:${rule.bucket}:${userId}:sliding`;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => ({ user: { id: viewer } }),
+  getSessionCheckFromApi: () => ({ result: { user: { id: viewer } } }),
 }));
 const { DELETE, POST } = await import("./route");
 

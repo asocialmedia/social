@@ -16,7 +16,7 @@ import {
   readMessageSearchFeatureFlags,
 } from "@asm/messages/search";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { parseBoundedJsonBody } from "@/lib/messages/bounded-json";
 import { supportsChatLifecycle } from "@/lib/messages/chat-capability";
 import {
@@ -226,10 +226,9 @@ async function readManifest(input: {
 }
 
 export async function POST(request: Request) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return jsonResponse({ error: "Unauthorized" }, 401);
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   const limited = await consumeRateLimit({

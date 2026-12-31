@@ -1,8 +1,12 @@
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
 
+import { GET as readDirectory } from "@/app/api/communities/route";
 import JsonLd from "@/components/seo/json-ld";
+import { readOptionalViewer } from "@/lib/auth/read-viewer";
+import type { CommunityListResponse } from "@/lib/communities/client";
 import { socialImage, socialPreview } from "@/lib/seo/social-preview";
 
 import ClientComm from "./client-communities";
@@ -33,8 +37,7 @@ export const metadata: Metadata = {
   title: "Communities",
 };
 
-// Synchronous shell so the router streams immediately; the client component
-// owns its own data fetching so search/filter never block the route.
+// The first directory page streams with the route. The client owns pagination and search.
 export default function Page() {
   const itemListJsonLd = {
     "@context": "https://schema.org",
@@ -74,7 +77,27 @@ export default function Page() {
   return (
     <Suspense>
       <JsonLd data={[itemListJsonLd, breadcrumbJsonLd]} />
-      <ClientComm />
+      <DirectoryContent />
     </Suspense>
   );
+}
+
+async function DirectoryContent() {
+  await connection();
+  if (process.env.COMMUNITY_SERVER_PREFETCH === "false") {
+    return <ClientComm />;
+  }
+  const viewer = await readOptionalViewer();
+  if (viewer instanceof Response) {
+    return <ClientComm />;
+  }
+  const response = await readDirectory(
+    new Request(
+      "https://asocialmedia.cc/api/communities?visibility=discoverable"
+    )
+  );
+  const page = response.ok
+    ? ((await response.json()) as CommunityListResponse)
+    : undefined;
+  return <ClientComm initial={page && { page, userId: viewer?.id ?? "" }} />;
 }

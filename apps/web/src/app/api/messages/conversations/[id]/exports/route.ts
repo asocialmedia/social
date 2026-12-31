@@ -1,6 +1,6 @@
 import { requestChatExport } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import { consumeDenRateLimit } from "@/lib/messages/den-rate-limit";
 import { lifecycleError } from "@/lib/messages/lifecycle-api";
 import {
@@ -12,10 +12,9 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const awaitedChatState0 = await getSessionFromApi();
-  const user = awaitedChatState0?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
   const limited = await consumeDenRateLimit(
     { bucket: "chat-export", limit: 5, window: "fixed", windowSeconds: 3600 },

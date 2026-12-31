@@ -54,6 +54,7 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
 import { PrivateThreadDevices } from "@/features/messages/components/private-devices";
+import { boundedChatRead } from "@/features/messages/lib/lifecycle-recovery";
 import { useMessageTextDraft } from "@/features/messages/state/message-text-draft";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -66,6 +67,8 @@ import {
   CommunityChatApiError,
   advanceCommunityChatRead,
   fetchCommunityChatChannels,
+  fetchCommunityChatChanges,
+  replayCommunityChatChanges,
   fetchCommunityChatMessage,
   fetchCommunityChatMessages,
   fetchCommunityChatThreads,
@@ -374,7 +377,7 @@ function CommunityChatTimelineScreen() {
   const apiBase = getApiBaseUrl();
   const insets = useSafeAreaInsets();
   const { isDark, theme } = useAppTheme();
-  const { user } = useSessionContext();
+  const { user, refresh: refreshSession } = useSessionContext();
   const switchSection = useCommunityNavigation(slug, user?.id);
   const [detail, setDetail] = useState<CommunityDetail | null>(null);
   const rosterAccess = detail
@@ -410,6 +413,11 @@ function CommunityChatTimelineScreen() {
   const [pending, setPending] = useState<
     Parameters<typeof sendCommunityChatMessage>[2] | null
   >(null);
+  const clearSubmission = useCallback(() => {
+    sendStateRef.current = { kind: "idle" };
+    setSendState({ kind: "idle" });
+    setPending(null);
+  }, []);
   const [actionError, setActionError] = useState<string | null>(null);
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -471,7 +479,7 @@ function CommunityChatTimelineScreen() {
   const latestChangeSequence = useRef("0");
   const paging = useRef(false);
   // Room generation: loadPage bumps this when it starts for a room, so a
-  // late fetchLatest/loadOlder/send settle from the previous room drops
+  // late recovery/loadOlder/send settle from the previous room drops
   // instead of merging old messages into the new room's timeline.
   const roomGenRef = useRef(0);
   const roomReady = room !== null;
@@ -479,7 +487,8 @@ function CommunityChatTimelineScreen() {
   const options = useCallback(
     async () => ({
       apiBase,
-      cookie: (await authClient.getCookie()) ?? undefined,
+      cookie:
+        (await boundedChatRead(() => authClient.getCookie())) ?? undefined,
     }),
     [apiBase]
   );
@@ -557,10 +566,23 @@ function CommunityChatTimelineScreen() {
     }, 1000);
   }, []);
 
+  const viewerId = user?.id;
   const mergeMessages = useCallback(
     (incoming: CommunityChatMessage[], edge?: "newer" | "older") => {
       if (incoming.length === 0) {
         return;
+      }
+      const submission = sendStateRef.current;
+      if (
+        submission.kind !== "idle" &&
+        viewerId &&
+        incoming.some(
+          (message) =>
+            message.senderId === viewerId &&
+            message.clientId === submission.clientId
+        )
+      ) {
+        clearSubmission();
       }
       for (const message of incoming) {
         if (BigInt(message.sequence) > BigInt(latestSequence.current)) {
@@ -568,11 +590,6 @@ function CommunityChatTimelineScreen() {
           if (!atLatestRef.current) {
             setNewActivity(true);
           }
-        }
-        if (
-          BigInt(message.changeSequence) > BigInt(latestChangeSequence.current)
-        ) {
-          latestChangeSequence.current = message.changeSequence;
         }
       }
       setMessages((current) => {
@@ -594,29 +611,8 @@ function CommunityChatTimelineScreen() {
         );
       });
     },
-    []
+    [clearSubmission, viewerId]
   );
-
-  const fetchLatest = useCallback(async () => {
-    const generation = roomGenRef.current;
-    const requestOptions = await options();
-    const page = await fetchCommunityChatMessages(
-      slug,
-      roomId,
-      {
-        after:
-          latestSequence.current === "0" ? undefined : latestSequence.current,
-        limit: HISTORY_LIMIT,
-      },
-      requestOptions
-    );
-    if (roomGenRef.current !== generation) {
-      return;
-    }
-    setPermissions(page.permissions);
-    setRoom(page.room);
-    mergeMessages(page.messages);
-  }, [mergeMessages, options, roomId, slug]);
 
   const loadPage = useCallback(async () => {
     if (!slug || !channelId) {
@@ -627,28 +623,57 @@ function CommunityChatTimelineScreen() {
     roomGenRef.current += 1;
     const generation = roomGenRef.current;
     setLoading(true);
+    setAccessRevoked(false);
+    setRoom(null);
+    setPermissions(null);
     setLoadError(null);
     setMessages([]);
     setReplyTarget(null);
-    setPending(null);
-    sendStateRef.current = { kind: "idle" };
-    setSendState({ kind: "idle" });
+    clearSubmission();
     latestSequence.current = "0";
     latestChangeSequence.current = "0";
     try {
       const requestOptions = await options();
-      const [communityDetail, chatChannels, page, chatThreads] =
-        await Promise.all([
-          fetchCommunityDetail(slug, requestOptions),
-          fetchCommunityChatChannels(slug, requestOptions),
-          fetchCommunityChatMessages(
-            slug,
-            roomId,
-            { around: anchorId ?? undefined, limit: HISTORY_LIMIT },
-            requestOptions
-          ),
-          fetchCommunityChatThreads(slug, channelId, requestOptions),
-        ]);
+      const history = fetchCommunityChatMessages(
+        slug,
+        roomId,
+        { around: anchorId ?? undefined, limit: HISTORY_LIMIT },
+        requestOptions
+      );
+      const loadPanel = async <T,>(
+        request: Promise<T>,
+        apply: (result: T) => void,
+        label: string
+      ) => {
+        try {
+          const result = await request;
+          if (roomGenRef.current === generation) {
+            apply(result);
+          }
+        } catch {
+          if (roomGenRef.current === generation) {
+            setActionError(
+              `Couldn't load ${label}. Reopen the channel to retry.`
+            );
+          }
+        }
+      };
+      void loadPanel(
+        fetchCommunityDetail(slug, requestOptions),
+        setDetail,
+        "community details"
+      );
+      void loadPanel(
+        fetchCommunityChatChannels(slug, requestOptions),
+        (result) => setChannels(result.channels),
+        "channels"
+      );
+      void loadPanel(
+        fetchCommunityChatThreads(slug, channelId, requestOptions),
+        (result) => setThreads(result.threads),
+        "threads"
+      );
+      const page = await history;
       if (
         threadId
           ? page.room.parentRoomId !== channelId
@@ -659,9 +684,6 @@ function CommunityChatTimelineScreen() {
       if (roomGenRef.current !== generation) {
         return;
       }
-      setDetail(communityDetail);
-      setChannels(chatChannels.channels);
-      setThreads(chatThreads.threads);
       setPermissions(page.permissions);
       setRoom(page.room);
       setMessages(
@@ -683,6 +705,8 @@ function CommunityChatTimelineScreen() {
       if (roomGenRef.current !== generation) {
         return;
       }
+      roomGenRef.current += 1;
+      setLoading(false);
       setLoadError(
         error instanceof Error
           ? error.message
@@ -693,7 +717,7 @@ function CommunityChatTimelineScreen() {
         setLoading(false);
       }
     }
-  }, [anchorId, channelId, options, roomId, slug, threadId]);
+  }, [anchorId, channelId, clearSubmission, options, roomId, slug, threadId]);
 
   // Remember this channel as the community's last-visited chat destination so
   // the Posts tab's Chat button deep-links back here, mirroring web's
@@ -750,6 +774,107 @@ function CommunityChatTimelineScreen() {
         return;
       }
       const controller = new AbortController();
+      const generation = roomGenRef.current;
+      const active = () =>
+        !controller.signal.aborted && roomGenRef.current === generation;
+      const revoke = () => {
+        if (!active()) {
+          return;
+        }
+        roomGenRef.current += 1;
+        useMessageTextDraft.getState().clear(draftKey);
+        setAccessRevoked(true);
+        setMessages([]);
+        setThreads([]);
+        clearSubmission();
+        setReplyTarget(null);
+        setActionMessage(null);
+        setDetailsOpen(false);
+        setPrivateThreadOpen(false);
+        setChannelsOpen(false);
+        setMessageActionMode(null);
+        setEditContent("");
+        setPins(null);
+        setThreadSource(null);
+        setThreadName("");
+        setRoom(null);
+        setPermissions(null);
+        setChannels([]);
+        controller.abort();
+        setLoadError("Your access to this conversation changed.");
+      };
+      let recovery: Promise<void> | undefined;
+      const refreshThreads = async () => {
+        try {
+          const result = await fetchCommunityChatThreads(
+            slug,
+            channelId,
+            await options()
+          );
+          if (active()) {
+            setThreads(result.threads);
+          }
+        } catch {
+          if (active()) {
+            setActionError(
+              "Couldn't refresh channel threads. Please try again."
+            );
+          }
+        }
+      };
+      const recover = () => {
+        recovery ??= (async () => {
+          try {
+            const requestOptions = await options();
+            await replayCommunityChatChanges({
+              cursor: () => latestChangeSequence.current,
+              fetchPage: (after) =>
+                fetchCommunityChatChanges(slug, roomId, after, requestOptions),
+              isActive: active,
+              apply: (page) => {
+                if (page.permissions) {
+                  setPermissions(page.permissions);
+                }
+                if (page.room) {
+                  setRoom(page.room);
+                }
+                mergeMessages(
+                  page.changes.flatMap((change) =>
+                    change.message ? [change.message] : []
+                  )
+                );
+                if (
+                  page.changes.some(
+                    (change) =>
+                      change.kind === "thread.created" ||
+                      change.kind === "thread.updated"
+                  )
+                ) {
+                  void refreshThreads();
+                }
+                if (
+                  BigInt(page.nextChangeSequence) >
+                  BigInt(latestChangeSequence.current)
+                ) {
+                  latestChangeSequence.current = page.nextChangeSequence;
+                }
+              },
+            });
+          } catch (error) {
+            if (
+              error instanceof CommunityChatApiError &&
+              (error.status === 403 || error.status === 404)
+            ) {
+              revoke();
+            } else if (active()) {
+              setActionError("Reconnecting to this conversation…");
+            }
+          } finally {
+            recovery = undefined;
+          }
+        })();
+        return recovery;
+      };
       const connect = async () => {
         try {
           await readSseStream({
@@ -758,120 +883,68 @@ function CommunityChatTimelineScreen() {
             // Live credentials per attempt: the old code snapshotted the
             // cookie at focus time, so every backoff retry after a rotation
             // replayed the stale credential until the stream died.
-            getCookie: () => authClient.getCookie(),
+            getCookie: () =>
+              boundedChatRead(() => authClient.getCookie(), controller.signal),
             onStatusChange: (status) => {
               if (!controller.signal.aborted && status !== "connecting") {
                 setReconnecting(status === "reconnecting");
               }
             },
-            onEvent: async (event, data) => {
+            onEvent: (event, data) => {
               if (event === "access-revoked") {
-                useMessageTextDraft.getState().clear(draftKey);
-                setAccessRevoked(true);
-                setMessages([]);
-                setThreads([]);
-                setPending(null);
-                sendStateRef.current = { kind: "idle" };
-                setSendState({ kind: "idle" });
-                setReplyTarget(null);
-                setActionMessage(null);
-                setDetailsOpen(false);
-                setPrivateThreadOpen(false);
-                setChannelsOpen(false);
-                setMessageActionMode(null);
-                setEditContent("");
-                setPins(null);
-                setThreadSource(null);
-                setThreadName("");
-                setRoom(null);
-                setPermissions(null);
-                setChannels([]);
-                controller.abort();
-                setLoadError("Your access to this conversation changed.");
+                revoke();
                 return;
               }
-              if (event === "change") {
-                const change = data as CommunityChatChange;
-                // Explicit replay handling (community-chat-events): an inline
-                // message merges without a page refetch, a bare ref refetches
-                // that message, and only unknown shapes reload the page, so a
-                // busy channel no longer refetches on every event.
-                const stale = isStaleCommunityChatChange(
-                  change,
-                  latestChangeSequence.current
-                );
-                if (
-                  change.changeSequence &&
-                  BigInt(change.changeSequence) >
-                    BigInt(latestChangeSequence.current)
-                ) {
-                  latestChangeSequence.current = change.changeSequence;
-                }
-                for (const action of classifyCommunityChatChange(change)) {
-                  if (action.kind === "ignore") {
-                    continue;
-                  }
-                  if (action.kind === "refresh-threads") {
-                    try {
-                      const result = await fetchCommunityChatThreads(
-                        slug,
-                        channelId,
-                        await options()
-                      );
-                      setThreads(result.threads);
-                    } catch {
-                      setActionError(
-                        "Couldn't refresh channel threads. Please try again."
-                      );
-                    }
-                    continue;
-                  }
-                  if (action.kind === "merge") {
-                    if (!stale) {
-                      mergeMessages([action.message]);
-                    }
-                    continue;
-                  }
-                  if (action.kind === "refresh-message") {
-                    try {
-                      const requestOptions = await options();
-                      const result = await fetchCommunityChatMessage(
-                        slug,
-                        roomId,
-                        action.messageId,
-                        requestOptions
-                      );
-                      mergeMessages([result.message]);
-                    } catch {
-                      setActionError("Couldn't refresh this message.");
-                    }
-                    continue;
-                  }
-                  if (!stale) {
-                    try {
-                      await fetchLatest();
-                    } catch {
-                      setActionError("Reconnecting to this conversation…");
-                    }
-                  }
-                }
+              if (!active()) {
                 return;
               }
               if (event === "reset") {
-                try {
-                  await fetchLatest();
-                } catch {
-                  setActionError("Reconnecting to this conversation…");
+                // Replay is coalesced. Keep reading the stream so revocation can cancel it.
+                void recover();
+                return;
+              }
+              if (event !== "change") {
+                return;
+              }
+              const change = data as CommunityChatChange;
+              if (
+                isStaleCommunityChatChange(change, latestChangeSequence.current)
+              ) {
+                return;
+              }
+              // The durable change log fills any gap before this stream cursor advances.
+              if (
+                BigInt(change.changeSequence) !==
+                BigInt(latestChangeSequence.current) + 1n
+              ) {
+                void recover();
+                return;
+              }
+              for (const action of classifyCommunityChatChange(change)) {
+                if (action.kind === "refresh-threads") {
+                  void refreshThreads();
+                } else if (action.kind === "merge") {
+                  mergeMessages([action.message]);
+                } else if (
+                  action.kind === "reload" ||
+                  action.kind === "refresh-message"
+                ) {
+                  void recover();
+                  return;
                 }
               }
+              latestChangeSequence.current = change.changeSequence;
             },
-            onUnauthorized: () => {
-              // oxlint-disable-next-line no-void -- Sign out before the stream reconnects with stale credentials.
-              void authClient.signOut();
-              return false;
+            onUnauthorized: async () => {
+              const result = await boundedChatRead(
+                refreshSession,
+                controller.signal
+              ).catch(() => null);
+              return !controller.signal.aborted && result?.status !== "expired";
             },
             signal: controller.signal,
-            url: `${apiBase}${communityChatUrl(slug, roomId, `/events?after=${encodeURIComponent(latestChangeSequence.current)}`)}`,
+            url: () =>
+              `${apiBase}${communityChatUrl(slug, roomId, `/events?after=${encodeURIComponent(latestChangeSequence.current)}`)}`,
           });
         } catch {
           if (!controller.signal.aborted) {
@@ -889,11 +962,7 @@ function CommunityChatTimelineScreen() {
         if (AppState.currentState !== "active") {
           return;
         }
-        try {
-          await fetchLatest();
-        } catch {
-          setActionError("Reconnecting to this conversation…");
-        }
+        await recover();
       }, CHAT_RECONCILE_MS);
       return () => {
         clearInterval(timer);
@@ -902,11 +971,12 @@ function CommunityChatTimelineScreen() {
     }, [
       apiBase,
       channelId,
+      clearSubmission,
       draftKey,
-      fetchLatest,
       loading,
       mergeMessages,
       options,
+      refreshSession,
       roomId,
       roomReady,
       setChannelsOpen,
@@ -933,6 +1003,7 @@ function CommunityChatTimelineScreen() {
   }, [anchorId, loading, messages]);
 
   const jumpToLatest = useCallback(async () => {
+    const generation = roomGenRef.current;
     try {
       const page = await fetchCommunityChatMessages(
         slug,
@@ -940,6 +1011,9 @@ function CommunityChatTimelineScreen() {
         { limit: HISTORY_LIMIT },
         await options()
       );
+      if (roomGenRef.current !== generation) {
+        return;
+      }
       atLatestRef.current = true;
       windowAtLiveTail.current = true;
       setAtLatest(true);
@@ -954,6 +1028,9 @@ function CommunityChatTimelineScreen() {
         listRef.current?.scrollToOffset({ animated: false, offset: 0 })
       );
     } catch (error) {
+      if (roomGenRef.current !== generation) {
+        return;
+      }
       setActionError(
         error instanceof Error
           ? error.message
@@ -1142,39 +1219,49 @@ function CommunityChatTimelineScreen() {
     }
   }
 
-  // Reuse a failed attempt only while the text and reply target still match.
   const submit = useCallback(
-    async (text: string, stickerId?: string) => {
+    async (text: string, stickerId?: string, retry = false) => {
       const state = sendStateRef.current;
-      if (state.kind !== "idle" && state.kind !== "failed") {
+      if (state.kind === "sending" || (state.kind === "failed" && !retry)) {
         return;
       }
-      const trimmed = text.trim();
-      const outgoing =
-        pending &&
-        pending.replyToId === replyTarget?.id &&
-        (stickerId
-          ? pending.stickerId === stickerId
-          : pending.content === trimmed)
-          ? pending
-          : {
-              clientId: randomUUID(),
-              ...(stickerId ? { stickerId } : { content: trimmed }),
-              replyToId: replyTarget?.id,
-            };
-      if ((!outgoing.content && !outgoing.stickerId) || !permissions?.canSend) {
+      const outgoing = retry
+        ? pending
+        : {
+            clientId: randomUUID(),
+            ...(stickerId ? { stickerId } : { content: text.trim() }),
+            replyToId: replyTarget?.id,
+          };
+      if (
+        !outgoing ||
+        (!outgoing.content && !outgoing.stickerId) ||
+        !permissions?.canSend
+      ) {
         return;
       }
-      setPending(outgoing);
       const sending: CommunityChatSendState = {
         clientId: outgoing.clientId,
         kind: "sending",
       };
       sendStateRef.current = sending;
       setSendState(sending);
-      // The room may change while the send is in flight: a late success must
-      // not merge this room's message into the next room's timeline.
+      setPending(outgoing);
+      if (!retry) {
+        if (outgoing.content) {
+          useMessageTextDraft.getState().clear(draftKey);
+        }
+        setReplyTarget(null);
+      }
+      // A response from a previous room cannot change the current transcript.
       const generation = roomGenRef.current;
+      const active = () => {
+        const { current } = sendStateRef;
+        return (
+          roomGenRef.current === generation &&
+          current.kind === "sending" &&
+          current.clientId === outgoing.clientId
+        );
+      };
       try {
         const result = await sendCommunityChatMessage(
           slug,
@@ -1182,37 +1269,22 @@ function CommunityChatTimelineScreen() {
           outgoing,
           await options()
         );
-        // Another history window may have edited this draft during the send.
-        const drafts = useMessageTextDraft.getState();
-        if (
-          outgoing.content &&
-          drafts.drafts[draftKey]?.trim() === outgoing.content
-        ) {
-          drafts.clear(draftKey);
-        }
-        if (roomGenRef.current !== generation) {
+        if (!active()) {
           return;
-        }
-        if (!atLatestRef.current) {
-          await jumpToLatest();
         }
         if (atLatestRef.current) {
           mergeMessages([result.message]);
         } else {
           setNewActivity(true);
         }
-        setPending(null);
-        setReplyTarget(null);
-        const idle: CommunityChatSendState = { kind: "idle" };
-        sendStateRef.current = idle;
-        setSendState(idle);
+        clearSubmission();
         if (atLatestRef.current) {
           requestAnimationFrame(() =>
             listRef.current?.scrollToOffset({ animated: false, offset: 0 })
           );
         }
       } catch (error) {
-        if (roomGenRef.current !== generation) {
+        if (!active()) {
           return;
         }
         setPending(outgoing);
@@ -1226,13 +1298,13 @@ function CommunityChatTimelineScreen() {
       }
     },
     [
+      clearSubmission,
       draftKey,
       roomId,
       mergeMessages,
       options,
       pending,
       replyTarget,
-      jumpToLatest,
       permissions?.canSend,
       slug,
     ]
@@ -1386,19 +1458,14 @@ function CommunityChatTimelineScreen() {
     ]
   );
   const listFooter = useMemo(() => <CommunityChatRowsSkeleton />, []);
-  const clearFailedDraft = useCallback(() => {
-    if (sendStateRef.current.kind !== "failed") {
-      return;
+  const discardFailedSend = useCallback(() => {
+    if (sendStateRef.current.kind === "failed") {
+      clearSubmission();
     }
-    setPending(null);
-    sendStateRef.current = { kind: "idle" };
-    setSendState({ kind: "idle" });
-  }, []);
+  }, [clearSubmission]);
   const handleClearReply = useCallback(() => {
-    clearFailedDraft();
     setReplyTarget(null);
-    setPending(null);
-  }, [clearFailedDraft]);
+  }, []);
   // Pinned to the live tail only while the reader is actually there. An
   // unconditional snap fires on every mounting image as well, yanking a
   // reader who just scrolled up back to the bottom.
@@ -1656,6 +1723,38 @@ function CommunityChatTimelineScreen() {
                   </Text>
                 </Pressable>
               ) : null}
+              {pending &&
+              sendState.kind !== "idle" &&
+              !messages.some(
+                (message) =>
+                  message.senderId === user?.id &&
+                  message.clientId === pending.clientId
+              ) ? (
+                <View
+                  style={{
+                    alignSelf: "flex-end",
+                    marginHorizontal: 16,
+                    marginBottom: 8,
+                    maxWidth: "78%",
+                    backgroundColor: theme.cardBg,
+                    borderRadius: 14,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                  }}
+                >
+                  <Text style={{ color: theme.inputText }} numberOfLines={4}>
+                    {pending.content ?? "Sticker"}
+                  </Text>
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={{ color: theme.dividerText, fontSize: 12 }}
+                  >
+                    {sendState.kind === "failed"
+                      ? "Failed to send"
+                      : "Sending…"}
+                  </Text>
+                </View>
+              ) : null}
               {user &&
               !detail?.membership &&
               !permissions?.isMember &&
@@ -1729,14 +1828,10 @@ function CommunityChatTimelineScreen() {
                   thread={Boolean(threadId)}
                   inputRef={composerRef}
                   onClearReply={handleClearReply}
-                  onEditFailedDraft={clearFailedDraft}
+                  onDiscardFailedSend={discardFailedSend}
                   key={roomId}
                   onSticker={(id) => submit("", id)}
-                  onRetry={() => {
-                    if (pending) {
-                      void submit(pending.content ?? "", pending.stickerId);
-                    }
-                  }}
+                  onRetry={() => void submit("", undefined, true)}
                   onSubmit={(text) => void submit(text)}
                   replyingToName={replyTarget ? userLabel(replyTarget) : null}
                   replyText={
@@ -2046,7 +2141,6 @@ function CommunityChatTimelineScreen() {
               onReact={(emoji) => void reactToMessage(actionMessage, emoji)}
               onReply={() => {
                 setReplyTarget(actionMessage);
-                setPending(null);
                 setActionMessage(null);
                 requestAnimationFrame(() => composerRef.current?.focus());
               }}

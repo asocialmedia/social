@@ -43,6 +43,7 @@ export interface CommunityChatPermissions {
 
 export interface CommunityChatMessage {
   changeSequence: string;
+  clientId?: string;
   createdAt: string;
   deletedAt: string | null;
   editedAt: string | null;

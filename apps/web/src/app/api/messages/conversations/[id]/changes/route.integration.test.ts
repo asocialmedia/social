@@ -20,7 +20,9 @@ const recoveryGeneration = 2;
 const secret = keys.VIEWER_HASH_SECRET;
 
 mock.module("@/lib/auth/session", () => ({
-  getSessionFromApi: () => (viewer ? { user: { id: viewer } } : null),
+  getSessionCheckFromApi: () => ({
+    result: viewer ? { user: { id: viewer } } : null,
+  }),
 }));
 const { GET } = await import("./route");
 

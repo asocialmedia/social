@@ -6,7 +6,7 @@ import {
   unreadMessageCache,
 } from "@asm/db";
 
-import { getSessionFromApi } from "@/lib/auth/session";
+import { readViewer } from "@/lib/auth/read-viewer";
 import {
   DEN_READ_RECEIPT_RATE_LIMIT,
   consumeDenRateLimit,
@@ -22,10 +22,9 @@ export async function POST(
   _request: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   // This route is a COUNT over the unread range plus a locked member-row

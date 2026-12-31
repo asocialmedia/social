@@ -83,6 +83,7 @@ async function fetchSession(options: {
       credentials: "include",
       headers: authSessionHeaders(options.ingress, forwardHeaders),
       method: "GET",
+      signal: AbortSignal.timeout(8000),
     });
 
     if (sessionRes.status === 429) {

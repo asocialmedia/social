@@ -7,7 +7,6 @@ import {
 } from "@asm/db";
 
 import { readViewer } from "@/lib/auth/read-viewer";
-import { getSessionFromApi } from "@/lib/auth/session";
 import {
   DEN_PRESENCE_RATE_LIMIT,
   consumeDenRateLimit,
@@ -23,10 +22,9 @@ export interface PresenceUser {
 }
 
 export async function POST() {
-  const session = await getSessionFromApi();
-  const user = session?.user;
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await readViewer();
+  if (user instanceof Response) {
+    return user;
   }
 
   // The cheapest write on the surface - four idempotent Redis commands and no

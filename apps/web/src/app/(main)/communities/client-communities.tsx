@@ -41,6 +41,7 @@ import CommunitiesPageSkeleton from "@/components/layouts/skeletons/communities-
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
 import useDebounce from "@/hooks/use-debounce";
 import { useHideOnScroll } from "@/hooks/use-hide-on-scroll";
+import type { CommunityListResponse } from "@/lib/communities/client";
 import {
   useCommunityCreationQuotaQuery,
   useInfiniteCommunitiesQuery,
@@ -51,7 +52,11 @@ import { cn, formatNumber } from "@/lib/utils";
 // Discovery page. A tall centred hero statement fills the fold, then the
 // directory follows: the generalized category filter row, a full-width search
 // field, the counted result total, and the community grid.
-export default function ClientComm() {
+export default function ClientComm({
+  initial,
+}: {
+  initial?: { page: CommunityListResponse; userId: string };
+}) {
   const { user } = useSession();
   const isLoggedIn = Boolean(user);
   const { goToLogin } = useRequireAuth();
@@ -95,6 +100,8 @@ export default function ClientComm() {
     scope: lemmy.scope,
     category,
     q: debouncedSearch,
+    initialPage:
+      initial?.userId === (user?.id ?? "") ? initial.page : undefined,
     enabled: showNative,
   });
   const directory = showLemmy ? lemmy.communities : [];

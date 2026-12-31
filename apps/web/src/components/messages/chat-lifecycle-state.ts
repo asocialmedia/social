@@ -4,7 +4,10 @@ import { throwChatError } from "@asm/messages";
 import type { ChatLifecycleSnapshot } from "@asm/messages";
 import { createContext, useContext } from "react";
 
+import type { ThreadOpening } from "./thread-opening";
+
 interface LifecycleContext {
+  opening: ThreadOpening;
   snapshot: ChatLifecycleSnapshot | undefined;
   error: string | null;
   busy: boolean;
