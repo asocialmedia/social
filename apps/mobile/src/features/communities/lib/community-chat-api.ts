@@ -83,21 +83,70 @@ export function fetchCommunityChatChanges(
     changes: CommunityChatChange[];
     hasMore: boolean;
     nextChangeSequence: string;
+    room?: CommunityChatRoom;
+    permissions?: CommunityChatPermissions;
   }>(
     `/api/communities/${encodeURIComponent(slug)}/chat/rooms/${encodeURIComponent(roomId)}/changes?limit=50&after=${encodeURIComponent(after)}`,
     options
   );
 }
 
+export async function replayCommunityChatChanges({
+  cursor,
+  fetchPage,
+  isActive,
+  apply,
+}: {
+  cursor: () => string;
+  fetchPage: (after: string) => ReturnType<typeof fetchCommunityChatChanges>;
+  isActive: () => boolean;
+  apply: (page: Awaited<ReturnType<typeof fetchCommunityChatChanges>>) => void;
+}) {
+  // Limit one pass so reconnect and polling cannot monopolize the network on busy channels.
+  for (let index = 0; isActive() && index < 10; index += 1) {
+    const after = cursor();
+    // oxlint-disable-next-line no-await-in-loop -- Each page depends on the preceding change cursor.
+    const page = await fetchPage(after);
+    if (!isActive()) {
+      return;
+    }
+    apply(page);
+    if (!page.hasMore || BigInt(cursor()) <= BigInt(after)) {
+      return;
+    }
+  }
+}
+
+const channelRequests = new Map<
+  string,
+  Promise<CommunityChatChannelsResponse>
+>();
+
 export function fetchCommunityChatChannels(
   slug: string,
   options: ApiCallOptions,
   mode?: "share"
 ): Promise<CommunityChatChannelsResponse> {
-  return requestJson(
-    `/api/communities/${encodeURIComponent(slug)}/chat/channels${mode === "share" ? "?share=1" : ""}`,
-    options
-  );
+  const path = `/api/communities/${encodeURIComponent(slug)}/chat/channels${mode === "share" ? "?share=1" : ""}`;
+  if (options.baseFetch || options.timeoutMs !== undefined) {
+    return requestJson(path, options);
+  }
+  // Only concurrent reads with the same credentials share a response.
+  const key = JSON.stringify([options.apiBase, path, options.cookie ?? ""]);
+  const pending = channelRequests.get(key);
+  if (pending) {
+    return pending;
+  }
+  const load = async () => {
+    try {
+      return await requestJson<CommunityChatChannelsResponse>(path, options);
+    } finally {
+      channelRequests.delete(key);
+    }
+  };
+  const request = load();
+  channelRequests.set(key, request);
+  return request;
 }
 
 export function createCommunityChatChannel(

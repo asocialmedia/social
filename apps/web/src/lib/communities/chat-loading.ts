@@ -5,6 +5,7 @@ type RequestResource = (
 
 export function loadCommunityChatResources<History, Threads>(
   {
+    history,
     messagesUrl,
     threadsUrl,
     signal,
@@ -13,6 +14,7 @@ export function loadCommunityChatResources<History, Threads>(
     onThreads,
     onThreadsError,
   }: {
+    history?: History;
     messagesUrl: string;
     threadsUrl: string;
     signal: AbortSignal;
@@ -52,8 +54,15 @@ export function loadCommunityChatResources<History, Threads>(
       }
     }
   }
+  const threads = load(threadsUrl, onThreads, onThreadsError);
+  if (history !== undefined && !signal.aborted) {
+    onHistory(history);
+  }
   return {
-    history: load(messagesUrl, onHistory, onHistoryError),
-    threads: load(threadsUrl, onThreads, onThreadsError),
+    history:
+      history === undefined
+        ? load(messagesUrl, onHistory, onHistoryError)
+        : Promise.resolve(),
+    threads,
   };
 }

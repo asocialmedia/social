@@ -40,9 +40,12 @@ export async function GET(
       roomId,
       userId,
     });
-    return Response.json(changes, {
-      headers: { "cache-control": "private, no-store", vary: "Cookie" },
-    });
+    return Response.json(
+      { ...changes, permissions: access.permissions, room: access.room },
+      {
+        headers: { "cache-control": "private, no-store", vary: "Cookie" },
+      }
+    );
   } catch (error) {
     return communityChatErrorResponse(error);
   }

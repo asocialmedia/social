@@ -68,6 +68,7 @@ import {
   advanceCommunityChatRead,
   fetchCommunityChatChannels,
   fetchCommunityChatChanges,
+  replayCommunityChatChanges,
   fetchCommunityChatMessage,
   fetchCommunityChatMessages,
   fetchCommunityChatThreads,
@@ -811,46 +812,40 @@ function CommunityChatTimelineScreen() {
         recovery ??= (async () => {
           try {
             const requestOptions = await options();
-            for (
-              let pageIndex = 0;
-              active() && pageIndex < 10;
-              pageIndex += 1
-            ) {
-              const after = latestChangeSequence.current;
-              // oxlint-disable-next-line no-await-in-loop -- Each page depends on the preceding change cursor.
-              const page = await fetchCommunityChatChanges(
-                slug,
-                roomId,
-                after,
-                requestOptions
-              );
-              if (!active()) {
-                return;
-              }
-              mergeMessages(
-                page.changes.flatMap((change) =>
-                  change.message ? [change.message] : []
-                )
-              );
-              if (
-                page.changes.some(
-                  (change) =>
-                    change.kind === "thread.created" ||
-                    change.kind === "thread.updated"
-                )
-              ) {
-                void refreshThreads();
-              }
-              if (
-                BigInt(page.nextChangeSequence) >
-                BigInt(latestChangeSequence.current)
-              ) {
-                latestChangeSequence.current = page.nextChangeSequence;
-              }
-              if (!page.hasMore || page.nextChangeSequence === after) {
-                break;
-              }
-            }
+            await replayCommunityChatChanges({
+              cursor: () => latestChangeSequence.current,
+              fetchPage: (after) =>
+                fetchCommunityChatChanges(slug, roomId, after, requestOptions),
+              isActive: active,
+              apply: (page) => {
+                if (page.permissions) {
+                  setPermissions(page.permissions);
+                }
+                if (page.room) {
+                  setRoom(page.room);
+                }
+                mergeMessages(
+                  page.changes.flatMap((change) =>
+                    change.message ? [change.message] : []
+                  )
+                );
+                if (
+                  page.changes.some(
+                    (change) =>
+                      change.kind === "thread.created" ||
+                      change.kind === "thread.updated"
+                  )
+                ) {
+                  void refreshThreads();
+                }
+                if (
+                  BigInt(page.nextChangeSequence) >
+                  BigInt(latestChangeSequence.current)
+                ) {
+                  latestChangeSequence.current = page.nextChangeSequence;
+                }
+              },
+            });
           } catch (error) {
             if (
               error instanceof CommunityChatApiError &&
@@ -1200,38 +1195,40 @@ function CommunityChatTimelineScreen() {
     }
   }
 
-  // Reuse a failed attempt only while the text and reply target still match.
   const submit = useCallback(
-    async (text: string, stickerId?: string) => {
+    async (text: string, stickerId?: string, retry = false) => {
       const state = sendStateRef.current;
-      if (state.kind !== "idle" && state.kind !== "failed") {
+      if (state.kind === "sending" || (state.kind === "failed" && !retry)) {
         return;
       }
-      const trimmed = text.trim();
-      const outgoing =
-        pending &&
-        pending.replyToId === replyTarget?.id &&
-        (stickerId
-          ? pending.stickerId === stickerId
-          : pending.content === trimmed)
-          ? pending
-          : {
-              clientId: randomUUID(),
-              ...(stickerId ? { stickerId } : { content: trimmed }),
-              replyToId: replyTarget?.id,
-            };
-      if ((!outgoing.content && !outgoing.stickerId) || !permissions?.canSend) {
+      const outgoing = retry
+        ? pending
+        : {
+            clientId: randomUUID(),
+            ...(stickerId ? { stickerId } : { content: text.trim() }),
+            replyToId: replyTarget?.id,
+          };
+      if (
+        !outgoing ||
+        (!outgoing.content && !outgoing.stickerId) ||
+        !permissions?.canSend
+      ) {
         return;
       }
-      setPending(outgoing);
       const sending: CommunityChatSendState = {
         clientId: outgoing.clientId,
         kind: "sending",
       };
       sendStateRef.current = sending;
       setSendState(sending);
-      // The room may change while the send is in flight: a late success must
-      // not merge this room's message into the next room's timeline.
+      setPending(outgoing);
+      if (!retry) {
+        if (outgoing.content) {
+          useMessageTextDraft.getState().clear(draftKey);
+        }
+        setReplyTarget(null);
+      }
+      // A response from a previous room cannot change the current transcript.
       const generation = roomGenRef.current;
       try {
         const result = await sendCommunityChatMessage(
@@ -1240,19 +1237,8 @@ function CommunityChatTimelineScreen() {
           outgoing,
           await options()
         );
-        // Another history window may have edited this draft during the send.
-        const drafts = useMessageTextDraft.getState();
-        if (
-          outgoing.content &&
-          drafts.drafts[draftKey]?.trim() === outgoing.content
-        ) {
-          drafts.clear(draftKey);
-        }
         if (roomGenRef.current !== generation) {
           return;
-        }
-        if (!atLatestRef.current) {
-          await jumpToLatest();
         }
         if (atLatestRef.current) {
           mergeMessages([result.message]);
@@ -1260,7 +1246,6 @@ function CommunityChatTimelineScreen() {
           setNewActivity(true);
         }
         setPending(null);
-        setReplyTarget(null);
         const idle: CommunityChatSendState = { kind: "idle" };
         sendStateRef.current = idle;
         setSendState(idle);
@@ -1290,7 +1275,6 @@ function CommunityChatTimelineScreen() {
       options,
       pending,
       replyTarget,
-      jumpToLatest,
       permissions?.canSend,
       slug,
     ]
@@ -1444,7 +1428,7 @@ function CommunityChatTimelineScreen() {
     ]
   );
   const listFooter = useMemo(() => <CommunityChatRowsSkeleton />, []);
-  const clearFailedDraft = useCallback(() => {
+  const discardFailedSend = useCallback(() => {
     if (sendStateRef.current.kind !== "failed") {
       return;
     }
@@ -1453,10 +1437,8 @@ function CommunityChatTimelineScreen() {
     setSendState({ kind: "idle" });
   }, []);
   const handleClearReply = useCallback(() => {
-    clearFailedDraft();
     setReplyTarget(null);
-    setPending(null);
-  }, [clearFailedDraft]);
+  }, []);
   // Pinned to the live tail only while the reader is actually there. An
   // unconditional snap fires on every mounting image as well, yanking a
   // reader who just scrolled up back to the bottom.
@@ -1714,6 +1696,38 @@ function CommunityChatTimelineScreen() {
                   </Text>
                 </Pressable>
               ) : null}
+              {pending &&
+              sendState.kind !== "idle" &&
+              !messages.some(
+                (message) =>
+                  message.senderId === user?.id &&
+                  message.clientId === pending.clientId
+              ) ? (
+                <View
+                  style={{
+                    alignSelf: "flex-end",
+                    marginHorizontal: 16,
+                    marginBottom: 8,
+                    maxWidth: "78%",
+                    backgroundColor: theme.cardBg,
+                    borderRadius: 14,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                  }}
+                >
+                  <Text style={{ color: theme.inputText }} numberOfLines={4}>
+                    {pending.content ?? "Sticker"}
+                  </Text>
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={{ color: theme.dividerText, fontSize: 12 }}
+                  >
+                    {sendState.kind === "failed"
+                      ? "Failed to send"
+                      : "Sending…"}
+                  </Text>
+                </View>
+              ) : null}
               {user &&
               !detail?.membership &&
               !permissions?.isMember &&
@@ -1787,14 +1801,10 @@ function CommunityChatTimelineScreen() {
                   thread={Boolean(threadId)}
                   inputRef={composerRef}
                   onClearReply={handleClearReply}
-                  onEditFailedDraft={clearFailedDraft}
+                  onDiscardFailedSend={discardFailedSend}
                   key={roomId}
                   onSticker={(id) => submit("", id)}
-                  onRetry={() => {
-                    if (pending) {
-                      void submit(pending.content ?? "", pending.stickerId);
-                    }
-                  }}
+                  onRetry={() => void submit("", undefined, true)}
                   onSubmit={(text) => void submit(text)}
                   replyingToName={replyTarget ? userLabel(replyTarget) : null}
                   replyText={
@@ -2104,7 +2114,6 @@ function CommunityChatTimelineScreen() {
               onReact={(emoji) => void reactToMessage(actionMessage, emoji)}
               onReply={() => {
                 setReplyTarget(actionMessage);
-                setPending(null);
                 setActionMessage(null);
                 requestAnimationFrame(() => composerRef.current?.focus());
               }}

@@ -3,7 +3,22 @@ import { launch } from "puppeteer-core";
 // Only public pages in fresh guest contexts. No membership or message mutations.
 // oxlint-disable no-await-in-loop -- Run one navigation at a time to isolate each sample.
 const slug = "asocialmedia";
-const base = `https://asocialmedia.cc/a/${slug}`;
+const origin = new URL(
+  process.env.COMMUNITY_BENCH_ORIGIN ?? "https://asocialmedia.cc"
+);
+if (
+  origin.origin !== "https://asocialmedia.cc" &&
+  !(
+    origin.protocol === "http:" &&
+    ["localhost", "127.0.0.1"].includes(origin.hostname)
+  )
+) {
+  throw new Error("Expected the deployed site or a local fixture");
+}
+const base = new URL(`/a/${slug}`, origin).href;
+const fixtureRoom = process.env.COMMUNITY_BENCH_ROOM;
+const directoryOnly = Bun.argv.includes("--directory");
+
 const browser = await launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome",
   headless: true,
@@ -14,12 +29,23 @@ try {
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
     const errors: number[] = [];
+    const historyRequests = new Set<string>();
     page.on("response", (response) => {
       if (
-        response.url().startsWith("https://asocialmedia.cc/") &&
+        new URL(response.url()).origin === origin.origin &&
         response.status() >= 400
       ) {
         errors.push(response.status());
+      }
+    });
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        url.origin === origin.origin &&
+        url.pathname.startsWith("/api/communities/") &&
+        url.pathname.endsWith("/messages")
+      ) {
+        historyRequests.add(url.href);
       }
     });
     await page.setViewport({ width: 1400, height: 900 });
@@ -28,6 +54,7 @@ try {
       action: "directory" | "feed" | "room" | "back" | "reload" | "return",
       url: string
     ) {
+      historyRequests.clear();
       const feed = action === "feed" || action === "back";
       const selector =
         action === "directory"
@@ -53,7 +80,7 @@ try {
       if (!start) {
         await page.goto(url, {
           waitUntil: "domcontentloaded",
-          timeout: 30_000,
+          timeout: 60_000,
         });
       }
       await page.waitForFunction(
@@ -74,7 +101,7 @@ try {
               );
             }
           ),
-        { timeout: 15_000 },
+        { timeout: 30_000 },
         selector,
         new URL(url).pathname
       );
@@ -121,15 +148,28 @@ try {
         failures += 1;
       }
       console.log(
-        JSON.stringify({ i, action, ...sample, errors: errors.splice(0) })
+        JSON.stringify({
+          i,
+          action,
+          ...sample,
+          historyRequests: historyRequests.size,
+          errors: errors.splice(0),
+        })
       );
     }
     try {
-      if (Bun.argv.includes("--directory")) {
+      if (directoryOnly) {
         await measure("directory", new URL("/communities", base).href);
         continue;
       }
       await measure("feed", base);
+      if (fixtureRoom) {
+        await measure(
+          "reload",
+          `${base}/chat/${encodeURIComponent(fixtureRoom)}`
+        );
+        continue;
+      }
       async function showChannels() {
         const target = 'a[href^="/a/asocialmedia/chat/"]';
         if (!(await page.$(target))) {

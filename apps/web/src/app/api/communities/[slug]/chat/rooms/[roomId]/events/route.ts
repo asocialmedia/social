@@ -226,7 +226,12 @@ export async function GET(
             return;
           }
           if (!replaying && sequence === lastChangeSequence + 1n) {
-            if (enqueueChunk(decoded.bytes)) {
+            const delivered =
+              decoded.event.message?.clientId &&
+              decoded.event.message.senderId === userId
+                ? enqueue("change", decoded.event, decoded.event.changeSequence)
+                : enqueueChunk(decoded.bytes);
+            if (delivered) {
               lastChangeSequence = sequence;
             }
           } else {

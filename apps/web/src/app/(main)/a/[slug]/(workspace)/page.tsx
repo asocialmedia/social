@@ -1,3 +1,7 @@
+import {
+  communityFeedSearchParams,
+  readCommunityFeedSelection,
+} from "@asm/db/communities";
 import { siteConfig } from "@asm/ui/meta/site";
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -6,6 +10,7 @@ import { Suspense } from "react";
 import { CommunityPostsView } from "@/components/communities/page/community-posts-view";
 import { CommunityPostContentSkeleton } from "@/components/layouts/skeletons/community-page-skeleton";
 import JsonLd from "@/components/seo/json-ld";
+import { readCommunityPostsPage } from "@/lib/communities/read-posts-page";
 import { getCommunityWorkspaceAccess } from "@/lib/communities/workspace-access";
 import { getCommunityPostsForCrawl } from "@/lib/posts/server-feed";
 import { absoluteUrl, excerpt, getPostPath } from "@/lib/seo/seo";
@@ -13,6 +18,7 @@ import { socialImage, socialPreview } from "@/lib/seo/social-preview";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
 export async function generateMetadata(props: PageProps): Promise<Metadata> {
@@ -87,12 +93,12 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 export default function Page(props: PageProps) {
   return (
     <Suspense fallback={<CommunityPostContentSkeleton />}>
-      <CommunityContent params={props.params} />
+      <CommunityContent {...props} />
     </Suspense>
   );
 }
 
-async function CommunityContent({ params }: PageProps) {
+async function CommunityContent({ params, searchParams }: PageProps) {
   // Claims the request before the first read. Prisma 8 stamps every query with
   // a crypto.randomUUID() plan id, and Cache Components fails a prerender that
   // touches an uncached value, so an unclaimed database read aborts the
@@ -101,7 +107,8 @@ async function CommunityContent({ params }: PageProps) {
   await connection();
 
   const { slug } = await params;
-  const { canRead, community } = await getCommunityWorkspaceAccess(slug);
+  const { canRead, community, userId } =
+    await getCommunityWorkspaceAccess(slug);
   if (!canRead) {
     return null;
   }
@@ -157,34 +164,70 @@ async function CommunityContent({ params }: PageProps) {
     ],
   };
 
-  // The community's own posts, rendered server-side as real anchors so the
-  // nested /a/<slug>/posts/... URLs are crawlable without executing the client
-  // feed. Visually hidden - the interactive feed below owns the on-screen list.
-  const crawlPosts =
-    community.type === "PRIVATE"
-      ? []
-      : await getCommunityPostsForCrawl(
-          { id: community.id, slug: community.slug },
-          20
+  const query = await searchParams;
+  const selection = readCommunityFeedSelection({
+    get(key) {
+      const value = query[key];
+      return (Array.isArray(value) ? value[0] : value) ?? null;
+    },
+  });
+  const page =
+    community.type !== "PUBLIC" ||
+    community.mature ||
+    process.env.COMMUNITY_SERVER_PREFETCH === "false"
+      ? null
+      : await readCommunityPostsPage(community.id, userId, selection).catch(
+          () => null
         );
 
   return (
     <>
       <JsonLd data={[jsonLd, breadcrumbJsonLd]} />
-      <CommunityPostsView />
-      {crawlPosts.length > 0 ? (
-        <nav aria-label={`Posts in a/${community.slug}`} className="sr-only">
-          <ul>
-            {crawlPosts.map((post) => (
-              <li key={post.id}>
-                <a href={getPostPath(post)} tabIndex={-1}>
-                  {post.content || post.id}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      ) : null}
+      <CommunityPostsView
+        initial={
+          page
+            ? {
+                page,
+                userId,
+                filters: communityFeedSearchParams(selection).toString(),
+              }
+            : undefined
+        }
+      />
+      {community.type === "PRIVATE" ? null : (
+        <Suspense fallback={null}>
+          <CommunityCrawlLinks
+            communityId={community.id}
+            slug={community.slug}
+          />
+        </Suspense>
+      )}
     </>
   );
+}
+
+async function CommunityCrawlLinks({
+  communityId,
+  slug,
+}: {
+  communityId: string;
+  slug: string;
+}) {
+  const crawlPosts = await getCommunityPostsForCrawl(
+    { id: communityId, slug },
+    20
+  );
+  return crawlPosts.length > 0 ? (
+    <nav aria-label={`Posts in a/${slug}`} className="sr-only">
+      <ul>
+        {crawlPosts.map((post) => (
+          <li key={post.id}>
+            <a href={getPostPath(post)} tabIndex={-1}>
+              {post.content || post.id}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  ) : null;
 }

@@ -11,6 +11,7 @@ import { Button } from "@asm/ui/shadui/button";
 import { Tabs, TabsContent, TabsList } from "@asm/ui/shadui/tabs";
 import errorImage from "@assets/general/error.png";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import type { InfiniteData } from "@tanstack/react-query";
 import { Clock, TrendingUp } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import type React from "react";
@@ -24,6 +25,7 @@ import FeedViewSkeleton from "@/components/layouts/skeletons/feed-view-skeleton"
 import LoadMoreSkeleton from "@/components/layouts/skeletons/load-more-skeleton";
 import EmptyFeedState from "@/components/profile/empty-feed-state";
 import { useHideOnScroll } from "@/hooks/use-hide-on-scroll";
+import { useSession } from "@/lib/auth/session-context";
 import kyInstance from "@/lib/ky";
 import { FEED_QUERY_BEHAVIOR } from "@/lib/posts/feed-cache";
 import { cn } from "@/lib/utils";
@@ -38,13 +40,22 @@ import CommunityPostFilters, {
 // The community's own feed. Native posts only, sorted by new or top. Reuses
 // the global FeedView so the card, media, voting and comments behave exactly
 // as they do everywhere else.
+export interface CommunityFeedSeed {
+  page: PostsPage;
+  userId: string;
+  filters: string;
+}
+
 export default function CommunityFeed({
+  initial,
   slug,
   scrollRef,
 }: {
+  initial?: CommunityFeedSeed;
   slug: string;
   scrollRef: React.RefObject<HTMLDivElement | null>;
 }) {
+  const viewerId = useSession().user?.id ?? "";
   const scrollHidden = useHideOnScroll(scrollRef, 2);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [toolbarFocused, setToolbarFocused] = useState(false);
@@ -69,8 +80,8 @@ export default function CommunityFeed({
   const previousSelection = useRef(`${slug}:${filterParams}`);
 
   const queryKey = useMemo(
-    () => ["community-feed", slug, sort, filterParams],
-    [slug, sort, filterParams]
+    () => ["community-feed", slug, sort, filterParams, viewerId],
+    [slug, sort, filterParams, viewerId]
   );
   const updateSelection = useCallback(
     (next: CommunityFeedSelection) => {
@@ -99,9 +110,19 @@ export default function CommunityFeed({
     isFetchingNextPage,
     refetch,
     status,
-  } = useInfiniteQuery({
+  } = useInfiniteQuery<
+    PostsPage,
+    Error,
+    InfiniteData<PostsPage, string | null>,
+    string[],
+    string | null
+  >({
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     initialPageParam: null as string | null,
+    initialData:
+      initial?.userId === viewerId && initial.filters === filterParams
+        ? { pages: [initial.page], pageParams: [null] }
+        : undefined,
     queryFn: ({
       pageParam,
       signal,

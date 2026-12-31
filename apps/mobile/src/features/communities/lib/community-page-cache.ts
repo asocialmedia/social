@@ -1,5 +1,5 @@
-import { communityFeedSearchParams } from '@asm/db/communities';
-import type { CommunityFeedSelection } from '@asm/db/communities';
+import { communityFeedSearchParams } from "@asm/db/communities";
+import type { CommunityFeedSelection } from "@asm/db/communities";
 
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 

@@ -504,6 +504,7 @@ export async function getCommunityChatMessageRoomAccess(
 function messageQuery(orm: PrismaOrm) {
   return orm.public.CommunityChatMessages.select(
     "changeSequence",
+    "clientId",
     "createdAt",
     "deletedAt",
     "editedAt",
@@ -521,7 +522,10 @@ function messageQuery(orm: PrismaOrm) {
 
 type ChatMessageRow = ResultType<ReturnType<typeof messageQuery>>;
 
-function mapMessage(row: ChatMessageRow): CommunityChatMessage {
+function mapMessage(
+  row: ChatMessageRow,
+  viewerId?: string
+): CommunityChatMessage {
   if (!row.sender) {
     throw new Error("Community chat sender could not be read");
   }
@@ -535,6 +539,9 @@ function mapMessage(row: ChatMessageRow): CommunityChatMessage {
   }
   return {
     changeSequence: row.changeSequence.toString(),
+    ...(row.senderId === viewerId && row.clientId
+      ? { clientId: row.clientId }
+      : {}),
     createdAt: fromPrismaDateTime(row.createdAt).toISOString(),
     deletedAt: row.deletedAt
       ? fromPrismaDateTime(row.deletedAt).toISOString()
@@ -676,7 +683,7 @@ export async function getCommunityChatMessage(input: {
     throw new CommunityChatError("NOT_FOUND", "Message not found");
   }
   const [message] = await hydrateChatMessages(
-    [mapMessage(row)],
+    [mapMessage(row, input.userId)],
     access.communityId,
     input.userId
   );
@@ -837,15 +844,42 @@ function parseSequence(value: string | undefined): bigint | undefined {
   return sequence;
 }
 
-export async function getCommunityChatMessages(input: {
+interface CommunityChatHistoryRequest {
   afterSequence?: string;
   aroundMessageId?: string;
   beforeSequence?: string;
   limit?: number;
   roomId: string;
   userId: string;
-}): Promise<CommunityChatMessagePage> {
+}
+
+export async function getCommunityChatMessages(
+  input: CommunityChatHistoryRequest
+): Promise<CommunityChatMessagePage> {
   const access = await requireRoomAccess(input.roomId, input.userId);
+  return readCommunityChatHistory(input, access);
+}
+
+export async function getCommunityChatRoomHistory(
+  input: CommunityChatHistoryRequest & { communityId: string }
+): Promise<
+  CommunityChatMessagePage & {
+    permissions: CommunityChatPermissions;
+    room: CommunityChatRoom;
+  }
+> {
+  const access = await requireRoomAccess(input.roomId, input.userId);
+  if (access.communityId !== input.communityId) {
+    throw new CommunityChatError("NOT_FOUND", "Chat room not found");
+  }
+  const page = await readCommunityChatHistory(input, access);
+  return { ...page, permissions: access.permissions, room: access.room };
+}
+
+async function readCommunityChatHistory(
+  input: CommunityChatHistoryRequest,
+  access: CommunityChatRoomAccess
+): Promise<CommunityChatMessagePage> {
   const limit = Math.max(
     1,
     Math.min(Math.trunc(input.limit ?? DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE)
@@ -902,7 +936,7 @@ export async function getCommunityChatMessages(input: {
       [
         ...older.slice(0, olderLimit).toReversed(),
         ...newer.slice(0, newerLimit),
-      ].map(mapMessage),
+      ].map((row) => mapMessage(row, input.userId)),
       access.communityId,
       input.userId
     );
@@ -942,7 +976,7 @@ export async function getCommunityChatMessages(input: {
     selected.reverse();
   }
   const hydrated = await hydrateChatMessages(
-    selected.map(mapMessage),
+    selected.map((row) => mapMessage(row, input.userId)),
     access.communityId,
     input.userId
   );
@@ -1511,7 +1545,7 @@ async function findIdempotentMessage(
       )
     )
     .first();
-  return row ? mapMessage(row) : null;
+  return row ? mapMessage(row, senderId) : null;
 }
 
 export async function sendCommunityChatMessage(input: {
@@ -1522,6 +1556,7 @@ export async function sendCommunityChatMessage(input: {
   roomId: string;
   userId: string;
 }): Promise<{ message: CommunityChatMessage; replayed: boolean }> {
+  const started = performance.now();
   const access = await requireRoomAccess(input.roomId, input.userId);
   const room = await roomDataById(prisma.orm, input.roomId);
   if (!room) {
@@ -1880,7 +1915,7 @@ export async function sendCommunityChatMessage(input: {
     throw new Error("Committed community chat message could not be read");
   }
   const [message] = await hydrateChatMessages(
-    [mapMessage(row)],
+    [mapMessage(row, input.userId)],
     access.communityId,
     input.userId
   );
@@ -1890,6 +1925,7 @@ export async function sendCommunityChatMessage(input: {
   if (replayed) {
     return { message, replayed: true };
   }
+  const hydratedAt = performance.now();
   await Promise.all(
     notices.map((notice) =>
       enqueueNotificationCreated(notice.recipientId, notice.id).catch(() =>
@@ -1900,6 +1936,7 @@ export async function sendCommunityChatMessage(input: {
       )
     )
   );
+  const noticesQueuedAt = performance.now();
   const event = {
     changeSequence: changeSequence.toString(),
     kind: "message.created",
@@ -1927,6 +1964,19 @@ export async function sendCommunityChatMessage(input: {
         sequence: messageSequence.toString(),
       },
       "community chat realtime publish failed"
+    );
+  }
+  const finished = performance.now();
+  if (finished - started > 100) {
+    logger.info(
+      {
+        event: "community.chat.send.slow",
+        writeAndHydrateMs: Math.round(hydratedAt - started),
+        notificationEnqueueMs: Math.round(noticesQueuedAt - hydratedAt),
+        publishMs: Math.round(finished - noticesQueuedAt),
+        notificationCount: notices.length,
+      },
+      "Community message send exceeded 100 ms"
     );
   }
   return { message, replayed: false };
@@ -2120,7 +2170,7 @@ export async function mutateCommunityChatMessage(input: {
     throw new Error("Committed community message update could not be read");
   }
   const [message] = await hydrateChatMessages(
-    [mapMessage(updated)],
+    [mapMessage(updated, input.actorId)],
     room.communityId,
     input.actorId
   );
@@ -2405,7 +2455,7 @@ export async function listCommunityChatPins(input: {
     )
     .all();
   const hydrated = await hydrateChatMessages(
-    rows.map(mapMessage),
+    rows.map((row) => mapMessage(row, input.userId)),
     access.communityId,
     input.userId
   );
@@ -2902,7 +2952,7 @@ export async function getCommunityChatRoomChanges(input: {
         .all()
     : [];
   const hydrated = await hydrateChatMessages(
-    messageRows.map(mapMessage),
+    messageRows.map((row) => mapMessage(row, input.userId)),
     access.communityId,
     input.userId
   );

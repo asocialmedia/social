@@ -11,6 +11,19 @@ const headers = {
   "x-content-type-options": "nosniff",
 };
 const unavailable = () => new Response(null, { headers, status: 404 });
+const retryable = () =>
+  new Response(null, {
+    headers: { ...headers, "retry-after": "5" },
+    status: 503,
+  });
+const retryableReasons = new Set([
+  "capacity",
+  "classification_pending",
+  "decode_timeout",
+  "download_budget",
+  "origin_budget",
+  "writer_pending",
+]);
 
 // A single visible directory can request several dozen icons and banners.
 // Queue before loading viewer settings so a scroll burst cannot exhaust the pool.
@@ -49,7 +62,7 @@ export async function GET(request: Request) {
       const { bytes } = thumbnail;
       if (!bytes || context.signal.aborted) {
         ({ reason } = thumbnail);
-        return unavailable();
+        return retryableReasons.has(reason) ? retryable() : unavailable();
       }
       stage = "revalidate";
       if (!(await source.resolveMedia(params, context))) {
@@ -61,7 +74,7 @@ export async function GET(request: Request) {
       });
     }, context.signal);
   } catch {
-    return unavailable();
+    return retryable();
   } finally {
     const logger = getWebLogger();
     const fields = {

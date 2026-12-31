@@ -8,10 +8,12 @@ import CommunityChatLoading from "@/components/communities/page/community-chat-l
 import CommunityDensView from "@/components/communities/page/community-dens-view";
 import { communityChatAvailabilityResponse } from "@/lib/communities/chat-api";
 import { communityChatUiEnabled } from "@/lib/communities/chat-features";
+import { readCommunityChatSeed } from "@/lib/communities/chat-seed";
 import { getCommunityWorkspaceAccess } from "@/lib/communities/workspace-access";
 import { socialPreview } from "@/lib/seo/social-preview";
 
 interface PageProps {
+  searchParams: Promise<{ message?: string | string[] }>;
   params: Promise<{ channelId: string; slug: string; threadId: string }>;
 }
 
@@ -29,7 +31,7 @@ export default function Page(props: PageProps) {
   );
 }
 
-async function CommunityChatThreadPage({ params }: PageProps) {
+async function CommunityChatThreadPage({ params, searchParams }: PageProps) {
   await connection();
   if (!communityChatUiEnabled || communityChatAvailabilityResponse()) {
     notFound();
@@ -61,5 +63,17 @@ async function CommunityChatThreadPage({ params }: PageProps) {
     notFound();
   }
 
-  return <CommunityDensView channelId={channelId} threadId={threadId} />;
+  const { message: anchor } = await searchParams;
+  const initial = await readCommunityChatSeed(
+    threadAccess,
+    userId,
+    (Array.isArray(anchor) ? anchor[0] : anchor) || null
+  );
+  return (
+    <CommunityDensView
+      initial={initial}
+      channelId={channelId}
+      threadId={threadId}
+    />
+  );
 }

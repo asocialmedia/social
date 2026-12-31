@@ -3,10 +3,15 @@
 import MobileTopBar from "@/components/layouts/navigation/mobile/mobile-top-bar";
 
 import CommunityFeed from "./community-feed";
+import type { CommunityFeedSeed } from "./community-feed";
 import CommunityPostsWorkspace from "./community-posts-workspace";
 import { useCommunityWorkspace } from "./community-workspace-context";
 
-export function CommunityPostsView() {
+export function CommunityPostsView({
+  initial,
+}: {
+  initial?: CommunityFeedSeed;
+}) {
   const {
     community,
     membership,
@@ -28,7 +33,11 @@ export function CommunityPostsView() {
       navigationTriggerRef={navigationTriggerRef}
     >
       {(scrollRef) => (
-        <CommunityFeed slug={community.slug} scrollRef={scrollRef} />
+        <CommunityFeed
+          initial={initial}
+          slug={community.slug}
+          scrollRef={scrollRef}
+        />
       )}
     </CommunityPostsWorkspace>
   );

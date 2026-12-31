@@ -1,18 +1,9 @@
-import {
-  promotionPolicy,
-  canViewCommunity,
-  getCommunityBySlug,
-  getCommunityFeedPage,
-} from "@asm/db";
-import type { PostsPage } from "@asm/db";
+import { canViewCommunity, getCommunityBySlug } from "@asm/db";
 import { readCommunityFeedSelection } from "@asm/db/communities";
 import { createLogger } from "@asm/logger";
-import { isFeedPromotion } from "@asm/protocols/discovery";
 
 import { readOptionalViewer } from "@/lib/auth/read-viewer";
-import { explicitContentEnabled } from "@/lib/posts/explicit-content-enabled";
-import { postsForReader } from "@/lib/posts/reader-content-policy";
-import { hydrateViewerPosts } from "@/lib/posts/thread-reply-restrictions";
+import { readCommunityPostsPage } from "@/lib/communities/read-posts-page";
 
 const logger = createLogger({ serviceName: "community-feed-api" });
 
@@ -30,7 +21,7 @@ export async function GET(
   const userId = viewer?.id ?? "";
   const url = new URL(request.url);
   const cursor = url.searchParams.get("cursor")?.trim() || undefined;
-  const { sort, ...filters } = readCommunityFeedSelection(url.searchParams);
+  const selection = readCommunityFeedSelection(url.searchParams);
 
   try {
     const community = await getCommunityBySlug(slug);
@@ -44,25 +35,12 @@ export async function GET(
       return Response.json({ error: "Community not found" }, { status: 404 });
     }
 
-    const page = await getCommunityFeedPage({
-      communityId: community.id,
-      cursor,
-      filters,
-      loggedInUserId: userId,
-      sort,
-    });
-
-    const policy = await promotionPolicy(page.posts, userId);
-    const data: PostsPage = {
-      nextCursor: page.nextCursor,
-      posts: await hydrateViewerPosts(
-        postsForReader(page.posts, await explicitContentEnabled(userId)).filter(
-          (post) => !policy.suppressed.has(post.id) && !isFeedPromotion(post)
-        ),
-        userId
-      ),
-    };
-
+    const data = await readCommunityPostsPage(
+      community.id,
+      userId,
+      selection,
+      cursor
+    );
     const headers = userId
       ? { "cache-control": "private, no-cache", vary: "Cookie" }
       : {
