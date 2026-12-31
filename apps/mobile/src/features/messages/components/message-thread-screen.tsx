@@ -799,8 +799,10 @@ function NormalMessageThreadScreen({
         if (hasLiveReceipt()) {
           return;
         }
+        const waitingForInitialHistory =
+          !transcriptStore.getSnapshot(conversationId).initialLoaded;
         setOutgoingMessages((current) =>
-          startOutgoingMessage(current, attempt)
+          startOutgoingMessage(current, attempt, waitingForInitialHistory)
         );
       } else {
         setSending({ id: messageId, summary: messageSummary(payload) });

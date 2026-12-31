@@ -83,3 +83,15 @@ test("the provisional bubble shows a sent receipt when acknowledgement beats the
     },
   ]);
 });
+
+test("the first history load retains every acknowledged echo until its server rows can replace it", () => {
+  let current: OutgoingMessage[] = [];
+  for (let index = 0; index < 18; index += 1) {
+    const next = { ...outgoing, id: `send-${index}` };
+    current = settleOutgoingMessage(startOutgoingMessage(current, next, true), next, true);
+  }
+  const awaitingHistory = withPendingOutgoing([], current, true);
+  expect(awaitingHistory).toHaveLength(18);
+  expect(awaitingHistory.at(-1)?.key).toBe("send-0");
+  expect(startOutgoingMessage(current, outgoing)).toHaveLength(17);
+});

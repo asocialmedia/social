@@ -31,24 +31,17 @@ export type TranscriptItem =
 
 export function startOutgoingMessage(
   current: OutgoingMessage[],
-  outgoing: OutgoingMessage
+  outgoing: OutgoingMessage,
+  waitingForInitialHistory = false
 ): OutgoingMessage[] {
+  const active = current.filter(
+    (entry) => entry.id !== outgoing.id && entry.revision === outgoing.revision
+  );
+  const confirmed = active.filter((entry) => entry.acknowledged);
   return [
     outgoing,
-    ...current.filter(
-      (entry) =>
-        !entry.acknowledged &&
-        entry.id !== outgoing.id &&
-        entry.revision === outgoing.revision
-    ),
-    ...current
-      .filter(
-        (entry) =>
-          entry.acknowledged &&
-          entry.id !== outgoing.id &&
-          entry.revision === outgoing.revision
-      )
-      .slice(0, 16),
+    ...active.filter((entry) => !entry.acknowledged),
+    ...(waitingForInitialHistory ? confirmed : confirmed.slice(0, 16)),
   ];
 }
 
