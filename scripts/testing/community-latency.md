@@ -159,3 +159,27 @@ Read-only pilot against the live site in five fresh guest Chromium contexts per 
 | Direct channel navigation in same context |  963 ms |  876–1224 ms |
 
 All visible-content checks passed. Four directory trials also logged 38 same-origin 404 responses in total. Feed and chat actions logged no same-origin HTTP errors during the observation window. These samples establish a live pilot baseline only. The matched comparison needs the updated deployment and an attached physical phone with a signed ARM64 build that can retain the existing app session.
+
+### Signed-in physical Android baseline
+
+Tested the installed 0.6.42 ARM64 release on a Vivo V2308 over USB debugging on December 31, 2026. The account remained signed in. Each run restarted the app process and retained app data and disk caches. A screenshot comparison timed the first confirmed appearance of the same public community card, feed post or General message per action. Sampling and transport time bound the reported visibility intervals.
+
+| Action | Median visibility interval | Earliest lower to latest upper bound |
+| --- | --: | --: |
+| Process restart to directory card | 2210–3025 ms | 1888–4345 ms |
+| Process restart to community post | 1358–2088 ms | 1137–2663 ms |
+| Process restart to General message | 1393–1895 ms | 1085–2444 ms |
+
+All 30 trials succeeded. The user chose to complete the local web comparison without installing an update on the phone. These measurements are the physical-device baseline.
+
+### Matched local Chrome comparison
+
+Used the same localhost Next development server configuration and a disposable PostgreSQL and Redis fixture with eight posts and 50 messages. Each condition ran in five new guest Chromium contexts after warming the relevant routes. The control set `COMMUNITY_SERVER_PREFETCH=false`. The updated condition enabled server prefetch. This isolates the web loading change on the same checkout.
+
+| Action | Client loading median and range | Server prefetch median and range | Separate browser data requests |
+| --- | --- | --- | --- |
+| Directory cards | 1532 ms (1372–1868 ms) | 1364 ms (622–2599 ms) | 5 → 0 |
+| Community posts | 3209 ms (2588–3830 ms) | 1901 ms (1576–2361 ms) | 5 → 0 |
+| Direct General history | 2023 ms (1927–2572 ms) | 1543 ms (1302–1710 ms) | 5 → 0 |
+
+All 30 visible-content checks passed. The directory trials recorded five federated-service 503s with client loading and one with server prefetch. The directory timing ranges overlap. In this local run, the feed and chat timings improved and the browser issued no follow-up data reads. The runs were sequential and used the development server, so production timings remain a separate measurement.
