@@ -183,21 +183,25 @@ export function StatusChip({
   );
 }
 
-// A row exists only after server acknowledgement: one tick for sent, two for delivery/read.
 export function ReceiptLine({
   label,
   at,
   compact,
+  pending = false,
+  renderIcon,
 }: {
   at: string;
   label: MessageReceipt;
   compact: boolean;
+  pending?: boolean;
+  renderIcon?: (color: string) => React.ReactNode;
 }) {
   const { theme, isDark } = useAppTheme();
   const accent = isDark ? BRAND_COLORS.accent : BRAND_COLORS.accentDark;
   const color = label === "read" ? accent : theme.dividerText;
   const Icon = label === "sent" ? Check : CheckCheck;
-  const description = at ? `${receiptLabel(label)} ${at}` : receiptLabel(label);
+  const status = pending ? "Sending message" : receiptLabel(label);
+  const description = at ? `${status} ${at}` : status;
   return (
     <View
       accessible
@@ -205,10 +209,12 @@ export function ReceiptLine({
       pointerEvents="none"
       style={compact ? styles.receiptCompact : styles.receipt}
     >
-      <Icon color={color} size={14} strokeWidth={2.5} />
+      {renderIcon?.(color) ?? (
+        <Icon color={color} size={14} strokeWidth={2.5} />
+      )}
       {compact ? null : (
         <Text style={[styles.receiptText, { color: theme.dividerText }]}>
-          {description}
+          {renderIcon ? at : description}
         </Text>
       )}
     </View>

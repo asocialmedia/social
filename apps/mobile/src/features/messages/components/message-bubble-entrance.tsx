@@ -3,13 +3,45 @@ import type { ReactNode } from "react";
 import { useEffect } from "react";
 import Animated, {
   cancelAnimation,
+  Easing,
   ReduceMotion,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withSpring,
+  withSequence,
   withTiming,
 } from "react-native-reanimated";
+
+export function SoftSnapBubble({ children }: { children: ReactNode }) {
+  const reducedMotion = useReducedMotion();
+  const offset = useSharedValue(reducedMotion ? 0 : 7);
+  const scale = useSharedValue(reducedMotion ? 1 : 0.94);
+  useEffect(() => {
+    if (reducedMotion) {
+      return;
+    }
+    const intoPlace = { duration: 116, easing: Easing.out(Easing.cubic) };
+    const settle = { duration: 54, easing: Easing.out(Easing.quad) };
+    offset.value = withSequence(
+      withTiming(-2, intoPlace),
+      withTiming(0, settle)
+    );
+    scale.value = withSequence(
+      withTiming(1.026, intoPlace),
+      withTiming(1, settle)
+    );
+    return () => {
+      cancelAnimation(offset);
+      cancelAnimation(scale);
+    };
+  }, [offset, reducedMotion, scale]);
+  const motion = useAnimatedStyle(() => ({
+    transformOrigin: "bottom right",
+    transform: [{ translateY: offset.value }, { scale: scale.value }],
+  }));
+  return <Animated.View style={motion}>{children}</Animated.View>;
+}
 
 // oxlint-disable react/immutability -- Shared values are UI-thread animation handles.
 export function MessageBubbleEntrance({

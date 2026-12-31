@@ -96,10 +96,14 @@ import { useViewOnceReceipt } from "@/features/messages/state/use-view-once-rece
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
-import { MessageBubbleEntrance } from "./message-bubble-entrance";
+import {
+  MessageBubbleEntrance,
+  SoftSnapBubble,
+} from "./message-bubble-entrance";
 import { ChatMessageBody } from "./message-link-embed";
 import { MessagePostPreview } from "./message-post-preview";
 import { MessageSearchHighlight } from "./message-search-highlight";
+import { MessageSendReceiptIcon } from "./message-send-receipt-icon";
 import {
   DeletedBubble,
   MessageImage,
@@ -415,6 +419,8 @@ export interface MessageBubbleProps {
   /** Fraction of the screen the bubble may occupy. */
   maxBubbleWidth: number;
   showReceipt: boolean;
+  deliveryPending?: boolean;
+  localSendStartedAt?: number;
 }
 
 function MessageBubbleInner({
@@ -440,6 +446,8 @@ function MessageBubbleInner({
   replyPreview,
   reactions = EMPTY_REACTIONS,
   showReceipt,
+  deliveryPending,
+  localSendStartedAt,
   theme,
 }: MessageBubbleProps) {
   const { isDark } = useAppTheme();
@@ -504,11 +512,27 @@ function MessageBubbleInner({
   }
 
   const receiptLine =
-    showReceipt && mine && !ephemeral && receipt ? (
+    showReceipt && mine && !ephemeral && (deliveryPending || receipt) ? (
       <ReceiptLine
-        at={group.isLastInGroup ? formatReceiptStamp(receipt.at) : ""}
-        compact={!group.isLastInGroup}
-        label={receipt.status}
+        at={
+          group.isLastInGroup
+            ? formatReceiptStamp(receipt?.at ?? localSendStartedAt ?? null)
+            : ""
+        }
+        compact={!group.isLastInGroup && localSendStartedAt === undefined}
+        label={receipt?.status ?? "sent"}
+        pending={deliveryPending}
+        renderIcon={
+          localSendStartedAt === undefined
+            ? undefined
+            : (color) => (
+                <MessageSendReceiptIcon
+                  color={color}
+                  double={Boolean(receipt && receipt.status !== "sent")}
+                  pending={Boolean(deliveryPending)}
+                />
+              )
+        }
       />
     ) : null;
   const bubbleWidth = Math.round(maxBubbleWidth * MAX_BUBBLE_WIDTH_RATIO);
@@ -1061,18 +1085,24 @@ function formatMessageFileSize(bytes?: number): string {
 }
 
 function ReadyMessageBubble(props: MessageBubbleProps) {
-  const { entrances, messageId } = props;
+  const { entrances, localSendStartedAt, messageId } = props;
   // oxlint-disable-next-line react/hook-use-state -- Snapshot once per mount; consuming eligibility must not change this rendered entrance.
-  const [entering] = useState(() =>
-    messageId ? (entrances?.isPending(messageId) ?? false) : false
-  );
+  const [entering] = useState(() => {
+    if (localSendStartedAt !== undefined) {
+      return Date.now() - localSendStartedAt <= 350 ? "soft-snap" : null;
+    }
+    return messageId && entrances?.isPending(messageId) ? "standard" : null;
+  });
   useLayoutEffect(() => {
-    if (messageId) {
+    if (messageId && !props.deliveryPending) {
       entrances?.consume(messageId);
     }
-  }, [entrances, messageId]);
+  }, [entrances, messageId, props.deliveryPending]);
   const bubble = <MessageBubbleInner {...props} />;
-  return entering ? (
+  if (entering === "soft-snap") {
+    return <SoftSnapBubble>{bubble}</SoftSnapBubble>;
+  }
+  return entering === "standard" ? (
     <MessageBubbleEntrance
       mine={props.mine}
       media={props.payload?.type !== "text"}

@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ComponentProps } from "react";
-import type { FlatList, ViewInstance, FlatListProps } from "react-native";
-import { View } from "react-native";
+import type { FlatList, ViewInstance } from "react-native";
 import { Gesture } from "react-native-gesture-handler";
 import {
   cancelAnimation,
@@ -14,7 +12,6 @@ import {
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
-import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
 import {
@@ -31,9 +28,8 @@ import type { TranscriptItem } from "@/features/messages/lib/transcript-rows";
 import type { MessageData } from "@/features/messages/lib/types";
 import { haptic } from "@/lib/interaction/haptics";
 
-type CellProps = ComponentProps<
-  NonNullable<FlatListProps<TranscriptItem>["CellRendererComponent"]>
->;
+import { TranscriptMessageCell } from "./transcript-message-cell";
+import type { TranscriptMessageCellProps } from "./transcript-message-cell";
 
 export function useTranscriptGestures({
   messages,
@@ -173,8 +169,8 @@ export function useTranscriptGestures({
 
   const CellRenderer = useMemo(
     () =>
-      function MeasuredCell(props: CellProps) {
-        return <MessageCell {...props} frames={frames} />;
+      function MeasuredCell(props: TranscriptMessageCellProps) {
+        return <TranscriptMessageCell {...props} frames={frames} />;
       },
     [frames]
   );
@@ -373,45 +369,4 @@ function createPanGesture() {
 }
 function raceGestures(...gestures: Parameters<typeof Gesture.Race>) {
   return Gesture.Race(...gestures);
-}
-function MessageCell({
-  item,
-  children,
-  onLayout,
-  style,
-  frames,
-}: CellProps & {
-  frames: SharedValue<Record<string, MessageFrame>>;
-}) {
-  const id = item.kind === "message" ? item.message.id : null;
-  useEffect(
-    () => () => {
-      if (id) {
-        frames.modify((previous) => {
-          "worklet";
-          return Object.fromEntries(
-            Object.entries(previous).filter(([key]) => key !== id)
-          );
-        });
-      }
-    },
-    [frames, id]
-  );
-  return (
-    <View
-      style={style}
-      onLayout={(event) => {
-        onLayout?.(event);
-        if (id) {
-          const { y, height } = event.nativeEvent.layout;
-          frames.modify((previous) => {
-            "worklet";
-            return { ...previous, [id]: { height, y } };
-          });
-        }
-      }}
-    >
-      {children}
-    </View>
-  );
 }
