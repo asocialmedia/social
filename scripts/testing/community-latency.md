@@ -144,3 +144,18 @@ The APK ran on the same Asocial_Test emulator against the deployed public commun
 | Directory card tap to post | 848–1441 ms | 513–1544 ms |
 
 Five successful trials per row. No messages were sent to the public community. This emulator exercise verifies updated native navigation and history rendering. The disposable send control verifies API acknowledgement and delivery. Signed-in physical device and deployed before-and-after measurements remain open.
+
+### Production baseline refresh on December 31, 2026
+
+Read-only pilot against the live site in five fresh guest Chromium contexts per action. The visible-content test recorded four posts and five chat rows per relevant trial. The optimization branch had no remote ref at the time of this run. The health endpoint returned a generic version and did not identify the serving commit.
+
+| Action                                    |  Median |      Min–max |
+| ----------------------------------------- | ------: | -----------: |
+| Directory URL to community card           | 2682 ms | 2510–2869 ms |
+| Community URL to post                     | 2804 ms | 2604–3890 ms |
+| First General click to message            | 1077 ms | 1016–1272 ms |
+| Back to posts                             |   65 ms |     58–94 ms |
+| Return to General                         |   45 ms |     40–63 ms |
+| Direct channel navigation in same context |  963 ms |  876–1224 ms |
+
+All visible-content checks passed. Four directory trials also logged 38 same-origin 404 responses in total. Feed and chat actions logged no same-origin HTTP errors during the observation window. These samples establish a live pilot baseline only. The matched comparison needs the updated deployment and an attached physical phone with a signed ARM64 build that can retain the existing app session.
