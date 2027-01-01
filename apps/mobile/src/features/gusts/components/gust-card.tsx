@@ -64,7 +64,7 @@ import { externalRequest } from "@/features/feed/lib/external-interactions";
 import { fetchCaptionsVtt } from "@/features/feed/lib/feed-api";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { extractInlineMeta } from "@/features/feed/lib/feed-types";
-import { mediaPosterUrl } from "@/features/feed/lib/media-url";
+import { videoPosterUrl } from "@/features/feed/lib/media-url";
 import {
   cuesFromTranscript,
   parseWebVttCues,
@@ -315,10 +315,11 @@ function GustPlayer({
   const bookmark = useGustBookmark(post, viewerId, isActive);
   const follow = useGustFollow(post, viewerId);
 
-  const posterUri = video
-    ? mediaPosterUrl(apiBase, video.id, video.thumbnailKey)
-    : null;
+  const posterUri = video ? videoPosterUrl(apiBase, video) : null;
+  const [failedPosterUri, setFailedPosterUri] = useState<string | null>(null);
   const hasFrame = source !== null && frameSource === source;
+  const showPoster =
+    !hasFrame && Boolean(posterUri) && failedPosterUri !== posterUri;
 
   const engagement = useRef<GustEngagement | undefined>(undefined);
   useEffect(() => {
@@ -806,15 +807,16 @@ function GustPlayer({
                 surfaceType="textureView"
               />
             ) : null}
-            {hasFrame || !posterUri ? null : (
+            {showPoster && posterUri ? (
               <Image
                 accessibilityLabel=""
                 contentFit="contain"
                 cachePolicy={imageCachePolicy(posterUri)}
+                onError={() => setFailedPosterUri(posterUri)}
                 source={{ uri: posterUri }}
                 style={[styles.fill, styles.poster]}
               />
-            )}
+            ) : null}
             <Animated.View
               pointerEvents="none"
               style={[

@@ -6,7 +6,7 @@ import { useMappingHelper, useRecyclingState } from "@shopify/flash-list";
 // loaded after an explicit play request.
 import { Image } from "expo-image";
 import { ArrowUpRight, Play } from "lucide-react-native";
-import { lazy, Suspense, useCallback } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -215,6 +215,7 @@ function EmbedBadge({
   siteIconUrl?: string | null;
   url: string;
 }) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
   // Explicit null suppresses site artwork for sources that disallow lookups.
   if (siteIconUrl === null) {
     return null;
@@ -226,12 +227,13 @@ function EmbedBadge({
       </View>
     );
   }
-  if (siteIconUrl) {
+  if (siteIconUrl && failedUri !== siteIconUrl) {
     return (
       <View style={styles.badgeTileLight}>
         <Image
           accessibilityLabel=""
           contentFit="contain"
+          onError={() => setFailedUri(siteIconUrl)}
           source={{ uri: siteIconUrl }}
           style={styles.badgeImg}
         />

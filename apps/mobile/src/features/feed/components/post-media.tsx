@@ -11,7 +11,7 @@ import type { ImageProps } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import type { VideoPlayer } from "expo-video";
+import type { VideoPlayer, VideoPlayerStatus } from "expo-video";
 import { Maximize2, Pause, Play, Volume2, VolumeX } from "lucide-react-native";
 import {
   createContext,
@@ -23,7 +23,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   Animated,
   AppState,
@@ -44,6 +44,7 @@ import nosearchImage from "@/assets/images/nosearch.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { createPlaybackClock } from "@/features/gusts/lib/playback-clock";
+import type { PlaybackClock } from "@/features/gusts/lib/playback-clock";
 import { useNetworkPlayback } from "@/features/network/state/use-network-playback";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import {
@@ -74,10 +75,10 @@ import {
   feedPreviewImageUrl,
   mediaGridImageUrl,
   mediaImageUrl,
-  mediaPosterUrl,
   isGifMedia,
   mediaVideoSource,
   nextVideoSource,
+  videoPosterUrl,
 } from "../lib/media-url";
 import type { VideoSourceStep } from "../lib/media-url";
 import {
@@ -87,10 +88,6 @@ import {
   splitTranscriptIntoTimedLines,
 } from "../lib/transcript-cues";
 import type { TranscriptCue } from "../lib/transcript-cues";
-import {
-  updateVideoClockDuration,
-  updateVideoClockTime,
-} from "../lib/video-clock";
 import { resumeSeconds, videoHandoff } from "../lib/video-handoff";
 import {
   isFeedMediaActive,
@@ -381,7 +378,12 @@ function GridImage({
   media: FeedMedia;
   onPressMedia?: (index: number) => void;
 }) {
-  const imageUri = mediaGridImageUrl(apiBase, media);
+  const preview = mediaGridImageUrl(apiBase, media);
+  const [retryOriginal, setRetryOriginal] = useRecyclingState(false, [
+    preview,
+    media.id,
+  ]);
+  const imageUri = retryOriginal ? media.id : preview;
   const [failed, setFailed] = useRecyclingState(false, [imageUri]);
   const { isDark, theme } = useAppTheme();
   const frameStyle = [
@@ -401,7 +403,17 @@ function GridImage({
         placeholderContentFit="cover"
         recyclingKey={media.id}
         transition={200}
-        onError={() => setFailed(true, true)}
+        onError={() => {
+          if (
+            !retryOriginal &&
+            media.id.startsWith("https://") &&
+            preview !== media.id
+          ) {
+            setRetryOriginal(true, true);
+          } else {
+            setFailed(true, true);
+          }
+        }}
         source={failed ? noMediaImage : { uri: imageUri }}
         style={styles.gridTileImage}
       />
@@ -484,6 +496,171 @@ function useFade(on: boolean, duration: number, easing: (t: number) => number) {
   return value;
 }
 
+const VIDEO_BUFFER_OPTIONS = {
+  maxBufferBytes: 8 * 1024 * 1024,
+  minBufferForPlayback: 1.5,
+  preferredForwardBufferDuration: 8,
+};
+
+// Mounts the native expo-video player only while a tile actually needs a
+// decoder, so off-screen and idle poster rows never allocate ExoPlayer objects.
+function VideoTilePlayer({
+  apiBase,
+  clock,
+  dimensionsKey,
+  endedRef,
+  isMuted,
+  loadedDurationRef,
+  loadedPlayerRef,
+  media,
+  observationPost,
+  onDuration,
+  onFirstFrame,
+  onHasPlayed,
+  onPlayingChange,
+  onStatusChange,
+  onStepChange,
+  playerRef,
+  postId,
+  shouldPlay,
+  step,
+  tile,
+  visible,
+}: {
+  apiBase: string;
+  clock: PlaybackClock;
+  dimensionsKey: string;
+  endedRef: RefObject<boolean>;
+  isMuted: boolean;
+  loadedDurationRef: RefObject<number | null>;
+  loadedPlayerRef: RefObject<VideoPlayer | null>;
+  media: FeedMedia;
+  observationPost?: FeedPost;
+  onDuration: (duration: number) => void;
+  onFirstFrame: () => void;
+  onHasPlayed: () => void;
+  onPlayingChange: (playing: boolean) => void;
+  onStatusChange: (status: VideoPlayerStatus) => void;
+  onStepChange: (step: VideoSourceStep) => void;
+  playerRef: RefObject<VideoPlayer | null>;
+  postId: string;
+  shouldPlay: boolean;
+  step: VideoSourceStep;
+  tile?: boolean;
+  visible: boolean;
+}) {
+  const player = useVideoPlayer(
+    mediaVideoSource(apiBase, media, step),
+    (created) => {
+      // oxlint-disable-next-line react/immutability -- muting is expo-video's documented player API; no setter exists
+      created.muted = useVideoMuteStore.getState().isMuted;
+      // oxlint-disable-next-line react/immutability -- configure the native buffer as one object
+      created.bufferOptions = VIDEO_BUFFER_OPTIONS;
+      // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
+      created.timeUpdateEventInterval = 0.25;
+    }
+  );
+  const observedPost = useContext(MediaPostContext);
+  useNetworkPlayback(observationPost ?? observedPost, player, visible);
+
+  useEffect(() => {
+    playerRef.current = player;
+    onPlayingChange(player.playing);
+    onStatusChange(player.status);
+    return () => {
+      if (playerRef.current === player) {
+        playerRef.current = null;
+      }
+      if (loadedPlayerRef.current === player) {
+        loadedPlayerRef.current = null;
+      }
+    };
+  }, [loadedPlayerRef, onPlayingChange, onStatusChange, player, playerRef]);
+
+  useEventListener(player, "statusChange", (event) => {
+    if (event.status === "error") {
+      const next = nextVideoSource(media, step);
+      if (next) {
+        onStepChange(next);
+      }
+    }
+    onStatusChange(event.status);
+  });
+
+  useEventListener(player, "timeUpdate", (event) => {
+    // A newly mounted decoder emits zero before sourceLoad. Only the visible,
+    // loaded player owns this clock while the viewer is away.
+    if (visible && loadedPlayerRef.current === player && !endedRef.current) {
+      clock.set(event.currentTime);
+    }
+  });
+
+  useEventListener(player, "sourceLoad", (event) => {
+    const track = event.availableVideoTracks.find(
+      (entry) => entry.size.width > 0 && entry.size.height > 0
+    );
+    if (track && !(media.width && media.height)) {
+      rememberMediaDimensions(dimensionsKey, track.size);
+    }
+    const nextDuration = event.duration > 0 ? event.duration : null;
+    loadedDurationRef.current = nextDuration;
+    if (nextDuration !== null) {
+      onDuration(nextDuration);
+    }
+    loadedPlayerRef.current = player;
+    const returned = videoHandoff.takeBack(postId, media.id);
+    const start = resumeSeconds(returned ?? clock.get(), event.duration);
+    clock.set(start);
+    if (start > 0) {
+      // oxlint-disable-next-line react/immutability -- restore the playhead through expo-video's documented seek property
+      player.currentTime = start;
+    }
+  });
+
+  useEventListener(player, "playToEnd", () => {
+    endedRef.current = true;
+    clock.set(0);
+  });
+
+  useEventListener(player, "playingChange", (payload) => {
+    onPlayingChange(payload.isPlaying);
+    if (payload.isPlaying) {
+      endedRef.current = false;
+      onHasPlayed();
+    }
+  });
+
+  useEffect(() => {
+    // oxlint-disable-next-line react/immutability -- muting is expo-video's documented player API; no setter exists
+    player.muted = isMuted;
+  }, [isMuted, player]);
+
+  useEffect(() => {
+    if (shouldPlay) {
+      if (endedRef.current) {
+        endedRef.current = false;
+        player.replay();
+      } else {
+        player.play();
+      }
+    } else {
+      player.pause();
+    }
+  }, [endedRef, player, shouldPlay]);
+
+  return (
+    <VideoView
+      contentFit={tile ? "cover" : "contain"}
+      nativeControls={false}
+      onFirstFrameRender={onFirstFrame}
+      player={player}
+      pointerEvents="none"
+      style={styles.fill}
+      surfaceType="textureView"
+    />
+  );
+}
+
 // 1:1 port of web's feed VideoPreview (media-previews.tsx). The native
 // player chrome is off: the tile is the poster that cross-fades into the
 // playing video, the orange play badge top-right until playback shows, the
@@ -534,46 +711,9 @@ export function VideoTile({
   const [step, setStep] = useRecyclingState<VideoSourceStep>("primary", [
     dimensionsKey,
   ]);
-  const player = useVideoPlayer(
-    prepareVideo ? mediaVideoSource(apiBase, media, step) : null,
-    (created) => {
-      // oxlint-disable-next-line react/immutability -- muting is expo-video's documented player API; no setter exists
-      created.muted = useVideoMuteStore.getState().isMuted;
-      // oxlint-disable-next-line react/immutability -- configure the native buffer as one object
-      created.bufferOptions = {
-        maxBufferBytes: 8 * 1024 * 1024,
-        minBufferForPlayback: 1.5,
-        preferredForwardBufferDuration: 8,
-      };
-      // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
-      created.timeUpdateEventInterval = 0.25;
-    }
-  );
-  const observedPost = useContext(MediaPostContext);
-  useNetworkPlayback(observationPost ?? observedPost, player, visible);
-  // SDK 58 normally replaces the source in place. If replacement fails it
-  // recreates the player, so ignore playback events from the old instance.
-  const [playback, setPlayback] = useState(() => ({
-    isPlaying: player.playing,
-    player,
-  }));
-  const [sourceStatus, setSourceStatus] = useState(() => ({
-    player,
-    status: player.status,
-  }));
-  const isPlaying =
-    playback.player === player ? playback.isPlaying : player.playing;
-  const videoStatus =
-    sourceStatus.player === player ? sourceStatus.status : player.status;
-  useEventListener(player, "statusChange", (event) => {
-    if (prepareVideo && event.status === "error") {
-      const next = nextVideoSource(media, step);
-      if (next) {
-        setStep(next);
-      }
-    }
-    setSourceStatus({ player, status: event.status });
-  });
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [videoStatus, setVideoStatus] = useState<VideoPlayerStatus>("idle");
+  const [duration, setDuration] = useRecyclingState(0, [dimensionsKey]);
   const [posterFailed, setPosterFailed] = useRecyclingState(false, [
     dimensionsKey,
   ]);
@@ -584,79 +724,32 @@ export function VideoTile({
   const [fetchedCues, setFetchedCues] = useState<TranscriptCue[]>([]);
   // A manual pause holds while the post stays in the viewport; leaving the
   // viewport clears it, so scrolling back resumes autoplay.
-  const manualPausedRef = useRef(false);
+  const [manuallyPaused, setManuallyPaused] = useRecyclingState(false, [
+    postId,
+    dimensionsKey,
+  ]);
   const endedRef = useRef(false);
   const [clock] = useRecyclingState(
     () => createPlaybackClock(),
     [postId, dimensionsKey]
   );
-  const loadedPlayer = useRef<VideoPlayer | null>(null);
+  const playerRef = useRef<VideoPlayer | null>(null);
+  const loadedPlayerRef = useRef<VideoPlayer | null>(null);
   const loadedDurationRef = useRef<number | null>(null);
 
   const remoteHls = media.hasHls && media.id.startsWith("https://");
-  const missingPoster = posterFailed || (remoteHls && !media.thumbnailKey);
+  const posterUri = posterFailed ? null : videoPosterUrl(apiBase, media);
+  const missingPoster = posterUri === null;
   const isVideoActive =
     prepareVideo && firstFrame && hasPlayed && videoStatus !== "error";
   const controlsVisible = autoPlayEnabled === true || engaged;
+  const shouldPlay =
+    prepareVideo &&
+    !manuallyPaused &&
+    ((autoPlayEnabled === true && autoplayOwner) || engaged);
 
-  useEventListener(player, "timeUpdate", (event) => {
-    // A newly mounted decoder emits zero before sourceLoad. Only the visible,
-    // loaded player owns this clock while the viewer is away.
-    if (
-      visible &&
-      prepareVideo &&
-      loadedPlayer.current === player &&
-      !endedRef.current
-    ) {
-      clock.set(event.currentTime);
-    }
-  });
-  useEventListener(player, "sourceLoad", (event) => {
-    const track = event.availableVideoTracks.find(
-      (entry) => entry.size.width > 0 && entry.size.height > 0
-    );
-    if (track && !(media.width && media.height)) {
-      rememberMediaDimensions(dimensionsKey, track.size);
-    }
-    loadedDurationRef.current = event.duration > 0 ? event.duration : null;
-    if (!prepareVideo) {
-      return;
-    }
-    loadedPlayer.current = player;
-    const returned = videoHandoff.takeBack(postId, media.id);
-    const start = resumeSeconds(returned ?? clock.get(), event.duration);
-    clock.set(start);
-    if (start > 0) {
-      // oxlint-disable-next-line react/immutability -- restore the playhead through expo-video's documented seek property
-      player.currentTime = start;
-    }
-  });
-  useEventListener(player, "playToEnd", () => {
-    endedRef.current = true;
-    clock.set(0);
-  });
-  useEventListener(player, "playingChange", (payload) => {
-    setPlayback({ isPlaying: payload.isPlaying, player });
-    if (payload.isPlaying) {
-      endedRef.current = false;
-      setHasPlayed(true);
-    }
-  });
-
-  // Every tile follows the shared mute preference.
-  useEffect(() => {
-    // oxlint-disable-next-line react/immutability -- muting is expo-video's documented player API; no setter exists
-    player.muted = isMuted;
-  }, [isMuted, player]);
-
-  const startPlayback = () => {
-    if (endedRef.current) {
-      endedRef.current = false;
-      player.replay();
-      return;
-    }
-    player.play();
-  };
+  const handleFirstFrame = useCallback(() => setFirstFrame(true), []);
+  const handleHasPlayed = useCallback(() => setHasPlayed(true), []);
 
   useEffect(() => {
     if (autoPlayEnabled === true && !autoplayOwner) {
@@ -665,46 +758,19 @@ export function VideoTile({
     }
   }, [autoPlayEnabled, autoplayOwner]);
 
-  // A paused native player still buffers and owns a decoder. Off-screen
-  // cards use a null source; visible paused frames retain their loaded source.
+  // Leaving the viewport, backgrounding, or opening a preview unmounts the
+  // child player so its native decoder and buffers release immediately.
   useEffect(() => {
-    // replaceAsync(null) keeps the player object. Ignore unloaded ticks
-    // until the next sourceLoad restores the selected clip's position.
-    if (!prepareVideo) {
-      loadedPlayer.current = null;
-    }
     if (!visible || (exclusiveAutoplay && !autoplayOwner)) {
-      manualPausedRef.current = false;
+      setManuallyPaused(false);
       // oxlint-disable-next-line react/set-state-in-effect -- reset the frame latch when the external viewport releases this native source
       setFirstFrame(false);
       setHasPlayed(false);
       setEngaged(false);
-      player.pause();
-      return;
+      setIsPlaying(false);
+      setVideoStatus("idle");
     }
-    if (
-      prepareVideo &&
-      !manualPausedRef.current &&
-      ((autoPlayEnabled === true && autoplayOwner) || engaged)
-    ) {
-      if (endedRef.current) {
-        endedRef.current = false;
-        player.replay();
-      } else {
-        player.play();
-      }
-    } else {
-      player.pause();
-    }
-  }, [
-    autoPlayEnabled,
-    autoplayOwner,
-    engaged,
-    exclusiveAutoplay,
-    player,
-    prepareVideo,
-    visible,
-  ]);
+  }, [autoplayOwner, exclusiveAutoplay, visible, setManuallyPaused]);
 
   // Web fetches the WebVTT track once the preview is live; an empty track
   // falls back to spreading the transcript across the clip.
@@ -761,18 +827,24 @@ export function VideoTile({
       setAutoplayPostId(postId);
     }
     setEngaged(true);
-    if (!prepareVideo) {
-      // The next render attaches the source and starts playback.
-      manualPausedRef.current = false;
+    const activePlayer = playerRef.current;
+    if (!prepareVideo || !activePlayer) {
+      // The next render mounts the player and starts playback.
+      setManuallyPaused(false);
       return;
     }
-    if (player.playing) {
-      manualPausedRef.current = true;
-      player.pause();
+    if (activePlayer.playing) {
+      setManuallyPaused(true);
+      activePlayer.pause();
       return;
     }
-    manualPausedRef.current = false;
-    startPlayback();
+    setManuallyPaused(false);
+    if (endedRef.current) {
+      endedRef.current = false;
+      activePlayer.replay();
+      return;
+    }
+    activePlayer.play();
   };
 
   const toggleMute = () => {
@@ -815,8 +887,9 @@ export function VideoTile({
       togglePlayback();
       return;
     }
-    if (prepareVideo && loadedPlayer.current === player && !endedRef.current) {
-      clock.set(resumeSeconds(player.currentTime, player.duration));
+    const activePlayer = loadedPlayerRef.current;
+    if (prepareVideo && activePlayer && !endedRef.current) {
+      clock.set(resumeSeconds(activePlayer.currentTime, activePlayer.duration));
     }
     // The departing decoder can still send its final ticks during navigation.
     videoHandoff.offer(postId, media.id, createPlaybackClock(clock.get()));
@@ -828,14 +901,28 @@ export function VideoTile({
   return wrapFrame(
     <MediaHold media={media} style={frameStyle}>
       {prepareVideo ? (
-        <VideoView
-          contentFit={tile ? "cover" : "contain"}
-          nativeControls={false}
-          onFirstFrameRender={() => setFirstFrame(true)}
-          player={player}
-          pointerEvents="none"
-          style={styles.fill}
-          surfaceType="textureView"
+        <VideoTilePlayer
+          apiBase={apiBase}
+          clock={clock}
+          dimensionsKey={dimensionsKey}
+          endedRef={endedRef}
+          isMuted={isMuted}
+          loadedDurationRef={loadedDurationRef}
+          loadedPlayerRef={loadedPlayerRef}
+          media={media}
+          observationPost={observationPost}
+          onDuration={setDuration}
+          onFirstFrame={handleFirstFrame}
+          onHasPlayed={handleHasPlayed}
+          onPlayingChange={setIsPlaying}
+          onStatusChange={setVideoStatus}
+          onStepChange={setStep}
+          playerRef={playerRef}
+          postId={postId}
+          shouldPlay={shouldPlay}
+          step={step}
+          tile={tile}
+          visible={visible}
         />
       ) : null}
       <Animated.View
@@ -846,6 +933,7 @@ export function VideoTile({
           accessibilityLabel={
             missingPoster && videoStatus === "error" ? "Video unavailable" : ""
           }
+          cachePolicy={missingPoster ? "none" : imageCachePolicy(posterUri)}
           contentFit="cover"
           placeholder={media.blurDataUrl ?? undefined}
           placeholderContentFit="cover"
@@ -860,13 +948,7 @@ export function VideoTile({
             }
           }}
           onError={() => setPosterFailed(true)}
-          source={
-            missingPoster
-              ? noMediaImage
-              : {
-                  uri: mediaPosterUrl(apiBase, media.id, media.thumbnailKey),
-                }
-          }
+          source={missingPoster ? noMediaImage : { uri: posterUri }}
           style={styles.fill}
         />
       </Animated.View>
@@ -981,14 +1063,14 @@ export function VideoTile({
             </Gradient3D>
           </Pressable>
         ) : null}
-        <VideoTimePill player={player} />
+        <VideoTimePill clock={clock} duration={duration} />
       </Animated.View>
       <AiGeneratedBadge bottom={44} media={media} />
       <VideoCaptions
+        clock={clock}
         compact={tile}
         cues={cues}
         enabled={showCaptions && (isVideoActive || isPlaying || engaged)}
-        player={player}
       />
     </MediaHold>
   );
@@ -996,31 +1078,18 @@ export function VideoTile({
 
 // Clock ticks stay inside the clock/caption leaves. The video surface, shadows,
 // poster and buttons do not rerender four times a second during playback.
-function VideoTimePill({ player }: { player: VideoPlayer }) {
-  const [clock, setClock] = useState(() => ({
-    duration: player.duration,
-    player,
-    seconds: Math.floor(player.currentTime),
-  }));
-  if (clock.player !== player) {
-    setClock({
-      duration: player.duration,
-      player,
-      seconds: Math.floor(player.currentTime),
-    });
-  }
-  useEventListener(player, "timeUpdate", (event) => {
-    setClock((current) =>
-      updateVideoClockTime(current, player, event.currentTime)
-    );
-  });
-  useEventListener(player, "sourceLoad", (event) => {
-    if (Number.isFinite(event.duration) && event.duration > 0) {
-      setClock((current) =>
-        updateVideoClockDuration(current, player, event.duration)
-      );
-    }
-  });
+function VideoTimePill({
+  clock,
+  duration,
+}: {
+  clock: PlaybackClock;
+  duration: number;
+}) {
+  const seconds = useSyncExternalStore(
+    clock.subscribe,
+    () => Math.floor(clock.get()),
+    () => Math.floor(clock.get())
+  );
   return (
     <View pointerEvents="none" style={styles.timePill}>
       <Gradient3D
@@ -1030,7 +1099,7 @@ function VideoTimePill({ player }: { player: VideoPlayer }) {
         style={styles.timeGradient}
       >
         <Text style={styles.timeText}>
-          {formatMediaTime(clock.seconds)} / {formatMediaTime(clock.duration)}
+          {formatMediaTime(seconds)} / {formatMediaTime(duration)}
         </Text>
       </Gradient3D>
     </View>
@@ -1038,35 +1107,21 @@ function VideoTimePill({ player }: { player: VideoPlayer }) {
 }
 
 function VideoCaptions({
+  clock,
   compact = false,
   cues,
   enabled,
-  player,
 }: {
+  clock: PlaybackClock;
   compact?: boolean;
   cues: TranscriptCue[];
   enabled: boolean;
-  player: VideoPlayer;
 }) {
-  // Track the playhead, not the rendered text, so a caption is never
-  // carried over from before captions were switched off.
-  const [currentTime, setCurrentTime] = useState(() => player.currentTime);
-  const [wasEnabled, setWasEnabled] = useState(enabled);
-  if (enabled !== wasEnabled) {
-    // Re-enabling captions must resolve the active cue at the current
-    // playhead rather than waiting for the next timeUpdate tick. Adjusted
-    // during render the same way VideoTimePill re-syncs on a player swap.
-    // Cue changes re-derive below without an effect.
-    setWasEnabled(enabled);
-    if (enabled) {
-      setCurrentTime(player.currentTime);
-    }
-  }
-  useEventListener(player, "timeUpdate", (event) => {
-    if (enabled) {
-      setCurrentTime(event.currentTime);
-    }
-  });
+  const currentTime = useSyncExternalStore(
+    clock.subscribe,
+    clock.get,
+    clock.get
+  );
   const text = enabled
     ? (findActiveCue(cues, currentTime)?.text ?? null)
     : null;

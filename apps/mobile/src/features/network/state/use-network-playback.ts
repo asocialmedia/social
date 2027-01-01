@@ -70,6 +70,9 @@ export function useNetworkPlayback(
     };
   }, [viewer, token, postId]);
   useEffect(() => {
+    if (!visible || !viewer || !token || !postId) {
+      return;
+    }
     const sample = () =>
       session.current?.sample(
         {
@@ -89,5 +92,5 @@ export function useNetworkPlayback(
         Date.now()
       );
     };
-  }, [visible]);
+  }, [postId, token, viewer, visible]);
 }

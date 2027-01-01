@@ -2,6 +2,7 @@ import { Image } from "expo-image";
 import { useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { useAppTheme } from "@/theme";
 
 import {
@@ -58,7 +59,7 @@ export function ConcealedImageCover({
             accessibilityLabel=""
             autoplay={false}
             blurRadius={viewBlur ? 0 : 40}
-            cachePolicy="memory-disk"
+            cachePolicy={imageCachePolicy(uri)}
             contentFit="cover"
             onLoad={(event) =>
               setStaticUri(

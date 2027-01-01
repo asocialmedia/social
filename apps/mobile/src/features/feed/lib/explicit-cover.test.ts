@@ -44,4 +44,10 @@ test("a concealed Bluesky video parent uses its poster rather than the HLS playl
       type: "VIDEO",
     })
   ).toBe("https://video.bsky.app/thumbnail.jpg");
+  expect(
+    explicitCoverUrl("https://example.test", {
+      id: "https://video.bsky.app/playlist.m3u8",
+      type: "VIDEO",
+    })
+  ).toBeNull();
 });

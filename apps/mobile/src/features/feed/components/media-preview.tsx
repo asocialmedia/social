@@ -1,4 +1,5 @@
 import { externalReplyTarget } from "@asm/protocols/discovery";
+import { useEventListener } from "expo";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
@@ -41,6 +42,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 
+import noMediaImage from "@/assets/images/nomedia.png";
 import { toast, Toaster } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
@@ -78,11 +80,14 @@ import { DownloadRateLimitedError } from "../lib/media-download";
 import { mediaPreviewLayout } from "../lib/media-preview-layout";
 import {
   feedPreviewImageUrl,
+  isGifMedia,
   isVideoMedia,
   mediaImageUrl,
-  mediaPosterUrl,
   mediaVideoSource,
+  nextVideoSource,
+  videoPosterUrl,
 } from "../lib/media-url";
+import type { VideoSourceStep } from "../lib/media-url";
 import { downloadMedia, saveMedia } from "../lib/save-media";
 import { useMediaPreviewStore } from "../state/media-preview-store";
 import type { MediaPreviewRequest } from "../state/media-preview-store";
@@ -219,16 +224,43 @@ function MediaAction({
   );
 }
 
-function PreviewVideo({ request }: { request: MediaPreviewRequest }) {
-  const [ready, setReady] = useState(false);
+const PREVIEW_BUFFER_OPTIONS = {
+  maxBufferBytes: 8 * 1024 * 1024,
+  minBufferForPlayback: 1.5,
+  preferredForwardBufferDuration: 8,
+};
+
+function PreviewVideo({
+  onFirstFrame,
+  request,
+}: {
+  onFirstFrame: () => void;
+  request: MediaPreviewRequest;
+}) {
+  const apiBase = getApiBaseUrl();
+  const [step, setStep] = useState<VideoSourceStep>("primary");
   const player = useVideoPlayer(
-    mediaVideoSource(getApiBaseUrl(), request.media),
+    mediaVideoSource(apiBase, request.media, step),
     (instance) => {
+      // oxlint-disable-next-line react/immutability -- muting is expo-video's documented player API; no setter exists
       instance.muted = true;
+      // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
       instance.loop = true;
-      instance.play();
+      // oxlint-disable-next-line react/immutability -- configure the native buffer as one object
+      instance.bufferOptions = PREVIEW_BUFFER_OPTIONS;
+      if (AppState.currentState === "active") {
+        instance.play();
+      }
     }
   );
+  useEventListener(player, "statusChange", (event) => {
+    if (event.status === "error") {
+      const next = nextVideoSource(request.media, step);
+      if (next) {
+        setStep(next);
+      }
+    }
+  });
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "active") {
@@ -240,25 +272,15 @@ function PreviewVideo({ request }: { request: MediaPreviewRequest }) {
     return () => listener.remove();
   }, [player]);
   return (
-    <>
-      <VideoView
-        player={player}
-        nativeControls={false}
-        pointerEvents="none"
-        contentFit="contain"
-        surfaceType="textureView"
-        onFirstFrameRender={() => setReady(true)}
-        style={{ height: "100%", width: "100%" }}
-      />
-      {ready ? null : (
-        <Image
-          cachePolicy={imageCachePolicy(request.media.id)}
-          contentFit="contain"
-          source={{ uri: mediaPosterUrl(getApiBaseUrl(), request.media.id) }}
-          style={{ height: "100%", position: "absolute", width: "100%" }}
-        />
-      )}
-    </>
+    <VideoView
+      player={player}
+      nativeControls={false}
+      pointerEvents="none"
+      contentFit="contain"
+      surfaceType="textureView"
+      onFirstFrameRender={onFirstFrame}
+      style={{ height: "100%", position: "absolute", width: "100%" }}
+    />
   );
 }
 export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
@@ -269,6 +291,8 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
   const [videoReady, setVideoReady] = useState(false);
+  const [videoFirstFrame, setVideoFirstFrame] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const closing = useRef(false);
@@ -342,11 +366,17 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
     }
   };
   const finishClose = useCallback(() => {
-    if (useMediaPreviewStore.getState().request === request) {
-      useMediaPreviewStore.getState().close();
+    const next = afterClose.current;
+    afterClose.current = null;
+    const store = useMediaPreviewStore.getState();
+    const stillCurrent = store.request === request;
+    if (stillCurrent) {
+      store.close();
     }
     mobileMark("media.closed");
-    afterClose.current?.();
+    if (stillCurrent) {
+      return next?.();
+    }
   }, [request]);
   const close = useCallback(
     (next?: () => void) => {
@@ -357,6 +387,7 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
       mobileMark("media.closing");
       afterClose.current = next ?? null;
       setVideoReady(false);
+      setVideoFirstFrame(false);
       progress.set(
         withTiming(
           0,
@@ -371,6 +402,16 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
     },
     [finishClose, progress]
   );
+  const enableVideo = useCallback(() => {
+    if (mounted.current && !closing.current) {
+      setVideoReady(true);
+    }
+  }, []);
+  const handleVideoFirstFrame = useCallback(() => {
+    if (mounted.current && !closing.current) {
+      setVideoFirstFrame(true);
+    }
+  }, []);
   useEffect(() => {
     mounted.current = true;
     mobileMark("media.mounted");
@@ -380,7 +421,7 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
         { duration: 180, reduceMotion: ReduceMotion.System },
         (finished) => {
           if (finished) {
-            scheduleOnRN(setVideoReady, true);
+            scheduleOnRN(enableVideo);
           }
         }
       )
@@ -388,7 +429,7 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
     return () => {
       mounted.current = false;
     };
-  }, [progress]);
+  }, [enableVideo, progress]);
   const previewStyle = useAnimatedStyle(() => ({
     opacity: progress.get(),
     transform: [{ scale: 0.96 + 0.04 * progress.get() }],
@@ -577,6 +618,20 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
       label: "Open full screen",
     },
   ];
+  const apiBase = getApiBaseUrl();
+  const isVideo = isVideoMedia(media);
+  const stillUri = isVideo
+    ? videoPosterUrl(apiBase, media)
+    : mediaImageUrl(apiBase, media);
+  const placeholderPreviewUri = isVideo
+    ? null
+    : feedPreviewImageUrl(apiBase, media);
+  const imagePlaceholder =
+    media.blurDataUrl ??
+    (placeholderPreviewUri && placeholderPreviewUri !== stillUri
+      ? { uri: placeholderPreviewUri }
+      : undefined);
+  const showStill = !isVideo || !videoReady || !videoFirstFrame;
   const voteActions = [
     {
       action: () =>
@@ -653,29 +708,31 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
             previewStyle,
           ]}
         >
-          {isVideoMedia(media) && videoReady ? (
-            <PreviewVideo request={request} />
-          ) : (
+          {isVideo && videoReady ? (
+            <PreviewVideo
+              onFirstFrame={handleVideoFirstFrame}
+              request={request}
+            />
+          ) : null}
+          {showStill ? (
             <Image
               accessibilityLabel={media.altText ?? "Media preview"}
-              cachePolicy={imageCachePolicy(media.id)}
-              contentFit="contain"
-              source={{
-                uri: isVideoMedia(media)
-                  ? mediaPosterUrl(getApiBaseUrl(), media.id)
-                  : mediaImageUrl(getApiBaseUrl(), media),
-              }}
-              placeholder={
-                media.blurDataUrl ??
-                (isVideoMedia(media)
-                  ? undefined
-                  : { uri: feedPreviewImageUrl(getApiBaseUrl(), media) })
+              cachePolicy={
+                imageFailed || !stillUri
+                  ? "none"
+                  : imageCachePolicy(stillUri, !isVideo && isGifMedia(media))
               }
+              contentFit="contain"
+              onError={() => setImageFailed(true)}
+              source={
+                imageFailed || !stillUri ? noMediaImage : { uri: stillUri }
+              }
+              placeholder={imageFailed ? undefined : imagePlaceholder}
               placeholderContentFit="contain"
               recyclingKey={media.id}
-              style={{ height: "100%", width: "100%" }}
+              style={{ height: "100%", position: "absolute", width: "100%" }}
             />
-          )}
+          ) : null}
         </Animated.View>
         <Animated.View
           testID="media-actions-sheet"

@@ -2,8 +2,8 @@ import type { FeedMedia } from "./feed-types";
 import {
   isAudioMedia,
   isVideoMedia,
-  mediaPosterUrl,
   mediaVariantUrl,
+  videoPosterUrl,
 } from "./media-url";
 
 export function explicitCoverUrl(
@@ -14,7 +14,7 @@ export function explicitCoverUrl(
     return null;
   }
   return isVideoMedia(media)
-    ? mediaPosterUrl(apiBase, media.id, media.thumbnailKey)
+    ? videoPosterUrl(apiBase, media)
     : mediaVariantUrl(apiBase, media.id, "md-webp.webp");
 }
 

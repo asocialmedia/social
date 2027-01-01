@@ -111,6 +111,18 @@ export function mediaPosterUrl(
   return `${apiBase.replace(/\/+$/, "")}/api/media/${mediaId}?thumb=1`;
 }
 
+// Remote videos carry their stream URL in `id`; only hand a real poster image
+// to expo-image so thumbnails never fail trying to decode .m3u8/.mp4 streams.
+export function videoPosterUrl(
+  apiBase: string,
+  media: Pick<FeedMedia, "id" | "thumbnailKey">
+): string | null {
+  if (media.id.startsWith("https://") && !media.thumbnailKey) {
+    return null;
+  }
+  return mediaPosterUrl(apiBase, media.id, media.thumbnailKey);
+}
+
 export function mediaVideoUrl(
   apiBase: string,
   mediaId: string,

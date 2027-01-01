@@ -91,7 +91,11 @@ export function MediaHold({
       // oxlint-disable-next-line react/refs -- measure reads the retained ref only after activation
       createHoldGesture(ref, armed, (bounds) => {
         // Only four numbers cross the UI boundary, never a serialized post or gallery.
-        if (post && AppState.currentState === "active") {
+        if (
+          post &&
+          AppState.currentState === "active" &&
+          !useMediaPreviewStore.getState().request
+        ) {
           openPreview(post, media, bounds);
         }
       }),
@@ -107,10 +111,23 @@ export function MediaHold({
           armed ? [{ label: "Media actions", name: "longpress" }] : undefined
         }
         onAccessibilityAction={(event) => {
-          if (armed && post && event.nativeEvent.actionName === "longpress") {
-            ref.current?.measureInWindow((x, y, width, height) =>
-              openPreview(post, media, { height, width, x, y })
-            );
+          if (
+            armed &&
+            post &&
+            event.nativeEvent.actionName === "longpress" &&
+            AppState.currentState === "active" &&
+            !useMediaPreviewStore.getState().request
+          ) {
+            ref.current?.measureInWindow((x, y, width, height) => {
+              if (
+                width > 0 &&
+                height > 0 &&
+                AppState.currentState === "active" &&
+                !useMediaPreviewStore.getState().request
+              ) {
+                openPreview(post, media, { height, width, x, y });
+              }
+            });
           }
         }}
       >
