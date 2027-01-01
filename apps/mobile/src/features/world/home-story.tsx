@@ -28,6 +28,7 @@ import {
 } from "@/features/bookmarks/lib/bookmark-changes";
 import { useComposerStore } from "@/features/composer/state/composer-store";
 import { DiscussionView } from "@/features/feed/components/external-discussion";
+import { FeedDivider } from "@/features/feed/components/feed-divider";
 import { MoreMenu } from "@/features/feed/components/more-menu";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
 import {
@@ -375,6 +376,7 @@ export function HomeStory({
           ),
         }}
       />
+      <FeedDivider color={theme.cardBorder} />
       {sharing && (
         <ArticleShareSheet
           article={{ url, caption, thumbnail }}
