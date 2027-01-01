@@ -4,7 +4,9 @@
 
 The [original audit](README.md) covers 141 measurement windows and the route inventory. This addendum separates observed behavior from proposed release targets. The reader subsequently specified that waiting at the first post must leave it fixed. That requirement supersedes the original suggestion to accept a late opening batch automatically.
 
-## Result on the installed build
+The [native renderer follow-up](native-renderer.md) covers later releases, including partial pull trajectories, opening freshness and the pill handoff.
+
+## Result on build P
 
 **The live reader stayed anchored and the final two fast-scroll runs had no detected blank frames. Frame pacing, full list commit time and cold loading still miss the release goals.** The evidence includes the failed attempts so a future change can be compared against the actual symptoms.
 
