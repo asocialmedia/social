@@ -80,6 +80,47 @@ export function freshestOpening(rows: TimelineRow[], now = Date.now()) {
   ];
 }
 
+// Restore only the visible neighbourhood, using rows that still passed the
+// current filters. A thread moves as a unit even if the saved row was a reply.
+export function resumeReadingWindow(
+  rows: TimelineRow[],
+  id: string,
+  following: string[]
+) {
+  const index = rows.findIndex((row) => row.id === id);
+  if (index === -1 || !following.length) {
+    return rows;
+  }
+  const groups: TimelineRow[][] = [];
+  const byId = new Map<string, TimelineRow[]>();
+  for (const row of rows) {
+    let group = groups.at(-1);
+    if (!group || row.kind !== "asm" || !row.value.hasThreadParent) {
+      group = [];
+      groups.push(group);
+    }
+    group.push(row);
+    byId.set(row.id, group);
+  }
+  const anchor = byId.get(id);
+  if (!anchor) {
+    return rows;
+  }
+  const after = new Set<TimelineRow[]>();
+  for (const key of following) {
+    const group = byId.get(key);
+    if (group && group !== anchor) {
+      after.add(group);
+    }
+  }
+  return groups.flatMap((group) => {
+    if (group === anchor) {
+      return [...group, ...[...after].flat()];
+    }
+    return after.has(group) ? [] : group;
+  });
+}
+
 export function nativePostForRow(row: TimelineRow | undefined) {
   return row?.kind === "asm" ? row.value.post : undefined;
 }

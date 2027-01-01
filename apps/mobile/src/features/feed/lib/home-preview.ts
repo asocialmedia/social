@@ -12,6 +12,7 @@ import { registerViewerCache } from "@/lib/offline/logout";
 
 import { safeFeedEntries } from "../state/feed-privacy";
 import { receivedAt } from "./bluesky-feed";
+import { clearHomePosition, preloadHomePosition } from "./home-position";
 
 // One small, ordered window alongside the much larger offline viewing history.
 // Keep request times per post so a late write cannot bypass a block cutoff.
@@ -32,6 +33,10 @@ function eligible(post: ExternalPost) {
 }
 
 export async function preloadHomePreview() {
+  await Promise.all([preloadHomePosition(), preloadHead()]);
+}
+
+async function preloadHead() {
   const start = revision;
   const snapshot = await readSnapshot<ExternalPost>(file);
   const entries = await safeFeedEntries(snapshot.entries);
@@ -114,8 +119,8 @@ export function rememberHomePreview(
   return replacePreview(entries);
 }
 
-export function clearHomePreview() {
+export async function clearHomePreview() {
   lastHead = undefined;
-  return replacePreview({});
+  await Promise.all([clearHomePosition(), replacePreview({})]);
 }
 registerViewerCache(clearHomePreview);

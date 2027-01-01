@@ -216,3 +216,116 @@ test("Home primes the scheduled ASM page only for the still-active reader", asyn
     feedCache.clear();
   }
 });
+
+const {
+  clearHomePosition,
+  positionForHome,
+  preloadHomePosition,
+  rememberHomePosition,
+  settleHomePosition,
+} = await import("./home-position");
+
+test("a restart resumes the exact Bluesky URI and intra-card offset with a bounded eligible window", async () => {
+  const scope = "personalized:alice:scope:all:en";
+  const now = Date.now();
+  const posts = Array.from({ length: 7 }, (_, index) =>
+    external(String(index))
+  );
+  for (const post of posts) {
+    receivedAt.set(post, now);
+  }
+  const id = `bluesky:${posts[0].id}`;
+  await rememberHomePosition(scope, id, 318, posts);
+  await preloadHomePosition();
+  const resume = positionForHome(scope);
+  expect(resume?.id).toBe(id);
+  expect(resume?.inset).toBe(318);
+  expect(resume?.preview.map((item) => item.id)).toEqual(
+    posts.slice(0, 4).map((item) => item.id)
+  );
+  for (const segment of ["personalized", "alice", "scope", "all", "en"]) {
+    expect(positionForHome(scope.replace(segment, "changed"))).toBeUndefined();
+  }
+  await clearHomePosition("latest:bob:other:all:en");
+  expect(positionForHome(scope)).toBeDefined();
+  cutoff = String(now);
+  try {
+    await preloadHomePosition();
+    expect(positionForHome(scope)).toBeUndefined();
+  } finally {
+    cutoff = null;
+  }
+  await rememberHomePosition(scope, "asm:123", 12, []);
+  await preloadHomePosition();
+  expect(positionForHome(scope)).toEqual({
+    id: "asm:123",
+    inset: 12,
+    following: [],
+    preview: [],
+  });
+  const pending = preloadHomePosition();
+  clearViewedTimelines();
+  await pending;
+  expect(positionForHome(scope)).toBeUndefined();
+  await clearHomePreview();
+  await preloadHomePosition();
+  expect(positionForHome(scope)).toBeUndefined();
+});
+
+test("positions never copy unverified, expired, explicit or mismatched media to the reading window", async () => {
+  const scope = "personalized:alice:scope:all:en";
+  const hidden = { ...external("hidden"), labels: ["porn"] };
+  const expired = external("expired");
+  const mismatch = external("other");
+  receivedAt.set(hidden, Date.now());
+  receivedAt.set(expired, Date.now() - 86_400_001);
+  receivedAt.set(mismatch, Date.now());
+  for (const item of [hidden, expired, external("unverified"), mismatch]) {
+    const id = `bluesky:${item === mismatch ? hidden.id : item.id}`;
+    void rememberHomePosition(scope, id, 20, [item]);
+    expect(positionForHome(scope)?.preview).toEqual([]);
+  }
+  await clearHomePosition(scope);
+  await preloadHomePosition();
+  expect(positionForHome(scope)).toBeUndefined();
+});
+
+test("position checks follow late row measurement and stop on the first touch", () => {
+  const queue: (() => void)[] = [];
+  let engaged = false;
+  let offset = 0;
+  let top = 500;
+  let complete = false;
+  const start = () =>
+    settleHomePosition(
+      () => {
+        if (engaged) {
+          return false;
+        }
+        offset = top + 119;
+        return true;
+      },
+      () => {
+        complete = true;
+      },
+      (work) => queue.push(work)
+    );
+  start();
+  expect(offset).toBe(619);
+  top = 879;
+  queue.shift()?.();
+  expect(offset).toBe(998);
+  engaged = true;
+  top = 1000;
+  queue.shift()?.();
+  expect(queue).toHaveLength(0);
+  expect(offset).toBe(998);
+  expect(complete).toBe(false);
+  engaged = false;
+  start();
+  for (let step = 0; step < 12; step += 1) {
+    queue.shift()?.();
+  }
+  expect(complete).toBe(true);
+  expect(queue).toHaveLength(0);
+});

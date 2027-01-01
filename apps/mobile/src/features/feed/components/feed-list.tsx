@@ -122,6 +122,12 @@ import {
 import type { FeedMotion } from "../lib/header-visibility";
 import { externalArrivalKeys, homeArrivals } from "../lib/home-arrivals";
 import {
+  clearHomePosition,
+  rememberHomePosition,
+  positionForHome,
+  settleHomePosition,
+} from "../lib/home-position";
+import {
   rememberHomePreview,
   useHomePreview,
   previewForScope,
@@ -144,6 +150,7 @@ import {
   latestWindow,
   mixedFeedRows,
   freshestOpening,
+  resumeReadingWindow,
   visibleLeadTime,
   orderedTimelineRows,
   nativePostForRow,
@@ -271,6 +278,10 @@ const feedAnchor = { disabled: false };
 const freeScroll = { disabled: true };
 const RETURN_IDLE = -1;
 const RETURN_PENDING = -2;
+// FlashList also keeps unused cells in the native content view. Bound their
+// display lists on Android without reducing the forward or reverse window.
+const recyclePoolLimit = Platform.OS === "android" ? 8 : 24;
+
 const AnimatedFeedList = createAnimatedComponent(FlashList<HomeRow>);
 
 // Guest prompt copy (web client-home AuthPromptCard) and empty-feed copy
@@ -616,6 +627,43 @@ export const FeedList = memo(
       network.scope,
       network.locale,
     ]);
+    const resume = useMemo(
+      () =>
+        userId && !scrollMemory.has(memoryKey)
+          ? positionForHome(rowScope)
+          : undefined,
+      [memoryKey, rowScope, userId]
+    );
+    const { showPreview } = external;
+    useLayoutEffect(() => {
+      if (
+        resume?.preview.length &&
+        network.ready &&
+        isActive &&
+        enabled &&
+        userId === user?.id &&
+        variant !== "following" &&
+        includeBluesky &&
+        source !== "mastodon" &&
+        !scrollMemory.has(memoryKey)
+      ) {
+        // Preserve the read window. The existing preview handoff puts the
+        // live response in the queue and retains its continuation cursor.
+        showPreview(resume.preview, () => false);
+      }
+    }, [
+      resume,
+      network.ready,
+      isActive,
+      enabled,
+      userId,
+      user?.id,
+      variant,
+      includeBluesky,
+      source,
+      memoryKey,
+      showPreview,
+    ]);
     const scrollOffset = useSharedValue(scrollMemory.get(memoryKey) ?? 0);
     const [atHead, setAtHead] = useState(
       () => (scrollMemory.get(memoryKey) ?? 0) < 16
@@ -846,6 +894,7 @@ export const FeedList = memo(
       // oxlint-disable-next-line react/set-state-in-effect -- a one-shot navigation request resets head placement
       setAtHead(true);
       scrollMemory.delete(memoryKey);
+      void clearHomePosition(rowScope);
       feedCache.rememberAnchor(cacheKey, undefined);
       scrollOffset.set(0);
       pinnedHeaderOffset.set(0);
@@ -853,6 +902,7 @@ export const FeedList = memo(
       listRef.current?.scrollToOffset({ animated: false, offset: 0 });
     }, [
       cacheKey,
+      rowScope,
       isActive,
       memoryKey,
       variant,
@@ -907,6 +957,7 @@ export const FeedList = memo(
         placement.current += 1;
         const ticket = placement.current;
         scrollMemory.delete(memoryKey);
+        void clearHomePosition(rowScope);
         feedCache.rememberAnchor(cacheKey, undefined);
         const start = Math.max(0, scrollOffset.get());
         scrollVisibility.set({ baseline: start, hidden: false });
@@ -1003,6 +1054,7 @@ export const FeedList = memo(
       [
         atHead,
         cacheKey,
+        rowScope,
         memoryKey,
         reduceMotion,
         finishReturn,
@@ -1316,18 +1368,106 @@ export const FeedList = memo(
       refreshing,
       scrollOffset,
     });
-    const saveOffset = useCallback(
+    const savePosition = useCallback(
       (offset: number) => {
+        const list = listRef.current;
+        if (
+          !list ||
+          !enabledRef.current ||
+          !userDragged.get() ||
+          reader.current.scope !== rowScope
+        ) {
+          return;
+        }
         scrollMemory.set(memoryKey, Math.max(0, offset));
+        const index = list.getFirstVisibleIndex();
+        const { data } = list.props;
+        const first = data?.[index];
+        const layout = index >= 0 ? list.getLayout(index) : undefined;
+        if (offset > 16 && (!first || !layout?.height)) {
+          return;
+        }
         if (includesNativeSource(source)) {
-          const anchor =
-            offset > 16
-              ? [...latestVisibleRef.current].find((id) => !id.includes("://"))
-              : undefined;
-          feedCache.rememberAnchor(cacheKey, anchor);
+          feedCache.rememberAnchor(
+            cacheKey,
+            offset > 16 && first?.kind === "asm"
+              ? first.value.post.id
+              : undefined
+          );
+        }
+        if (!userId || userId !== user?.id) {
+          return;
+        }
+        if (
+          offset <= 16 ||
+          !first ||
+          !layout ||
+          first.kind === "world" ||
+          first.kind === "mastodon"
+        ) {
+          void clearHomePosition(rowScope);
+          return;
+        }
+        const inset = Math.round(offset - list.getFirstItemOffset() - layout.y);
+        const nearby =
+          first.kind === "bluesky" && variant !== "following"
+            ? (data
+                ?.slice(index, index + 6)
+                .flatMap((row) =>
+                  row.kind === "bluesky" ? [row.value] : []
+                ) ?? [])
+            : [];
+        const following = data
+          ?.slice(index + 1, index + 6)
+          .flatMap((row) =>
+            row.kind === "asm" || row.kind === "bluesky" ? [row.id] : []
+          );
+        void rememberHomePosition(rowScope, first.id, inset, nearby, following);
+        mobileMark("home.position.saved", { index, inset, source: first.kind });
+      },
+      [
+        cacheKey,
+        memoryKey,
+        source,
+        rowScope,
+        userDragged,
+        userId,
+        user?.id,
+        variant,
+      ]
+    );
+    // Programmatic settling can emit many idle offsets. Persist only the
+    // final measured row, and never replay a delayed save after a jump.
+    const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(
+      () => () => {
+        if (saveTimer.current) {
+          clearTimeout(saveTimer.current);
         }
       },
-      [cacheKey, memoryKey, source]
+      []
+    );
+    const saveOffset = useCallback(
+      (offset: number) => {
+        if (saveTimer.current) {
+          clearTimeout(saveTimer.current);
+        }
+        if (offset <= 16) {
+          savePosition(offset);
+          return;
+        }
+        const ticket = placement.current;
+        saveTimer.current = setTimeout(() => {
+          if (
+            ticket === placement.current &&
+            motion.get() === "idle" &&
+            returnOffset.get() === RETURN_IDLE
+          ) {
+            savePosition(scrollOffset.get());
+          }
+        }, 125);
+      },
+      [savePosition, motion, returnOffset, scrollOffset]
     );
     const publishHidden = useCallback(
       (hidden: boolean) => {
@@ -1545,14 +1685,27 @@ export const FeedList = memo(
       engagedScope !== rowScope &&
       !editorActive &&
       (scrollMemory.get(memoryKey) ?? 0) < 16 &&
-      !feedCache.get(cacheKey).anchorId;
+      (resume !== undefined ||
+        source !== "asm" ||
+        !feedCache.get(cacheKey).anchorId);
     const chooseLead =
       provisional && !offline && variant === "personalized" && source === "all";
+    const openingRows = (items: TimelineRow[]) => {
+      if (
+        provisional &&
+        resume &&
+        variant === "personalized" &&
+        items.some((row) => row.id === resume.id)
+      ) {
+        return resumeReadingWindow(items, resume.id, resume.following);
+      }
+      return chooseLead ? freshestOpening(items) : items;
+    };
     const [rowState, setRowState] = useState(() => ({
       scope: rowScope,
       input: freshRows,
       chronologicalHead,
-      rows: chooseLead ? freshestOpening(freshRows) : freshRows,
+      rows: openingRows(freshRows),
     }));
     if (
       provisional &&
@@ -1588,10 +1741,7 @@ export const FeedList = memo(
                 variant !== "following",
               provisional
             );
-      const next = stableTimelineRows(
-        previous,
-        chooseLead ? freshestOpening(ordered) : ordered
-      );
+      const next = stableTimelineRows(previous, openingRows(ordered));
       if (
         needsTimelineCommit(
           previous,
@@ -2091,7 +2241,6 @@ export const FeedList = memo(
         !network.ready ||
         (includesNativeSource(source) && nativeOpening) ||
         (includeBluesky && external.status === "loading"));
-    const { showPreview } = external;
     const previewVisible = preview === visibleExternal;
     useEffect(() => {
       if (!enabled || !isActive) {
@@ -2153,12 +2302,23 @@ export const FeedList = memo(
         restoredScroll.current = true;
         return;
       }
+      if (
+        resume &&
+        rows.some((row) => row.id === resume.id) &&
+        !scrollMemory.has(memoryKey)
+      ) {
+        restoredScroll.current = true;
+        mobileMark("home.position.requested", {
+          index: rows.findIndex((row) => row.id === resume.id),
+          inset: resume.inset,
+          source: resume.id.split(":")[0],
+        });
+        return;
+      }
+      // Older mixed bookmarks could point at the second or third visible
+      // post. Only the native-only list can safely reuse those bookmarks.
       const anchor =
-        // A disk anchor only identifies a native post. Restoring it without
-        // the matching Bluesky pages can jump Latest back several days.
-        !includesNativeSource(source) || mixedLatest
-          ? undefined
-          : feedCache.get(cacheKey).anchorId;
+        source === "asm" ? feedCache.get(cacheKey).anchorId : undefined;
       if (anchor && !scrollMemory.has(memoryKey)) {
         const index = rows.findIndex(
           (row) => nativePostForRow(row)?.id === anchor
@@ -2203,7 +2363,7 @@ export const FeedList = memo(
       waitingForOpening,
       rows,
       memoryKey,
-      mixedLatest,
+      resume,
       posts.length,
       externalPosts.length,
       external.status,
@@ -2361,6 +2521,19 @@ export const FeedList = memo(
         }
         state.reported = true;
         const duration = deliveryDuration(state.startedAt, performance.now());
+        const layout = list.getLayout(index);
+        if (layout && resume) {
+          mobileMark("home.position.result", {
+            index,
+            matched: rows[index]?.id === resume.id,
+            inset: Math.round(
+              list.getAbsoluteLastScrollOffset() -
+                list.getFirstItemOffset() -
+                layout.y
+            ),
+            expected: resume.inset,
+          });
+        }
         mobileMark("home.stable.layout", {
           duration: duration ?? -1,
           index,
@@ -2379,6 +2552,7 @@ export const FeedList = memo(
       isActive,
       rowScope,
       listVisible,
+      resume,
       rows,
       source,
       openingPending,
@@ -2484,6 +2658,77 @@ export const FeedList = memo(
         })),
       ];
     }, [rows, userId, worldTail, feedComplete]);
+    const initialIndex = useMemo(
+      () => (resume ? listRows.findIndex((row) => row.id === resume.id) : -1),
+      [listRows, resume]
+    );
+    const alignPosition = useCallback(() => {
+      const list = listRef.current;
+      if (!resume || initialIndex < 0 || !list) {
+        return;
+      }
+      const valid = () =>
+        listRef.current === list &&
+        enabledRef.current &&
+        !jumpedToTop.current &&
+        !reader.current.engaged &&
+        !userDragged.get() &&
+        reader.current.scope === rowScope &&
+        positionForHome(rowScope) === resume;
+      let index = initialIndex;
+      let corrections = 0;
+      settleHomePosition(
+        () => {
+          if (!valid()) {
+            return false;
+          }
+          const { data } = list.props;
+          if (data?.[index]?.id !== resume.id) {
+            index = data?.findIndex((item) => item.id === resume.id) ?? -1;
+          }
+          if (index < 0) {
+            return false;
+          }
+          const layout = list.getLayout(index);
+          if (!layout?.height) {
+            return true;
+          }
+          const start = list.getFirstItemOffset() + layout.y;
+          const target = Math.max(
+            0,
+            start + Math.min(resume.inset, layout.height - 1)
+          );
+          if (Math.abs(list.getAbsoluteLastScrollOffset() - target) > 1) {
+            corrections += 1;
+            list.scrollToOffset({ offset: target, animated: false });
+          }
+          return true;
+        },
+        () => {
+          if (!traceMobile || !valid()) {
+            return;
+          }
+          const visible = list.getFirstVisibleIndex();
+          const layout = visible >= 0 ? list.getLayout(visible) : undefined;
+          if (!layout) {
+            return;
+          }
+          mobileMark("home.position.settled", {
+            index: visible,
+            targetIndex: index,
+            matched: list.props.data?.[visible]?.id === resume.id,
+            inset: Math.round(
+              list.getAbsoluteLastScrollOffset() -
+                list.getFirstItemOffset() -
+                layout.y
+            ),
+            expected: resume.inset,
+            corrections,
+            rows: list.props.data?.length ?? 0,
+          });
+        }
+      );
+    }, [initialIndex, resume, rowScope, userDragged]);
     const publishWindow = useCallback(() => {
       const list = listRef.current;
       if (!list || !isActive || returning) {
@@ -2985,6 +3230,15 @@ export const FeedList = memo(
                   paddingBottom: bottomInset,
                 }}
                 data={listRows}
+                onLoad={alignPosition}
+                initialScrollIndex={
+                  initialIndex >= 0 ? initialIndex : undefined
+                }
+                initialScrollIndexParams={
+                  initialIndex >= 0 && resume
+                    ? { viewOffset: resume.inset }
+                    : undefined
+                }
                 maintainVisibleContentPosition={
                   returning || provisional || atHead ? freeScroll : feedAnchor
                 }
@@ -3002,7 +3256,7 @@ export const FeedList = memo(
                 onCommitLayoutEffect={
                   Platform.OS === "android" ? publishWindow : undefined
                 }
-                maxItemsInRecyclePool={24}
+                maxItemsInRecyclePool={recyclePoolLimit}
                 keyExtractor={feedRowKey}
                 getItemType={feedRowType}
                 onEndReached={() => {

@@ -648,7 +648,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Native Home filters seen IDs and repeat articles. Credit each tab. Web and Android seal feedback per login.",
+      "Home resumes by row and filters seen posts and repeat articles. Credit tabs. Seal feedback per login.",
     ],
     [
       "orange",

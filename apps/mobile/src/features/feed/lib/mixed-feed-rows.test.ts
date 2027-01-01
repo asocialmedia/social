@@ -13,6 +13,7 @@ import type { FeedRow } from "./feed-rows";
 import {
   mixedFeedRows,
   freshestOpening,
+  resumeReadingWindow,
   visibleLeadTime,
   needsTimelineCommit,
   latestWindow,
@@ -528,6 +529,17 @@ test("the opening lead moves as a whole thread, ignores future dates and keeps t
     ],
     "all",
     false
+  );
+  const shuffled = [...rows, ...remote];
+  expect(
+    resumeReadingWindow(shuffled, remote[0].id, [
+      "asm:reply",
+      "asm:root",
+      "removed",
+    ])
+  ).toEqual([remote[0], ...rows, remote[1]]);
+  expect(resumeReadingWindow(shuffled, "missing", ["asm:reply"])).toBe(
+    shuffled
   );
   const now = Date.parse("2026-10-19T00:00:00Z");
   const sorted = freshestOpening([...remote, ...rows], now);
