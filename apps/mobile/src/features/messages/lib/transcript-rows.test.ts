@@ -88,7 +88,11 @@ test("the first history load retains every acknowledged echo until its server ro
   let current: OutgoingMessage[] = [];
   for (let index = 0; index < 18; index += 1) {
     const next = { ...outgoing, id: `send-${index}` };
-    current = settleOutgoingMessage(startOutgoingMessage(current, next, true), next, true);
+    current = settleOutgoingMessage(
+      startOutgoingMessage(current, next, true),
+      next,
+      true
+    );
   }
   const awaitingHistory = withPendingOutgoing([], current, true);
   expect(awaitingHistory).toHaveLength(18);

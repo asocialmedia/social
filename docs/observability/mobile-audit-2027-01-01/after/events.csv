@@ -1,0 +1,636 @@
+run,relative_ms,event,fields
+D-launch,0,home.return.end,
+D-launch,400,home.preview.timeout,delay=350
+D-launch,992,home.first.layout,preview=True index=0
+D-launch,3490,home.sources,native=success external=success openingPending=True
+D-launch,4624,home.sources,native=success external=success openingPending=False
+D-launch,4657,home.stable.layout,duration=6211 index=0
+D01,0,home.engaged,variant=personalized
+D01,123,home.extend,count=11
+D01,618,home.extended,anchor=1 travel=28
+D02,0,home.accept,count=11
+D02,149,home.return.begin,distance=737 duration=0
+D02,1231,home.accept.commit,
+D02,1485,home.return.end,
+D03,0,media.hold,
+D03,80,media.mounted,
+D04,0,media.closing,
+D04,183,media.closed,
+D07,0,home.return.end,
+D12,0,home.focus,variant=personalized source=all
+D12,44,home.sources,native=success external=success openingPending=False
+D12,223,home.first.layout,preview=False index=0
+D12,223,home.stable.layout,duration=223 index=0
+D15,0,home.return.begin,distance=20533 duration=0
+D15,1262,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+D15,1306,home.return.end,
+D15,1309,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+F00,0,home.focus,variant=personalized source=all
+F00,4,home.sources,native=success external=loading openingPending=True
+F00,1853,home.return.end,
+F00,2246,home.preview.timeout,delay=350
+F00,3321,home.first.layout,preview=True index=0
+F00,5943,home.sources,native=success external=success openingPending=True
+F00,6815,home.sources,native=success external=success openingPending=False
+F00,6885,home.stable.layout,duration=6885 index=0
+F00,8011,home.queued,native=0 external=16 world=0
+F02,0,home.engaged,variant=personalized
+F02,404,home.peek,count=16 measured=3
+G00,0,js.entry,
+G00,830,home.focus,variant=personalized source=all
+G00,835,home.sources,native=success external=loading openingPending=True
+G00,2335,home.return.end,
+G00,2719,home.preview.timeout,delay=350
+G00,3025,home.first.layout,preview=True index=0
+G00,5130,home.sources,native=success external=success openingPending=True
+G00,5623,home.sources,native=success external=success openingPending=False
+G00,5687,home.stable.layout,duration=4858 index=0
+G00,6859,home.queued,native=0 external=16 world=0
+G02,0,home.engaged,variant=personalized
+G02,339,home.peek,count=16 measured=3
+G02,636,pull.release,action=reveal
+G02,3037,home.peek,count=16 measured=3
+G02,4381,pull.release,action=reveal
+G02,4541,home.reveal,count=1 remaining=15
+G02,4541,home.return.begin,distance=0 duration=0
+G02,5015,home.queued,native=0 external=15 world=0
+G02,5094,home.return.end,
+G13,0,home.peek,count=15 measured=3
+G13,1442,pull.release,action=reveal
+G13,1589,home.reveal,count=1 remaining=14
+G13,1589,home.return.begin,distance=0 duration=0
+G13,1970,home.queued,native=0 external=14 world=0
+G13,2040,home.return.end,
+G03,0,home.accept,count=14
+G03,0,home.return.begin,distance=0 duration=0
+G03,2042,home.accept.commit,
+G03,2586,home.return.end,
+G12,0,home.return.begin,distance=23206 duration=0
+G12,1193,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+G12,1247,home.return.end,
+H00,0,home.return.end,
+H00,387,home.preview.timeout,delay=350
+H00,1262,home.first.layout,preview=True index=0
+H00,3851,home.sources,native=success external=success openingPending=True
+H00,6027,home.sources,native=success external=success openingPending=False
+H00,6062,home.stable.layout,duration=7689 index=0
+H00,7292,home.queued,native=0 external=17 world=0
+H02,0,home.engaged,variant=personalized
+H02,450,home.peek,count=17 measured=2
+H02,846,pull.release,action=reveal
+H02,3504,home.peek,count=17 measured=2
+H02,5308,pull.release,action=reveal
+H02,5474,home.reveal,count=1 remaining=16
+H02,5475,home.return.begin,distance=0 duration=0
+H02,6140,home.queued,native=0 external=16 world=0
+H02,6230,home.return.end,
+H13,0,home.return.begin,distance=780 duration=232
+H13,232,home.window,startIndex=0 endIndex=2 offset=586 height=843.0251695476579 gapTop=0 gapBottom=0
+H13,256,home.return.end,
+H03,0,home.accept,count=17 ready=True
+H03,0,home.return.begin,distance=0 duration=0
+H03,1714,home.accept.commit,
+H03,2307,home.return.end,
+I00,0,js.entry,
+I00,481,home.focus,variant=personalized source=all
+I00,485,home.sources,native=success external=loading openingPending=True
+I00,1957,home.return.end,
+I00,2314,home.preview.timeout,delay=350
+I00,2587,home.first.layout,preview=True index=0
+I00,4631,home.sources,native=success external=success openingPending=False
+I00,5532,home.stable.layout,duration=5050 index=0
+I00,6987,home.queued,native=0 external=15 world=1
+I02,0,home.engaged,variant=personalized
+I02,333,home.peek,count=16 measured=2
+I02,633,pull.release,action=reveal
+I02,2944,home.peek,count=16 measured=2
+I02,4320,pull.release,action=reveal
+I02,4471,home.reveal,count=1 remaining=15
+I02,4471,home.return.begin,distance=0 duration=0
+I02,4807,home.queued,native=0 external=14 world=1
+I02,4870,home.return.end,
+I02,4883,home.placed,matched=True offset=0
+I13,0,home.peek,count=15 measured=2
+I13,1385,pull.release,action=reveal
+I13,1546,home.reveal,count=1 remaining=14
+I13,1546,home.return.begin,distance=0 duration=0
+I13,2190,home.queued,native=0 external=13 world=1
+I13,2330,home.return.end,
+I13,2573,home.placed,matched=True offset=0
+I03,0,home.accept,count=14 ready=True
+I03,0,home.return.begin,distance=0 duration=0
+I03,1488,home.accept.commit,
+I03,1823,home.return.end,
+I03,2383,home.placed,matched=True offset=0
+I04,0,pull.release,action=refresh
+I04,0,home.refresh,retry=False
+I04,21,home.sources,native=refreshing external=success openingPending=False
+I04,724,home.sources,native=success external=success openingPending=False
+I12,0,home.queued,native=0 external=14 world=0
+I12,5917,home.queued,native=0 external=8 world=0
+I12,12091,home.return.begin,distance=19584 duration=0
+I12,13478,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+I12,13628,home.return.end,
+K00,0,home.return.end,
+K00,373,home.preview.timeout,delay=350
+K00,813,home.first.layout,preview=True index=0
+K00,3824,home.sources,native=success external=success openingPending=False
+K00,4308,home.stable.layout,duration=6389 index=0
+K00,5926,home.queued,native=0 external=14 world=0
+K02,0,home.engaged,variant=personalized
+K02,399,home.peek,count=14 measured=2
+K02,797,pull.release,action=reveal
+K02,3287,home.peek,count=14 measured=2
+K02,4863,home.queued,native=0 external=15 world=0
+K02,4920,pull.release,action=reveal
+K02,5105,home.reveal,count=1 remaining=13
+K02,5105,home.return.begin,distance=0 duration=0
+K02,5871,home.queued,native=0 external=14 world=0
+K02,6213,home.return.end,
+K02,6310,home.placed,matched=True offset=0
+K03,0,home.accept,count=14 ready=True
+K03,0,home.return.begin,distance=0 duration=0
+K03,1363,home.accept.commit,
+K03,1781,home.return.end,
+K03,2314,home.placed,matched=True offset=0
+K04,0,home.return.begin,distance=20270 duration=0
+K04,1264,home.window,startIndex=0 endIndex=0 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+K04,1320,home.return.end,
+K04,1321,home.window,startIndex=0 endIndex=0 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+K07,0,home.queued,native=0 external=1 world=0
+K07,830,home.return.begin,distance=31622 duration=0
+K07,2272,home.window,startIndex=0 endIndex=0 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+K07,2344,home.return.end,
+K07,2351,home.window,startIndex=0 endIndex=0 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+M00,0,home.first.layout,preview=True index=0
+M00,3193,home.sources,native=success external=success openingPending=True
+M00,4907,home.sources,native=success external=success openingPending=False
+M00,4943,home.stable.layout,duration=8157 index=0
+M00,6973,home.queued,native=0 external=16 world=0
+M02,0,home.engaged,variant=personalized
+M02,417,home.peek,count=16 measured=2
+M02,877,pull.release,action=reveal
+M02,3350,home.peek,count=16 measured=2
+M02,5360,pull.release,action=reveal
+M02,5515,home.reveal,count=1
+M02,5516,home.return.begin,distance=0 duration=0
+M02,6059,home.queued,native=0 external=15 world=0
+M02,6120,home.return.end,
+M02,6319,home.placed,matched=True offset=0
+M-live,0,home.queued,native=0 external=18 world=0
+M-live,3249,home.reveal,count=1
+M-live,4079,home.queued,native=0 external=17 world=0
+M-live,4671,home.placed,matched=True offset=0
+M-live,4935,home.reveal,count=1
+M-live,5498,home.queued,native=0 external=16 world=0
+M-live,6237,home.placed,matched=True offset=0
+M-live,6344,home.reveal,count=1
+M-live,6819,home.queued,native=0 external=15 world=0
+M-live,6935,home.placed,matched=True offset=0
+M-live,8000,home.reveal,count=1
+M-live,8342,home.queued,native=0 external=14 world=0
+M-live,8425,home.placed,matched=True offset=0
+M-live,8719,home.reveal,count=1
+M-live,9264,home.queued,native=0 external=13 world=0
+M-live,9497,home.placed,matched=True offset=0
+M-live,9661,home.queued,native=0 external=14 world=0
+M-live,10319,home.reveal,count=1
+M-live,10713,home.queued,native=0 external=13 world=0
+M-live,10816,home.placed,matched=True offset=0
+M-live,13668,home.reveal,count=1
+M-live,15062,home.queued,native=0 external=12 world=0
+M-live,15651,home.placed,matched=True offset=0
+M-live,15799,home.reveal,count=1
+M-live,16249,home.queued,native=0 external=11 world=0
+M-live,16594,home.placed,matched=True offset=0
+M03,0,home.accept,count=11 ready=True
+M03,0,home.return.begin,distance=0 duration=0
+M03,1667,home.accept.commit,
+M03,1929,home.queued,native=0 external=0 world=0
+M03,2181,home.return.end,
+M03,2725,home.placed,matched=True offset=0
+M04,0,home.return.begin,distance=23749 duration=0
+M04,1177,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+M04,1197,home.return.end,
+M07,0,home.return.begin,distance=32501 duration=0
+M07,1433,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+M07,1475,home.return.end,
+N00,0,home.focus,variant=personalized source=all
+N00,6,home.queued,native=0 external=0 world=0
+N00,6,home.sources,native=success external=loading openingPending=True
+N00,1690,home.return.end,
+N00,2098,home.preview.timeout,delay=350
+N00,2569,home.first.layout,preview=True index=0
+N00,4765,home.sources,native=success external=success openingPending=True
+N00,5587,home.sources,native=success external=success openingPending=False
+N00,5766,home.stable.layout,duration=5766 index=0
+N00,7883,home.queued,native=0 external=15 world=0
+N02,0,home.engaged,variant=personalized
+N02,447,home.peek,count=15 measured=2
+N02,898,home.coast.start,offset=0 end=7282
+N02,899,pull.release,action=reveal
+N02,3411,home.peek,count=15 measured=2
+N02,5419,pull.release,action=reveal
+N02,5419,home.coast.start,offset=0 end=7282
+N02,5599,home.reveal,count=1
+N02,5599,home.return.begin,distance=0 duration=0
+N02,6230,home.queued,native=0 external=14 world=0
+N02,6328,home.return.end,
+N02,6635,home.placed,matched=True offset=0
+N03,0,home.accept,count=14 ready=True
+N03,0,home.return.begin,distance=0 duration=0
+N03,1280,home.accept.commit,
+N03,1397,home.queued,native=0 external=0 world=0
+N03,1606,home.return.end,
+N03,2144,home.placed,matched=True offset=0
+N04,0,home.coast.start,offset=490 end=7037
+N04,5481,home.coast.start,offset=21765 end=0
+N04,8447,home.coast.start,offset=21533 end=25686
+N04,13519,home.return.begin,distance=21497 duration=0
+N04,15004,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+N04,15041,home.return.end,
+N04,15042,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+N07,0,home.coast.start,offset=490 end=5415
+N07,7207,home.coast.start,offset=32267 end=0
+N07,10240,home.coast.start,offset=31991 end=34971
+N07,15319,home.return.begin,distance=31956 duration=0
+N07,16977,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+N07,17019,home.return.end,
+N07,17020,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+P00,0,js.entry,
+P00,527,home.focus,variant=personalized source=all
+P00,531,home.queued,native=0 external=0 world=0
+P00,531,home.sources,native=success external=loading openingPending=True
+P00,1835,home.return.end,
+P00,2212,home.preview.timeout,delay=350
+P00,2516,home.first.layout,preview=True index=0
+P00,4308,home.sources,native=success external=success openingPending=True
+P00,5101,home.sources,native=success external=success openingPending=False
+P00,5137,home.stable.layout,duration=4610 index=0
+P00,6503,home.queued,native=0 external=13 world=0
+P02,0,home.engaged,variant=personalized
+P02,367,home.peek,count=13 measured=2
+P02,702,home.drag.end,offset=0 end=5658
+P02,703,home.coast.start,offset=0 end=5658
+P02,704,pull.release,action=reveal
+P02,3049,home.peek,count=13 measured=2
+P02,4603,pull.release,action=reveal
+P02,4604,home.drag.end,offset=0 end=5658
+P02,4604,home.coast.start,offset=0 end=5658
+P02,4761,home.reveal,count=1
+P02,4761,home.return.begin,distance=0 duration=0
+P02,5188,home.queued,native=0 external=12 world=0
+P02,5252,home.return.end,
+P02,5274,home.placed,matched=True offset=0
+P03,0,home.accept,count=12 ready=True
+P03,1,home.return.begin,distance=0 duration=0
+P03,1196,home.accept.commit,
+P03,1303,home.queued,native=0 external=0 world=0
+P03,1469,home.return.end,
+P03,1987,home.placed,matched=True offset=0
+P04,0,home.drag.end,offset=490 end=6673
+P04,0,home.coast.start,offset=490 end=6673
+P04,428,home.drag.end,offset=2499 end=6673
+P04,978,home.drag.end,offset=4758 end=8071
+P04,2017,home.drag.end,offset=7217 end=10669
+P04,3485,home.drag.end,offset=10554 end=12331
+P04,3485,home.coast.stop,offset=11430 end=12331
+P04,3486,home.drag.end,offset=11920 end=12331
+P04,3486,home.coast.start,offset=11920 end=12331
+P04,3486,home.coast.stop,offset=11961 end=12331
+P04,3521,home.drag.end,offset=12452 end=14951
+P04,3522,home.coast.stop,offset=14034 end=14951
+P04,3837,home.drag.end,offset=14557 end=0
+P04,4152,home.drag.end,offset=16324 end=0
+P04,4525,home.drag.end,offset=18106 end=0
+P04,5492,home.drag.end,offset=19416 end=0
+P04,5492,home.coast.start,offset=19416 end=0
+P04,5502,home.drag.end,offset=19416 end=0
+P04,5502,home.coast.start,offset=19416 end=0
+P04,7981,home.drag.end,offset=19227 end=21962
+P04,7981,home.coast.start,offset=19227 end=21962
+P04,13091,home.return.begin,distance=19165 duration=0
+P04,14376,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+P04,14468,home.return.end,
+P04,14468,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+P07,0,home.drag.end,offset=490 end=5398
+P07,0,home.coast.start,offset=490 end=5398
+P07,706,home.drag.end,offset=2704 end=5398
+P07,919,home.drag.end,offset=4379 end=8903
+P07,1400,home.drag.end,offset=6521 end=10173
+P07,2157,home.drag.end,offset=9191 end=11211
+P07,2502,home.drag.end,offset=11524 end=15426
+P07,2891,home.drag.end,offset=13582 end=17949
+P07,3387,home.drag.end,offset=15763 end=19622
+P07,3757,home.drag.end,offset=17637 end=21197
+P07,4144,home.drag.end,offset=19461 end=23604
+P07,5619,home.drag.end,offset=21344 end=24072
+P07,5952,home.drag.end,offset=23382 end=25714
+P07,5953,home.coast.stop,offset=24805 end=25714
+P07,5954,home.drag.end,offset=25296 end=25714
+P07,5954,home.coast.start,offset=25296 end=25714
+P07,5955,home.coast.stop,offset=25319 end=25714
+P07,6659,home.queued,native=0 external=1 world=0
+P07,7929,home.drag.end,offset=25809 end=0
+P07,7929,home.coast.start,offset=25809 end=0
+P07,8294,home.drag.end,offset=27469 end=0
+P07,8704,home.drag.end,offset=29257 end=0
+P07,10076,home.queued,native=0 external=0 world=0
+P07,10444,home.drag.end,offset=30066 end=0
+P07,10444,home.coast.start,offset=30066 end=0
+P07,12022,home.drag.end,offset=29823 end=33989
+P07,12023,home.coast.start,offset=29823 end=33989
+P07,17069,home.return.begin,distance=29788 duration=0
+P07,18521,home.window,startIndex=0 endIndex=1 offset=-194 height=843.0251695476579 gapTop=0 gapBottom=0
+P07,18546,home.return.end,
+L01,0,js.entry,
+L01,759,home.focus,variant=personalized source=all
+L01,764,home.sources,native=success external=loading openingPending=True
+L01,2840,home.return.end,
+L01,3213,home.preview.timeout,delay=350
+L01,3653,home.first.layout,preview=True index=0
+L01,6664,home.sources,native=success external=success openingPending=False
+L01,7148,home.stable.layout,duration=6389 index=0
+L02,0,js.entry,
+L02,437,home.focus,variant=personalized source=all
+L02,443,home.sources,native=success external=loading openingPending=True
+L02,1756,home.return.end,
+L02,2123,home.preview.timeout,delay=350
+L02,2420,home.first.layout,preview=True index=0
+L02,5552,home.sources,native=success external=success openingPending=False
+L02,6099,home.stable.layout,duration=5662 index=0
+L03,0,js.entry,
+L03,428,home.focus,variant=personalized source=all
+L03,432,home.sources,native=success external=loading openingPending=True
+L03,1493,home.return.end,
+L03,1855,home.preview.timeout,delay=350
+L03,2130,home.first.layout,preview=True index=0
+L03,3997,home.sources,native=success external=success openingPending=True
+L03,4831,home.sources,native=success external=success openingPending=False
+L03,4890,home.stable.layout,duration=4462 index=0
+L04,0,js.entry,
+L04,462,home.focus,variant=personalized source=all
+L04,466,home.sources,native=success external=loading openingPending=True
+L04,1257,home.return.end,
+L04,1620,home.preview.timeout,delay=350
+L04,2519,home.first.layout,preview=True index=0
+L04,3549,home.sources,native=success external=success openingPending=False
+L04,3688,home.stable.layout,duration=3226 index=0
+L05,0,js.entry,
+L05,472,home.focus,variant=personalized source=all
+L05,476,home.sources,native=success external=loading openingPending=True
+L05,1199,home.return.end,
+L05,1557,home.preview.timeout,delay=350
+L05,2492,home.first.layout,preview=True index=0
+L05,3524,home.sources,native=success external=success openingPending=False
+L05,3761,home.stable.layout,duration=3289 index=0
+L06,0,js.entry,
+L06,434,home.focus,variant=personalized source=all
+L06,448,home.sources,native=success external=loading openingPending=True
+L06,1478,home.return.end,
+L06,1851,home.preview.timeout,delay=350
+L06,2733,home.first.layout,preview=True index=0
+L06,3950,home.sources,native=success external=success openingPending=True
+L06,4558,home.sources,native=success external=success openingPending=False
+L06,4637,home.stable.layout,duration=4204 index=0
+L07,0,js.entry,
+L07,443,home.focus,variant=personalized source=all
+L07,447,home.sources,native=success external=loading openingPending=True
+L07,1412,home.return.end,
+L07,1783,home.preview.timeout,delay=350
+L07,2632,home.first.layout,preview=True index=0
+L07,3946,home.sources,native=success external=success openingPending=False
+L07,4110,home.stable.layout,duration=3668 index=0
+L08,0,js.entry,
+L08,462,home.focus,variant=personalized source=all
+L08,466,home.sources,native=success external=loading openingPending=True
+L08,1991,home.return.end,
+L08,2356,home.preview.timeout,delay=350
+L08,3133,home.first.layout,preview=True index=0
+L08,4239,home.sources,native=success external=success openingPending=True
+L08,4598,home.sources,native=success external=success openingPending=False
+L08,4649,home.stable.layout,duration=4187 index=0
+L09,0,js.entry,
+L09,421,home.focus,variant=personalized source=all
+L09,425,home.sources,native=success external=loading openingPending=True
+L09,1303,home.return.end,
+L09,1677,home.preview.timeout,delay=350
+L09,2602,home.first.layout,preview=True index=0
+L09,3802,home.sources,native=success external=success openingPending=True
+L09,4170,home.sources,native=success external=success openingPending=False
+L09,4619,home.stable.layout,duration=4198 index=0
+L10,0,js.entry,
+L10,436,home.focus,variant=personalized source=all
+L10,440,home.sources,native=success external=loading openingPending=True
+L10,1593,home.return.end,
+L10,1982,home.preview.timeout,delay=350
+L10,2773,home.first.layout,preview=True index=0
+L10,3778,home.sources,native=success external=success openingPending=True
+L10,4920,home.sources,native=success external=success openingPending=False
+L10,4982,home.stable.layout,duration=4546 index=0
+L10,6364,home.queued,native=0 external=15 world=0
+L11,0,js.entry,
+L11,402,home.focus,variant=personalized source=all
+L11,405,home.sources,native=success external=loading openingPending=True
+L11,1398,home.return.end,
+L11,1784,home.preview.timeout,delay=350
+L11,2678,home.first.layout,preview=True index=0
+L11,3726,home.sources,native=success external=success openingPending=True
+L11,4610,home.sources,native=success external=success openingPending=False
+L11,4699,home.stable.layout,duration=4297 index=0
+L12,0,js.entry,
+L12,483,home.focus,variant=personalized source=all
+L12,487,home.sources,native=success external=loading openingPending=True
+L12,1315,home.return.end,
+L12,1713,home.preview.timeout,delay=350
+L12,2604,home.first.layout,preview=True index=0
+L12,3812,home.sources,native=success external=success openingPending=True
+L12,4263,home.sources,native=success external=success openingPending=False
+L12,4378,home.stable.layout,duration=3895 index=0
+L12,5367,home.queued,native=0 external=16 world=0
+L13,0,js.entry,
+L13,427,home.focus,variant=personalized source=all
+L13,432,home.sources,native=success external=loading openingPending=True
+L13,1313,home.return.end,
+L13,1684,home.preview.timeout,delay=350
+L13,2537,home.first.layout,preview=True index=0
+L13,3851,home.sources,native=success external=success openingPending=False
+L13,4012,home.stable.layout,duration=3585 index=0
+L14,0,js.entry,
+L14,415,home.focus,variant=personalized source=all
+L14,419,home.sources,native=success external=loading openingPending=True
+L14,1317,home.return.end,
+L14,1691,home.preview.timeout,delay=350
+L14,2689,home.first.layout,preview=True index=0
+L14,3909,home.sources,native=success external=success openingPending=False
+L14,4148,home.stable.layout,duration=3732 index=0
+L15,0,js.entry,
+L15,461,home.focus,variant=personalized source=all
+L15,469,home.sources,native=success external=loading openingPending=True
+L15,1448,home.return.end,
+L15,1820,home.preview.timeout,delay=350
+L15,2704,home.first.layout,preview=True index=0
+L15,3982,home.sources,native=success external=success openingPending=False
+L15,4177,home.stable.layout,duration=3716 index=0
+L16,0,js.entry,
+L16,410,home.focus,variant=personalized source=all
+L16,413,home.sources,native=success external=loading openingPending=True
+L16,1276,home.return.end,
+L16,1640,home.preview.timeout,delay=350
+L16,2560,home.first.layout,preview=True index=0
+L16,3869,home.sources,native=success external=success openingPending=False
+L16,4125,home.stable.layout,duration=3715 index=0
+L17,0,js.entry,
+L17,410,home.focus,variant=personalized source=all
+L17,414,home.sources,native=success external=loading openingPending=True
+L17,1820,home.return.end,
+L17,2186,home.preview.timeout,delay=350
+L17,3008,home.first.layout,preview=True index=0
+L17,4037,home.sources,native=success external=success openingPending=True
+L17,5135,home.sources,native=success external=success openingPending=False
+L17,5191,home.stable.layout,duration=4781 index=0
+L18,0,js.entry,
+L18,447,home.focus,variant=personalized source=all
+L18,451,home.sources,native=success external=loading openingPending=True
+L18,1371,home.return.end,
+L18,1729,home.preview.timeout,delay=350
+L18,2627,home.first.layout,preview=True index=0
+L18,3866,home.sources,native=success external=success openingPending=True
+L18,4177,home.sources,native=success external=success openingPending=False
+L18,4250,home.stable.layout,duration=3803 index=0
+L18,5379,home.queued,native=0 external=16 world=0
+L19,0,js.entry,
+L19,469,home.focus,variant=personalized source=all
+L19,474,home.sources,native=success external=loading openingPending=True
+L19,1190,home.return.end,
+L19,1553,home.preview.timeout,delay=350
+L19,2435,home.first.layout,preview=True index=0
+L19,3573,home.sources,native=success external=success openingPending=True
+L19,3825,home.sources,native=success external=success openingPending=False
+L19,3927,home.stable.layout,duration=3457 index=0
+L20,0,js.entry,
+L20,460,home.focus,variant=personalized source=all
+L20,464,home.sources,native=success external=loading openingPending=True
+L20,1995,home.return.end,
+L20,2367,home.preview.timeout,delay=350
+L20,3125,home.first.layout,preview=True index=0
+L20,4866,home.sources,native=success external=success openingPending=False
+L20,5312,home.stable.layout,duration=4852 index=0
+L20,6446,home.queued,native=0 external=16 world=0
+L21,0,js.entry,
+L21,457,home.focus,variant=personalized source=all
+L21,461,home.sources,native=success external=loading openingPending=True
+L21,1321,home.return.end,
+L21,1684,home.preview.timeout,delay=350
+L21,2272,home.first.layout,preview=True index=0
+L21,3849,home.sources,native=success external=success openingPending=True
+L21,4993,home.sources,native=success external=success openingPending=False
+L21,5118,home.stable.layout,duration=4662 index=0
+L22,0,js.entry,
+L22,473,home.focus,variant=personalized source=all
+L22,477,home.sources,native=success external=loading openingPending=True
+L22,1457,home.return.end,
+L22,1828,home.preview.timeout,delay=350
+L22,2658,home.first.layout,preview=True index=0
+L22,3824,home.sources,native=success external=success openingPending=False
+L22,4654,home.stable.layout,duration=4181 index=0
+L23,0,js.entry,
+L23,441,home.focus,variant=personalized source=all
+L23,445,home.sources,native=success external=loading openingPending=True
+L23,1505,home.return.end,
+L23,1876,home.preview.timeout,delay=350
+L23,2758,home.first.layout,preview=True index=0
+L23,3929,home.sources,native=success external=success openingPending=True
+L23,4731,home.sources,native=success external=success openingPending=False
+L23,4877,home.stable.layout,duration=4436 index=0
+L24,0,js.entry,
+L24,432,home.focus,variant=personalized source=all
+L24,435,home.sources,native=success external=loading openingPending=True
+L24,1286,home.return.end,
+L24,1648,home.preview.timeout,delay=350
+L24,2503,home.first.layout,preview=True index=0
+L24,3614,home.sources,native=success external=success openingPending=True
+L24,3943,home.sources,native=success external=success openingPending=False
+L24,4009,home.stable.layout,duration=3577 index=0
+L25,0,js.entry,
+L25,437,home.focus,variant=personalized source=all
+L25,442,home.sources,native=success external=loading openingPending=True
+L25,1400,home.return.end,
+L25,1771,home.preview.timeout,delay=350
+L25,2622,home.first.layout,preview=True index=0
+L25,4064,home.sources,native=success external=success openingPending=False
+L25,4345,home.stable.layout,duration=3909 index=0
+L26,0,js.entry,
+L26,447,home.focus,variant=personalized source=all
+L26,451,home.sources,native=success external=loading openingPending=True
+L26,1512,home.return.end,
+L26,1872,home.preview.timeout,delay=350
+L26,2759,home.first.layout,preview=True index=0
+L26,3677,home.sources,native=success external=success openingPending=True
+L26,4765,home.sources,native=success external=success openingPending=False
+L26,4918,home.stable.layout,duration=4472 index=0
+L27,0,js.entry,
+L27,456,home.focus,variant=personalized source=all
+L27,460,home.sources,native=success external=loading openingPending=True
+L27,1131,home.return.end,
+L27,1500,home.preview.timeout,delay=350
+L27,2126,home.first.layout,preview=True index=0
+L27,3738,home.sources,native=success external=success openingPending=True
+L27,4181,home.sources,native=success external=success openingPending=False
+L27,4284,home.stable.layout,duration=3828 index=0
+L28,0,js.entry,
+L28,484,home.focus,variant=personalized source=all
+L28,488,home.sources,native=success external=loading openingPending=True
+L28,1590,home.return.end,
+L28,1951,home.preview.timeout,delay=350
+L28,2564,home.first.layout,preview=True index=0
+L28,4267,home.sources,native=success external=success openingPending=True
+L28,5069,home.sources,native=success external=success openingPending=False
+L28,5159,home.stable.layout,duration=4675 index=0
+L29,0,js.entry,
+L29,467,home.focus,variant=personalized source=all
+L29,471,home.sources,native=success external=loading openingPending=True
+L29,1894,home.return.end,
+L29,2280,home.preview.timeout,delay=350
+L29,2780,home.first.layout,preview=True index=0
+L29,4616,home.sources,native=success external=success openingPending=True
+L29,5016,home.sources,native=success external=success openingPending=False
+L29,5147,home.stable.layout,duration=4680 index=0
+L30,0,js.entry,
+L30,451,home.focus,variant=personalized source=all
+L30,455,home.sources,native=success external=loading openingPending=True
+L30,1507,home.return.end,
+L30,1863,home.preview.timeout,delay=350
+L30,2403,home.first.layout,preview=True index=0
+L30,4314,home.sources,native=success external=success openingPending=False
+L30,4646,home.stable.layout,duration=4195 index=0
+M-launch,0,js.entry,
+M-launch,732,home.focus,
+M-launch,771,home.queued,native=0 external=0 world=0
+M-launch,771,home.sources,openingPending=True
+M-launch,2521,home.return.end,
+M-launch,3095,home.preview.timeout,delay=350
+M-launch,3945,home.first.layout,preview=True index=0
+M-launch,7138,home.sources,openingPending=True
+M-launch,8852,home.sources,openingPending=False
+M-launch,8888,home.stable.layout,duration=8157 index=0
+N-launch,0,js.entry,
+N-launch,888,home.focus,
+N-launch,894,home.queued,native=0 external=0 world=0
+N-launch,894,home.sources,openingPending=True
+N-launch,2578,home.return.end,
+N-launch,2986,home.preview.timeout,delay=350
+N-launch,3457,home.first.layout,preview=True index=0
+N-launch,5653,home.sources,openingPending=True
+N-launch,6475,home.sources,openingPending=False
+N-launch,6654,home.stable.layout,duration=5766 index=0
+P-launch,0,js.entry,
+P-launch,527,home.focus,
+P-launch,531,home.queued,native=0 external=0 world=0
+P-launch,531,home.sources,openingPending=True
+P-launch,1835,home.return.end,
+P-launch,2212,home.preview.timeout,delay=350
+P-launch,2516,home.first.layout,preview=True index=0
+P-launch,4308,home.sources,openingPending=True
+P-launch,5101,home.sources,openingPending=False
+P-launch,5137,home.stable.layout,duration=4610 index=0
