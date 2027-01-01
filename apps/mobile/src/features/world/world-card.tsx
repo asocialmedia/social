@@ -81,7 +81,7 @@ export function WorldCard({
   const well = well3d(isDark);
   const [sharing, setSharing] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
   const { source, title, url, media, author } = story;
   const name = outlets[source];
   const { accent } = outletThemes[source];
@@ -120,25 +120,18 @@ export function WorldCard({
     useComposerStore.getState().openWithContext({ kind: "world", story });
   }
 
-  const photo = thumbnail ? (
-    <View
-      style={[
-        layout === "compact" ? styles.compactFrame : styles.mediaFrame,
-        {
-          backgroundColor: well.background,
-          borderColor: well.border,
-          boxShadow: well.shadows,
-        },
-      ]}
-    >
-      {failed ? (
-        <View className="flex-1 items-center justify-center gap-1 p-1">
-          <Rss color={accent} size={18} />
-          <Text style={{ color: theme.dividerText }} numberOfLines={1}>
-            {name}
-          </Text>
-        </View>
-      ) : (
+  const photo =
+    thumbnail && failedKey !== story.key ? (
+      <View
+        style={[
+          layout === "compact" ? styles.compactFrame : styles.mediaFrame,
+          {
+            backgroundColor: well.background,
+            borderColor: well.border,
+            boxShadow: well.shadows,
+          },
+        ]}
+      >
         <Image
           style={StyleSheet.absoluteFill}
           source={{ uri: thumbnail }}
@@ -146,11 +139,10 @@ export function WorldCard({
           recyclingKey={story.key}
           transition={90}
           contentFit="cover"
-          onError={() => setFailed(true)}
+          onError={() => setFailedKey(story.key)}
         />
-      )}
-    </View>
-  ) : null;
+      </View>
+    ) : null;
 
   return (
     <View

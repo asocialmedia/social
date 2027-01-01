@@ -23,6 +23,7 @@ import {
   setWorldBookmark,
   savedKey,
 } from "./world-api";
+import { worldPreview } from "./world-preview";
 
 const story: WorldStory = {
   key: "a".repeat(64),
@@ -234,4 +235,20 @@ test("mobile World can finish a rebuilt order with a genuine terminal cursor res
   expect(calls).toEqual(["window.20", null, "window.20"]);
   expect(finalPage.stories).toEqual([hn]);
   expect(finalPage.nextCursor).toBeNull();
+});
+
+test("RSS photo slots honor missing, unknown and validated artwork", () => {
+  const image = `https://asocialmedia.cc/api/world/image?key=${story.key}`;
+  expect(worldPreview({ ...story, imageStatus: "missing", image })).toEqual({
+    image: undefined,
+    wideImage: false,
+  });
+  expect(worldPreview({ ...story, imageStatus: "unknown" })).toEqual({
+    image,
+    wideImage: false,
+  });
+  expect(worldPreview({ ...story, imageStatus: "ready" })).toEqual({
+    image,
+    wideImage: true,
+  });
 });
