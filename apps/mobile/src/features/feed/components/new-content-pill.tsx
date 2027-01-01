@@ -154,34 +154,36 @@ export function NewContentPill({
                   )}
                 </View>
               )}
-              <Gradient3D
-                colors={recipe.colors}
-                shadows={recipe.shadows}
-                style={styles.pill}
-              >
-                {authors.length > 0 ? (
-                  <View style={styles.stack}>
-                    {authors.slice(0, 3).map((author, index) => (
-                      <PillAvatar
-                        apiBase={apiBase}
-                        author={author}
-                        index={index}
-                        key={author.id}
-                      />
-                    ))}
-                  </View>
-                ) : null}
-                <Text style={[styles.label, { color: recipe.color }]}>
-                  {label}
-                </Text>
+              <View renderToHardwareTextureAndroid>
                 <Gradient3D
-                  colors={RAIL_ACTIVE.orange.colors}
-                  shadows={RAIL_ACTIVE.orange.shadows}
-                  style={styles.arrow}
+                  colors={recipe.colors}
+                  shadows={recipe.shadows}
+                  style={styles.pill}
                 >
-                  <ArrowUp color="#fff" size={15} strokeWidth={2.5} />
+                  {authors.length > 0 ? (
+                    <View style={styles.stack}>
+                      {authors.slice(0, 3).map((author, index) => (
+                        <PillAvatar
+                          apiBase={apiBase}
+                          author={author}
+                          index={index}
+                          key={author.id}
+                        />
+                      ))}
+                    </View>
+                  ) : null}
+                  <Text style={[styles.label, { color: recipe.color }]}>
+                    {label}
+                  </Text>
+                  <Gradient3D
+                    colors={RAIL_ACTIVE.orange.colors}
+                    shadows={RAIL_ACTIVE.orange.shadows}
+                    style={styles.arrow}
+                  >
+                    <ArrowUp color="#fff" size={15} strokeWidth={2.5} />
+                  </Gradient3D>
                 </Gradient3D>
-              </Gradient3D>
+              </View>
             </>
           );
         }}

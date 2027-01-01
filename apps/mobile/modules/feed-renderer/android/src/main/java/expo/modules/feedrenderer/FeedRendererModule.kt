@@ -32,6 +32,8 @@ class FeedRendererModule : Module() {
       }
       OnViewDidUpdateProps { view: FeedRendererView -> view.compose() }
     }
+    Constant("clippedStrip") { true }
+    View(FeedStripView::class) { Name("FeedStripView") }
     Constant("directPhoto") { true }
     View(FeedPhotoView::class) {
       Name("FeedPhotoView")
@@ -210,6 +212,7 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
       // Clip the exposed suffix before compositing. No captures or bitmap
       // copies, and the inactive card never participates in a draw pass.
       crop.set(0, card.height - distance, card.width, card.height)
+      if (card is FeedStripView) card.expose(distance)
       card.clipBounds = crop
       card.translationY = (top + distance).toFloat()
       if (card.visibility != VISIBLE) card.visibility = VISIBLE

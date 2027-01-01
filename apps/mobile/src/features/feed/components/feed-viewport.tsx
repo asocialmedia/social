@@ -23,9 +23,13 @@ interface ViewportProps {
 }
 
 const renderer = requireOptionalNativeModule<{
+  clippedStrip?: boolean;
   partialPull?: boolean;
   pillBlur?: boolean;
 }>("FeedRenderer");
+const PreviewStrip = renderer?.clippedStrip
+  ? requireNativeView<ViewProps>("FeedRenderer", "FeedStripView")
+  : View;
 export const FeedGlass =
   renderer?.pillBlur === true
     ? requireNativeView<ViewProps>("FeedRenderer", "FeedGlassView")
@@ -87,9 +91,9 @@ function NativeFeedViewport({
         {children}
       </View>
       {adjacent ? (
-        <View {...previewProps} style={card}>
+        <PreviewStrip {...previewProps} style={card}>
           {adjacent}
-        </View>
+        </PreviewStrip>
       ) : null}
       {destination ? (
         <View {...previewProps} style={card}>

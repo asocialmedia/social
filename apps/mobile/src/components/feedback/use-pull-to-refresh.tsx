@@ -90,11 +90,11 @@ function createPullGestures(refs: {
     refs.pullUpdateRef.current?.(0);
   };
   const { nativeScroll, edge, scrollOffset } = refs;
-  const begin = () => {
+  const begin = (startedAtHead?: boolean) => {
     reportedReverse = false;
     above = undefined;
     resetPull();
-    if (offset() <= 0) {
+    if (startedAtHead ?? offset() <= 0) {
       baseline = 0;
     }
   };
@@ -102,6 +102,13 @@ function createPullGestures(refs: {
     if (!reportedReverse) {
       reportedReverse = true;
       refs.onReverseDrag?.(translationY);
+    }
+  };
+  const leaveHead = () => {
+    baseline = null;
+    if (refs.pullRef.current > 0) {
+      resetPull();
+      refs.pullShift.setValue(0);
     }
   };
   const update = (translationY: number) => {
@@ -119,11 +126,7 @@ function createPullGestures(refs: {
       refs.onReverseDrag(translationY);
     }
     if (refs.refreshingRef.current || offset() > 0) {
-      baseline = null;
-      if (refs.pullRef.current > 0) {
-        resetPull();
-        refs.pullShift.setValue(0);
-      }
+      leaveHead();
       return;
     }
     if (baseline === null) {
@@ -218,8 +221,11 @@ function createPullGestures(refs: {
         if (shown !== 0) {
           edge.shift.set(carry);
         }
-        edge.origin.set(scrollOffset.get() <= 0 ? 0 : -1);
+        const atHead = scrollOffset.get() <= 0;
+        edge.origin.set(atHead ? 0 : -1);
         edge.dragging.set(false);
+        scheduleOnRN(begin, atHead);
+        return;
       }
       scheduleOnRN(begin);
     })
@@ -262,6 +268,22 @@ function createPullGestures(refs: {
           )
         );
         return;
+      }
+      if (edge && scrollOffset && !edge.dragging.get()) {
+        // Reversing through a list with no pending posts needs only one
+        // dock notification. Start measuring refresh at the actual crossing.
+        if (scrollOffset.get() > 0) {
+          if (edge.origin.get() >= 0) {
+            edge.origin.set(-1);
+            scheduleOnRN(leaveHead);
+          }
+          if (edge.origin.get() !== -2 && event.translationY > SHOW_SLIP) {
+            edge.origin.set(-2);
+            scheduleOnRN(reverseInList, event.translationY);
+          }
+          return;
+        }
+        edge.origin.set(0);
       }
       if (!edge?.dragging.get()) {
         scheduleOnRN(update, event.translationY);

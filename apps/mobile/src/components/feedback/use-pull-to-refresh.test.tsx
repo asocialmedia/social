@@ -112,10 +112,10 @@ mock.module("react-native-reanimated", () => ({
     return target;
   },
 }));
-mock.module("react-native-worklets", () => ({
-  scheduleOnRN: (run: (...args: unknown[]) => void, ...args: unknown[]) =>
-    run(...args),
-}));
+const scheduleOnRN = mock(
+  (run: (...args: unknown[]) => void, ...args: unknown[]) => run(...args)
+);
+mock.module("react-native-worklets", () => ({ scheduleOnRN }));
 
 const { usePullToRefresh } = await import("./use-pull-to-refresh");
 const dom = new Window();
@@ -577,6 +577,62 @@ test("a second pull catches the gliding Android strip without flashing zero", as
     edge.shift.set(64);
     pan?.begin?.();
     expect(edge.shift.get()).toBe(0);
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("returning through a long feed stays off JS until the refresh edge", async () => {
+  const offset = cell(1500);
+  const reverse = mock(() => {});
+  const refresh = mock(() => {});
+  const edge = {
+    limit: cell(0),
+    origin: cell(0),
+    shift: cell(0),
+    dragging: cell(false),
+  };
+  function Probe() {
+    usePullToRefresh({
+      edge,
+      scrollOffset: offset,
+      onReverseDrag: reverse,
+      failed: false,
+      refreshing: false,
+      onRefresh: refresh,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pan = pans.at(-1);
+    pan?.begin?.();
+    scheduleOnRN.mockClear();
+    for (let i = 1; i <= 120; i += 1) {
+      pan?.update?.({ translationY: i * 10 });
+    }
+    expect(scheduleOnRN).toHaveBeenCalledTimes(1);
+    expect(reverse).toHaveBeenCalledTimes(1);
+    offset.set(0);
+    pan?.update?.({ translationY: 1500 });
+    pan?.update?.({ translationY: 1520 });
+    pan?.finalize?.({ translationY: 1520 }, true);
+    expect(refresh).not.toHaveBeenCalled();
+
+    // A drag that begins at zero can cross the same boundary twice.
+    pan?.begin?.();
+    scheduleOnRN.mockClear();
+    offset.set(600);
+    for (let i = 1; i <= 120; i += 1) {
+      pan?.update?.({ translationY: -i * 5 });
+    }
+    expect(scheduleOnRN).toHaveBeenCalledTimes(1);
+    offset.set(0);
+    pan?.update?.({ translationY: 200 });
+    pan?.update?.({ translationY: 215 });
+    pan?.finalize?.({ translationY: 215 }, true);
+    expect(refresh).not.toHaveBeenCalled();
   } finally {
     await act(() => root.unmount());
   }
