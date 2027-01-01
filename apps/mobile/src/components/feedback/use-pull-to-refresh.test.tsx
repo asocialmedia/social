@@ -101,6 +101,17 @@ mock.module("@/features/feed/components/pull-loader", () => ({
   PullLoader: () => null,
 }));
 
+let completeSnap: ((done: boolean) => void) | undefined;
+mock.module("react-native-reanimated", () => ({
+  withTiming: (
+    target: number,
+    _options: object,
+    done: (done: boolean) => void
+  ) => {
+    completeSnap = done;
+    return target;
+  },
+}));
 mock.module("react-native-worklets", () => ({
   scheduleOnRN: (run: (...args: unknown[]) => void, ...args: unknown[]) =>
     run(...args),
@@ -325,6 +336,48 @@ test("a measured Home preview tracks the finger, rolls back and settles only onc
     pan?.finalize?.({ translationY: 202 }, true);
     expect(settle).toHaveBeenLastCalledWith(202, true);
     expect(settle).toHaveBeenCalledTimes(2);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("a measured feed snaps before admitting rows and skips an interrupted release", async () => {
+  const edge = {
+    limit: cell(420),
+    origin: cell(0),
+    shift: cell(0),
+    dragging: cell(false),
+    snap: (travel: number) => (travel >= 64 ? 420 : 0),
+  };
+  const settle = mock(() => {});
+  const refresh = mock(() => {});
+  const scrollOffset = cell(0);
+  function Probe() {
+    usePullToRefresh({
+      edge,
+      scrollOffset,
+      failed: false,
+      refreshing: false,
+      onPullAbove: () => settle,
+      onRefresh: refresh,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pan = pans.at(-1);
+    for (const done of [false, true]) {
+      pan?.begin?.();
+      pan?.update?.({ translationY: 180 });
+      pan?.finalize?.({ translationY: 190 }, true);
+      expect(edge.shift.get()).toBe(420);
+      expect(settle).not.toHaveBeenCalled();
+      completeSnap?.(done);
+    }
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenLastCalledWith(190, true, true);
     expect(refresh).not.toHaveBeenCalled();
   } finally {
     await act(() => root.unmount());

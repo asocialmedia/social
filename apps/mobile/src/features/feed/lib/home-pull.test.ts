@@ -58,6 +58,7 @@ test("idle probes and partial reveals leave the next neighbour adjacent to the r
 test("recent scoped previews paint early while old or invalid heads wait for live results", () => {
   const now = Date.parse("2027-01-01T18:00:00Z");
   expect(openingDelay("2027-01-01T17:59:00Z", now)).toBe(350);
+  expect(openingDelay("2027-01-01T17:55:00Z", now)).toBe(2500);
   expect(openingDelay("2026-10-31T17:59:00Z", now)).toBe(2500);
   expect(openingDelay(undefined, now)).toBe(2500);
   expect(openingDelay("invalid", now)).toBe(2500);

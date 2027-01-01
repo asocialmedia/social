@@ -64,6 +64,7 @@ export function useBlueskyFeed(
     () =>
       createBlueskyFeed(getApiBaseUrl(), mode, read, following, {
         content,
+        openWithLatest: Boolean(viewer),
         maximumLevel,
         warmScope,
         locale: network.locale,
@@ -75,6 +76,7 @@ export function useBlueskyFeed(
       }),
     [
       mode,
+      viewer,
       warmScope,
       read,
       following,
@@ -147,7 +149,7 @@ export function useBlueskyFeed(
       store.pause();
     };
   }, [active, revision, store]);
-  const opening = !state.pages.length && state.status === "loading";
+  const opening = state.status === "loading";
   useEffect(() => {
     if (!active || opening) {
       return;
@@ -192,6 +194,32 @@ export function useBlueskyFeed(
     return () => clearTimeout(timer);
   }, [active, retryAt, store]);
   useEffect(() => store.dispose, [store]);
+  const newItems = useMemo(
+    () =>
+      state.newItems.filter(
+        (post) =>
+          network.ready &&
+          (following
+            ? externalNetworkPostAllowed(
+                post,
+                network.settings.preferences,
+                network.settings.topicScope
+              )
+            : externalNetworkPostRecommended(
+                post,
+                network.settings.preferences,
+                undefined,
+                network.settings.topicScope
+              ))
+      ),
+    [
+      following,
+      network.ready,
+      network.settings.preferences,
+      network.settings.topicScope,
+      state.newItems,
+    ]
+  );
   return {
     ...state,
     acceptNew: store.acceptNew,
@@ -200,22 +228,7 @@ export function useBlueskyFeed(
     hasMore: Boolean(
       state.pages.at(-1)?.cursor || state.pages.at(-1)?.nextPosition
     ),
-    newItems: state.newItems.filter(
-      (post) =>
-        network.ready &&
-        (following
-          ? externalNetworkPostAllowed(
-              post,
-              network.settings.preferences,
-              network.settings.topicScope
-            )
-          : externalNetworkPostRecommended(
-              post,
-              network.settings.preferences,
-              undefined,
-              network.settings.topicScope
-            ))
-    ),
+    newItems,
     posts,
     refresh: store.refresh,
     revalidate: store.probe,

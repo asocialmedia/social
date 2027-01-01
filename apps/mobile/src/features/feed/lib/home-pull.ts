@@ -1,3 +1,14 @@
+import type { ExternalPost } from "@asm/protocols/contracts";
+
+// A quote renders the original above the author's commentary. An unresolved
+// original cannot establish freshness until its age is known.
+export function externalLeadTime(post: ExternalPost) {
+  if (post.quote) {
+    return Date.parse(post.quote.createdAt);
+  }
+  return post.quotedUri ? Number.NaN : Date.parse(post.createdAt);
+}
+
 // Keep at most three inactive previews. The pill targets the first row,
 // while a drag approaches the same queue from the opposite end.
 export function homePreviewWindow<T>(queue: readonly T[]) {
@@ -36,12 +47,13 @@ export function postsAbove<T extends { createdAt: string }>(
 
 export function openingDelay(createdAt: string | undefined, now: number) {
   const age = createdAt ? now - Date.parse(createdAt) : Number.NaN;
-  return age >= 0 && age < 24 * 60 * 60 * 1000 ? 350 : 2500;
+  return age >= 0 && age < 90_000 ? 350 : 2500;
 }
 
 // Heights are ordered from the neighbour touching the visible card outward.
 // A reversal can shrink the selection again until the finger is released.
 export function revealDistance(heights: readonly number[], travel: number) {
+  "worklet";
   let count = 0;
   let height = 0;
   for (const next of heights) {

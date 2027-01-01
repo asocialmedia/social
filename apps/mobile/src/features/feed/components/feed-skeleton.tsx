@@ -106,6 +106,7 @@ export function PostSkeletonMedia({
 }
 
 export interface FeedSkeletonCardProps {
+  animate?: boolean;
   detail?: boolean;
   index?: number;
   isBluesky?: boolean;
@@ -115,6 +116,7 @@ export interface FeedSkeletonCardProps {
 }
 
 export function FeedSkeletonCard({
+  animate = true,
   detail = false,
   index = 0,
   isBluesky,
@@ -123,7 +125,7 @@ export function FeedSkeletonCard({
   source = "all",
 }: FeedSkeletonCardProps) {
   const { theme } = useAppTheme();
-  const pulse = useSkeletonPulse();
+  const pulse = useSkeletonPulse(animate);
   const block = useBlock();
   const layout = postPreviewLayout(post);
   const isBsky =
@@ -249,10 +251,12 @@ export function FeedSkeletonCard({
 }
 
 export function FeedSkeleton({
+  animate = true,
   count = FEED_INITIAL_SKELETON_COUNT,
   posts,
   source = "all",
 }: {
+  animate?: boolean;
   count?: number;
   posts?: readonly PostPreviewSource[];
   source?: FeedSkeletonSource;
@@ -278,6 +282,7 @@ export function FeedSkeleton({
           ]}
         >
           <FeedSkeletonCard
+            animate={animate}
             index={index}
             isBluesky={isBlueskySkeletonIndex(source, index)}
             post={post}

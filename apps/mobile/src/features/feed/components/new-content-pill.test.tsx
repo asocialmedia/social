@@ -7,7 +7,9 @@ let pressed = false;
 function Container({ children }: { children: ReactNode }) {
   return <div>{children}</div>;
 }
+const platform = { OS: "android" };
 mock.module("react-native", () => ({
+  Platform: platform,
   Pressable: ({
     children,
     accessibilityLabel,
@@ -37,9 +39,7 @@ mock.module("lucide-react-native", () => ({
   UserRound: () => <span>Author</span>,
 }));
 mock.module("expo-blur", () => ({
-  BlurView: ({ blurMethod }: { blurMethod: string }) => (
-    <span data-blur={blurMethod} />
-  ),
+  BlurView: () => <span data-blur="true" />,
 }));
 mock.module("expo-image", () => ({
   Image: ({ recyclingKey }: { recyclingKey: string }) => (
@@ -75,14 +75,14 @@ test("pending photos have local initials and anonymous authors have an icon", ()
   expect(html).toContain("↑");
 });
 
-test("the new posts button uses the translucent rail and a clipped blur in both press states", () => {
+test("the new posts button keeps the translucent rail without capturing the Android timeline", () => {
   const authors = ["first", "second", "third", "fourth"].map((id) => ({ id }));
   for (const isPressed of [false, true]) {
     pressed = isPressed;
     const html = renderToStaticMarkup(
       <NewContentPill authors={authors} count={22} onPress={mock()} />
     );
-    expect(html).toContain('data-blur="dimezisBlurViewSdk31Plus"');
+    expect(html).not.toContain("data-blur");
     expect(html).toContain(
       isPressed ? "rgba(40, 44, 54, 0.6)" : "rgba(18, 20, 24, 0.45)"
     );

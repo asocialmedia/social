@@ -6,11 +6,17 @@ import type { TimelineRow } from "./mixed-feed-rows";
 export function feedDrawDistance(
   height: number,
   active: boolean,
-  presented: boolean
+  presented: boolean,
+  atHead = false
 ) {
   // Avoid measuring offscreen cards while Android is still showing the splash.
   if (!presented) {
     return 0;
+  }
+  // The first post has no preceding recycler window. Spend that space
+  // on the measured pull cards instead, then expand on the first scroll.
+  if (active && atHead) {
+    return Math.min(1600, Math.ceil(height * 1.25));
   }
   return active
     ? Math.min(2400, Math.max(1200, Math.ceil(height * 2.25)))

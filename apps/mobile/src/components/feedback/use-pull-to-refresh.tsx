@@ -20,6 +20,7 @@ import type { RefObject } from "react";
 import { Animated, Easing, Platform } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { Gesture } from "react-native-gesture-handler";
+import { withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
@@ -54,6 +55,7 @@ interface EdgePosition<T> {
 }
 
 interface EdgePreview {
+  snap?: (travel: number) => number;
   limit: EdgePosition<number>;
   origin: EdgePosition<number>;
   shift: EdgePosition<number>;
@@ -136,10 +138,14 @@ function createPullGestures(refs: {
       refs.pullShift.setValue(distance);
     }
   };
-  const finish = (translationY: number, success: boolean) => {
+  const finish = (translationY: number, success: boolean, settled = false) => {
     if (above) {
       const travel = Math.max(0, translationY - (baseline ?? 0));
-      above(success ? travel : 0, true);
+      if (settled) {
+        above(success ? travel : 0, true, true);
+      } else {
+        above(success ? travel : 0, true);
+      }
       above = undefined;
       baseline = null;
       mobileMark("pull.release", { action: success ? "reveal" : "cancel" });
@@ -175,9 +181,9 @@ function createPullGestures(refs: {
     refs.pullUpdateRef.current?.(0);
     refs.pullShift.setValue(0);
   };
-  const finishPreview = (travel: number, success: boolean) => {
+  const finishPreview = (travel: number, success: boolean, settled = false) => {
     if (above) {
-      finish(travel, success);
+      finish(travel, success, settled);
     } else {
       edge?.shift.set(0);
     }
@@ -232,11 +238,21 @@ function createPullGestures(refs: {
       "worklet";
       if (edge?.dragging.get()) {
         edge.dragging.set(false);
-        scheduleOnRN(
-          finishPreview,
-          Math.max(0, event.translationY - edge.origin.get()),
-          success
-        );
+        const travel = Math.max(0, event.translationY - edge.origin.get());
+        if (edge.snap) {
+          // Finish the visual motion on the gesture thread even when the
+          // JS thread is busy mounting images or processing a background read.
+          const target = success ? edge.snap(travel) : 0;
+          edge.shift.set(
+            withTiming(target, { duration: 110 }, (done) => {
+              if (done) {
+                scheduleOnRN(finishPreview, travel, success, true);
+              }
+            })
+          );
+        } else {
+          scheduleOnRN(finishPreview, travel, success);
+        }
         return;
       }
       scheduleOnRN(finish, event.translationY, success);
@@ -265,7 +281,7 @@ export interface PullToRefresh {
 // A queued batch has its own drag. Report unresisted travel while the
 // list measures its prepend, even after the scroll offset becomes positive.
 type StartAbove = () =>
-  | ((travel: number, released?: boolean) => void)
+  | ((travel: number, released?: boolean, settled?: boolean) => void)
   | undefined;
 
 export function usePullToRefresh({

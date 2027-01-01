@@ -12,6 +12,8 @@ import {
 import type { FeedRow } from "./feed-rows";
 import {
   mixedFeedRows,
+  freshestOpening,
+  visibleLeadTime,
   needsTimelineCommit,
   latestWindow,
   orderedTimelineRows,
@@ -407,6 +409,12 @@ test("the active feed prepares both fling directions and bounds the cost of hidd
   for (const height of [640, 812, 960, 1024]) {
     expect(feedDrawDistance(height, true, false)).toBe(0);
     const distance = feedDrawDistance(height, true, true);
+    const opening = feedDrawDistance(height, true, true, true);
+    expect(opening).toBeLessThan(distance);
+    expect(opening).toBeGreaterThanOrEqual(height);
+    expect(feedDrawDistance(height, false, true, true)).toBe(
+      feedDrawDistance(height, false, true)
+    );
     expect(distance * 2 * 0.3).toBeGreaterThanOrEqual(height);
     expect(distance * 2 * 0.7).toBeGreaterThanOrEqual(3 * height);
     expect(feedDrawDistance(height, false, true)).toBeLessThan(height);
@@ -492,4 +500,91 @@ test("the momentum brake ignores reversals, a full buffer and an unlimited tail"
   expect(outrunningFeed(2400, 2400, 800, 3300)).toBe(false);
   expect(outrunningFeed(2400, 2300, 800, 4900)).toBe(false);
   expect(outrunningFeed(2400, 2300, 800, 0)).toBe(false);
+});
+
+test("the opening lead moves as a whole thread, ignores future dates and keeps ties stable", () => {
+  const rows = mixedFeedRows(
+    [
+      {
+        hasThreadChild: true,
+        hasThreadParent: false,
+        post: { id: "root", userId: "a", createdAt: "2026-10-17T00:00:00Z" },
+      },
+      {
+        hasThreadChild: false,
+        hasThreadParent: true,
+        post: { id: "reply", userId: "a", createdAt: "2026-10-18T00:00:00Z" },
+      },
+    ],
+    [],
+    "all",
+    false
+  );
+  const remote = mixedFeedRows(
+    [],
+    [
+      external,
+      { ...external, id: "future", createdAt: "2099-01-01T00:00:00Z" },
+    ],
+    "all",
+    false
+  );
+  const now = Date.parse("2026-10-19T00:00:00Z");
+  const sorted = freshestOpening([...remote, ...rows], now);
+  expect(sorted).toEqual([...rows, ...remote]);
+  expect(freshestOpening(sorted, now)).toBe(sorted);
+  expect(freshestOpening(remote, now)).toBe(remote);
+});
+
+test("an old quoted original or unresolved parent cannot appear ahead of a recent standalone card", () => {
+  const recent = {
+    ...external,
+    id: "plain",
+    createdAt: "2026-10-18T08:30:00Z",
+  };
+  const quoted = {
+    ...external,
+    id: "comment",
+    createdAt: "2026-10-18T08:59:00Z",
+    quote: external,
+  };
+  const unknown = {
+    ...external,
+    id: "pending",
+    quotedUri: external.id,
+    createdAt: "2026-10-18T08:58:00Z",
+  };
+  const rows = mixedFeedRows([], [quoted, unknown, recent], "all", false);
+  expect(visibleLeadTime(rows[0])).toBe(Date.parse(external.createdAt));
+  expect(visibleLeadTime(rows[1])).toBeNaN();
+  const ordered = freshestOpening(rows, Date.parse("2026-10-18T09:00:00Z"));
+  expect(ordered.map((item) => item.id)).toEqual([
+    "bluesky:plain",
+    "bluesky:comment",
+    "bluesky:pending",
+  ]);
+  expect(visibleLeadTime(ordered[0])).toBe(Date.parse(recent.createdAt));
+  const response = mixedFeedRows(
+    [
+      {
+        hasThreadChild: false,
+        hasThreadParent: false,
+        post: {
+          id: "response",
+          userId: "a",
+          createdAt: quoted.createdAt,
+          parentPostId: "source",
+          parentPost: {
+            id: "source",
+            userId: "b",
+            createdAt: external.createdAt,
+          },
+        },
+      },
+    ],
+    [],
+    "all",
+    false
+  );
+  expect(visibleLeadTime(response[0])).toBe(Date.parse(external.createdAt));
 });

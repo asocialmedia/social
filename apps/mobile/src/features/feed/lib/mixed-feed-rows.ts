@@ -3,6 +3,7 @@ import { mixFeedItems, reconcileFeedOrder } from "@asm/protocols/discovery";
 import type { FeedSource, MixedFeedItem } from "@asm/protocols/discovery";
 
 import type { FeedRow } from "./feed-rows";
+import { externalLeadTime } from "./home-pull";
 
 export type TimelineRow = MixedFeedItem<FeedRow>;
 
@@ -24,6 +25,59 @@ export function orderedTimelineRows(
         orders,
         ranked ? (row) => row.kind : undefined
       );
+}
+
+export function visibleLeadTime(row: TimelineRow | undefined) {
+  if (!row) {
+    return Number.NaN;
+  }
+  if (row.kind !== "asm") {
+    return externalLeadTime(row.value);
+  }
+  const { post, hasThreadParent } = row.value;
+  if (!hasThreadParent) {
+    if (post.external?.quote) {
+      return externalLeadTime(post.external);
+    }
+    if (post.parentPostId || post.externalParent) {
+      return Date.parse(post.parentPost?.createdAt ?? "");
+    }
+  }
+  return Date.parse(row.createdAt);
+}
+
+// Choose one recent root from the opening viewport and its buffer.
+// Keep replies attached and preserve the ranking of every other group.
+export function freshestOpening(rows: TimelineRow[], now = Date.now()) {
+  let index = 0;
+  let newest = -Infinity;
+  for (let i = 0; i < Math.min(20, rows.length); i += 1) {
+    const row = rows[i];
+    if (!row || (row.kind === "asm" && row.value.hasThreadParent)) {
+      continue;
+    }
+    const time = visibleLeadTime(row);
+    if (time > newest && time <= now) {
+      newest = time;
+      index = i;
+    }
+  }
+  if (!index) {
+    return rows;
+  }
+  let end = index + 1;
+  while (end < rows.length) {
+    const row = rows[end];
+    if (row?.kind !== "asm" || !row.value.hasThreadParent) {
+      break;
+    }
+    end += 1;
+  }
+  return [
+    ...rows.slice(index, end),
+    ...rows.slice(0, index),
+    ...rows.slice(end),
+  ];
 }
 
 export function nativePostForRow(row: TimelineRow | undefined) {

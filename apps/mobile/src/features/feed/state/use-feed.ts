@@ -734,7 +734,7 @@ export function useFeedTab({
     hasMore,
     sparseTail: hasMore && pages.at(-1)?.length === 0,
     incomingIds,
-    newItems: newItems.filter(visible),
+    newItems: useMemo(() => newItems.filter(visible), [newItems, visible]),
     respectInterests,
     posts,
     refresh,

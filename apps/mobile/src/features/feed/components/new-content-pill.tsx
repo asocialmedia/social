@@ -1,9 +1,8 @@
 import { BlurView } from "expo-blur";
-import type { BlurViewProps } from "expo-blur";
 import { Image } from "expo-image";
 import { ArrowUp, UserRound } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
@@ -38,7 +37,6 @@ export interface PillAuthor {
 
 export interface NewContentPillProps {
   authors: PillAuthor[];
-  blurTarget?: BlurViewProps["blurTarget"];
   count: number;
   floating?: boolean;
   ranked?: boolean;
@@ -97,7 +95,6 @@ function PillAvatar({
 
 export function NewContentPill({
   authors,
-  blurTarget,
   count,
   floating = true,
   ranked = false,
@@ -126,15 +123,15 @@ export function NewContentPill({
           const recipe = pressed ? RAIL_PRESSED : PILL;
           return (
             <>
-              <View pointerEvents="none" style={styles.glass}>
-                <BlurView
-                  blurTarget={blurTarget}
-                  blurMethod="dimezisBlurViewSdk31Plus"
-                  intensity={40}
-                  tint="default"
-                  style={StyleSheet.absoluteFill}
-                />
-              </View>
+              {Platform.OS === "android" ? null : (
+                <View pointerEvents="none" style={styles.glass}>
+                  <BlurView
+                    intensity={40}
+                    tint="default"
+                    style={StyleSheet.absoluteFill}
+                  />
+                </View>
+              )}
               <Gradient3D
                 colors={recipe.colors}
                 shadows={recipe.shadows}

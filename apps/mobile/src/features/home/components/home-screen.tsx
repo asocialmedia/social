@@ -72,7 +72,7 @@ export default function HomeScreen() {
     if (!isFocused || !presented) {
       return;
     }
-    const timer = setTimeout(() => setWarmNeighbors(true), 350);
+    const timer = setTimeout(() => setWarmNeighbors(true), 1500);
     return () => clearTimeout(timer);
   }, [isFocused, presented]);
 
@@ -129,6 +129,7 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(56);
   const [dockHidden, setDockHidden] = useState(false);
+  const [editorFocused, setEditorFocused] = useState(false);
   const [editorTouched, setEditorTouched] = useState(false);
   const [composerHeight, setComposerHeight] = useState(0);
   const composerScrollOffset = useSharedValue(0);
@@ -143,6 +144,10 @@ export default function HomeScreen() {
     ],
   }));
   const composerOpen = useComposerStore((state) => state.isOpen);
+  if ((composerOpen || !isLoggedIn) && (editorFocused || editorTouched)) {
+    setEditorFocused(false);
+    setEditorTouched(false);
+  }
   const [bannerHeight, setBannerHeight] = useState(90);
   const showGuestBar = !isPending && !user;
   const dockLift = dockHeight + insets.bottom + 20;
@@ -281,13 +286,19 @@ export default function HomeScreen() {
                   setComposerHeight(event.nativeEvent.layout.height)
                 }
                 onTouchStart={() => setEditorTouched(true)}
+                onTouchEnd={() => setEditorTouched(false)}
+                onTouchCancel={() => setEditorTouched(false)}
                 style={[
                   styles.composer,
                   { backgroundColor: theme.containerBg },
                   composerStyle,
                 ]}
               >
-                <PostEditor key={user?.id} variant="feed" />
+                <PostEditor
+                  key={user?.id}
+                  onFocusChange={setEditorFocused}
+                  variant="feed"
+                />
               </Reanimated.View>
             ) : null
           }
@@ -327,7 +338,8 @@ export default function HomeScreen() {
                       }
                       bottomInset={feedBottomPad}
                       editorActive={
-                        index === activeIndex && (editorTouched || composerOpen)
+                        index === activeIndex &&
+                        (editorTouched || editorFocused || composerOpen)
                       }
                       enabled={
                         isFocused &&

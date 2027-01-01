@@ -15,14 +15,14 @@ import {
   withTiming,
 } from "react-native-reanimated";
 
-export function useSkeletonPulse(): SharedValue<number> {
+export function useSkeletonPulse(active = true): SharedValue<number> {
   const reduceMotion = useReducedMotion();
   // The reduced-motion value is the resting opacity, so nothing needs to
   // animate or be reassigned when the setting is on.
   const pulse = useSharedValue(reduceMotion ? 0.6 : 0.45);
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (reduceMotion || !active) {
       return;
     }
     // Writing .value is how a reanimated SharedValue is driven; the immutability
@@ -33,7 +33,7 @@ export function useSkeletonPulse(): SharedValue<number> {
     return () => {
       cancelAnimation(pulse);
     };
-  }, [pulse, reduceMotion]);
+  }, [active, pulse, reduceMotion]);
 
   return pulse;
 }

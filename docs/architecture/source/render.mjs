@@ -367,7 +367,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Home timeline",
-          "Mix live sources on first open",
+          "Open with a fresh ranked mix",
         ],
         [1075, 1025, "sync", "purple", "Fresh head check", "Hold unseen posts"],
         [

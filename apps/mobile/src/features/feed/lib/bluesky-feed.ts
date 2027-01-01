@@ -16,9 +16,15 @@ import type {
   FeedSourceStatus,
 } from "@asm/protocols/discovery";
 
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
+
+import { insertionOrder } from "./feed-types";
+import { externalLeadTime } from "./home-pull";
+
 // Start times keep a delayed response from crossing a later block cutoff.
 export const receivedAt = new WeakMap<ExternalPost, number>();
 export interface BlueskyReadContext {
+  openWithLatest?: boolean;
   warmScope?: string;
   maximumLevel?: 1 | 2;
   timeoutMs?: number;
@@ -55,8 +61,11 @@ export function createBlueskyFeed(
   following = false,
   context: BlueskyReadContext = {}
 ) {
-  const { timeoutMs = context.mixed ? 10_000 : 30_000, ...readContext } =
-    context;
+  const {
+    openWithLatest,
+    timeoutMs = context.mixed ? 10_000 : 30_000,
+    ...readContext
+  } = context;
   let state: DiscoveryState = {
     error: null,
     loadingMore: false,
@@ -115,6 +124,7 @@ export function createBlueskyFeed(
       refreshing: manual && state.pages.length > 0,
       status: state.pages.length === 0 ? "loading" : state.status,
     });
+    let latestController: AbortController | undefined;
     try {
       const options = {
         ...readContext,
@@ -126,6 +136,28 @@ export function createBlueskyFeed(
         mode,
         signal: current.signal,
       };
+      latestController =
+        openWithLatest &&
+        mode === "personalized" &&
+        context.mixed &&
+        !following &&
+        !manual &&
+        !cursor &&
+        replace &&
+        !headLoadedAt &&
+        !pendingFollowRefresh &&
+        !context.mastodonOnly &&
+        context.surface === "home"
+          ? new AbortController()
+          : undefined;
+      const latest = latestController
+        ? readDiscoveryPage({
+            ...options,
+            mode: "latest",
+            refresh: true,
+            signal: latestController.signal,
+          }).catch(() => null)
+        : undefined;
       let expired = false;
       // Initial pages can be empty after server-side filtering and still have
       // a continuation. Advance those too: an empty list cannot be scrolled
@@ -166,6 +198,57 @@ export function createBlueskyFeed(
         }
       })();
       let page = await abortable(read, current.signal);
+      // Give an in-flight freshness check a short grace period. It owns
+      // neither the ranked continuation nor a second visible publication.
+      if (
+        latestController &&
+        latest &&
+        !page.sourceStatus &&
+        page.items.length &&
+        !current.signal.aborted
+      ) {
+        const freshness = latestController;
+        const grace = setTimeout(() => freshness.abort(), 120);
+        try {
+          const recent = await abortable(
+            abortable(latest, freshness.signal).catch(() => null),
+            current.signal
+          );
+          mobileMark("home.freshness", {
+            elapsed: Date.now() - startedAt,
+            available: Boolean(recent && !recent.sourceStatus),
+            timedOut: freshness.signal.aborted,
+          });
+          if (recent && !recent.sourceStatus) {
+            const known = new Set(page.items.map((item) => item.id));
+            const [ranked] = page.items;
+            const first = ranked ? externalLeadTime(ranked) : Number.NaN;
+            const now = Date.now();
+            const candidates = recent.items.filter((item) => {
+              const time = externalLeadTime(item);
+              if (
+                known.has(item.id) ||
+                !(time <= now) ||
+                (Number.isFinite(first) && time <= first)
+              ) {
+                return false;
+              }
+              known.add(item.id);
+              return true;
+            });
+            const lead = insertionOrder(
+              candidates,
+              (a, b) => externalLeadTime(b) - externalLeadTime(a)
+            ).slice(0, 3);
+            mobileMark("home.freshness.mix", { added: lead.length });
+            if (lead.length) {
+              page = { ...page, items: [...lead, ...page.items] };
+            }
+          }
+        } finally {
+          clearTimeout(grace);
+        }
+      }
       if (generation !== requestGeneration || current.signal.aborted) {
         return;
       }
@@ -273,13 +356,16 @@ export function createBlueskyFeed(
         });
       }
     } finally {
+      latestController?.abort();
       clearTimeout(timer);
       if (controller === current) {
         controller = null;
         if (replace) {
           pendingFollowRefresh = false;
         }
-        update({ loadingMore: false, refreshing: false });
+        if (state.loadingMore || state.refreshing) {
+          update({ loadingMore: false, refreshing: false });
+        }
       }
     }
   }
