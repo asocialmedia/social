@@ -9,28 +9,26 @@
 // in sync with `router.setParams`, which updates in place and never remounts
 // the screen, so switching tabs no longer refreshes the header, search or data.
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
+  Text,
   View,
 } from "react-native";
 import type { ScrollViewInstance as ScrollViewType } from "react-native";
 
-import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { FeedTabs } from "@/features/feed/components/feed-tabs";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { MobileHeader } from "@/features/home/components/mobile-header";
 import { NetworkTab } from "@/features/network/components/network-tab";
 import { haptic } from "@/lib/interaction/haptics";
-import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
-import { fetchSecurityState } from "../lib/security-api";
 import { scrollToSection } from "../lib/settings-scroll";
 import { resolveSettingsTab, SETTINGS_TAB_DEFS } from "../lib/settings-tabs";
 import type { SettingsTab } from "../lib/settings-tabs";
@@ -38,7 +36,7 @@ import {
   accountFactsFrom,
   withLinkedAccounts,
 } from "../lib/settings-view-model";
-import type { LinkedAccountInfo } from "../lib/settings-view-model";
+import { useSecurityFacts } from "../lib/use-security-facts";
 import { AccountTab } from "./account-tab";
 import { PersonalizationTab } from "./personalization-tab";
 import { PrivacyTab } from "./privacy-tab";
@@ -50,6 +48,7 @@ import {
   SettingsCardSkeleton,
   SettingsHeaderSkeleton,
 } from "./settings-skeleton";
+import { SettingsButton } from "./settings-ui";
 
 const MemoProfileTab = memo(ProfileTab);
 const MemoAccountTab = memo(AccountTab);
@@ -94,63 +93,18 @@ export function SettingsScreen() {
   // facts web's `settings/page.tsx` reads (verified TOTP row, linked accounts,
   // password presence) are fetched and merged once.
   const baseFacts = useMemo(() => accountFactsFrom(user), [user]);
-  const [securityState, setSecurityState] = useState<{
-    hasAuthenticatorApp: boolean;
-    linked: LinkedAccountInfo | null;
-    ownerId: string;
-  } | null>(null);
-  const currentOwnerId = user?.id ?? null;
-  const activeSecurityState =
-    currentOwnerId && securityState?.ownerId === currentOwnerId
-      ? securityState
-      : null;
-  const linked = activeSecurityState?.linked ?? null;
-  const hasAuthenticatorApp = activeSecurityState?.hasAuthenticatorApp ?? false;
-  const securityLoaded = Boolean(activeSecurityState);
+  const { data, failed, reload } = useSecurityFacts(user?.id);
+  const hasAuthenticatorApp = data?.hasAuthenticatorApp ?? false;
   const facts = useMemo(
-    () => (linked ? withLinkedAccounts(baseFacts, linked) : baseFacts),
-    [baseFacts, linked]
+    () => (data ? withLinkedAccounts(baseFacts, data) : baseFacts),
+    [baseFacts, data]
   );
-  const [accountsToken, setAccountsToken] = useState(0);
   const scrollCleanupRef = useRef<(() => void) | null>(null);
   const previousTabRef = useRef(tab);
 
   const section = Array.isArray(params.section)
     ? params.section[0]
     : params.section;
-
-  useEffect(() => {
-    if (!currentOwnerId) {
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      const state = await fetchSecurityState({
-        apiBase: getApiBaseUrl(),
-        cookie: (await authClient.getCookie()) ?? "",
-      });
-      if (cancelled) {
-        return;
-      }
-      setSecurityState((previous) => {
-        if (!state) {
-          return previous?.ownerId === currentOwnerId ? previous : null;
-        }
-        return {
-          hasAuthenticatorApp: state.hasAuthenticatorApp,
-          linked: {
-            hasPassword: state.hasPassword,
-            linkedProviders: state.linkedProviders,
-          },
-          ownerId: currentOwnerId,
-        };
-      });
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- accountsToken re-reads after a link/unlink
-  }, [currentOwnerId, accountsToken]);
 
   useEffect(
     () => () => {
@@ -171,8 +125,8 @@ export function SettingsScreen() {
 
   const onChanged = useCallback(() => {
     void refresh();
-    setAccountsToken((token) => token + 1);
-  }, [refresh]);
+    reload();
+  }, [refresh, reload]);
 
   // `setParams` updates the current route in place: the screen, header and
   // search never remount, only the pager's active page changes.
@@ -229,7 +183,7 @@ export function SettingsScreen() {
       }
     : null;
 
-  const securityReady = securityLoaded || !user;
+  const securityReady = Boolean(data) || !user;
 
   return (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
@@ -303,9 +257,28 @@ export function SettingsScreen() {
               contentContainerStyle={styles.securitySkeleton}
               showsVerticalScrollIndicator={false}
             >
-              <SettingsHeaderSkeleton />
-              <SettingsCardSkeleton fields={2} />
-              <SettingsCardSkeleton fields={1} />
+              {failed ? (
+                <>
+                  <Text
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="polite"
+                    style={{ color: theme.dividerText }}
+                  >
+                    Couldn’t load your security settings.
+                  </Text>
+                  <SettingsButton
+                    label="Retry security settings"
+                    tone="gray"
+                    onPress={reload}
+                  />
+                </>
+              ) : (
+                <>
+                  <SettingsHeaderSkeleton />
+                  <SettingsCardSkeleton fields={2} />
+                  <SettingsCardSkeleton fields={1} />
+                </>
+              )}
             </ScrollView>
           )}
           <MemoPersonalizationTab scrollRef={scrollRefs.personalization} />

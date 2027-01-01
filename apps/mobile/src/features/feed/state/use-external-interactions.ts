@@ -25,6 +25,9 @@ const EMPTY_STATE: ExternalState = {
 };
 // Mounting a window of cards must not broadcast a store update per card.
 // Keep payloads as fallbacks for responses written from the composer.
+// Recycling can remount an older payload after a mutation or a detail read.
+// Only a newly received object may reconcile the shared action state.
+const appliedPayloads = new WeakMap<ExternalState, string>();
 const initialStates = new Map<string, ExternalState>();
 const useExternalStates = create<{
   values: Record<string, ExternalState>;
@@ -113,8 +116,20 @@ export function useExternalInteractions(
   const update = useExternalStates((store) => store.update);
   const state = stored ?? post.asm ?? EMPTY_STATE;
   useEffect(() => {
-    if (!post.asm || initialStates.get(key) === post.asm) {
+    if (!post.asm || appliedPayloads.get(post.asm) === key) {
       return;
+    }
+    appliedPayloads.set(post.asm, key);
+    const current = useExternalStates.getState().values[key];
+    if (
+      current &&
+      (current.amplifications !== post.asm.amplifications ||
+        current.amplified !== post.asm.amplified ||
+        current.bookmarked !== post.asm.bookmarked ||
+        current.comments !== post.asm.comments ||
+        (current.responses ?? 0) !== (post.asm.responses ?? 0))
+    ) {
+      update(key, post.asm);
     }
     initialStates.delete(key);
     initialStates.set(key, post.asm);
@@ -124,7 +139,7 @@ export function useExternalInteractions(
         initialStates.delete(oldest);
       }
     }
-  }, [key, post.asm]);
+  }, [key, post.asm, update]);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const mutate = async (input: ExternalMutation) => {
