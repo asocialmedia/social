@@ -87,3 +87,25 @@ export function revealDistance(heights: readonly number[], travel: number) {
   }
   return { count, height };
 }
+
+// A slow release stops within the current post. Forward momentum is
+// bounded by the last threshold the finger crossed, never another card.
+export function pullLanding(
+  heights: readonly number[],
+  travel: number,
+  velocity: number
+) {
+  "worklet";
+  const target = revealDistance(heights, travel);
+  if (!target.count) {
+    return 0;
+  }
+  const projected = travel + Math.min(124, Math.max(0, velocity) * 0.085);
+  return target.height - projected < 16 ? target.height : projected;
+}
+
+// The native ScrollView can consume a few dp during the same gesture.
+// Keep the old row at exactly its last painted position across the prepend.
+export function pullListOffset(height: number, travel: number, scroll: number) {
+  return Math.max(0, height - travel + Math.max(0, scroll));
+}

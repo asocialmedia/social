@@ -123,6 +123,8 @@ import {
   homePullAction,
   externalLeadDate,
   revealDistance,
+  pullLanding,
+  pullListOffset,
   openingDelay,
   postsAbove,
   homePreviewWindow,
@@ -168,7 +170,7 @@ import { useFeedImpressions } from "../state/use-feed-impressions";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { FeedSkeleton } from "./feed-skeleton";
-import { FeedViewport, nativeRenderer } from "./feed-viewport";
+import { FeedViewport, nativeRenderer, partialPull } from "./feed-viewport";
 import { buildMoreEntries, MoreMenu } from "./more-menu";
 import type { MenuAnchor, MoreAction } from "./more-menu";
 import { NewContentPill } from "./new-content-pill";
@@ -825,12 +827,15 @@ export const FeedList = memo(
     ]);
 
     // Reserve the remaining editor height in the notice plane, even at rest.
+    const pinnedHeaderOffset = useSharedValue(0);
     const noticeStyle = useAnimatedStyle(() => ({
       transform: [
         {
           translateY: Math.max(
             0,
-            headerHeight - HEADER_BAR_HEIGHT - Math.max(0, scrollOffset.get())
+            headerHeight -
+              HEADER_BAR_HEIGHT -
+              Math.max(0, scrollOffset.get() - pinnedHeaderOffset.get())
           ),
         },
       ],
@@ -860,7 +865,7 @@ export const FeedList = memo(
       mobileMark("home.return.end");
     }, [returnOffset]);
     const returnToTop = useCallback(
-      (immediate = false) => {
+      (immediate = false, preservePull = false) => {
         const list = listRef.current;
         if (!list || !enabledRef.current) {
           return;
@@ -874,6 +879,12 @@ export const FeedList = memo(
         setHeaderHidden(false);
         motion.set("idle");
         revealedByPan.set(true);
+        if (preservePull) {
+          // The measured handoff owns the only scroll command. A return
+          // scheduled here would overwrite the partial offset next frame.
+          setAtHead(true);
+          return;
+        }
         if (immediate && start === 0 && atHead) {
           // A prepend at rest has no return animation. Keep the recycler's
           // overscan and the next gesture intact through the handoff.
@@ -1183,20 +1194,37 @@ export const FeedList = memo(
     const strip = useSharedValue(0);
     const limitHeight = useSharedValue(0);
     const cardHeights = useSharedValue<number[]>([]);
+    const pendingLanding = useRef<{
+      id: string;
+      offset: number;
+      serial: number;
+    } | null>(null);
     const origin = useSharedValue(0);
     const dragging = useSharedValue(false);
+    const pillOrigin = useSharedValue(-1);
     const edge = useMemo(
       () => ({
         limit: limitHeight,
         origin,
         shift: strip,
         dragging,
-        snap: (distance: number) => {
+        moveFromPill: (distance: number) => {
           "worklet";
-          return revealDistance(cardHeights.get(), distance).height;
+          // The floating button is outside ScrollView. Continue a partial
+          // pull even if the next finger lands directly on the pill.
+          const start = pillOrigin.get();
+          if (start > 0 && distance > 0) {
+            scrollTo(returnRef, 0, Math.max(0, start - distance), false);
+          }
+        },
+        snap: (distance: number, velocity: number) => {
+          "worklet";
+          return partialPull
+            ? pullLanding(cardHeights.get(), distance, velocity)
+            : revealDistance(cardHeights.get(), distance).height;
         },
       }),
-      [cardHeights, limitHeight, origin, strip, dragging]
+      [cardHeights, limitHeight, origin, strip, dragging, pillOrigin, returnRef]
     );
     const pull = usePullToRefresh({
       edge,
@@ -1336,11 +1364,18 @@ export const FeedList = memo(
               scheduleOnRN(reportCoastStop, offset, filledEnd.get());
             }
           }
+          const pinned = pinnedHeaderOffset.get();
+          if (pinned > 0 && (offset <= 0 || offset >= pinned + headerHeight)) {
+            pinnedHeaderOffset.set(0);
+          }
           if (
             headerScrollOffset &&
-            (offset <= headerHeight || previous <= headerHeight)
+            (offset <= pinned + headerHeight ||
+              previous <= pinned + headerHeight)
           ) {
-            headerScrollOffset.set(Math.min(headerHeight, Math.max(0, offset)));
+            headerScrollOffset.set(
+              Math.min(headerHeight, Math.max(0, offset - pinned))
+            );
           }
           const state = scrollVisibility.get();
           const next = { ...state };
@@ -1356,8 +1391,10 @@ export const FeedList = memo(
           if (motion.get() === "idle" && returnOffset.get() === RETURN_IDLE) {
             scheduleOnRN(saveOffset, offset);
           }
-          const nearTop = offset < 16;
-          const wasNearTop = previous < 16;
+          // The unexposed part of a newly accepted card is not a fling.
+          // Preserve the compact render window through the transfer.
+          const nearTop = offset < pinned + 16;
+          const wasNearTop = previous < pinned + 16;
           if (nearTop !== wasNearTop) {
             scheduleOnRN(setAtHead, nearTop);
           }
@@ -1378,6 +1415,9 @@ export const FeedList = memo(
             showsVerticalScrollIndicator={false}
             showsHorizontalScrollIndicator={false}
             {...props}
+            // The native preview already tracks the finger. Android's
+            // additional stretch distorts the cached timeline underneath.
+            overScrollMode={partialPull ? "never" : props.overScrollMode}
             onMomentumScrollEnd={
               props.onMomentumScrollEnd ?? requestMomentumEvents
             }
@@ -1602,6 +1642,39 @@ export const FeedList = memo(
         revealIntent.current = null;
       }
     }, [returning, rows, scrollOffset]);
+    // Submit the real list offset in the same layout pass that replaced
+    // the measured strip. Waiting for a subsequent layout event shows the
+    // full card at zero for one frame before it jumps back to the finger.
+    useLayoutEffect(() => {
+      const landing = pendingLanding.current;
+      if (!landing) {
+        return;
+      }
+      pendingLanding.current = null;
+      if (
+        !isActive ||
+        landing.serial !== gestureSerial.current ||
+        rows[0]?.id !== landing.id
+      ) {
+        return;
+      }
+      const list = listRef.current;
+      if (!list) {
+        return;
+      }
+      pinnedHeaderOffset.set(landing.offset);
+      list.scrollToOffset({ offset: landing.offset, animated: false });
+      if (traceMobile) {
+        const timer = setTimeout(() => {
+          mobileMark("home.landing", {
+            expected: Math.round(landing.offset),
+            offset: Math.round(scrollOffset.get()),
+            actual: Math.round(list.getAbsoluteLastScrollOffset()),
+          });
+        }, 200);
+        return () => clearTimeout(timer);
+      }
+    }, [isActive, rows, pinnedHeaderOffset, scrollOffset]);
     const measureStrip = useCallback(() => {
       const heights: number[] = [];
       for (const id of [thirdCandidate, secondCandidate, firstCandidate]) {
@@ -1694,9 +1767,24 @@ export const FeedList = memo(
           );
           // Probes can arrive during the drag. Only the committed queue
           // knows how many remain after these IDs are removed.
-          mobileMark("home.reveal", { count: target.count });
-          revealIntent.current = seen.at(-1)?.id ?? null;
-          returnToTop(true);
+          const lead = seen.at(-1);
+          const preservePull = partialPull && settled === true;
+          const consumed = preservePull ? scrollOffset.get() : 0;
+          const offset = preservePull
+            ? pullListOffset(target.height, travel, consumed)
+            : 0;
+          mobileMark("home.reveal", {
+            count: target.count,
+            offset: Math.round(offset),
+            travel: Math.round(travel),
+            consumed: Math.round(consumed),
+            height: Math.round(target.height),
+          });
+          revealIntent.current = lead?.id ?? null;
+          returnToTop(true, preservePull);
+          if (lead && offset > 0) {
+            pendingLanding.current = { id: lead.id, offset, serial };
+          }
           if (native.length) {
             showNewPosts(new Set(native.map((post) => post.id)));
           }
@@ -2014,7 +2102,12 @@ export const FeedList = memo(
         reported: false,
         painted: false,
       };
-      mobileMark("home.focus", { variant, source, nativeRenderer });
+      mobileMark("home.focus", {
+        variant,
+        source,
+        nativeRenderer,
+        partialPull,
+      });
     }, [isActive, enabled, rowScope, variant, source]);
     const listVisible =
       hasRows &&
@@ -2655,7 +2748,14 @@ export const FeedList = memo(
           <View
             collapsable={false}
             style={styles.listWrap}
-            onTouchStart={engageReader}
+            onTouchStartCapture={() => {
+              pillOrigin.set(-1);
+            }}
+            onTouchStart={() => {
+              gestureSerial.current += 1;
+              pendingLanding.current = null;
+              engageReader();
+            }}
           >
             {/* Keep the feed fixed while the refresh chip animates above it. */}
             <FeedViewport
@@ -2813,6 +2913,11 @@ export const FeedList = memo(
             >
               <Reanimated.View
                 pointerEvents="box-none"
+                onTouchStart={() => {
+                  if (partialPull && pinnedHeaderOffset.get() > 0) {
+                    pillOrigin.set(scrollOffset.get());
+                  }
+                }}
                 style={[StyleSheet.absoluteFill, noticeStyle, pillStyle]}
               >
                 {pullAction === "refresh" || pullAction === "refreshing"

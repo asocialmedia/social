@@ -377,7 +377,61 @@ test("a measured feed snaps before admitting rows and skips an interrupted relea
       completeSnap?.(done);
     }
     expect(settle).toHaveBeenCalledTimes(1);
-    expect(settle).toHaveBeenLastCalledWith(190, true, true);
+    expect(settle).toHaveBeenLastCalledWith(420, true, true);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("an unassisted pull stops mid-card and a second pull counts only the travel past zero", async () => {
+  const offset = cell(0);
+  const reverse = mock(() => {});
+  const edge = {
+    limit: cell(900),
+    origin: cell(0),
+    shift: cell(0),
+    dragging: cell(false),
+    snap: (travel: number) => (travel < 64 ? 0 : travel),
+  };
+  const settle = mock(
+    (_travel: number, _released?: boolean, _settled?: boolean) => {}
+  );
+  const refresh = mock(() => {});
+  function Probe() {
+    usePullToRefresh({
+      edge,
+      scrollOffset: offset,
+      onReverseDrag: reverse,
+      failed: false,
+      refreshing: false,
+      onPullAbove: () => settle,
+      onRefresh: refresh,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pan = pans.at(-1);
+    pan?.begin?.();
+    pan?.update?.({ translationY: 165 });
+    pan?.finalize?.({ translationY: 165, velocityY: 0 }, true);
+    expect(edge.shift.get()).toBe(165);
+    expect(settle).toHaveBeenLastCalledWith(165, true, true);
+    edge.shift.set(0);
+    offset.set(735);
+    pan?.begin?.();
+    pan?.update?.({ translationY: 220 });
+    pan?.update?.({ translationY: 400 });
+    expect(reverse).toHaveBeenCalledTimes(1);
+    expect(edge.shift.get()).toBe(0);
+    offset.set(0);
+    pan?.update?.({ translationY: 735 });
+    pan?.update?.({ translationY: 840 });
+    pan?.finalize?.({ translationY: 840, velocityY: 0 }, true);
+    expect(edge.shift.get()).toBe(105);
+    expect(settle).toHaveBeenLastCalledWith(105, true, true);
     expect(refresh).not.toHaveBeenCalled();
   } finally {
     await act(() => root.unmount());
@@ -419,6 +473,54 @@ test("iOS spring-back does not start a second preview and reversal cancels", asy
     expect(refresh).not.toHaveBeenCalled();
   } finally {
     platform.OS = "android";
+    await act(() => root.unmount());
+  }
+});
+
+test("a drag on the pill scrolls the remaining post before handing off to the preview", async () => {
+  const offset = cell(220);
+  const moveFromPill = mock((travel: number) => {
+    offset.set(Math.max(0, 220 - travel));
+  });
+  const edge = {
+    limit: cell(700),
+    origin: cell(0),
+    shift: cell(0),
+    dragging: cell(false),
+    moveFromPill,
+    snap: mock((travel: number, _velocity: number) => travel),
+  };
+  const settle = mock(() => {});
+  const refresh = mock(() => {});
+  function Probe() {
+    usePullToRefresh({
+      edge,
+      scrollOffset: offset,
+      failed: false,
+      refreshing: false,
+      onPullAbove: () => settle,
+      onRefresh: refresh,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pan = pans.at(-1);
+    pan?.begin?.();
+    pan?.update?.({ translationY: 120 });
+    expect(offset.get()).toBe(100);
+    expect(edge.shift.get()).toBe(0);
+    pan?.update?.({ translationY: 220 });
+    pan?.update?.({ translationY: 350 });
+    pan?.update?.({ translationY: 360 });
+    expect(moveFromPill).toHaveBeenCalledTimes(3);
+    expect(edge.shift.get()).toBe(140);
+    pan?.finalize?.({ translationY: 360, velocityY: 375 }, true);
+    expect(edge.snap).toHaveBeenCalledWith(140, 375);
+    expect(settle).toHaveBeenCalledWith(140, true, true);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
     await act(() => root.unmount());
   }
 });

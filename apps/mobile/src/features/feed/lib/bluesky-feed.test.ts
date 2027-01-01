@@ -1190,7 +1190,7 @@ test("a fresh held destination survives older backfill and matches the locally a
     false,
     openingContext
   );
-  let {items} = page;
+  let { items } = page;
   store.activate();
   await Bun.sleep(0);
   items = [quoted, recent, nearest];

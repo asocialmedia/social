@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Rect
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -15,6 +17,7 @@ import kotlin.math.roundToInt
 class FeedRendererModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("FeedRenderer")
+    Constant("partialPull") { true }
     View(FeedRendererView::class) {
       Prop("feedTravel") { view: FeedRendererView, value: Float ->
         view.travel = value
@@ -48,7 +51,39 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
     cachedList = view
   }
 
+  private var neighbour: View? = null
+  private var retiredTravel = 0f
+
+  // Each preview row is a non-collapsible keyed view. The last one is
+  // adjacent to the reader. Fabric can mount the new rows before a
+  // Reanimated reset arrives, or replay the old distance after that reset.
+  // Validate the actual row identity at draw time, independent of prop order.
+  private fun adjacentRow(): View? {
+    val strip = getChildAt(1) as? ViewGroup ?: return null
+    return strip.getChildAt(strip.childCount - 1)
+  }
+
+  private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
+    if (neighbour !== adjacentRow()) {
+      retiredTravel = travel
+      compose()
+    }
+    true
+  }
+
+  private fun observeNeighbour(row: View?) {
+    if (row === neighbour) return
+    if (neighbour != null && viewTreeObserver.isAlive) {
+      viewTreeObserver.removeOnPreDrawListener(beforeDraw)
+    }
+    neighbour = row
+    if (row != null) viewTreeObserver.addOnPreDrawListener(beforeDraw)
+  }
+
   override fun onDetachedFromWindow() {
+    observeNeighbour(null)
+    retiredTravel = 0f
+    travel = 0f
     cacheTimeline(null)
     super.onDetachedFromWindow()
   }
@@ -72,12 +107,22 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   fun compose() {
-    if (childCount == 0) return
+    if (childCount == 0) {
+      observeNeighbour(null)
+      return
+    }
+    if (travel != 0f && travel != retiredTravel) retiredTravel = 0f
+    val retiring = travel != 0f && retiredTravel == travel
+    if (travel == 0f || retiring || !isAttachedToWindow) {
+      observeNeighbour(null)
+    } else if (neighbour == null) {
+      observeNeighbour(adjacentRow())
+    }
     val density = resources.displayMetrics.density
     val top = (inset * density).roundToInt()
     val target = if (travel < 0) 2 else 1
     val layer = getChildAt(target)
-    val distance = min((abs(travel) * density).roundToInt(), layer?.height ?: 0)
+    val distance = if (retiring) 0 else min((abs(travel) * density).roundToInt(), layer?.height ?: 0)
     val timeline = getChildAt(0)
     cacheTimeline(if (travel > 0 && distance > 0) timeline else null)
     timeline.translationY = distance.toFloat()

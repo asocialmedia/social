@@ -369,14 +369,21 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Home timeline",
           "Open with a fresh ranked mix",
         ],
-        [1075, 1025, "sync", "purple", "Fresh head check", "Hold unseen, freshest first"],
+        [
+          1075,
+          1025,
+          "sync",
+          "purple",
+          "Fresh head check",
+          "Hold unseen, freshest first",
+        ],
         [
           1310,
           1025,
           "Notification worker",
           "orange",
           "New posts pill",
-          "Pull down or tap",
+          "Scroll into posts or tap",
         ],
       ];
   const shifted = lines.map(([p, c, d]) => [

@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 
 import {
   revealDistance,
+  pullLanding,
+  pullListOffset,
   openingDelay,
   homePullAction,
   postsAbove,
@@ -73,4 +75,42 @@ test("peek and reverse leave the queue alone, longer pulls cross measured cards"
   expect(revealDistance(heights, 280).count).toBe(1);
   expect(revealDistance(heights, 1220)).toEqual({ count: 3, height: 850 });
   expect(revealDistance([220, 0, 320], 1400).count).toBe(1);
+});
+
+test("a gentle release preserves the exact position within a tall card", () => {
+  expect(pullLanding([900], 72, 0)).toBe(72);
+  expect(pullLanding([900], 380, -550)).toBe(380);
+  expect(pullLanding([900], 55, 4000)).toBe(0);
+  expect(pullLanding([900], 880, 100)).toBe(900);
+  expect(pullLanding([900], 1080, 0)).toBe(900);
+});
+
+test("momentum stays in measured rows and cannot admit a neighbour the finger never reached", () => {
+  const heights = [240, 810, 190];
+  expect(pullLanding(heights, 120, 5000)).toBe(240);
+  expect(pullLanding(heights, 265, 5000)).toBe(240);
+  expect(pullLanding(heights, 365, 5000)).toBe(489);
+  expect(pullLanding(heights, 365, 0)).toBe(365);
+  expect(pullLanding([240, 0, 190], 850, 2300)).toBe(240);
+  for (let travel = 0; travel < 1500; travel += 3) {
+    const target = revealDistance(heights, travel);
+    const landing = pullLanding(heights, travel, 1600);
+    expect(revealDistance(heights, landing).count).toBe(target.count);
+    expect(landing).toBeLessThanOrEqual(target.height);
+  }
+});
+
+test("a simultaneous native scroll contributes to the landing without a second return", () => {
+  expect(pullListOffset(535, 132, 0)).toBe(403);
+  expect(pullListOffset(535, 132, 1)).toBe(404);
+  expect(pullListOffset(535, 132, 11)).toBe(414);
+  expect(pullListOffset(535, 535, -5)).toBe(0);
+  expect(pullListOffset(535, 535, 5)).toBe(5);
+  for (const scroll of [0, 0.67, 1, 11, 35]) {
+    for (const travel of [64, 132, 302, 535]) {
+      expect(535 - pullListOffset(535, travel, scroll)).toBeCloseTo(
+        travel - scroll
+      );
+    }
+  }
 });

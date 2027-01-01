@@ -20,7 +20,11 @@ interface ViewportProps {
   strip: SharedValue<number>;
 }
 
-const NativeViewport = requireOptionalNativeModule("FeedRenderer")
+const renderer = requireOptionalNativeModule<{ partialPull?: boolean }>(
+  "FeedRenderer"
+);
+export const partialPull = renderer?.partialPull === true;
+const NativeViewport = renderer
   ? createAnimatedComponent(
       requireNativeView<
         ViewProps & {

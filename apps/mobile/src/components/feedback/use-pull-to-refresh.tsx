@@ -55,7 +55,8 @@ interface EdgePosition<T> {
 }
 
 interface EdgePreview {
-  snap?: (travel: number) => number;
+  snap?: (travel: number, velocity: number) => number;
+  moveFromPill?: (travel: number) => void;
   limit: EdgePosition<number>;
   origin: EdgePosition<number>;
   shift: EdgePosition<number>;
@@ -94,6 +95,12 @@ function createPullGestures(refs: {
     resetPull();
     if (offset() <= 0) {
       baseline = 0;
+    }
+  };
+  const reverseInList = (translationY: number) => {
+    if (!reportedReverse) {
+      reportedReverse = true;
+      refs.onReverseDrag?.(translationY);
     }
   };
   const update = (translationY: number) => {
@@ -208,9 +215,19 @@ function createPullGestures(refs: {
       "worklet";
       if (edge && scrollOffset && edge.limit.get() > 0) {
         if (!edge.dragging.get()) {
+          edge.moveFromPill?.(event.translationY);
           if (scrollOffset.get() > 0) {
-            edge.origin.set(-1);
-            scheduleOnRN(update, event.translationY);
+            // Stay off the React thread while traversing a partial card.
+            // A single notification can reveal the dock. Only the worklet
+            // decides when the native scroll reaches the beginning.
+            if (edge.origin.get() !== -2) {
+              if (event.translationY > SHOW_SLIP) {
+                edge.origin.set(-2);
+                scheduleOnRN(reverseInList, event.translationY);
+              } else {
+                edge.origin.set(-1);
+              }
+            }
             return;
           }
           if (edge.origin.get() < 0) {
@@ -242,13 +259,23 @@ function createPullGestures(refs: {
         if (edge.snap) {
           // Finish the visual motion on the gesture thread even when the
           // JS thread is busy mounting images or processing a background read.
-          const target = success ? edge.snap(travel) : 0;
+          const target = success ? edge.snap(travel, event.velocityY ?? 0) : 0;
+          const delta = Math.abs(edge.shift.get() - target);
+          if (delta < 1) {
+            edge.shift.set(target);
+            scheduleOnRN(finishPreview, target, success, true);
+            return;
+          }
           edge.shift.set(
-            withTiming(target, { duration: 110 }, (done) => {
-              if (done) {
-                scheduleOnRN(finishPreview, travel, success, true);
+            withTiming(
+              target,
+              { duration: Math.min(180, 82 + delta * 0.8) },
+              (done) => {
+                if (done) {
+                  scheduleOnRN(finishPreview, target, success, true);
+                }
               }
-            })
+            )
           );
         } else {
           scheduleOnRN(finishPreview, travel, success);
