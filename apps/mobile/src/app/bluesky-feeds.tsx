@@ -32,6 +32,7 @@ import { Checkbox3D } from "@/components/surface/radio-3d";
 import { useSessionContext } from "@/features/auth/state/session";
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import { NetworkTile } from "@/features/feed/components/network-tile";
+import { beginExternalRead } from "@/features/feed/lib/external-action-order";
 import { useExternalFollowRevision } from "@/features/feed/state/use-external-follow";
 import { networkRequest } from "@/features/network/lib/network-api";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
@@ -86,10 +87,16 @@ function ViewerFeeds() {
   useEffect(() => () => pending.current?.abort(), []);
   const feed = useProtocolPages<ExternalPost, string>(
     `generator:${network.viewer}:${network.scope}:${active ?? ""}`,
-    async (cursor, signal) =>
-      feedPage.parse(
+    async (cursor, signal) => {
+      const noteRead = beginExternalRead();
+      const page = feedPage.parse(
         await networkRequest(collectionPath(active ?? "", cursor), { signal })
-      ),
+      );
+      for (const item of page.items) {
+        noteRead(item);
+      }
+      return page;
+    },
     Boolean(network.ready && active && network.viewer !== "guest")
   );
   const posts = [

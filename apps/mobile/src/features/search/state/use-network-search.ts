@@ -12,6 +12,7 @@ import {
 import { useEffect, useState, useMemo } from "react";
 import { z } from "zod";
 
+import { beginExternalRead } from "@/features/feed/lib/external-action-order";
 import {
   NetworkRequestError,
   networkRequest,
@@ -161,12 +162,16 @@ export function useNetworkSearch(
     };
     const readRemote = async () => {
       try {
+        const noteRead = beginExternalRead();
         const parsed = remoteSchema.parse(
           await networkRequest(
             `/api/protocols/bluesky/search?${new URLSearchParams({ kind, q: trimmed, ...externalSearchParams(source) })}`,
             { signal: controller.signal }
           )
         );
+        for (const post of parsed.posts) {
+          noteRead(post);
+        }
         patch({
           bluesky: parsed,
           remoteError: parsed.unavailable.length

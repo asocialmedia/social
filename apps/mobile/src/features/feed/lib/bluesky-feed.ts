@@ -18,6 +18,7 @@ import type {
 
 import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 
+import { beginExternalRead } from "./external-action-order";
 import { insertionOrder } from "./feed-types";
 import { externalLeadTime, heldWithFreshLead } from "./home-pull";
 
@@ -113,6 +114,7 @@ export function createBlueskyFeed(
     if (controller) {
       return;
     }
+    const noteRead = beginExternalRead();
     const startedAt = Date.now();
     const current = new AbortController();
     const requestGeneration = generation;
@@ -287,6 +289,7 @@ export function createBlueskyFeed(
       // A recovered cursor may overlap the pending head. Accepting the pill
       // must never insert those IDs a second time.
       for (const item of page.items) {
+        noteRead(item);
         receivedAt.set(item, startedAt);
       }
       // A slow first read may finish after saved rows have become readable.
@@ -395,6 +398,7 @@ export function createBlueskyFeed(
     }
     const tail = state.pages.at(-1);
     const recoverContinuation = Boolean(tail?.sourceStatus && !tail.cursor);
+    const noteRead = beginExternalRead();
     const startedAt = Date.now();
     const current = new AbortController();
     headController = current;
@@ -430,6 +434,7 @@ export function createBlueskyFeed(
         state.pages.flatMap((entry) => entry.items.map((item) => item.id))
       );
       for (const item of page.items) {
+        noteRead(item);
         receivedAt.set(item, startedAt);
       }
       const fresh = page.items.filter((item) => !known.has(item.id));

@@ -13,6 +13,7 @@ import type { FeedSource } from "@asm/protocols/discovery";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useSessionContext } from "@/features/auth/state/session";
+import { beginExternalRead } from "@/features/feed/lib/external-action-order";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import {
   useExternalExclusions,
@@ -180,10 +181,16 @@ function readNativePage(tag: string) {
 }
 
 function readBlueskyPage(tag: string, source: FeedSource) {
-  return async (cursor: string | null, signal: AbortSignal) =>
-    parseBlueskyHashtagPage(
+  return async (cursor: string | null, signal: AbortSignal) => {
+    const noteRead = beginExternalRead();
+    const page = parseBlueskyHashtagPage(
       await networkRequest(blueskyHashtagPath(tag, cursor, source), { signal })
     );
+    for (const item of page.items) {
+      noteRead(item);
+    }
+    return page;
+  };
 }
 
 export function useHashtagFeed(tag: string) {

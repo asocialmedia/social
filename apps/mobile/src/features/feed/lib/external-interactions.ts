@@ -11,6 +11,8 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
+import { beginExternalRead } from "./external-action-order";
+
 const detailSchema = z.object({
   comments: externalCommentPageSchema,
   post: mixedExternalPostSchema.nullable(),
@@ -77,7 +79,10 @@ export async function readExternal(
   if (cursor) {
     query.set("cursor", JSON.stringify(cursor));
   }
-  return detailSchema.parse(await externalRequest(query, { signal }));
+  const noteRead = beginExternalRead();
+  const detail = detailSchema.parse(await externalRequest(query, { signal }));
+  noteRead(detail.post);
+  return detail;
 }
 
 const discussionSchema = z.object({
@@ -97,9 +102,12 @@ export async function readExternalDiscussion(
 }
 export async function readExternalDetail(uri: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ kind: "post", detail: "1", uri });
-  return z
+  const noteRead = beginExternalRead();
+  const detail = z
     .object({ post: mixedExternalPostSchema.nullable() })
     .parse(await externalRequest(query, { signal }));
+  noteRead(detail.post);
+  return detail;
 }
 
 export async function readExternalParent(
@@ -107,6 +115,7 @@ export async function readExternalParent(
   signal: AbortSignal,
   quotedBy?: string
 ) {
+  const noteRead = beginExternalRead();
   const response = await externalRequest(
     new URLSearchParams({
       kind: "post",
@@ -115,6 +124,9 @@ export async function readExternalParent(
     }),
     { signal }
   );
-  return z.object({ post: mixedExternalPostSchema.nullable() }).parse(response)
-    .post;
+  const { post } = z
+    .object({ post: mixedExternalPostSchema.nullable() })
+    .parse(response);
+  noteRead(post);
+  return post;
 }

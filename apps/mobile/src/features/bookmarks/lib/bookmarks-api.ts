@@ -1,6 +1,7 @@
 import type { LemmyBookmarkPage } from "@asm/protocols/contracts";
 import type { LibraryAvailability } from "@asm/protocols/discovery";
 
+import { beginExternalRead } from "@/features/feed/lib/external-action-order";
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 import type { FeedPost, PostsPage } from "@/features/feed/lib/feed-types";
 import { normalizePostsData } from "@/features/feed/lib/feed-types";
@@ -77,6 +78,7 @@ export async function fetchBookmarkedPage(
     query.set("cursor", cursor);
   }
   const params = query.toString();
+  const noteRead = beginExternalRead();
   const response = await get(
     `/api/posts/bookmarked${params ? `?${params}` : ""}`,
     options
@@ -84,7 +86,11 @@ export async function fetchBookmarkedPage(
   if (!response.ok) {
     throw new Error(`Bookmarks request failed (${response.status})`);
   }
-  return parsePostsPage(await readJson(response));
+  const page = parsePostsPage(await readJson(response));
+  for (const post of page.posts) {
+    noteRead(post.external);
+  }
+  return page;
 }
 
 export async function fetchLikedPosts(
@@ -98,6 +104,7 @@ export async function fetchLikedPage(
   options: ApiCallOptions,
   cursor?: string
 ): Promise<LibraryPage> {
+  const noteRead = beginExternalRead();
   const response = await get(
     `/api/posts/liked?federated=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
     options
@@ -105,7 +112,11 @@ export async function fetchLikedPage(
   if (!response.ok) {
     throw new Error(`Amplify request failed (${response.status})`);
   }
-  return parsePostsPage(await readJson(response));
+  const page = parsePostsPage(await readJson(response));
+  for (const post of page.posts) {
+    noteRead(post.external);
+  }
+  return page;
 }
 
 export async function fetchBookmarkedHn(

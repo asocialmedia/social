@@ -15,6 +15,7 @@ import { z } from "zod";
 import { PageBoundary } from "@/components/feedback/page-boundary";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { useSessionContext } from "@/features/auth/state/session";
+import { beginExternalRead } from "@/features/feed/lib/external-action-order";
 import {
   RailButton,
   RAIL_ICON_COLOR,
@@ -148,7 +149,8 @@ function ExternalProfileContent({
           if (cursor) {
             params.set("cursor", cursor);
           }
-          return pageSchema.parse(
+          const noteRead = beginExternalRead();
+          const page = pageSchema.parse(
             await networkRequest(
               `/api/protocols/${externalProvider(actor)}/profile?${params}`,
               {
@@ -156,6 +158,10 @@ function ExternalProfileContent({
               }
             )
           );
+          for (const item of page.items) {
+            noteRead(item);
+          }
+          return page;
         },
         start,
         previous,

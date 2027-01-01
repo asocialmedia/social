@@ -13,6 +13,10 @@ import { bookmarkChanged } from "@/features/bookmarks/lib/bookmark-changes";
 import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
 
 import { externalEngagementFeedback } from "../lib/engagement-feedback";
+import {
+  externalReadOrder,
+  nextActionOrder,
+} from "../lib/external-action-order";
 import { mutateExternal } from "../lib/external-interactions";
 
 type ExternalState = NonNullable<ExternalPost["asm"]>;
@@ -25,23 +29,30 @@ const EMPTY_STATE: ExternalState = {
 };
 // Mounting a window of cards must not broadcast a store update per card.
 // Keep payloads as fallbacks for responses written from the composer.
-// Recycling can remount an older payload after a mutation or a detail read.
-// Only a newly received object may reconcile the shared action state.
-const appliedPayloads = new WeakMap<ExternalState, string>();
 const initialStates = new Map<string, ExternalState>();
+interface StoredActions {
+  state: ExternalState;
+  order: number;
+}
 const useExternalStates = create<{
-  values: Record<string, ExternalState>;
-  update: (key: string, value: ExternalState) => void;
+  values: Record<string, StoredActions>;
+  update: (key: string, value: ExternalState, order?: number) => void;
 }>((set) => ({
-  update: (key, value) =>
-    set((store) => ({
-      values: Object.fromEntries([
-        ...Object.entries(store.values)
-          .filter(([existing]) => existing !== key)
-          .slice(-999),
-        [key, value],
-      ]),
-    })),
+  update: (key, value, order = nextActionOrder()) =>
+    set((store) => {
+      const current = store.values[key];
+      if (current && current.order >= order) {
+        return store;
+      }
+      return {
+        values: Object.fromEntries([
+          ...Object.entries(store.values)
+            .filter(([existing]) => existing !== key)
+            .slice(-999),
+          [key, { state: value, order }],
+        ]),
+      };
+    }),
   values: {},
 }));
 
@@ -54,7 +65,8 @@ export function mountedMastodonPosts(viewer: string) {
 export function applyMastodonStates(
   viewer: string,
   requested: string[],
-  data: unknown
+  data: unknown,
+  order: number
 ) {
   const parsed = z
     .object({
@@ -68,7 +80,7 @@ export function applyMastodonStates(
   for (const uri of requested) {
     const next = parsed.data.states[uri];
     if (next && mounted.get(viewer)?.has(uri)) {
-      useExternalStates.getState().update(`${viewer}:${uri}`, next);
+      useExternalStates.getState().update(`${viewer}:${uri}`, next, order);
     }
   }
   return true;
@@ -77,7 +89,8 @@ export function recordExternalResponse(uri: string, viewer: string) {
   const key = `${viewer}:${uri}`;
   invalidateProtocolResources(`external-responses:${viewer}:${uri}`);
   const store = useExternalStates.getState();
-  const previous = store.values[key] ?? initialStates.get(key) ?? EMPTY_STATE;
+  const previous =
+    store.values[key]?.state ?? initialStates.get(key) ?? EMPTY_STATE;
   store.update(key, { ...previous, responses: (previous.responses ?? 0) + 1 });
 }
 
@@ -112,15 +125,25 @@ export function useExternalInteractions(
       }
     };
   }, [viewer, id]);
-  const stored = useExternalStates((store) => store.values[key]);
+  const stored = useExternalStates((store) => store.values[key]?.state);
   const update = useExternalStates((store) => store.update);
   const state = stored ?? post.asm ?? EMPTY_STATE;
   useEffect(() => {
-    if (!post.asm || appliedPayloads.get(post.asm) === key) {
+    if (!post.asm) {
       return;
     }
-    appliedPayloads.set(post.asm, key);
-    const current = useExternalStates.getState().values[key];
+    const lastRead = initialStates.get(key);
+    const order = externalReadOrder(post.asm);
+    const entry = useExternalStates.getState().values[key];
+    // A late read may still supply the post body, but must not roll back
+    // actions or the fallback used by the response composer.
+    if (
+      (entry && order <= entry.order) ||
+      (lastRead && order <= externalReadOrder(lastRead))
+    ) {
+      return;
+    }
+    const current = entry?.state;
     if (
       current &&
       (current.amplifications !== post.asm.amplifications ||
@@ -129,7 +152,7 @@ export function useExternalInteractions(
         current.comments !== post.asm.comments ||
         (current.responses ?? 0) !== (post.asm.responses ?? 0))
     ) {
-      update(key, post.asm);
+      update(key, post.asm, order);
     }
     initialStates.delete(key);
     initialStates.set(key, post.asm);
