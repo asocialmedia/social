@@ -17,6 +17,7 @@ interface ViewportProps {
   children: ReactNode;
   destination: ReactNode;
   headerHeight: number;
+  handoffHeight?: number;
   jump: SharedValue<number>;
   jumping: SharedValue<boolean>;
   strip: SharedValue<number>;
@@ -25,6 +26,7 @@ interface ViewportProps {
 const renderer = requireOptionalNativeModule<{
   clippedStrip?: boolean;
   partialPull?: boolean;
+  stripHandoff?: boolean;
   pillBlur?: boolean;
 }>("FeedRenderer");
 const PreviewStrip = renderer?.clippedStrip
@@ -34,6 +36,8 @@ export const FeedGlass =
   renderer?.pillBlur === true
     ? requireNativeView<ViewProps>("FeedRenderer", "FeedGlassView")
     : null;
+export const stripHandoff =
+  Platform.OS === "android" && renderer?.stripHandoff === true;
 export const partialPull = renderer?.partialPull === true;
 const NativeViewport = renderer
   ? createAnimatedComponent(
@@ -41,6 +45,7 @@ const NativeViewport = renderer
         ViewProps & {
           feedTravel?: number;
           headerInset?: number;
+          handoffHeight?: number;
           moveTimeline?: boolean;
         }
       >("FeedRenderer")
@@ -69,6 +74,7 @@ function NativeFeedViewport({
   children,
   destination,
   headerHeight,
+  handoffHeight = 0,
   jump,
   jumping,
   strip,
@@ -84,6 +90,7 @@ function NativeFeedViewport({
   return (
     <NativeViewport
       headerInset={headerHeight}
+      {...(stripHandoff ? { handoffHeight } : {})}
       animatedProps={animatedProps}
       style={styles.fill}
     >

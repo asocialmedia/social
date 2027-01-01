@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -21,11 +22,15 @@ import kotlin.math.roundToInt
 class FeedRendererModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("FeedRenderer")
+    Constant("stripHandoff") { true }
     Constant("partialPull") { true }
     Constant("pillBlur") { Build.VERSION.SDK_INT >= 31 }
     View(FeedRendererView::class) {
       Prop("feedTravel") { view: FeedRendererView, value: Float ->
         view.travel = value
+      }
+      Prop("handoffHeight") { view: FeedRendererView, value: Float ->
+        view.handoffHeight = value
       }
       Prop("headerInset") { view: FeedRendererView, value: Float ->
         view.inset = value
@@ -48,8 +53,26 @@ class FeedRendererModule : Module() {
 // Fabric owns measurement and recycling. Only the list, the adjacent strip
 // and the optional jump card participate in this frame, regardless of depth.
 class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  // ExpoView inherits horizontal LinearLayout. Fabric already positions every
+  // child. A second Android layout can move a surviving row one screen to
+  // the right when the strip changes height but that row keeps its metrics.
+  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) = Unit
+
   var travel = 0f
   var inset = 0f
+  var handoffHeight = 0f
+  private var touchedDuringHandoff = false
+
+  // A new finger always owns the real list, even if React is still busy.
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN && handoffHeight > 0f) {
+      touchedDuringHandoff = true
+      retiredTravel = travel
+      compose()
+    }
+    return super.dispatchTouchEvent(event)
+  }
+
   private val crop = Rect()
   private val lowMemory = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != false
   private var cachedList: View? = null
@@ -108,7 +131,11 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
   // Moving a ScrollView ancestor also moves its local touch coordinates.
   // Translate only the recorded draw so the list never consumes its own pull.
   private var timelineShift = 0
+  private var exposedStrip = 0
   override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+    if (child is FeedStripView) {
+      return child.drawExposed(canvas, (inset * resources.displayMetrics.density).roundToInt(), exposedStrip, drawingTime)
+    }
     if (timelineShift == 0 || child !== getChildAt(0)) {
       return super.drawChild(canvas, child, drawingTime)
     }
@@ -157,7 +184,10 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
     observeNeighbour(null)
     retiredTravel = 0f
     travel = 0f
+    handoffHeight = 0f
+    touchedDuringHandoff = false
     timelineShift = 0
+    exposedStrip = 0
     cacheTimeline(null)
     super.onDetachedFromWindow()
   }
@@ -194,13 +224,25 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
     }
     val density = resources.displayMetrics.density
     val top = (inset * density).roundToInt()
+    // The real row has already been prepended. Keep its keyed, decoded preview
+    // over just the exposed suffix until the receiving cell can draw. Applying
+    // the old translation to the timeline here would move the post twice.
+    if (handoffHeight == 0f) touchedDuringHandoff = false
+    val holding = handoffHeight > 0f && !touchedDuringHandoff && travel >= 0f
     val target = if (travel < 0) 2 else 1
     val layer = getChildAt(target)
-    val distance = if (retiring) 0 else min((abs(travel) * density).roundToInt(), layer?.height ?: 0)
-    val timeline = getChildAt(0)
-    cacheTimeline(if (travel > 0 && distance > 0) timeline else null)
-    if (timelineShift != distance) {
-      timelineShift = distance
+    val visible = when {
+      holding -> handoffHeight
+      retiring -> 0f
+      else -> abs(travel)
+    }
+    val distance = min((visible * density).roundToInt(), layer?.height ?: 0)
+    val shift = if (holding) 0 else distance
+    cacheTimeline(if (travel > 0 && shift > 0) getChildAt(0) else null)
+    val strip = if (target == 1) distance else 0
+    if (timelineShift != shift || exposedStrip != strip) {
+      exposedStrip = strip
+      timelineShift = shift
       invalidate()
     }
     for (index in 1 until childCount) {
@@ -209,10 +251,13 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
         if (card.visibility != INVISIBLE) card.visibility = INVISIBLE
         continue
       }
+      if (card is FeedStripView) {
+        if (card.visibility != VISIBLE) card.visibility = VISIBLE
+        continue
+      }
       // Clip the exposed suffix before compositing. No captures or bitmap
       // copies, and the inactive card never participates in a draw pass.
       crop.set(0, card.height - distance, card.width, card.height)
-      if (card is FeedStripView) card.expose(distance)
       card.clipBounds = crop
       card.translationY = (top + distance).toFloat()
       if (card.visibility != VISIBLE) card.visibility = VISIBLE

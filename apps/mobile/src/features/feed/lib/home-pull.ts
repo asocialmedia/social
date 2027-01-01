@@ -31,12 +31,22 @@ export function heldWithFreshLead(queue: ExternalPost[], now: number) {
     : queue;
 }
 
-// Keep at most three inactive previews. The pill targets the first row,
-// while a drag approaches the same queue from the opposite end.
-export function homePreviewWindow<T>(queue: readonly T[]) {
-  return queue.length > 3
-    ? { destination: queue[0], neighbours: queue.slice(-2) }
+// Keep the nearest rows stable as the queue grows. Reserve the farthest
+// card for the pill only when it lies outside the measured drag window.
+export function homePreviewWindow<T>(queue: readonly T[], capacity = 2) {
+  return queue.length > capacity + 1
+    ? { destination: queue[0], neighbours: queue.slice(-capacity) }
     : { destination: undefined, neighbours: [...queue] };
+}
+
+// Only grow when every neighbour has measured and short posts would stop
+// an ordinary long drag. Mount at most five rows including the destination.
+export function previewCapacity(heights: readonly number[], viewport: number) {
+  if (!heights.length || viewport <= 0) {
+    return 2;
+  }
+  const available = heights.reduce((sum, value) => sum + value, 0);
+  return available < viewport * 0.7 ? 4 : 2;
 }
 
 // The control in the pull area and the gesture must always agree.

@@ -10,6 +10,7 @@ import {
   homePullAction,
   postsAbove,
   homePreviewWindow,
+  previewCapacity,
 } from "./home-pull";
 
 test("a pull accepts the queued head and can only refresh after it is consumed", () => {
@@ -153,4 +154,16 @@ test("slow Android pulls never retreat more than tap slop at any row boundary", 
   expect(revealDistance(heights, 23).count).toBe(0);
   expect(revealDistance(heights, 23, true).count).toBe(1);
   expect(revealDistance(heights, 153, true).count).toBe(2);
+});
+
+test("short arrivals expand the measured window without duplicating the pill target", () => {
+  expect(previewCapacity([460, 380], 900)).toBe(2);
+  const capacity = previewCapacity([128, 130], 900);
+  expect(capacity).toBe(4);
+  const batch = homePreviewWindow([6, 5, 4, 3, 2, 1], capacity);
+  expect(batch).toEqual({ destination: 6, neighbours: [4, 3, 2, 1] });
+  expect(pullLanding([128, 130, 128, 180], 412, 0)).toBe(412);
+  expect(homePreviewWindow([5, 4, 3, 2, 1], capacity).neighbours).toEqual([
+    5, 4, 3, 2, 1,
+  ]);
 });

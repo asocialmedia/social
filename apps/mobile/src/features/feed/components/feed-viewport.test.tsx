@@ -10,6 +10,7 @@ function Container({ children }: { children: ReactNode }) {
 mock.module("expo", () => ({
   requireOptionalNativeModule: () => ({
     clippedStrip: true,
+    stripHandoff: true,
     pillBlur: true,
     partialPull: true,
   }),
@@ -18,16 +19,19 @@ mock.module("expo", () => ({
     ({
       children,
       animatedProps,
+      handoffHeight,
       pointerEvents,
       importantForAccessibility,
     }: {
       children: ReactNode;
+      handoffHeight?: number;
       animatedProps?: { feedTravel: number };
       pointerEvents?: string;
       importantForAccessibility?: string;
     }) => (
       <div
         data-layer={name ?? "viewport"}
+        data-hold={handoffHeight}
         data-shift={animatedProps?.feedTravel}
         data-events={pointerEvents}
         data-access={importantForAccessibility}
@@ -52,7 +56,7 @@ mock.module("react-native-reanimated", () => ({
 const { makeMutable } = await import("react-native-reanimated");
 const { FeedViewport } = await import("./feed-viewport");
 
-const render = (jump: number) =>
+const render = (jump: number, handoffHeight = 0) =>
   renderToStaticMarkup(
     <FeedViewport
       adjacent={<>older queued row,nearest queued row</>}
@@ -60,6 +64,7 @@ const render = (jump: number) =>
       blurTarget={undefined}
       destination="pill target"
       headerHeight={114}
+      handoffHeight={handoffHeight}
       jumping={makeMutable(jump > 0)}
       jump={makeMutable(jump)}
       strip={makeMutable(71)}
@@ -75,4 +80,9 @@ test("only adjacent rows use the clipped strip, keeping the recycler and jump ta
     '<div>reading position</div><div data-layer="FeedStripView" data-events="none" data-access="no-hide-descendants">older queued row,nearest queued row</div><div>pill target</div>'
   );
   expect(render(324)).toContain('data-shift="-324"');
+});
+
+test("the real list receives a distinct preview cover during Android placement", () => {
+  expect(render(0, 41)).toContain('data-hold="41"');
+  expect(render(0)).toContain('data-hold="0"');
 });

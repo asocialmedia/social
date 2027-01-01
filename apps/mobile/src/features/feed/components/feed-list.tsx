@@ -142,6 +142,7 @@ import {
   openingDelay,
   postsAbove,
   homePreviewWindow,
+  previewCapacity,
 } from "../lib/home-pull";
 import { hasVideoAttachment } from "../lib/media-kind";
 import { feedImagePixelWidth } from "../lib/media-url";
@@ -186,7 +187,12 @@ import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { BlueskyPostCard } from "./bluesky-post-card";
 import { FeedDivider } from "./feed-divider";
 import { FeedSkeleton } from "./feed-skeleton";
-import { FeedViewport, nativeRenderer, partialPull } from "./feed-viewport";
+import {
+  FeedViewport,
+  nativeRenderer,
+  partialPull,
+  stripHandoff,
+} from "./feed-viewport";
 import { buildMoreEntries, MoreMenu } from "./more-menu";
 import type { MenuAnchor, MoreAction } from "./more-menu";
 import { NewContentPill } from "./new-content-pill";
@@ -1853,23 +1859,60 @@ export const FeedList = memo(
     // This clipped strip has no place in FlashList, its anchor calculations
     // or its visibility callbacks. A probe cannot move the reading position.
     const canPreview = isActive && !editorActive && pullAction === "reveal";
-    const { destination, neighbours: candidates } = useMemo(
+    const pendingRows = useMemo(
       () =>
-        homePreviewWindow(
-          canPreview
-            ? mixedFeedRows(
-                incomingFeedRows(pendingNative, new Set()),
-                pendingExternal,
-                source,
-                variant === "latest"
-              )
-            : []
-        ),
+        canPreview
+          ? mixedFeedRows(
+              incomingFeedRows(pendingNative, new Set()),
+              pendingExternal,
+              source,
+              variant === "latest"
+            )
+          : [],
       [canPreview, pendingNative, pendingExternal, source, variant]
     );
-    const [firstCandidate, secondCandidate, thirdCandidate] = candidates.map(
-      (item) => item.id
+    const [expandedPreview, setExpandedPreview] = useState<string | null>(null);
+    const neighbourId = pendingRows.at(-1)?.id;
+    const capacity = neighbourId === expandedPreview ? 4 : 2;
+    const { destination, neighbours: candidates } = useMemo(
+      () => homePreviewWindow(pendingRows, capacity),
+      [pendingRows, capacity]
     );
+    const [handoff, setHandoff] = useState<{
+      scope: string;
+      id: string;
+      height: number;
+      items: typeof candidates;
+    } | null>(null);
+    const holding =
+      handoff &&
+      isActive &&
+      handoff.scope === rowScope &&
+      rows[0]?.id === handoff.id
+        ? handoff
+        : null;
+    // Keep the exact preview views mounted across the first list layout.
+    // New candidates remain measurable behind them. A touch cancels this
+    // cover synchronously in Android, including when JS is busy.
+    useLayoutEffect(() => {
+      if (!handoff) {
+        return;
+      }
+      let frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => setHandoff(null));
+        });
+      });
+      return () => cancelAnimationFrame(frame);
+    }, [handoff]);
+    const previewRows = holding
+      ? [
+          ...candidates.filter(
+            (row) => !holding.items.some((held) => held.id === row.id)
+          ),
+          ...holding.items,
+        ]
+      : candidates;
     const pendingMedia = `pending:${memoryKey}`;
     const destinationHeight = useRef<{ id: string; height: number } | null>(
       null
@@ -1935,11 +1978,8 @@ export const FeedList = memo(
     ]);
     const measureStrip = useCallback(() => {
       const heights: number[] = [];
-      for (const id of [thirdCandidate, secondCandidate, firstCandidate]) {
-        if (!id) {
-          continue;
-        }
-        const height = measured.current.get(id);
+      for (let index = candidates.length - 1; index >= 0; index -= 1) {
+        const height = measured.current.get(candidates[index].id);
         if (!height) {
           break;
         }
@@ -1947,46 +1987,28 @@ export const FeedList = memo(
       }
       cardHeights.set(heights);
       limitHeight.set(heights.reduce((sum, value) => sum + value, 0));
-    }, [
-      cardHeights,
-      limitHeight,
-      firstCandidate,
-      secondCandidate,
-      thirdCandidate,
-    ]);
+      return heights;
+    }, [cardHeights, limitHeight, candidates]);
     const liveCandidates = useRef(candidates);
-    useLayoutEffect(() => {
-      liveCandidates.current = candidates;
-    }, [candidates]);
     const previousNeighbour = useRef<string | undefined>(undefined);
     useLayoutEffect(() => {
-      const adjacent = thirdCandidate ?? secondCandidate ?? firstCandidate;
-      // A probe can insert a card at the far end of the strip. Never
-      // cancel the reader's pull when the touching edge is unchanged.
-      if (!partialPull || !adjacent || adjacent !== previousNeighbour.current) {
+      liveCandidates.current = candidates;
+      const adjacent = candidates.at(-1)?.id;
+      if (adjacent !== previousNeighbour.current) {
         gestureSerial.current += 1;
         strip.set(0);
+        jump.set(0);
+        jumping.set(false);
       }
       previousNeighbour.current = adjacent;
       measureStrip();
-      jump.set(0);
-      jumping.set(false);
-      const keys = new Set([firstCandidate, secondCandidate, thirdCandidate]);
+      const keys = new Set(candidates.map((row) => row.id));
       for (const id of measured.current.keys()) {
         if (!keys.has(id)) {
           measured.current.delete(id);
         }
       }
-    }, [
-      strip,
-      jump,
-      jumping,
-      measured,
-      measureStrip,
-      firstCandidate,
-      secondCandidate,
-      thirdCandidate,
-    ]);
+    }, [strip, jump, jumping, measureStrip, candidates]);
     const beginReveal = () => {
       if (
         !candidates.length ||
@@ -2070,6 +2092,14 @@ export const FeedList = memo(
             setStoryOrigin({ scope: rowScope, id: rows[0].id });
           }
           returnToTop(true, preservePull);
+          if (lead && preservePull && stripHandoff && travel > 0) {
+            setHandoff({
+              scope: rowScope,
+              id: lead.id,
+              height: travel,
+              items: [...seen].toReversed(),
+            });
+          }
           if (lead && offset > 0) {
             pendingLanding.current = { id: lead.id, offset, serial };
           }
@@ -3185,6 +3215,9 @@ export const FeedList = memo(
             onTouchStart={() => {
               gestureSerial.current += 1;
               pendingLanding.current = null;
+              if (handoff) {
+                setHandoff(null);
+              }
               engageReader();
             }}
           >
@@ -3192,14 +3225,15 @@ export const FeedList = memo(
             <FeedViewport
               blurTarget={blurTarget}
               headerHeight={headerHeight}
+              handoffHeight={holding?.height}
               strip={strip}
               jump={jump}
               jumping={jumping}
               background={theme.containerBg}
               adjacent={
-                candidates.length ? (
+                previewRows.length ? (
                   <FeedMediaScope.Provider value={pendingMedia}>
-                    {candidates.map((item) => (
+                    {previewRows.map((item) => (
                       <View
                         key={item.id}
                         collapsable={false}
@@ -3208,7 +3242,18 @@ export const FeedList = memo(
                             item.id,
                             event.nativeEvent.layout.height
                           );
-                          measureStrip();
+                          const heights = measureStrip();
+                          if (
+                            Platform.OS === "android" &&
+                            partialPull &&
+                            neighbourId &&
+                            capacity === 2 &&
+                            candidates.length >= 2 &&
+                            heights.length === candidates.length &&
+                            previewCapacity(heights, viewport.height) > capacity
+                          ) {
+                            setExpandedPreview(neighbourId);
+                          }
                         }}
                       >
                         <FeedRowItem
