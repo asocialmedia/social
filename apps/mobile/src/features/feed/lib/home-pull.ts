@@ -114,3 +114,15 @@ export function pullListOffset(height: number, travel: number, scroll: number) {
 export function withinPulledPost(offset: number, pinned: number) {
   return pinned > 0 && offset > 0 && offset <= pinned + 1;
 }
+
+// A short return has its first window mounted. A tall, partially read
+// arrival also owns that window even when its hidden part exceeds a screen.
+export function canPlaceFeedHead(
+  offset: number,
+  pinned: number,
+  windowHeight: number
+) {
+  return (
+    offset > 0 && (offset <= windowHeight || withinPulledPost(offset, pinned))
+  );
+}

@@ -1,4 +1,5 @@
 import { BlurView } from "expo-blur";
+import type { BlurViewProps } from "expo-blur";
 import { Image } from "expo-image";
 import { ArrowUp, UserRound } from "lucide-react-native";
 import { useState } from "react";
@@ -15,6 +16,7 @@ import {
   resolveAvatarWithFallback,
 } from "../../home/components/profile-utils";
 import { newContentLabel } from "../lib/new-content-label";
+import { FeedGlass } from "./feed-viewport";
 
 const PILL = {
   colors: [RAIL_BUTTON.background, RAIL_BUTTON.background],
@@ -37,6 +39,8 @@ export interface PillAuthor {
 
 export interface NewContentPillProps {
   authors: PillAuthor[];
+  background?: string;
+  blurTarget?: BlurViewProps["blurTarget"];
   count: number;
   floating?: boolean;
   ranked?: boolean;
@@ -95,6 +99,8 @@ function PillAvatar({
 
 export function NewContentPill({
   authors,
+  background,
+  blurTarget,
   count,
   floating = true,
   ranked = false,
@@ -123,13 +129,29 @@ export function NewContentPill({
           const recipe = pressed ? RAIL_PRESSED : PILL;
           return (
             <>
-              {Platform.OS === "android" ? null : (
-                <View pointerEvents="none" style={styles.glass}>
-                  <BlurView
-                    intensity={40}
-                    tint="default"
-                    style={StyleSheet.absoluteFill}
-                  />
+              {(Platform.OS !== "android" ||
+                (Platform.Version >= 31 && blurTarget)) && (
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.glass,
+                    Platform.OS === "android" && {
+                      backgroundColor: background,
+                    },
+                  ]}
+                >
+                  {FeedGlass ? (
+                    <FeedGlass style={StyleSheet.absoluteFill} />
+                  ) : (
+                    <BlurView
+                      blurMethod="dimezisBlurViewSdk31Plus"
+                      blurTarget={blurTarget}
+                      blurReductionFactor={1}
+                      intensity={Platform.OS === "android" ? 20 : 40}
+                      tint="default"
+                      style={StyleSheet.absoluteFill}
+                    />
+                  )}
                 </View>
               )}
               <Gradient3D

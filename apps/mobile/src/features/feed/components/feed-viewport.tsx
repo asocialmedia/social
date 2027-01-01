@@ -1,4 +1,6 @@
 import { requireNativeView, requireOptionalNativeModule } from "expo";
+import { BlurTargetView } from "expo-blur";
+import type { BlurViewProps } from "expo-blur";
 import type { ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import type { ViewProps } from "react-native";
@@ -20,9 +22,14 @@ interface ViewportProps {
   strip: SharedValue<number>;
 }
 
-const renderer = requireOptionalNativeModule<{ partialPull?: boolean }>(
-  "FeedRenderer"
-);
+const renderer = requireOptionalNativeModule<{
+  partialPull?: boolean;
+  pillBlur?: boolean;
+}>("FeedRenderer");
+export const FeedGlass =
+  renderer?.pillBlur === true
+    ? requireNativeView<ViewProps>("FeedRenderer", "FeedGlassView")
+    : null;
 export const partialPull = renderer?.partialPull === true;
 const NativeViewport = renderer
   ? createAnimatedComponent(
@@ -148,6 +155,19 @@ function PortableFeedViewport({
   );
 }
 
-export const FeedViewport = nativeRenderer
-  ? NativeFeedViewport
-  : PortableFeedViewport;
+const Viewport = nativeRenderer ? NativeFeedViewport : PortableFeedViewport;
+
+export function FeedViewport({
+  blurTarget,
+  ...props
+}: ViewportProps & { blurTarget: BlurViewProps["blurTarget"] }) {
+  const feed = <Viewport {...props} />;
+  // A stable target keeps the recycler mounted across count and focus changes.
+  return !FeedGlass && Platform.OS === "android" && Platform.Version >= 31 ? (
+    <BlurTargetView ref={blurTarget} style={styles.fill}>
+      {feed}
+    </BlurTargetView>
+  ) : (
+    feed
+  );
+}

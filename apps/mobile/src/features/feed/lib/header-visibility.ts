@@ -124,3 +124,35 @@ export function advanceOwnedHeader(
   advanceHeaderScroll(state, offset, hideAfter);
   return wasHidden && !state.hidden;
 }
+
+// A partial prepend places unexposed pixels above the scroll origin.
+// As the reader moves toward newer posts, consume that origin too. On
+// reversal the editor starts moving from the reader's current position.
+export function homeHeaderPosition(
+  offset: number,
+  pinned: number,
+  height: number
+) {
+  "worklet";
+  const top = Math.max(0, offset);
+  const origin = top >= pinned + height ? 0 : Math.min(top, pinned);
+  return { origin, travel: top - origin };
+}
+
+// Never collapse the controls above a visible editor. A coalesced end
+// event must use the same coordinates as ordinary scroll samples.
+export function advanceHomeHeader(
+  state: HeaderScrollState,
+  travel: number,
+  height: number,
+  motion: FeedMotion,
+  revealed: boolean
+) {
+  "worklet";
+  if (travel < height) {
+    state.baseline = travel;
+    state.hidden = false;
+    return;
+  }
+  advanceOwnedHeader(state, travel, FEED_HIDE_AFTER, motion, revealed);
+}

@@ -206,6 +206,11 @@ function createPullGestures(refs: {
     .onBegin(() => {
       "worklet";
       if (edge && scrollOffset) {
+        // A new touch owns the strip even if the previous release is
+        // still gliding. Replacing the timing cancels its admission.
+        if (edge.shift.get() !== 0) {
+          edge.shift.set(0);
+        }
         edge.origin.set(scrollOffset.get() <= 0 ? 0 : -1);
         edge.dragging.set(false);
       }

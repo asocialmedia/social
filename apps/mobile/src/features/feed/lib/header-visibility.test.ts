@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import {
   advanceOwnedHeader,
+  advanceHomeHeader,
+  homeHeaderPosition,
   reportFeedScroll,
   nextFeedMotion,
   advanceHeaderScroll,
@@ -161,4 +163,44 @@ test("dense reversal stays revealed through hold corrections and the old fling e
   expect(state.hidden).toBe(false);
   advanceOwnedHeader(state, 800, 100, "drag", false);
   expect(state.hidden).toBe(true);
+});
+
+describe("Home composer and tabs", () => {
+  test("a 754 dp partial landing cannot collapse the tabs above a visible editor", () => {
+    let pinned = 754;
+    const state = { baseline: 0, hidden: false };
+    for (const y of [754, 543, 359, 370, 410, 477, 490]) {
+      const { origin, travel } = homeHeaderPosition(y, pinned, 190);
+      pinned = origin;
+      advanceHomeHeader(state, travel, 190, "drag", false);
+      expect(state.hidden).toBe(false);
+    }
+    expect(pinned).toBe(359);
+    expect(homeHeaderPosition(490, pinned, 190).travel).toBe(131);
+    const away = homeHeaderPosition(560, pinned, 190);
+    expect(away.origin).toBe(0);
+    advanceHomeHeader(state, away.travel, 190, "momentum", false);
+    expect(state.hidden).toBe(true);
+    advanceHomeHeader(state, 185, 190, "idle", false);
+    expect(state.hidden).toBe(false);
+  });
+
+  test("reversals, tab reentry and coalesced events keep one origin", () => {
+    for (const height of [56, 190, 315]) {
+      for (const start of [0, 1, 88, 383, 754, 1260]) {
+        let pinned = start;
+        const state = { baseline: start, hidden: true };
+        for (const y of [start, start / 2, start / 2 + 21, 1, 0, -4]) {
+          const { origin, travel } = homeHeaderPosition(y, pinned, height);
+          expect(origin).toBeLessThanOrEqual(pinned);
+          expect(travel).toBeGreaterThanOrEqual(0);
+          expect(travel + origin).toBe(Math.max(0, y));
+          advanceHomeHeader(state, travel, height, "momentum", false);
+          expect(state.hidden).toBe(false);
+          pinned = origin;
+        }
+        expect(pinned).toBe(0);
+      }
+    }
+  });
 });

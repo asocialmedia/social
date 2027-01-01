@@ -5,6 +5,7 @@ import {
   pullLanding,
   pullListOffset,
   withinPulledPost,
+  canPlaceFeedHead,
   openingDelay,
   homePullAction,
   postsAbove,
@@ -124,4 +125,13 @@ test("the pill can jump directly within a partial post but not after scrolling i
   expect(withinPulledPost(0, 383)).toBe(false);
   expect(withinPulledPost(400, 383)).toBe(false);
   expect(withinPulledPost(3800, 0)).toBe(false);
+});
+
+test("a nearby tap uses the prepared head and a distant tap leaves placement to the list", () => {
+  expect(canPlaceFeedHead(342, 0, 806)).toBe(true);
+  expect(canPlaceFeedHead(806, 0, 806)).toBe(true);
+  expect(canPlaceFeedHead(807, 0, 806)).toBe(false);
+  expect(canPlaceFeedHead(1100, 1100, 806)).toBe(true);
+  expect(canPlaceFeedHead(0, 0, 806)).toBe(false);
+  expect(canPlaceFeedHead(342, 0, 0)).toBe(false);
 });

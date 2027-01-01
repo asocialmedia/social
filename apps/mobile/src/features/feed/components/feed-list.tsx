@@ -29,7 +29,13 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactElement, ReactNode, Ref, RefObject } from "react";
+import type {
+  ComponentRef,
+  ReactElement,
+  ReactNode,
+  Ref,
+  RefObject,
+} from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
   Animated,
@@ -106,9 +112,9 @@ import { orderByIndex } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
 import {
   HEADER_BAR_HEIGHT,
-  advanceHeaderScroll,
+  advanceHomeHeader,
+  homeHeaderPosition,
   nextFeedMotion,
-  FEED_HIDE_AFTER,
   SHOW_SLIP,
   setHeaderHidden,
   resetHeaderScroll,
@@ -125,7 +131,7 @@ import {
   revealDistance,
   pullLanding,
   pullListOffset,
-  withinPulledPost,
+  canPlaceFeedHead,
   openingDelay,
   postsAbove,
   homePreviewWindow,
@@ -170,6 +176,7 @@ import { useFeedTab } from "../state/use-feed";
 import { useFeedImpressions } from "../state/use-feed-impressions";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { BlueskyPostCard } from "./bluesky-post-card";
+import { FeedDivider } from "./feed-divider";
 import { FeedSkeleton } from "./feed-skeleton";
 import { FeedViewport, nativeRenderer, partialPull } from "./feed-viewport";
 import { buildMoreEntries, MoreMenu } from "./more-menu";
@@ -358,36 +365,26 @@ const FeedRowItem = memo(
   }) => {
     const postId = item.kind === "asm" ? item.value.post.id : item.id;
     const showAlt = useAltVisible(postId);
-    if (item.kind !== "asm") {
-      return (
-        <View style={[styles.group, { borderBottomColor: cardBorder }]}>
-          <BlueskyPostCard onShare={onShare} post={item.value} />
-        </View>
-      );
-    }
-    const row = item.value;
+    const row = item.kind === "asm" ? item.value : null;
     return (
-      <View
-        style={[
-          styles.group,
-          {
-            borderBottomColor: cardBorder,
-            borderBottomWidth: row.hasThreadChild ? 0 : 1,
-          },
-        ]}
-      >
-        <PostCard
-          active
-          hasThreadChild={row.hasThreadChild}
-          hasThreadParent={row.hasThreadParent}
-          onMore={onMore}
-          onShare={onShare}
-          post={row.post}
-          showAlt={showAlt}
-          showCommunityReason={showCommunityReason}
-          viewerId={viewerId}
-        />
-      </View>
+      <>
+        {item.kind === "asm" ? (
+          <PostCard
+            active
+            hasThreadChild={item.value.hasThreadChild}
+            hasThreadParent={item.value.hasThreadParent}
+            onMore={onMore}
+            onShare={onShare}
+            post={item.value.post}
+            showAlt={showAlt}
+            showCommunityReason={showCommunityReason}
+            viewerId={viewerId}
+          />
+        ) : (
+          <BlueskyPostCard onShare={onShare} post={item.value} />
+        )}
+        <FeedDivider color={cardBorder} continuesThread={row?.hasThreadChild} />
+      </>
     );
   }
 );
@@ -581,6 +578,7 @@ export const FeedList = memo(
       external.posts,
       externalPosts,
     ]);
+    const blurTarget = useRef<ComponentRef<typeof View>>(null);
     const listRef = useRef<FlashListRef<HomeRow>>(null);
     const previousSource = useRef(source);
     useEffect(() => {
@@ -601,8 +599,21 @@ export const FeedList = memo(
     const [atHead, setAtHead] = useState(
       () => (scrollMemory.get(memoryKey) ?? 0) < 16
     );
+    const anchorInvalidated = useRef(false);
+    const publishAtHead = useCallback((next: boolean) => {
+      if (!next && anchorInvalidated.current) {
+        // While anchoring was off, a prepend moved the old tracked row.
+        // Rebase once without applying its height a second time. FlashList
+        // restores normal recycling at the end of this layout commit.
+        listRef.current?.prepareForLayoutAnimationRender();
+        anchorInvalidated.current = false;
+        mobileMark("home.anchor.rebase");
+      }
+      setAtHead(next);
+    }, []);
     const chronologicalHead =
       variant === "latest" && source === "all" && atHead;
+    const pinnedHeaderOffset = useSharedValue(0);
     const scrollActive = useSharedValue(false);
     const motion = useSharedValue<FeedMotion>("idle");
     const userDragged = useSharedValue(false);
@@ -816,6 +827,7 @@ export const FeedList = memo(
       scrollMemory.delete(memoryKey);
       feedCache.rememberAnchor(cacheKey, undefined);
       scrollOffset.set(0);
+      pinnedHeaderOffset.set(0);
       headerScrollOffset?.set(0);
       listRef.current?.scrollToOffset({ animated: false, offset: 0 });
     }, [
@@ -824,11 +836,11 @@ export const FeedList = memo(
       memoryKey,
       variant,
       scrollOffset,
+      pinnedHeaderOffset,
       headerScrollOffset,
     ]);
 
     // Reserve the remaining editor height in the notice plane, even at rest.
-    const pinnedHeaderOffset = useSharedValue(0);
     const noticeStyle = useAnimatedStyle(() => ({
       transform: [
         {
@@ -880,6 +892,9 @@ export const FeedList = memo(
         setHeaderHidden(false);
         motion.set("idle");
         revealedByPan.set(true);
+        if (immediate && partialPull) {
+          anchorInvalidated.current = true;
+        }
         if (preservePull) {
           // The measured handoff owns the only scroll command. A return
           // scheduled here would overwrite the partial offset next frame.
@@ -1004,7 +1019,10 @@ export const FeedList = memo(
         setFeedMediaActive(memoryKey, false);
       }
       if (isActive) {
-        const offset = Math.max(0, scrollOffset.get());
+        const offset = Math.max(
+          0,
+          scrollOffset.get() - pinnedHeaderOffset.get()
+        );
         headerScrollOffset?.set(offset);
         scrollVisibility.set({ baseline: offset, hidden: false });
         scrollActive.set(true);
@@ -1041,6 +1059,7 @@ export const FeedList = memo(
       scrollActive,
       scrollOffset,
       scrollVisibility,
+      pinnedHeaderOffset,
       headerScrollOffset,
     ]);
 
@@ -1174,12 +1193,12 @@ export const FeedList = memo(
         }
         revealedByPan.set(true);
         scrollVisibility.set({
-          baseline: Math.max(0, scrollOffset.get()),
+          baseline: Math.max(0, scrollOffset.get() - pinnedHeaderOffset.get()),
           hidden: false,
         });
         setHeaderHidden(false);
       },
-      [scrollOffset, scrollVisibility, revealedByPan]
+      [scrollOffset, pinnedHeaderOffset, scrollVisibility, revealedByPan]
     );
     // Keep the probe buffers separate from the list until the reader asks for them.
     // Prepending even with anchoring changes the measured rows during a native fling.
@@ -1279,6 +1298,36 @@ export const FeedList = memo(
     );
     const reportPullOffset = pull.onScrollOffset;
     const endPull = pull.onScrollEndDrag;
+    const updateHeader = (offset: number) => {
+      "worklet";
+      const pinned = pinnedHeaderOffset.get();
+      const { origin: nextPin, travel } = homeHeaderPosition(
+        offset,
+        pinned,
+        headerHeight
+      );
+      if (nextPin !== pinned) {
+        pinnedHeaderOffset.set(nextPin);
+      }
+      const editor = Math.min(headerHeight, travel);
+      if (headerScrollOffset && headerScrollOffset.get() !== editor) {
+        headerScrollOffset.set(editor);
+      }
+      const state = scrollVisibility.get();
+      const next = { ...state };
+      advanceHomeHeader(
+        next,
+        travel,
+        headerHeight,
+        motion.get(),
+        revealedByPan.get()
+      );
+      scrollVisibility.set(next);
+      if (next.hidden !== state.hidden) {
+        scheduleOnRN(publishHidden, next.hidden);
+      }
+      return travel;
+    };
     const finishMotion = (event: "endDrag" | "endMomentum", offset: number) => {
       "worklet";
       const current = motion.get();
@@ -1286,14 +1335,8 @@ export const FeedList = memo(
         return;
       }
       // Android may coalesce the last scroll sample into the end event.
-      if (scrollActive.get() && !revealedByPan.get()) {
-        const state = scrollVisibility.get();
-        const next = { ...state };
-        advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
-        scrollVisibility.set(next);
-        if (next.hidden !== state.hidden) {
-          scheduleOnRN(publishHidden, next.hidden);
-        }
+      if (scrollActive.get()) {
+        updateHeader(offset);
       }
       motion.set("idle");
       scheduleOnRN(saveOffset, offset);
@@ -1315,7 +1358,10 @@ export const FeedList = memo(
         motion.set(nextFeedMotion(motion.get(), "beginDrag"));
         scrollVisibility.set({
           ...scrollVisibility.get(),
-          baseline: Math.max(0, event.contentOffset.y),
+          baseline: Math.max(
+            0,
+            event.contentOffset.y - pinnedHeaderOffset.get()
+          ),
         });
       },
       onEndDrag: (event) => {
@@ -1365,39 +1411,17 @@ export const FeedList = memo(
               scheduleOnRN(reportCoastStop, offset, filledEnd.get());
             }
           }
-          const pinned = pinnedHeaderOffset.get();
-          if (pinned > 0 && (offset <= 0 || offset >= pinned + headerHeight)) {
-            pinnedHeaderOffset.set(0);
-          }
-          if (
-            headerScrollOffset &&
-            (offset <= pinned + headerHeight ||
-              previous <= pinned + headerHeight)
-          ) {
-            headerScrollOffset.set(
-              Math.min(headerHeight, Math.max(0, offset - pinned))
-            );
-          }
-          const state = scrollVisibility.get();
-          const next = { ...state };
-          if (motion.get() === "idle" || revealedByPan.get()) {
-            next.baseline = Math.max(0, offset);
-          } else {
-            advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
-          }
-          scrollVisibility.set(next);
-          if (next.hidden !== state.hidden) {
-            scheduleOnRN(publishHidden, next.hidden);
-          }
+          const previousTravel = previous - pinnedHeaderOffset.get();
+          const travel = updateHeader(offset);
           if (motion.get() === "idle" && returnOffset.get() === RETURN_IDLE) {
             scheduleOnRN(saveOffset, offset);
           }
           // The unexposed part of a newly accepted card is not a fling.
           // Preserve the compact render window through the transfer.
-          const nearTop = offset < pinned + 16;
-          const wasNearTop = previous < pinned + 16;
+          const nearTop = travel < 16;
+          const wasNearTop = previousTravel < 16;
           if (nearTop !== wasNearTop) {
-            scheduleOnRN(setAtHead, nearTop);
+            scheduleOnRN(publishAtHead, nearTop);
           }
           // Ordinary scrolling stays on the UI thread. The custom refresh
           // loader only needs top crossings and iOS bounce distances on JS.
@@ -1664,6 +1688,8 @@ export const FeedList = memo(
         return;
       }
       pinnedHeaderOffset.set(landing.offset);
+      headerScrollOffset?.set(0);
+      scrollVisibility.set({ baseline: 0, hidden: false });
       list.scrollToOffset({ offset: landing.offset, animated: false });
       if (traceMobile) {
         const timer = setTimeout(() => {
@@ -1675,7 +1701,14 @@ export const FeedList = memo(
         }, 200);
         return () => clearTimeout(timer);
       }
-    }, [isActive, rows, pinnedHeaderOffset, scrollOffset]);
+    }, [
+      isActive,
+      rows,
+      pinnedHeaderOffset,
+      scrollOffset,
+      headerScrollOffset,
+      scrollVisibility,
+    ]);
     const measureStrip = useCallback(() => {
       const heights: number[] = [];
       for (const id of [thirdCandidate, secondCandidate, firstCandidate]) {
@@ -1826,10 +1859,15 @@ export const FeedList = memo(
         target && target.id === destination?.id ? target.height : 0;
       const height = destination ? headHeight : limitHeight.get();
       const current = scrollOffset.get();
-      const insidePull =
-        partialPull && withinPulledPost(current, pinnedHeaderOffset.get());
+      const nearby =
+        partialPull &&
+        canPlaceFeedHead(
+          current,
+          pinnedHeaderOffset.get(),
+          listRef.current?.getWindowSize().height ?? 0
+        );
       const ready =
-        height > 0 && candidates.length > 0 && (current <= 0 || insidePull);
+        height > 0 && candidates.length > 0 && (current <= 0 || nearby);
       if (ready) {
         jumping.set(true);
         jump.set(destination ? height : 0);
@@ -1841,16 +1879,17 @@ export const FeedList = memo(
       accepting.current = true;
       mobileMark("home.accept", {
         count: pendingCount,
+        distance: Math.round(current),
         ready,
         ageSeconds: Math.round(
           (Date.now() - visibleLeadTime(destination ?? candidates[0])) / 1000
         ),
       });
-      // A partially revealed card is still at the head. Paint the
-      // destination now and commit zero with its row, without shrinking
-      // the recycler or briefly exposing the top of the previous card.
-      const direct = insidePull && ready && revealIntent.current !== null;
+      // Keep the existing recycler window until the prepared post lands.
+      // Issuing a scroll first would render the previous head in between.
+      const direct = nearby && ready && revealIntent.current !== null;
       if (direct && revealIntent.current) {
+        headerScrollOffset?.set(0);
         pendingLanding.current = {
           id: revealIntent.current,
           offset: 0,
@@ -2774,6 +2813,7 @@ export const FeedList = memo(
           >
             {/* Keep the feed fixed while the refresh chip animates above it. */}
             <FeedViewport
+              blurTarget={blurTarget}
               headerHeight={headerHeight}
               strip={strip}
               jump={jump}
@@ -2940,6 +2980,8 @@ export const FeedList = memo(
                   : null}
                 {pullAction === "reveal" && !splitPills ? (
                   <NewContentPill
+                    background={theme.containerBg}
+                    blurTarget={blurTarget}
                     ranked={variant !== "latest"}
                     authors={mergedAuthors}
                     count={pendingCount}
@@ -2948,6 +2990,8 @@ export const FeedList = memo(
                 ) : null}
                 {pullAction === "reveal" && splitPills && nativeNewCount > 0 ? (
                   <NewContentPill
+                    background={theme.containerBg}
+                    blurTarget={blurTarget}
                     authors={nativeAuthors}
                     count={nativeNewCount}
                     onPress={revealNewPosts}
@@ -2957,6 +3001,8 @@ export const FeedList = memo(
                 splitPills &&
                 externalNewCount > 0 ? (
                   <NewContentPill
+                    background={theme.containerBg}
+                    blurTarget={blurTarget}
                     authors={externalAuthors}
                     count={externalNewCount}
                     onPress={revealNewPosts}
@@ -3035,9 +3081,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 56,
-  },
-  group: {
-    borderBottomWidth: 1,
   },
   listWrap: {
     flex: 1,

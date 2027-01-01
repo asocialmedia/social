@@ -2,7 +2,9 @@ package expo.modules.feedrenderer
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Rect
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -18,6 +20,7 @@ class FeedRendererModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("FeedRenderer")
     Constant("partialPull") { true }
+    Constant("pillBlur") { Build.VERSION.SDK_INT >= 31 }
     View(FeedRendererView::class) {
       Prop("feedTravel") { view: FeedRendererView, value: Float ->
         view.travel = value
@@ -27,6 +30,7 @@ class FeedRendererModule : Module() {
       }
       OnViewDidUpdateProps { view: FeedRendererView -> view.compose() }
     }
+    View(FeedGlassView::class) { Name("FeedGlassView") }
   }
 }
 
@@ -38,17 +42,75 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
   private val crop = Rect()
   private val lowMemory = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != false
   private var cachedList: View? = null
+  private var readers = 0
+  internal var scene: FeedScene? = null
+    private set
+
+  internal fun readScene(attach: Boolean) {
+    if (Build.VERSION.SDK_INT < 31) return
+    readers += if (attach) 1 else -1
+    if (attach && readers == 1) {
+      scene = FeedScene()
+      invalidate()
+    } else if (readers == 0) {
+      scene?.node?.discardDisplayList()
+      scene = null
+      invalidate()
+    }
+  }
+
+  override fun dispatchDraw(canvas: Canvas) {
+    val recording = scene
+    if (recording == null || !canvas.isHardwareAccelerated || Build.VERSION.SDK_INT < 31) {
+      super.dispatchDraw(canvas)
+      return
+    }
+    // Draw once. Both the screen and the pill reference the same display list.
+    val node = recording.node
+    // Share the viewport layer between the screen and its small blur samples.
+    // A moving pull already caches the timeline. Never retain both layers.
+    node.setUseCompositingLayer(cachedList == null && canCache(this), null)
+    node.setPosition(0, 0, width, height)
+    val frame = node.beginRecording()
+    try {
+      super.dispatchDraw(frame)
+    } finally {
+      node.endRecording()
+    }
+    canvas.drawRenderNode(node)
+  }
 
   // Reuse one viewport texture while dragging, never the full scroll content.
   // Cap the RGBA layer at 16 MiB and release it on handoff or detachment.
+  private fun canCache(view: View) =
+    !lowMemory && isHardwareAccelerated && view.width.toLong() * view.height in 1L..4194304L
+
   private fun cacheTimeline(view: View?) {
     if (cachedList === view) return
     cachedList?.setLayerType(LAYER_TYPE_NONE, null)
     cachedList = null
-    if (view == null || lowMemory || !isHardwareAccelerated ||
-        view.layerType != LAYER_TYPE_NONE || view.width.toLong() * view.height !in 1L..4194304L) return
+    if (view == null || !canCache(view) || view.layerType != LAYER_TYPE_NONE) return
     view.setLayerType(LAYER_TYPE_HARDWARE, null)
     cachedList = view
+  }
+
+  // Moving a ScrollView ancestor also moves its local touch coordinates.
+  // Translate only the recorded draw so the list never consumes its own pull.
+  private var timelineShift = 0
+  override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+    if (timelineShift == 0 || child !== getChildAt(0)) {
+      return super.drawChild(canvas, child, drawingTime)
+    }
+    val save = canvas.save()
+    try {
+      // A short preview can expose the scrolled row above it while the
+      // composer expands. Only the region below the preview belongs to it.
+      canvas.translate(0f, timelineShift.toFloat())
+      canvas.clipRect(0, (inset * resources.displayMetrics.density).roundToInt(), child.width, child.height)
+      return super.drawChild(canvas, child, drawingTime)
+    } finally {
+      canvas.restoreToCount(save)
+    }
   }
 
   private var neighbour: View? = null
@@ -84,6 +146,7 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
     observeNeighbour(null)
     retiredTravel = 0f
     travel = 0f
+    timelineShift = 0
     cacheTimeline(null)
     super.onDetachedFromWindow()
   }
@@ -125,7 +188,10 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
     val distance = if (retiring) 0 else min((abs(travel) * density).roundToInt(), layer?.height ?: 0)
     val timeline = getChildAt(0)
     cacheTimeline(if (travel > 0 && distance > 0) timeline else null)
-    timeline.translationY = distance.toFloat()
+    if (timelineShift != distance) {
+      timelineShift = distance
+      invalidate()
+    }
     for (index in 1 until childCount) {
       val card = getChildAt(index)
       if (index != target || distance == 0) {

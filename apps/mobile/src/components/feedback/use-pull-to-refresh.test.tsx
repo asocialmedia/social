@@ -374,6 +374,10 @@ test("a measured feed snaps before admitting rows and skips an interrupted relea
       pan?.finalize?.({ translationY: 190 }, true);
       expect(edge.shift.get()).toBe(420);
       expect(settle).not.toHaveBeenCalled();
+      if (!done) {
+        pan?.begin?.();
+        expect(edge.shift.get()).toBe(0);
+      }
       completeSnap?.(done);
     }
     expect(settle).toHaveBeenCalledTimes(1);

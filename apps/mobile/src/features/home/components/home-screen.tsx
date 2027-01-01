@@ -280,26 +280,33 @@ export default function HomeScreen() {
           onIndexChange={handleIndexChange}
           overlay={
             isLoggedIn && !composerOpen ? (
-              <Reanimated.View
-                collapsable={false}
-                onLayout={(event) =>
-                  setComposerHeight(event.nativeEvent.layout.height)
-                }
-                onTouchStart={() => setEditorTouched(true)}
-                onTouchEnd={() => setEditorTouched(false)}
-                onTouchCancel={() => setEditorTouched(false)}
+              <Animated.View
+                pointerEvents="box-none"
                 style={[
                   styles.composer,
-                  { backgroundColor: theme.containerBg },
-                  composerStyle,
+                  { transform: [{ translateY: followUp }] },
                 ]}
               >
-                <PostEditor
-                  key={user?.id}
-                  onFocusChange={setEditorFocused}
-                  variant="feed"
-                />
-              </Reanimated.View>
+                <Reanimated.View
+                  collapsable={false}
+                  onLayout={(event) =>
+                    setComposerHeight(event.nativeEvent.layout.height)
+                  }
+                  onTouchStart={() => setEditorTouched(true)}
+                  onTouchEnd={() => setEditorTouched(false)}
+                  onTouchCancel={() => setEditorTouched(false)}
+                  style={[
+                    { backgroundColor: theme.containerBg },
+                    composerStyle,
+                  ]}
+                >
+                  <PostEditor
+                    key={user?.id}
+                    onFocusChange={setEditorFocused}
+                    variant="feed"
+                  />
+                </Reanimated.View>
+              </Animated.View>
             ) : null
           }
         >
