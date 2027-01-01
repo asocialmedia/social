@@ -1,3 +1,8 @@
+import type { ExternalPost } from "@asm/protocols/contracts";
+import { articleIdentity } from "@asm/ui/lib/world-stories";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+
 import { isFreshEntry } from "@/lib/cache/persistent-cache";
 import type { PersistedEntry } from "@/lib/cache/persistent-cache";
 import { readSnapshot, writeSnapshot } from "@/lib/cache/persistent-file";
@@ -10,6 +15,54 @@ const file = "viewed-home-v1-arrivals";
 const key = (viewer: string, id: string) => `home:${viewer}:${id}`;
 const day = 86_400_000;
 const capacity = () => historyLimit() * 8;
+
+type ArrivalPost = Pick<
+  ExternalPost,
+  | "id"
+  | "source"
+  | "media"
+  | "externalLink"
+  | "facets"
+  | "replyTo"
+  | "quotedUri"
+  | "quote"
+  | "unavailableQuote"
+  | "boostedBy"
+> & { author: Pick<ExternalPost["author"], "id"> };
+const externalKeys = new WeakMap<ArrivalPost, string[]>();
+
+// Some publishers resubmit the same photo and article with a different caption.
+// Never collapse a different author, a reply, a quote or another illustration.
+export function externalArrivalKeys(post: ArrivalPost) {
+  const known = externalKeys.get(post);
+  if (known) {
+    return known;
+  }
+  const keys = [`${post.source}:${post.id}`];
+  const [photo] = post.media;
+  const link = post.externalLink?.url ?? post.facets?.links[0];
+  if (
+    link &&
+    photo?.type === "image" &&
+    post.media.length === 1 &&
+    !post.replyTo &&
+    !post.quotedUri &&
+    !post.quote &&
+    !post.unavailableQuote &&
+    !post.boostedBy &&
+    /^https?:\/\/[^/]+\/[^?#/]/iu.test(link)
+  ) {
+    const identity = JSON.stringify([
+      post.source,
+      post.author.id,
+      articleIdentity(link),
+      photo.url,
+    ]);
+    keys.push(`article:${bytesToHex(sha256(utf8ToBytes(identity)))}`);
+  }
+  externalKeys.set(post, keys);
+  return keys;
+}
 
 // Shared by Home variants. A receipt suppresses repeat notifications only.
 // Page assembly, ranking, offline reading and impression reporting are separate.
@@ -123,19 +176,24 @@ export function createHomeArrivals() {
   function unseen<T>(
     viewer: string,
     posts: readonly T[],
-    identify: (post: T) => string
+    identify: (post: T) => string | readonly string[]
   ) {
     const now = Date.now();
     const batch = new Set<string>();
     return posts.filter((post) => {
-      const id = identify(post);
+      const identity = identify(post);
+      const ids = typeof identity === "string" ? [identity] : identity;
       if (
-        batch.has(id) ||
-        isFreshEntry(recent.get(key(viewer, id)), now, day)
+        ids.some(
+          (id) =>
+            batch.has(id) || isFreshEntry(recent.get(key(viewer, id)), now, day)
+        )
       ) {
         return false;
       }
-      batch.add(id);
+      for (const id of ids) {
+        batch.add(id);
+      }
       return true;
     });
   }

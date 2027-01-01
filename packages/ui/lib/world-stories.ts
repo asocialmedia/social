@@ -610,8 +610,9 @@ export function articleIdentity(url: string) {
             key
           )
       )
-      .map(([key, value]) => [key, value].map(encodeURIComponent).join("="))
-      .toSorted();
+      .map(([key, value]) => [key, value].map(encodeURIComponent).join("="));
+    // This private list is also sorted on Hermes versions without toSorted.
+    params.sort();
     return (
       parsed.hostname.replace(/^www\./i, "") +
       parsed.pathname.replace(/\/(?:amp\/?)?$/i, "") +

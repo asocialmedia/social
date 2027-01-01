@@ -8,6 +8,7 @@ import {
   worldStats,
 } from "@asm/ui/lib/world-filters";
 import {
+  articleIdentity,
   worldFeedPost,
   outlets,
   sources,
@@ -54,6 +55,9 @@ test("World sources, outlet preferences and fallback stats work on Hermes withou
     value: undefined,
   });
   try {
+    expect(
+      articleIdentity("https://www.example.org/post/?utm_source=test&z=2&a=1")
+    ).toBe("example.org/post?a=1&z=2");
     const groups = worldSourceGroups();
     const listed = groups.flatMap((group) => group.outlets);
     expect(new Set(listed)).toEqual(new Set(sources));

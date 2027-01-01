@@ -648,7 +648,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Native Home shows cached posts or skeletons. Credit each tab. Web and Android seal passive feedback per login.",
+      "Native Home filters seen IDs and repeat articles. Credit each tab. Web and Android seal feedback per login.",
     ],
     [
       "orange",

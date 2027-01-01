@@ -16,7 +16,8 @@ mock.module("@/lib/cache/persistent-file", () => ({
 mock.module("expo-secure-store", () => ({
   getItemAsync: () => Promise.resolve(null),
 }));
-const { createHomeArrivals } = await import("./home-arrivals");
+const { createHomeArrivals, externalArrivalKeys } =
+  await import("./home-arrivals");
 
 beforeEach(() => {
   previous = emptySnapshot();
@@ -122,4 +123,67 @@ test("first upgrade recognizes only matching recent For you views, without copyi
   expect(Object.values(saved.entries).map((entry) => entry.data)).toEqual([
     true,
   ]);
+});
+
+test("a publisher recaptioning the same article photo cannot create another unseen alert", async () => {
+  const post = {
+    id: "first",
+    source: "bluesky" as const,
+    author: { id: "publisher" },
+    media: [
+      { type: "image" as const, url: "https://cdn.example/photo", alt: "" },
+    ],
+    externalLink: {
+      url: "https://example.org/story",
+      title: "Headline",
+      description: "",
+    },
+  };
+  const repeated = {
+    ...post,
+    id: "second",
+    externalLink: {
+      ...post.externalLink,
+      url: "https://example.org/story/?utm_source=share",
+    },
+  };
+  const app = createHomeArrivals();
+  expect(app.unseen("a", [post, repeated], externalArrivalKeys)).toEqual([
+    post,
+  ]);
+  app.record("a", externalArrivalKeys(post));
+  await app.flush();
+  expect(JSON.stringify(saved)).not.toContain("example.org");
+  const reopened = createHomeArrivals();
+  await reopened.hydrate();
+  expect(reopened.unseen("a", [repeated], externalArrivalKeys)).toEqual([]);
+  expect(reopened.unseen("b", [repeated], externalArrivalKeys)).toEqual([
+    repeated,
+  ]);
+  for (const independent of [
+    { ...repeated, author: { id: "another" } },
+    {
+      ...repeated,
+      media: [
+        {
+          type: "image" as const,
+          alt: "",
+          url: "https://cdn.example/different",
+        },
+      ],
+    },
+    { ...repeated, replyTo: "root" },
+    { ...repeated, quotedUri: "quote" },
+    {
+      ...repeated,
+      externalLink: {
+        ...post.externalLink,
+        url: "https://example.org/different",
+      },
+    },
+  ]) {
+    expect(reopened.unseen("a", [independent], externalArrivalKeys)).toEqual([
+      independent,
+    ]);
+  }
 });

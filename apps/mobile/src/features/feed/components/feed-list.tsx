@@ -120,7 +120,7 @@ import {
   resetHeaderScroll,
 } from "../lib/header-visibility";
 import type { FeedMotion } from "../lib/header-visibility";
-import { homeArrivals } from "../lib/home-arrivals";
+import { externalArrivalKeys, homeArrivals } from "../lib/home-arrivals";
 import {
   rememberHomePreview,
   useHomePreview,
@@ -1174,7 +1174,11 @@ export const FeedList = memo(
         if (seenViewer.current && enabledRef.current) {
           homeArrivals.record(
             seenViewer.current,
-            ordered.map(({ item }) => item.id)
+            ordered.flatMap(({ item }) =>
+              item.kind === "asm" || item.kind === "world"
+                ? [item.id]
+                : externalArrivalKeys(item.value)
+            )
           );
         }
         if (historyScope.current && enabledRef.current) {
@@ -1666,7 +1670,7 @@ export const FeedList = memo(
                 filterExternalRecommendations(external.newItems, excluded),
                 firstTimestamp
               ),
-              (post) => `${post.source}:${post.id}`
+              externalArrivalKeys
             )
           : [],
       [
@@ -1895,7 +1899,9 @@ export const FeedList = memo(
           }
           homeArrivals.record(
             viewer,
-            seen.map((row) => row.id)
+            seen.flatMap((row) =>
+              row.kind === "asm" ? [row.id] : externalArrivalKeys(row.value)
+            )
           );
           if (native.length) {
             showNewPosts(new Set(native.map((post) => post.id)));
@@ -1980,7 +1986,7 @@ export const FeedList = memo(
       // contain filtered rows, old backfill and arrivals from another tab.
       homeArrivals.record(viewer, [
         ...pendingNative.map((post) => `asm:${post.id}`),
-        ...pendingExternal.map((post) => `${post.source}:${post.id}`),
+        ...pendingExternal.flatMap(externalArrivalKeys),
         ...worldFresh.map((story) => `world:${story.key}`),
       ]);
       if (pendingNative.length) {
