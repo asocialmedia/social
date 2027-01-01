@@ -102,3 +102,25 @@ export function nextFeedMotion(
   }
   return event === "beginMomentum" ? "momentum" : "idle";
 }
+
+// A reveal owns the rest of the drag and its fling. A layout correction or
+// a reversal while the finger rests must not send the controls away again.
+export function advanceOwnedHeader(
+  state: HeaderScrollState,
+  offset: number,
+  hideAfter: number,
+  motion: FeedMotion,
+  revealed: boolean
+) {
+  "worklet";
+  if (motion === "idle" || revealed) {
+    state.baseline = Math.max(0, offset);
+    if (offset <= 0) {
+      state.hidden = false;
+    }
+    return revealed;
+  }
+  const wasHidden = state.hidden;
+  advanceHeaderScroll(state, offset, hideAfter);
+  return wasHidden && !state.hidden;
+}

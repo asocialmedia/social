@@ -1,30 +1,9 @@
-export interface HomeNotice<T> {
-  scope: string;
-  native: T[];
-  external: T[];
-}
-
-// Only the accepted batch lives here. Arrivals still in the source buffers
-// must survive a scroll back to the top of the already loaded timeline.
-export function remainingHomeNotice<T extends { id: string }>(
-  notice: HomeNotice<T> | null,
-  visible: ReadonlySet<string>,
-  atFirstRow: boolean
-): HomeNotice<T> | null {
-  if (!notice || atFirstRow) {
-    return null;
-  }
-  const native = notice.native.filter((post) => !visible.has(post.id));
-  const external = notice.external.filter((post) => !visible.has(post.id));
-  if (
-    native.length === notice.native.length &&
-    external.length === notice.external.length
-  ) {
-    return notice;
-  }
-  return native.length || external.length
-    ? { ...notice, native, external }
-    : null;
+// Keep at most three inactive previews. The pill targets the first row,
+// while a drag approaches the same queue from the opposite end.
+export function homePreviewWindow<T>(queue: readonly T[]) {
+  return queue.length > 3
+    ? { destination: queue[0], neighbours: queue.slice(-2) }
+    : { destination: undefined, neighbours: [...queue] };
 }
 
 // The control in the pull area and the gesture must always agree.
@@ -53,4 +32,24 @@ export function postsAbove<T extends { createdAt: string }>(
   }
   const first = Date.parse(firstTimestamp);
   return items.filter((item) => Date.parse(item.createdAt) > first);
+}
+
+export function openingDelay(createdAt: string | undefined, now: number) {
+  const age = createdAt ? now - Date.parse(createdAt) : Number.NaN;
+  return age >= 0 && age < 24 * 60 * 60 * 1000 ? 350 : 2500;
+}
+
+// Heights are ordered from the neighbour touching the visible card outward.
+// A reversal can shrink the selection again until the finger is released.
+export function revealDistance(heights: readonly number[], travel: number) {
+  let count = 0;
+  let height = 0;
+  for (const next of heights) {
+    if (!(next > 0) || travel - height < Math.min(64, next * 0.35)) {
+      break;
+    }
+    count += 1;
+    height += next;
+  }
+  return { count, height };
 }

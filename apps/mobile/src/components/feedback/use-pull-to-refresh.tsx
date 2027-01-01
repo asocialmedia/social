@@ -21,12 +21,14 @@ import { Animated, Easing, Platform } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { Gesture } from "react-native-gesture-handler";
 import type { SharedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 
 import {
   PULL_THRESHOLD,
   PullLoader,
 } from "@/features/feed/components/pull-loader";
 import { SHOW_SLIP } from "@/features/feed/lib/header-visibility";
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 import { REFRESH_TIMING } from "@/lib/lifecycle/refresh-timing";
 
 import { pullDistance } from "./android-pull";
@@ -46,7 +48,20 @@ function createNativeScrollGesture() {
   return Gesture.Native();
 }
 
+interface EdgePosition<T> {
+  get: () => T;
+  set: (next: T) => void;
+}
+
+interface EdgePreview {
+  limit: EdgePosition<number>;
+  origin: EdgePosition<number>;
+  shift: EdgePosition<number>;
+  dragging: EdgePosition<boolean>;
+}
+
 function createPullGestures(refs: {
+  edge?: EdgePreview;
   nativeScroll: ReturnType<typeof createNativeScrollGesture>;
   enabled: boolean;
   // The list's slide: follows the pull, parks under the loader while
@@ -70,95 +85,161 @@ function createPullGestures(refs: {
     refs.pullRef.current = 0;
     refs.pullUpdateRef.current?.(0);
   };
-  const { nativeScroll } = refs;
+  const { nativeScroll, edge, scrollOffset } = refs;
+  const begin = () => {
+    reportedReverse = false;
+    above = undefined;
+    resetPull();
+    if (offset() <= 0) {
+      baseline = 0;
+    }
+  };
+  const update = (translationY: number) => {
+    if (above) {
+      above(Math.max(0, translationY - (baseline ?? 0)));
+      return;
+    }
+    if (
+      !reportedReverse &&
+      refs.onReverseDrag &&
+      translationY > SHOW_SLIP &&
+      offset() > 0
+    ) {
+      reportedReverse = true;
+      refs.onReverseDrag(translationY);
+    }
+    if (refs.refreshingRef.current || offset() > 0) {
+      baseline = null;
+      if (refs.pullRef.current > 0) {
+        resetPull();
+        refs.pullShift.setValue(0);
+      }
+      return;
+    }
+    if (baseline === null) {
+      baseline = translationY;
+    }
+    const distance = pullDistance(translationY, baseline);
+    if (distance > SHOW_SLIP && refs.aboveRef.current) {
+      above = refs.aboveRef.current();
+      if (above) {
+        above(translationY - baseline);
+        refs.pullUpdateRef.current?.(0);
+        refs.pullShift.setValue(0);
+        refs.pullRef.current = 0;
+        return;
+      }
+    }
+    if (Math.abs(distance - refs.pullRef.current) > 1) {
+      refs.pullRef.current = distance;
+      refs.pullUpdateRef.current?.(distance);
+      refs.pullShift.setValue(distance);
+    }
+  };
+  const finish = (translationY: number, success: boolean) => {
+    if (above) {
+      const travel = Math.max(0, translationY - (baseline ?? 0));
+      above(success ? travel : 0, true);
+      above = undefined;
+      baseline = null;
+      mobileMark("pull.release", { action: success ? "reveal" : "cancel" });
+      return;
+    }
+    if (!reportedReverse && success && translationY > 0 && offset() > 0) {
+      refs.onReverseDrag?.(translationY);
+    }
+    const trigger =
+      success &&
+      offset() <= 0 &&
+      !refs.refreshingRef.current &&
+      refs.pullRef.current > PULL_THRESHOLD;
+    if (!trigger && refs.pullRef.current === 0) {
+      baseline = null;
+      return;
+    }
+    if (trigger) {
+      mobileMark("pull.release", { action: "refresh" });
+      refs.refreshRef.current();
+    }
+    Animated.spring(refs.pullShift, {
+      bounciness: 0,
+      toValue: trigger ? PULL_PARK : 0,
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+    resetPull();
+  };
+  const startPreview = () => {
+    above = refs.aboveRef.current?.();
+    baseline = 0;
+    refs.pullRef.current = 0;
+    refs.pullUpdateRef.current?.(0);
+    refs.pullShift.setValue(0);
+  };
+  const finishPreview = (travel: number, success: boolean) => {
+    if (above) {
+      finish(travel, success);
+    } else {
+      edge?.shift.set(0);
+    }
+  };
+  // Keep all state transitions on the same gesture event path. Only the
+  // start and release of a measured preview need to cross to React.
   const pull = Gesture.Pan()
     .enabled(refs.enabled)
-    .runOnJS(true)
     .activeOffsetY(8)
     .failOffsetX([-16, 16])
     .maxPointers(1)
     .simultaneousWithExternalGesture(nativeScroll)
     .onBegin(() => {
-      reportedReverse = false;
-      above = undefined;
-      resetPull();
+      "worklet";
+      if (edge && scrollOffset) {
+        edge.origin.set(scrollOffset.get() <= 0 ? 0 : -1);
+        edge.dragging.set(false);
+      }
+      scheduleOnRN(begin);
     })
     .onUpdate((event) => {
-      if (above) {
+      "worklet";
+      if (edge && scrollOffset && edge.limit.get() > 0) {
+        if (!edge.dragging.get()) {
+          if (scrollOffset.get() > 0) {
+            edge.origin.set(-1);
+            scheduleOnRN(update, event.translationY);
+            return;
+          }
+          if (edge.origin.get() < 0) {
+            edge.origin.set(event.translationY);
+          }
+          if (event.translationY - edge.origin.get() <= SHOW_SLIP) {
+            return;
+          }
+          edge.dragging.set(true);
+          scheduleOnRN(startPreview);
+        }
+        edge.shift.set(
+          Math.max(
+            0,
+            Math.min(edge.limit.get(), event.translationY - edge.origin.get())
+          )
+        );
         return;
       }
-      if (
-        !reportedReverse &&
-        refs.onReverseDrag &&
-        event.translationY > SHOW_SLIP &&
-        offset() > 0
-      ) {
-        reportedReverse = true;
-        refs.onReverseDrag(event.translationY);
-      }
-      if (refs.refreshingRef.current || offset() > 0) {
-        baseline = null;
-        if (refs.pullRef.current > 0) {
-          resetPull();
-          refs.pullShift.setValue(0);
-        }
-        return;
-      }
-      if (baseline === null) {
-        baseline = event.translationY;
-      }
-      const distance = pullDistance(event.translationY, baseline);
-      if (distance > SHOW_SLIP && refs.aboveRef.current) {
-        above = refs.aboveRef.current();
-        if (above) {
-          refs.pullShift.setValue(0);
-          refs.pullRef.current = 0;
-          return;
-        }
-      }
-      if (Math.abs(distance - refs.pullRef.current) > 1) {
-        refs.pullRef.current = distance;
-        refs.pullUpdateRef.current?.(distance);
-        refs.pullShift.setValue(distance);
+      if (!edge?.dragging.get()) {
+        scheduleOnRN(update, event.translationY);
       }
     })
     .onFinalize((event, success) => {
-      if (above) {
-        const distance = pullDistance(event.translationY, baseline ?? 0);
-        const finish = above;
-        above = undefined;
-        baseline = null;
-        if (success && distance > SHOW_SLIP) {
-          finish(distance > PULL_THRESHOLD ? "newest" : "previous");
-        }
+      "worklet";
+      if (edge?.dragging.get()) {
+        edge.dragging.set(false);
+        scheduleOnRN(
+          finishPreview,
+          Math.max(0, event.translationY - edge.origin.get()),
+          success
+        );
         return;
       }
-      if (
-        !reportedReverse &&
-        success &&
-        event.translationY > 0 &&
-        offset() > 0
-      ) {
-        refs.onReverseDrag?.(event.translationY);
-      }
-      const trigger =
-        success &&
-        offset() <= 0 &&
-        !refs.refreshingRef.current &&
-        refs.pullRef.current > PULL_THRESHOLD;
-      if (!trigger && refs.pullRef.current === 0) {
-        baseline = null;
-        return;
-      }
-      if (trigger) {
-        refs.refreshRef.current();
-      }
-      Animated.spring(refs.pullShift, {
-        bounciness: 0,
-        toValue: trigger ? PULL_PARK : 0,
-        useNativeDriver: Platform.OS !== "web",
-      }).start();
-      resetPull();
+      scheduleOnRN(finish, event.translationY, success);
     });
   return { nativeScroll, pull };
 }
@@ -181,11 +262,14 @@ export interface PullToRefresh {
   loader: React.ReactElement;
 }
 
-// The list can extend above its old first row during a drag. Returning a
-// callback gives that gesture exclusive ownership through release.
-type StartAbove = () => ((target: "previous" | "newest") => void) | undefined;
+// A queued batch has its own drag. Report unresisted travel while the
+// list measures its prepend, even after the scroll offset becomes positive.
+type StartAbove = () =>
+  | ((travel: number, released?: boolean) => void)
+  | undefined;
 
 export function usePullToRefresh({
+  edge,
   failed,
   onPullAbove,
   onRefresh,
@@ -198,6 +282,7 @@ export function usePullToRefresh({
 }: {
   // The refresh that just finished failed: the pill says so.
   failed: boolean;
+  edge?: EdgePreview;
   onPullAbove?: StartAbove;
   onRefresh: () => void;
   onReverseDrag?: (distance: number) => void;
@@ -224,6 +309,7 @@ export function usePullToRefresh({
   const refreshingRef = useRef(refreshing);
   const refreshRef = useRef(onRefresh);
   const aboveRef = useRef(onPullAbove);
+  const releasedBounce = useRef(false);
   const bounceAbove = useRef<ReturnType<StartAbove>>(undefined);
   // Crossing the top edge changes pull eligibility, but must never replace
   // the recognizer that currently owns the native scroll/fling.
@@ -246,6 +332,7 @@ export function usePullToRefresh({
       // oxlint-disable-next-line react/refs -- gesture creation retains refs for touch callbacks, never reads them during render
       createPullGestures({
         aboveRef,
+        edge,
         enabled: Platform.OS === "android",
         nativeScroll,
         onReverseDrag,
@@ -259,6 +346,7 @@ export function usePullToRefresh({
       }),
     [
       aboveRef,
+      edge,
       nativeScroll,
       onReverseDrag,
       pullRef,
@@ -280,12 +368,18 @@ export function usePullToRefresh({
       if (Platform.OS !== "ios") {
         return;
       }
-      if (!refreshing && offsetY < 0) {
+      // Negative offsets continue after release while UIKit springs back.
+      // Those samples cannot acquire a second preview or cancel its commit.
+      if (offsetY >= 0) {
+        releasedBounce.current = false;
+      }
+      if (!refreshing && !releasedBounce.current && offsetY < 0) {
         const distance = -offsetY;
         if (distance > SHOW_SLIP && !bounceAbove.current) {
           bounceAbove.current = aboveRef.current?.();
         }
         if (bounceAbove.current) {
+          bounceAbove.current(distance);
           pullRef.current = distance;
           return;
         }
@@ -294,6 +388,8 @@ export function usePullToRefresh({
           pullUpdateRef.current?.(distance);
         }
       } else if (pullRef.current > 0) {
+        bounceAbove.current?.(0, true);
+        bounceAbove.current = undefined;
         pullRef.current = 0;
         pullUpdateRef.current?.(0);
       }
@@ -311,13 +407,15 @@ export function usePullToRefresh({
     if (Platform.OS !== "ios") {
       return;
     }
-    if (!refreshing && bounceAbove.current && pullRef.current > SHOW_SLIP) {
-      bounceAbove.current(
-        pullRef.current > PULL_THRESHOLD ? "newest" : "previous"
-      );
-    } else if (!refreshing && pullRef.current > PULL_THRESHOLD) {
+    if (
+      !refreshing &&
+      !bounceAbove.current &&
+      pullRef.current > PULL_THRESHOLD
+    ) {
       refreshRef.current();
     }
+    releasedBounce.current = pullRef.current > 0;
+    bounceAbove.current?.(refreshing ? 0 : pullRef.current, true);
     bounceAbove.current = undefined;
     pullRef.current = 0;
     pullUpdateRef.current?.(0);

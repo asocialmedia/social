@@ -3,7 +3,12 @@ import { expect, test } from "bun:test";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { groupFeedUpdates, toggleUpdateGroup } from "@asm/protocols/discovery";
 
-import { feedDrawDistance, feedRowType } from "./feed-render-window";
+import {
+  feedDrawDistance,
+  feedRowType,
+  lastMountedRow,
+  outrunningFeed,
+} from "./feed-render-window";
 import type { FeedRow } from "./feed-rows";
 import {
   mixedFeedRows,
@@ -438,4 +443,53 @@ test("recycled feed cells separate text, images, videos, albums and native cards
   );
   expect(new Set(rows.map(feedRowType)).size).toBe(6);
   expect(feedRowType({ kind: "world" })).toBe("world");
+});
+
+test("a provisional A/B opening converges on the atomic 2+18 mix in either order", () => {
+  const now = Date.now();
+  const ago = (minutes: number) =>
+    new Date(now - minutes * 60_000).toISOString();
+  const local = ["A", "B"].map((id, index) => ({
+    hasThreadChild: false,
+    hasThreadParent: false,
+    post: { id, userId: "reader", createdAt: ago((index ? 7 : 62) * 1440) },
+  }));
+  const remote = Array.from({ length: 18 }, (_, i) => ({
+    ...external,
+    id: `R${i}`,
+    createdAt: ago(i + 1),
+  }));
+  const mixed = mixedFeedRows(local, remote, "all", false);
+  const nativeFirst = mixedFeedRows(local, [], "all", false);
+  const remoteFirst = mixedFeedRows([], remote, "all", false);
+  const orders = [nativeFirst, remoteFirst].map((rows) =>
+    rows.map((row) => row.id)
+  );
+  expect(mixed[0].id).toBe("bluesky:R0");
+  for (const previous of [nativeFirst, remoteFirst]) {
+    expect(
+      orderedTimelineRows(false, previous, mixed, orders, true, true)
+    ).toEqual(mixed);
+    expect(
+      orderedTimelineRows(false, previous, mixed, orders, true, false)[0].id
+    ).toBe(previous[0].id);
+  }
+});
+
+test("a retained cell after a hole never extends the committed window", () => {
+  const rows = ["a", "b", "c", "d", "e"].map((id) => ({ id }));
+  const cells = new Set(["a", "b", "c", "e"]);
+  expect(lastMountedRow(rows, cells, 1)).toBe(2);
+  expect(lastMountedRow(rows, cells, 3)).toBe(-1);
+  expect(lastMountedRow(rows, cells, -1)).toBe(-1);
+  cells.add("d");
+  expect(lastMountedRow(rows, cells, 2)).toBe(4);
+});
+
+test("the momentum brake ignores reversals, a full buffer and an unlimited tail", () => {
+  expect(outrunningFeed(2400, 2300, 800, 3300)).toBe(true);
+  expect(outrunningFeed(2400, 2500, 800, 3300)).toBe(false);
+  expect(outrunningFeed(2400, 2400, 800, 3300)).toBe(false);
+  expect(outrunningFeed(2400, 2300, 800, 4900)).toBe(false);
+  expect(outrunningFeed(2400, 2300, 800, 0)).toBe(false);
 });

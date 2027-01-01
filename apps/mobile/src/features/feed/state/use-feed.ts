@@ -55,6 +55,7 @@ import {
   prependPosts,
   hydrateFeedCache,
   stageFeedHead,
+  reconcileFeedHead,
   feedFetchStatus,
 } from "./feed-store";
 
@@ -100,7 +101,7 @@ export function useFeedTab({
   respectInterests: boolean;
   refresh: () => void;
   revalidate: () => void;
-  showNewPosts: () => void;
+  showNewPosts: (ids?: ReadonlySet<string>) => void;
   status: FeedStatus;
   undoDismiss: (postId: string) => void;
 } {
@@ -167,8 +168,8 @@ export function useFeedTab({
   const activeKeyRef = useRef<string | null>(null);
   // Only the opening read may complete a disk preview. Once the reader
   // interacts or leaves, a late response belongs in the new-post buffer.
-  const [opening, setOpening] = useState(true);
-  const firstActivation = useRef(true);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const firstActivation = useRef<string | null>(null);
   const openingKey = useRef<string | null>(null);
   const openingAtTop = useCallback(
     (key: string) =>
@@ -378,26 +379,37 @@ export function useFeedTab({
           }
         );
         const current = feedCache.get(cacheKey);
+        if (
+          mode === "append" &&
+          !expired &&
+          activeKeyRef.current === cacheKey
+        ) {
+          const arrived = new Set(page.posts.map((post) => post.id));
+          setNewItems((pending) =>
+            pending.filter((post) => !arrived.has(post.id))
+          );
+        }
         const retainWindow =
           mode === "replace" &&
           !manual &&
           Boolean(current.pageCursors?.length) &&
           current.pages.some((rows) => rows.length > 0);
         if (retainWindow) {
-          const staged = stageFeedHead(
-            current.pages,
-            normalizePostsData(page.posts)
-          );
-          const mergeOpening = openingAtTop(cacheKey);
-          if (!mergeOpening && activeKeyRef.current === cacheKey) {
-            bufferNewPosts(staged.unseen);
+          const head = normalizePostsData(page.posts);
+          let updatedPages: FeedPost[][];
+          if (openingAtTop(cacheKey)) {
+            updatedPages = reconcileFeedHead(current.pages, head);
+          } else {
+            const staged = stageFeedHead(current.pages, head);
+            if (activeKeyRef.current === cacheKey) {
+              bufferNewPosts(staged.unseen);
+            }
+            updatedPages = staged.pages;
           }
           feedCache.patch(cacheKey, {
             error: null,
             fetchedAt: Date.now(),
-            pages: mergeOpening
-              ? prependPosts(staged.pages, staged.unseen).pages
-              : staged.pages,
+            pages: updatedPages,
             stale: false,
             status: "success",
           });
@@ -482,8 +494,8 @@ export function useFeedTab({
       if (cancelled) {
         return;
       }
-      if (active && firstActivation.current) {
-        firstActivation.current = false;
+      if (active && firstActivation.current !== cacheKey) {
+        firstActivation.current = cacheKey;
         openingKey.current = cacheKey;
       }
       if (active && userId && !inflightKeys.current.has(cacheKey)) {
@@ -533,7 +545,7 @@ export function useFeedTab({
       }
       if (!cancelled && active) {
         openingKey.current = null;
-        setOpening(false);
+        setSettledKey(cacheKey);
       }
     };
     void loadOnActivation();
@@ -599,6 +611,20 @@ export function useFeedTab({
       void runFetch("append", null, false, true);
     }
   }, [active, cacheKey, runFetch, source, variant]);
+  const pendingRefresh = useRef<string | null>(null);
+  useEffect(() => {
+    if (!active || pendingRefresh.current !== cacheKey) {
+      pendingRefresh.current = null;
+    } else if (
+      status !== "loading-more" &&
+      !inflightKeys.current.has(cacheKey)
+    ) {
+      pendingRefresh.current = null;
+      stopProbe();
+      feedCache.invalidate(cacheKey);
+      void runFetch("replace", null, true);
+    }
+  }, [active, cacheKey, runFetch, status, stopProbe]);
   const refresh = useCallback(() => {
     if (!network.ready) {
       void network.refetch();
@@ -608,6 +634,9 @@ export function useFeedTab({
       return;
     }
     if (inflightKeys.current.has(cacheKey)) {
+      if (feedCache.get(cacheKey).status === "loading-more") {
+        pendingRefresh.current = cacheKey;
+      }
       return;
     }
     stopProbe();
@@ -628,18 +657,27 @@ export function useFeedTab({
   // Merges the held head into page one (deduped, cursors untouched) and marks
   // the revealed ids so the thread grouping keeps them together at the top.
   // Idempotent: a second call finds nothing held and only clears.
-  const showNewPosts = useCallback(() => {
-    if (newItems.length > 0) {
+  const showNewPosts = useCallback(
+    (ids?: ReadonlySet<string>) => {
+      const batch = ids
+        ? newItems.filter((post) => ids.has(post.id))
+        : newItems;
+      if (!batch.length) {
+        return;
+      }
       const current = feedCache.get(cacheKey);
-      const next = prependPosts(current.pages, newItems);
+      const next = prependPosts(current.pages, batch);
+      const admitted = new Set(batch.map((post) => post.id));
       if (next.added) {
         feedCache.patch(cacheKey, { pages: next.pages });
-        const revealed = new Set(newItems.map((post) => post.id));
-        setIncomingIds((ids) => new Set([...ids, ...revealed]));
+        setIncomingIds((prior) => new Set([...prior, ...admitted]));
       }
-    }
-    setNewItems([]);
-  }, [cacheKey, newItems]);
+      setNewItems((pending) =>
+        pending.filter((post) => !admitted.has(post.id))
+      );
+    },
+    [cacheKey, newItems]
+  );
 
   const dismissPost = useCallback(
     (postId: string) => {
@@ -691,7 +729,7 @@ export function useFeedTab({
     dismissPost,
     error: network.ready ? error : (network.error ?? null),
     fetchNext,
-    opening,
+    opening: settledKey !== cacheKey,
     openArchive: entry.archiveStart === undefined ? openArchive : null,
     hasMore,
     sparseTail: hasMore && pages.at(-1)?.length === 0,

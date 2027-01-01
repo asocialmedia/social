@@ -90,14 +90,20 @@ function AnimatedValue(initial: number) {
   };
 }
 const animate = () => ({ start() {} });
+const platform = { OS: "android" };
 mock.module("react-native", () => ({
   Animated: { Value: AnimatedValue, spring: animate, timing: animate },
   Easing: { bezier() {} },
-  Platform: { OS: "android" },
+  Platform: platform,
 }));
 mock.module("@/features/feed/components/pull-loader", () => ({
   PULL_THRESHOLD,
   PullLoader: () => null,
+}));
+
+mock.module("react-native-worklets", () => ({
+  scheduleOnRN: (run: (...args: unknown[]) => void, ...args: unknown[]) =>
+    run(...args),
 }));
 
 const { usePullToRefresh } = await import("./use-pull-to-refresh");
@@ -209,8 +215,8 @@ test("positive scroll offsets keep Android drags from refreshing mid-list", asyn
 
 test("one drag can extend the top once without also triggering refresh", async () => {
   const refresh = mock(() => {});
-  const jump = mock(() => {});
-  const extend = mock(() => jump);
+  const travel = mock((_distance: number) => {});
+  const extend = mock(() => travel);
   let offset = 0;
   const scrollOffset = { get: () => offset };
   function Probe({ pending }: { pending: boolean }) {
@@ -232,10 +238,11 @@ test("one drag can extend the top once without also triggering refresh", async (
     gesture?.update?.({ translationY: 18 });
     expect(extend).not.toHaveBeenCalled();
     gesture?.update?.({ translationY: 55 });
+    expect(travel).toHaveBeenCalledWith(55);
     gesture?.update?.({ translationY: 65 });
     gesture?.finalize?.({ translationY: 65 }, true);
     expect(extend).toHaveBeenCalledTimes(1);
-    expect(jump).toHaveBeenCalledWith("previous");
+    expect(travel).toHaveBeenLastCalledWith(65, true);
     expect(refresh).not.toHaveBeenCalled();
 
     gesture?.begin?.();
@@ -247,8 +254,7 @@ test("one drag can extend the top once without also triggering refresh", async (
     gesture?.update?.({ translationY: 280 });
     gesture?.finalize?.({ translationY: 280 }, true);
     expect(extend).toHaveBeenCalledTimes(2);
-    expect(jump).toHaveBeenCalledTimes(2);
-    expect(jump).toHaveBeenLastCalledWith("newest");
+    expect(travel).toHaveBeenLastCalledWith(280, true);
     expect(refresh).not.toHaveBeenCalled();
 
     offset = 0;
@@ -258,6 +264,108 @@ test("one drag can extend the top once without also triggering refresh", async (
     gesture?.finalize?.({ translationY: 220 }, true);
     expect(refresh).toHaveBeenCalledTimes(1);
   } finally {
+    await act(() => root.unmount());
+  }
+});
+
+function cell<T>(initial: T) {
+  let value = initial;
+  return {
+    get: () => value,
+    set: (next: T) => {
+      value = next;
+    },
+  };
+}
+
+test("a measured Home preview tracks the finger, rolls back and settles only once", async () => {
+  const edge = {
+    limit: cell(280),
+    origin: cell(0),
+    shift: cell(0),
+    dragging: cell(false),
+  };
+  const scrollOffset = cell(800);
+  const settle = mock((distance: number) => {
+    edge.shift.set(distance);
+  });
+  const refresh = mock(() => {});
+  function Probe() {
+    usePullToRefresh({
+      edge,
+      scrollOffset,
+      failed: false,
+      refreshing: false,
+      onPullAbove: () => settle,
+      onRefresh: refresh,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pan = pans.at(-1);
+    const move = (translationY: number) => pan?.update?.({ translationY });
+    pan?.begin?.();
+    move(55);
+    scrollOffset.set(0);
+    move(100);
+    move(180);
+    expect(edge.shift.get()).toBe(80);
+    move(600);
+    expect(edge.shift.get()).toBe(280);
+    move(120);
+    expect(edge.shift.get()).toBe(20);
+    expect(settle).not.toHaveBeenCalled();
+    pan?.finalize?.({ translationY: 120 }, false);
+    expect(settle).toHaveBeenLastCalledWith(0, true);
+    expect(edge.shift.get()).toBe(0);
+    pan?.begin?.();
+    move(206);
+    pan?.finalize?.({ translationY: 202 }, true);
+    expect(settle).toHaveBeenLastCalledWith(202, true);
+    expect(settle).toHaveBeenCalledTimes(2);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("iOS spring-back does not start a second preview and reversal cancels", async () => {
+  platform.OS = "ios";
+  const refresh = mock(() => {});
+  const move = mock((_travel: number, _released?: boolean) => {});
+  const start = mock(() => move);
+  const samples: ReturnType<typeof usePullToRefresh>[] = [];
+  function Probe() {
+    samples.push(
+      usePullToRefresh({
+        failed: false,
+        refreshing: false,
+        onRefresh: refresh,
+        onPullAbove: start,
+      })
+    );
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pull = samples.at(-1);
+    pull?.onScrollOffset(-120);
+    pull?.onScrollEndDrag();
+    pull?.onScrollOffset(-65);
+    pull?.onScrollOffset(-16);
+    pull?.onScrollOffset(0);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(move).toHaveBeenLastCalledWith(120, true);
+    pull?.onScrollOffset(-90);
+    pull?.onScrollOffset(0);
+    pull?.onScrollEndDrag();
+    expect(move).toHaveBeenLastCalledWith(0, true);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    platform.OS = "android";
     await act(() => root.unmount());
   }
 });

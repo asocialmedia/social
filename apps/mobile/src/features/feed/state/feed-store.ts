@@ -91,11 +91,11 @@ export function reconcileFeedHead(
   pages: FeedPost[][],
   head: FeedPost[]
 ): FeedPost[][] {
-  const staged = stageFeedHead(pages, head);
-  return [
-    [...staged.unseen, ...(staged.pages[0] ?? [])],
-    ...staged.pages.slice(1),
-  ];
+  // Even a known post can move to the front of the live ranking. Keep the
+  // remaining cached tail at its existing page boundaries and retain cursors.
+  const live = new Map(head.map((post) => [post.id, post]));
+  const rest = pages.map((page) => page.filter((post) => !live.has(post.id)));
+  return [[...live.values(), ...(rest[0] ?? [])], ...rest.slice(1)];
 }
 
 // A published post belongs at the head of the Latest tab, and the reader should
@@ -353,7 +353,12 @@ export class FeedCache {
         ? null
         : nextCursor;
     const clean = filterFeedPosts(normalizePostsData(posts), filter);
-    const pages = append ? [...current.pages, clean] : [clean];
+    const loaded = append
+      ? new Set(current.pages.flat().map((post) => post.id))
+      : null;
+    const pages = loaded
+      ? [...current.pages, clean.filter((post) => !loaded.has(post.id))]
+      : [clean];
     const pageCursors = append
       ? [...(current.pageCursors ?? current.pages.map(() => null)), cursor]
       : [cursor];

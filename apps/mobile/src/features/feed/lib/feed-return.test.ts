@@ -5,12 +5,16 @@ import { feedReturnDuration, feedReturnEasing } from "./feed-return";
 test("returns scale with screen distance independently of display size", () => {
   expect(feedReturnDuration(800, 800)).toBe(feedReturnDuration(1100, 1100));
   expect(feedReturnDuration(800, 800)).toBeLessThan(400);
-  expect(feedReturnDuration(8000, 800)).toBeGreaterThan(900);
+  for (const screens of [10, 30, 60]) {
+    expect(feedReturnDuration(800 * screens, 800)).toBe(0);
+  }
+  expect(feedReturnDuration(0, 800)).toBe(0);
+  expect(feedReturnDuration(800, 0)).toBe(0);
 });
 
-test("deep returns pass every viewport without a jump, reversal or hard stop", () => {
+test("local returns glide without a jump, reversal or hard stop", () => {
   for (const hz of [60, 120]) {
-    for (const screens of [1, 10, 60]) {
+    for (const screens of [0.25, 0.5, 1]) {
       const frames = Math.ceil(
         (feedReturnDuration(screens * 800, 800) * hz) / 1000
       );

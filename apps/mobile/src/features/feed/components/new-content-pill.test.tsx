@@ -36,6 +36,11 @@ mock.module("lucide-react-native", () => ({
   ArrowUp: () => <span>↑</span>,
   UserRound: () => <span>Author</span>,
 }));
+mock.module("expo-blur", () => ({
+  BlurView: ({ blurMethod }: { blurMethod: string }) => (
+    <span data-blur={blurMethod} />
+  ),
+}));
 mock.module("expo-image", () => ({
   Image: ({ recyclingKey }: { recyclingKey: string }) => (
     <span data-avatar={recyclingKey} />
@@ -70,15 +75,18 @@ test("pending photos have local initials and anonymous authors have an icon", ()
   expect(html).toContain("↑");
 });
 
-test("the new posts button stays opaque over feed text in both press states", () => {
+test("the new posts button uses the translucent rail and a clipped blur in both press states", () => {
   const authors = ["first", "second", "third", "fourth"].map((id) => ({ id }));
   for (const isPressed of [false, true]) {
     pressed = isPressed;
     const html = renderToStaticMarkup(
       <NewContentPill authors={authors} count={22} onPress={mock()} />
     );
-    expect(html).toMatch(/data-fill="#[\da-f]{6},#[\da-f]{6}"/i);
-    expect(html).toContain('aria-label="Show 20+ new posts"');
+    expect(html).toContain('data-blur="dimezisBlurViewSdk31Plus"');
+    expect(html).toContain(
+      isPressed ? "rgba(40, 44, 54, 0.6)" : "rgba(18, 20, 24, 0.45)"
+    );
+    expect(html).toContain('aria-label="Show 22 new posts"');
     expect(html.match(/data-avatar="[^"]+"/g)).toEqual([
       'data-avatar="first"',
       'data-avatar="second"',

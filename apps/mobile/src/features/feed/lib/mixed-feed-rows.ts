@@ -13,9 +13,10 @@ export function orderedTimelineRows(
   previous: TimelineRow[],
   incoming: TimelineRow[],
   orders: string[][],
-  ranked: boolean
+  ranked: boolean,
+  provisional = false
 ) {
-  return chronologicalHead
+  return chronologicalHead || provisional
     ? incoming
     : reconcileFeedOrder(
         previous,

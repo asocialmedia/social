@@ -1,7 +1,9 @@
-// Budget time for every screen so the recycler can fill rows during a long return.
+// Outside the local render window, let FlashList prepare index zero directly.
 export function feedReturnDuration(distance: number, viewport: number) {
-  const screens = distance / Math.max(1, viewport);
-  return Math.round(260 + 85 * screens);
+  if (distance <= 0 || viewport <= 0 || distance > viewport) {
+    return 0;
+  }
+  return Math.round(130 + (110 * distance) / viewport);
 }
 
 // Ease into a steady glide, leaving more time to settle at the newest post.

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  advanceOwnedHeader,
   reportFeedScroll,
   nextFeedMotion,
   advanceHeaderScroll,
@@ -135,4 +136,29 @@ test("a late fling end cannot swallow a short reverse drag", () => {
   expect(state.hidden).toBe(false);
   expect(nextFeedMotion(motion, "endDrag")).toBe("idle");
   expect(nextFeedMotion("momentum", "endMomentum")).toBe("idle");
+});
+
+test("dense reversal stays revealed through hold corrections and the old fling end", () => {
+  const state = { baseline: 0, hidden: false };
+  let revealed = false;
+  const changes: boolean[] = [];
+  for (let sample = 0; sample <= 120; sample += 1) {
+    let y = Math.min(360, sample * 15);
+    if (sample > 45) {
+      y = 315 + (sample % 2 ? 14 : -14);
+    } else if (sample > 30) {
+      y = 360 - (sample - 30) * 3;
+    }
+    const before = state.hidden;
+    revealed = advanceOwnedHeader(state, y, 100, "drag", revealed);
+    if (before !== state.hidden) {
+      changes.push(state.hidden);
+    }
+  }
+  expect(changes).toEqual([true, false]);
+  advanceOwnedHeader(state, 650, 100, "momentum", revealed);
+  advanceOwnedHeader(state, 750, 100, "idle", false);
+  expect(state.hidden).toBe(false);
+  advanceOwnedHeader(state, 800, 100, "drag", false);
+  expect(state.hidden).toBe(true);
 });

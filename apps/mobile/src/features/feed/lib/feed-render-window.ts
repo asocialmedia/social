@@ -33,3 +33,36 @@ export function feedRowType(row: TimelineRow | { kind: "world" }) {
   }
   return externalLink ? "external-link" : "external-text";
 }
+
+// A recycled cell far down the feed cannot bridge a hole in the current run.
+export function lastMountedRow(
+  rows: readonly { id: string }[],
+  mounted: ReadonlySet<string>,
+  first: number
+) {
+  if (first < 0 || first >= rows.length || !mounted.has(rows[first].id)) {
+    return -1;
+  }
+  let last = first;
+  while (last + 1 < rows.length && mounted.has(rows[last + 1].id)) {
+    last += 1;
+  }
+  return last;
+}
+
+// Only stop unassisted forward momentum. The reader keeps full control
+// while dragging, reversing, returning, or reaching the actual footer.
+export function outrunningFeed(
+  offset: number,
+  previous: number,
+  viewport: number,
+  end: number
+) {
+  "worklet";
+  return (
+    end > 0 &&
+    viewport > 0 &&
+    offset > previous &&
+    offset + viewport * 1.15 >= end
+  );
+}

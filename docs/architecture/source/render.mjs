@@ -367,16 +367,16 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Home timeline",
-          "ASM and verified network posts",
+          "Mix live sources on first open",
         ],
-        [1075, 1025, "sync", "purple", "Fresh head check", "Buffer new posts"],
+        [1075, 1025, "sync", "purple", "Fresh head check", "Hold unseen posts"],
         [
           1310,
           1025,
           "Notification worker",
           "orange",
           "New posts pill",
-          "Tap or pull on mobile",
+          "Pull down or tap",
         ],
       ];
   const shifted = lines.map(([p, c, d]) => [
@@ -436,7 +436,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
       [687, 1015, "Ranked pages", "blue"],
       [946, 1015, "Feed events", "cyan"],
       [1193, 1015, "Unread", "purple"],
-      [1065, 1124, "Jump to newest", "purple"]
+      [1065, 1124, "Reveal posts", "purple"]
     );
   }
   shifted.push(["550,913 550,998", "blue"]);

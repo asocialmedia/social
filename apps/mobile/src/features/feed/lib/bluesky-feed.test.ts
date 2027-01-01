@@ -862,3 +862,101 @@ test("mobile Gusts paint sparse exact matches immediately and continue into the 
   ).toEqual([external("exact").id, external("neighbor").id]);
   store.dispose();
 });
+
+test.each([true, false])(
+  "an untouched preview yields to live posts with overlap %s",
+  async (overlap) => {
+    const response = Promise.withResolvers<Response>();
+    const store = createBlueskyFeed(
+      "https://asm.test",
+      "latest",
+      () => response.promise
+    );
+    const saved = external("old");
+    const items = [external("fresh"), overlap ? saved : external("different")];
+    store.activate(0);
+    store.showPreview([saved], () => true);
+    response.resolve(Response.json({ ...page, items }));
+    await Bun.sleep(0);
+    expect(store.snapshot().pages[0].items).toEqual(items);
+    expect(store.snapshot().newItems).toEqual([]);
+    store.dispose();
+  }
+);
+
+test("a scroll during a delayed opening protects the exposed preview", async () => {
+  let untouched = true;
+  const response = Promise.withResolvers<Response>();
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "latest",
+    () => response.promise
+  );
+  const saved = external("saved");
+  store.activate();
+  store.showPreview([saved], () => untouched);
+  untouched = false;
+  response.resolve(Response.json(page));
+  await Bun.sleep(0);
+  expect(store.snapshot().pages[0].items).toEqual([saved]);
+  expect(store.snapshot().newItems).toEqual(page.items);
+  store.dispose();
+});
+
+test("a tail that overlaps a locally accepted probe keeps one copy and its cursor", async () => {
+  const fresh = external("arrived");
+  const tail = external("tail");
+  const response = Promise.withResolvers<Response>();
+  const responses = [
+    Response.json(page),
+    Response.json({ ...page, items: [fresh] }),
+  ];
+  const store = createBlueskyFeed("https://asm.test", "latest", () =>
+    Promise.resolve(responses.shift() ?? response.promise)
+  );
+  await store.refresh();
+  await store.probe();
+  const read = store.fetchNext();
+  store.acceptNew();
+  store.acceptNew();
+  expect(store.snapshot().pages[0].items[0]).toEqual(fresh);
+  response.resolve(
+    Response.json({ ...page, items: [fresh, tail], cursor: "later" })
+  );
+  await read;
+  expect(store.snapshot().pages.flatMap((p) => p.items)).toEqual([
+    fresh,
+    ...page.items,
+    tail,
+  ]);
+  expect(store.snapshot().pages.at(-1)?.cursor).toBe("later");
+  store.dispose();
+});
+
+test("pulling one card leaves the rest queued until the pill is pressed", async () => {
+  const response = Promise.withResolvers<Response>();
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "latest",
+    () => response.promise
+  );
+  const saved = external("saved");
+  const nearest = external("nearest");
+  const newest = external("newest");
+  try {
+    store.activate(0);
+    store.showPreview([saved]);
+    response.resolve(
+      Response.json({ ...page, items: [newest, nearest, saved] })
+    );
+    await Bun.sleep(0);
+    store.acceptNew(new Set([nearest.id]));
+    store.acceptNew(new Set([nearest.id]));
+    expect(store.snapshot().pages[0]?.items).toEqual([nearest, saved]);
+    expect(store.snapshot().newItems).toEqual([newest]);
+    store.acceptNew();
+    expect(store.snapshot().pages[0]?.items).toEqual([newest, nearest, saved]);
+  } finally {
+    store.dispose();
+  }
+});

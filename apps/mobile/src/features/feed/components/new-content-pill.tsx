@@ -1,5 +1,5 @@
-// Web blurs the feed behind the rail button. Use opaque stops on native so
-// the post underneath cannot show through the label in either theme.
+import { BlurView } from "expo-blur";
+import type { BlurViewProps } from "expo-blur";
 import { Image } from "expo-image";
 import { ArrowUp, UserRound } from "lucide-react-native";
 import { useState } from "react";
@@ -18,13 +18,13 @@ import {
 import { newContentLabel } from "../lib/new-content-label";
 
 const PILL = {
-  colors: ["#363941", "#202229"],
+  colors: [RAIL_BUTTON.background, RAIL_BUTTON.background],
   color: RAIL_BUTTON.color,
   shadows: RAIL_BUTTON.shadows,
 } as const;
 
 const RAIL_PRESSED = {
-  colors: ["#494d56", "#2a2d35"],
+  colors: ["rgba(40, 44, 54, 0.6)", "rgba(40, 44, 54, 0.6)"],
   color: "#ffffff",
   shadows:
     "inset 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 1.5px 2px rgba(255, 255, 255, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 10px rgba(0, 0, 0, 0.3)",
@@ -38,8 +38,10 @@ export interface PillAuthor {
 
 export interface NewContentPillProps {
   authors: PillAuthor[];
+  blurTarget?: BlurViewProps["blurTarget"];
   count: number;
   floating?: boolean;
+  ranked?: boolean;
   onPress: () => void;
   style?: StyleProp<ViewStyle>;
 }
@@ -95,8 +97,10 @@ function PillAvatar({
 
 export function NewContentPill({
   authors,
+  blurTarget,
   count,
   floating = true,
+  ranked = false,
   onPress,
   style,
 }: NewContentPillProps) {
@@ -104,7 +108,7 @@ export function NewContentPill({
     return null;
   }
   const apiBase = getApiBaseUrl();
-  const label = newContentLabel(count);
+  const label = newContentLabel(count, "post", ranked);
   return (
     <View
       pointerEvents="box-none"
@@ -113,40 +117,53 @@ export function NewContentPill({
       <Pressable
         accessibilityLabel={`Show ${label}`}
         accessibilityRole="button"
+        android_ripple={{ color: "rgba(255,255,255,0.2)", foreground: true }}
+        style={{ borderRadius: 9999, overflow: "hidden" }}
         hitSlop={{ top: 4, bottom: 4 }}
         onPress={onPress}
       >
         {({ pressed }) => {
           const recipe = pressed ? RAIL_PRESSED : PILL;
           return (
-            <Gradient3D
-              colors={recipe.colors}
-              shadows={recipe.shadows}
-              style={styles.pill}
-            >
-              {authors.length > 0 ? (
-                <View style={styles.stack}>
-                  {authors.slice(0, 3).map((author, index) => (
-                    <PillAvatar
-                      apiBase={apiBase}
-                      author={author}
-                      index={index}
-                      key={author.id}
-                    />
-                  ))}
-                </View>
-              ) : null}
-              <Text style={[styles.label, { color: recipe.color }]}>
-                {label}
-              </Text>
+            <>
+              <View pointerEvents="none" style={styles.glass}>
+                <BlurView
+                  blurTarget={blurTarget}
+                  blurMethod="dimezisBlurViewSdk31Plus"
+                  intensity={40}
+                  tint="default"
+                  style={StyleSheet.absoluteFill}
+                />
+              </View>
               <Gradient3D
-                colors={RAIL_ACTIVE.orange.colors}
-                shadows={RAIL_ACTIVE.orange.shadows}
-                style={styles.arrow}
+                colors={recipe.colors}
+                shadows={recipe.shadows}
+                style={styles.pill}
               >
-                <ArrowUp color="#fff" size={15} strokeWidth={2.5} />
+                {authors.length > 0 ? (
+                  <View style={styles.stack}>
+                    {authors.slice(0, 3).map((author, index) => (
+                      <PillAvatar
+                        apiBase={apiBase}
+                        author={author}
+                        index={index}
+                        key={author.id}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+                <Text style={[styles.label, { color: recipe.color }]}>
+                  {label}
+                </Text>
+                <Gradient3D
+                  colors={RAIL_ACTIVE.orange.colors}
+                  shadows={RAIL_ACTIVE.orange.shadows}
+                  style={styles.arrow}
+                >
+                  <ArrowUp color="#fff" size={15} strokeWidth={2.5} />
+                </Gradient3D>
               </Gradient3D>
-            </Gradient3D>
+            </>
           );
         }}
       </Pressable>
@@ -155,6 +172,7 @@ export function NewContentPill({
 }
 
 const styles = StyleSheet.create({
+  glass: { ...StyleSheet.absoluteFill, borderRadius: 9999, overflow: "hidden" },
   arrow: { width: 22, height: 22 },
   float: {
     alignItems: "center",

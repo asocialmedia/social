@@ -73,6 +73,7 @@ export function createBlueskyFeed(
   let headRetryAt = 0;
   let headLoadedAt = 0;
   let showingPreview = false;
+  let canReplacePreview: (() => boolean) | undefined;
   let followRevision: number | undefined;
   let pendingFollowRefresh = false;
   let failedRead: {
@@ -164,7 +165,7 @@ export function createBlueskyFeed(
           throw error;
         }
       })();
-      const page = await abortable(read, current.signal);
+      let page = await abortable(read, current.signal);
       if (generation !== requestGeneration || current.signal.aborted) {
         return;
       }
@@ -205,7 +206,13 @@ export function createBlueskyFeed(
       }
       // A slow first read may finish after saved rows have become readable.
       // Keep that window and adopt the live cursor without moving the reader.
-      if (replace && showingPreview && !manual && !pendingFollowRefresh) {
+      if (
+        replace &&
+        showingPreview &&
+        !manual &&
+        !pendingFollowRefresh &&
+        !canReplacePreview?.()
+      ) {
         const [preview] = state.pages;
         if (preview) {
           const known = new Set(preview.items.map((item) => item.id));
@@ -220,6 +227,17 @@ export function createBlueskyFeed(
         }
       }
       showingPreview = false;
+      canReplacePreview = undefined;
+      // A head accepted while the tail was in flight wins any overlap.
+      if (!replace && !expired && state.pages.length) {
+        const currentIds = new Set(
+          state.pages.flatMap((entry) => entry.items.map((item) => item.id))
+        );
+        page = {
+          ...page,
+          items: page.items.filter((item) => !currentIds.has(item.id)),
+        };
+      }
       const admitted = new Set(page.items.map((item) => item.id));
       update({
         newItems:
@@ -380,7 +398,7 @@ export function createBlueskyFeed(
       : load(failedRead.cursor, failedRead.replace, failedRead.position);
   };
   return {
-    showPreview: (posts: ExternalPost[]) => {
+    showPreview: (posts: ExternalPost[], untouched?: () => boolean) => {
       if (
         !posts.length ||
         state.pages.some((page) => page.items.length) ||
@@ -389,17 +407,20 @@ export function createBlueskyFeed(
         return;
       }
       showingPreview = true;
+      canReplacePreview = untouched;
       update({ pages: [{ items: posts, cursor: null, partial: true }] });
     },
-    acceptNew: () => {
+    acceptNew: (ids?: ReadonlySet<string>) => {
       const [first, ...rest] = state.pages;
-      if (first && state.newItems.length) {
+      const batch = ids
+        ? state.newItems.filter((post) => ids.has(post.id))
+        : state.newItems;
+      if (first && batch.length) {
         update({
-          newItems: [],
-          pages: [
-            { ...first, items: [...state.newItems, ...first.items] },
-            ...rest,
-          ],
+          newItems: ids
+            ? state.newItems.filter((post) => !ids.has(post.id))
+            : [],
+          pages: [{ ...first, items: [...batch, ...first.items] }, ...rest],
         });
       }
     },
@@ -435,6 +456,7 @@ export function createBlueskyFeed(
       cancel();
       pendingFollowRefresh = false;
       followRevision = undefined;
+      canReplacePreview = undefined;
       showingPreview = false;
       failedRead = null;
       retryable = false;
@@ -465,6 +487,7 @@ export function createBlueskyFeed(
     },
     // Keep loaded pages during short detours. Activation refreshes an expired head.
     pause: () => {
+      canReplacePreview = undefined;
       cancel();
       update({ loadingMore: false, refreshing: false });
     },
