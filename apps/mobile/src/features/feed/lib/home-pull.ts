@@ -2,11 +2,33 @@ import type { ExternalPost } from "@asm/protocols/contracts";
 
 // A quote renders the original above the author's commentary. An unresolved
 // original cannot establish freshness until its age is known.
-export function externalLeadTime(post: ExternalPost) {
+export function externalLeadDate(post: ExternalPost) {
   if (post.quote) {
-    return Date.parse(post.quote.createdAt);
+    return post.quote.createdAt;
   }
-  return post.quotedUri ? Number.NaN : Date.parse(post.createdAt);
+  return post.quotedUri ? undefined : post.createdAt;
+}
+
+export function externalLeadTime(post: ExternalPost) {
+  return Date.parse(externalLeadDate(post) ?? "");
+}
+
+// Keep the destination fresh without continuously reordering the neighbours
+// touching the reader. A later probe can contain older backfill.
+export function heldWithFreshLead(queue: ExternalPost[], now: number) {
+  let newest = -Infinity;
+  let lead = 0;
+  for (const [index, item] of queue.entries()) {
+    const time = externalLeadTime(item);
+    if (time > newest && time <= now) {
+      lead = index;
+      newest = time;
+    }
+  }
+  const item = queue[lead];
+  return lead && item
+    ? [item, ...queue.slice(0, lead), ...queue.slice(lead + 1)]
+    : queue;
 }
 
 // Keep at most three inactive previews. The pill targets the first row,

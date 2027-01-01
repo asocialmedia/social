@@ -19,7 +19,7 @@ import type {
 import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 
 import { insertionOrder } from "./feed-types";
-import { externalLeadTime } from "./home-pull";
+import { externalLeadTime, heldWithFreshLead } from "./home-pull";
 
 // Start times keep a delayed response from crossing a later block cutoff.
 export const receivedAt = new WeakMap<ExternalPost, number>();
@@ -66,6 +66,13 @@ export function createBlueskyFeed(
     timeoutMs = context.mixed ? 10_000 : 30_000,
     ...readContext
   } = context;
+  const freshHome =
+    openWithLatest &&
+    mode === "personalized" &&
+    context.mixed &&
+    !following &&
+    !context.mastodonOnly &&
+    context.surface === "home";
   let state: DiscoveryState = {
     error: null,
     loadingMore: false,
@@ -137,17 +144,12 @@ export function createBlueskyFeed(
         signal: current.signal,
       };
       latestController =
-        openWithLatest &&
-        mode === "personalized" &&
-        context.mixed &&
-        !following &&
+        freshHome &&
         !manual &&
         !cursor &&
         replace &&
         !headLoadedAt &&
-        !pendingFollowRefresh &&
-        !context.mastodonOnly &&
-        context.surface === "home"
+        !pendingFollowRefresh
           ? new AbortController()
           : undefined;
       const latest = latestController
@@ -460,7 +462,10 @@ export function createBlueskyFeed(
       const pending = new Set(state.newItems.map((post) => post.id));
       const unseen = fresh.filter((item) => !pending.has(item.id));
       if (unseen.length) {
-        patch.newItems = [...unseen, ...state.newItems].slice(0, 100);
+        const queue = [...unseen, ...state.newItems].slice(0, 100);
+        patch.newItems = freshHome
+          ? heldWithFreshLead(queue, Date.now())
+          : queue;
       }
       update(patch);
     } catch (error) {

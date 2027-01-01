@@ -1173,3 +1173,46 @@ test("a failed Latest check leaves the ranked opening usable", async () => {
   expect(store.snapshot().error).toBeNull();
   store.dispose();
 });
+
+test("a fresh held destination survives older backfill and matches the locally admitted lead", async () => {
+  const old = external("backfill");
+  const quoted = {
+    ...external("quote"),
+    quote: old,
+    createdAt: "2026-11-05T12:00:00Z",
+  };
+  const recent = { ...external("recent"), createdAt: "2026-11-05T11:58:00Z" };
+  const nearest = external("nearest");
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    () => Promise.resolve(Response.json({ ...page, items })),
+    false,
+    openingContext
+  );
+  let {items} = page;
+  store.activate();
+  await Bun.sleep(0);
+  items = [quoted, recent, nearest];
+  await store.probe();
+  expect(store.snapshot().newItems).toEqual([recent, quoted, nearest]);
+  items = [old, recent];
+  await store.probe();
+  expect(store.snapshot().newItems).toEqual([recent, old, quoted, nearest]);
+  expect(store.snapshot().pages[0]?.items).toEqual(page.items);
+  store.acceptNew(new Set([nearest.id]));
+  expect(store.snapshot().newItems.map((item) => item.id)).toEqual([
+    recent.id,
+    old.id,
+    quoted.id,
+  ]);
+  store.acceptNew();
+  expect(store.snapshot().pages[0]?.items).toEqual([
+    recent,
+    old,
+    quoted,
+    nearest,
+    ...page.items,
+  ]);
+  store.dispose();
+});

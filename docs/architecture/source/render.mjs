@@ -369,7 +369,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Home timeline",
           "Open with a fresh ranked mix",
         ],
-        [1075, 1025, "sync", "purple", "Fresh head check", "Hold unseen posts"],
+        [1075, 1025, "sync", "purple", "Fresh head check", "Hold unseen, freshest first"],
         [
           1310,
           1025,

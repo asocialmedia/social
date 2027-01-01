@@ -121,6 +121,7 @@ import {
 } from "../lib/home-preview";
 import {
   homePullAction,
+  externalLeadDate,
   revealDistance,
   openingDelay,
   postsAbove,
@@ -1746,7 +1747,13 @@ export const FeedList = memo(
       }
       revealIntent.current = destination?.id ?? candidates[0]?.id ?? null;
       accepting.current = true;
-      mobileMark("home.accept", { count: pendingCount, ready });
+      mobileMark("home.accept", {
+        count: pendingCount,
+        ready,
+        ageSeconds: Math.round(
+          (Date.now() - visibleLeadTime(destination ?? candidates[0])) / 1000
+        ),
+      });
       returnToTop(true);
       haptic();
       acceptFeedHead();
@@ -1856,7 +1863,9 @@ export const FeedList = memo(
         return;
       }
       const delay = openingDelay(
-        network.ready && includeBluesky ? preview?.[0]?.createdAt : undefined,
+        network.ready && includeBluesky && preview?.[0]
+          ? externalLeadDate(preview[0])
+          : undefined,
         Date.now()
       );
       const timer = setTimeout(() => {
