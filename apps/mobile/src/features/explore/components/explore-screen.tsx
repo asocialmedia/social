@@ -162,6 +162,7 @@ import { LoadingGustTile, ExploreLoadingSkeleton } from "./explore-skeleton";
 import { ExploreTrends } from "./explore-trends";
 import { ExploreUserCard } from "./explore-user-card";
 import { ExplorePeopleScreen } from "./people/explore-people-screen";
+import { useRailImpressions } from "./use-rail-impressions";
 
 type ExploreItem =
   | { kind: "post"; post: FeedPost }
@@ -170,6 +171,7 @@ type ExploreItem =
 
 const AnimatedExploreList = createAnimatedComponent(FlashList<ExploreItem>);
 const MAINTAIN_POSITION = { disabled: true };
+const RAIL_VIEWABILITY = { itemVisiblePercentThreshold: 70 };
 const VIDEO_VIEWABILITY = {
   itemVisiblePercentThreshold: 70,
   minimumViewTime: 300,
@@ -553,7 +555,11 @@ const ExploreTabContent = memo(
     const observed = useRef(new WeakSet<FeedPost>());
     const recordPrepared = useCallback(
       (items: FeedPost[]) => {
-        if (!viewerId || AppState.currentState !== "active") {
+        if (
+          !viewerId ||
+          !mediaActive.current ||
+          AppState.currentState !== "active"
+        ) {
           return;
         }
         const { data } = exploreCache.read(cacheKey);
@@ -565,9 +571,12 @@ const ExploreTabContent = memo(
             !item.external &&
             item.networkRecommendationToken &&
             !observed.current.has(item) &&
-            data.posts.includes(item)
+            (data.posts.includes(item) || data.gusts.includes(item))
           ) {
             observed.current.add(item);
+            mobileMark("warm.explore.impression", {
+              rail: data.gusts.includes(item),
+            });
             trackNetworkObservation(viewerId, item, "IMPRESSION");
           }
         }
@@ -998,6 +1007,17 @@ const ExploreTabContent = memo(
     ]);
 
     const scrollOffset = useSharedValue(initialOffset);
+    const rail = useRailImpressions(
+      Boolean(
+        isActive &&
+        hasGustRail &&
+        resource.data?.prefetched &&
+        paintedKey === cacheKey
+      ),
+      scrollOffset,
+      HEADER_BAR_HEIGHT,
+      recordPrepared
+    );
     const pull = usePullToRefresh({
       offsetTop: HEADER_BAR_HEIGHT,
       failed: Boolean(resource.error || remote.error || remoteClips.error),
@@ -1288,6 +1308,7 @@ const ExploreTabContent = memo(
             accessibilityLabel="Trending Gusts"
             style={styles.gustRail}
             testID="explore-gusts-rail"
+            onLayout={rail.handleRail}
           >
             <View style={styles.railHeading}>
               <View style={styles.railTitleRow}>
@@ -1335,6 +1356,9 @@ const ExploreTabContent = memo(
               horizontal
               contentContainerStyle={styles.gustRow}
               data={gusts}
+              onLayout={rail.handleTiles}
+              onViewableItemsChanged={rail.handleViewableItemsChanged}
+              viewabilityConfig={RAIL_VIEWABILITY}
               initialNumToRender={Math.ceil(width / gustRailWidth(width)) + 1}
               keyExtractor={(gust) => gust.id}
               maxToRenderPerBatch={4}
@@ -1477,7 +1501,7 @@ const ExploreTabContent = memo(
       <FeedMediaScope.Provider value={mediaScope}>
         <GestureDetector gesture={pull.gesture}>
           <View style={styles.listWrap}>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1 }} onLayout={rail.handleViewport}>
               <AnimatedExploreList
                 showsHorizontalScrollIndicator={false}
                 key={cacheKey}

@@ -648,7 +648,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Home resumes by row. Native tabs share warm reads. Signed impressions confirm delivery of prefetched posts.",
+      "Home resumes by row. Visible posts and rail tiles confirm warm delivery for 46 min. Learning lasts 15 min.",
     ],
     [
       "orange",

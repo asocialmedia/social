@@ -17,7 +17,7 @@ import type {
   FeedbackOutcome,
   Verification,
 } from "@/lib/recommendations/network-feedback-summary";
-import { verifyNetworkObservation } from "@/lib/recommendations/network-observation";
+import { verifyNetworkEvent } from "@/lib/recommendations/network-observation";
 import { recordServedIds } from "@/lib/recommendations/served-set";
 import { isTrustedMutationOrigin } from "@/lib/security/request-origin";
 
@@ -94,10 +94,10 @@ export async function POST(request: Request) {
         checks[index] = eventType === "DWELL" ? "shortDwell" : "unsupported";
         return null;
       }
-      const receipt = await verifyNetworkObservation(
+      const receipt = await verifyNetworkEvent(
         session.user.id,
         event.networkToken,
-        eventType === "FEED_DELIVERED" ? "delivery" : "learning"
+        eventType
       ).catch((error: unknown) => {
         checks[index] = verificationFailure(error);
         return null;

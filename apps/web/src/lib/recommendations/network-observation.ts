@@ -1,5 +1,7 @@
-import { SignJWT, jwtVerify } from "jose";
+import { errors, SignJWT, jwtVerify } from "jose";
 import { z } from "zod";
+
+import { warmImpressionSurface } from "./native-prefetch";
 
 const observationSchema = z.object({
   authorId: z.string().max(2300),
@@ -54,6 +56,9 @@ function signingKey() {
 // A badge can stay unopened throughout the discovery window. Learning still expires after 15 minutes.
 const learningLifetime = "15m";
 const deliveryLifetime = "7d";
+// Explore can wait 30 minutes to display a page. The observation queue can
+// retry for 15 more. Allow one minute for the head cache and transport.
+const warmDeliveryLifetime = "46m";
 // Both externalPostSchema and the network events API reject longer tokens.
 const tokenLimit = 8000;
 export async function signNetworkObservation(
@@ -73,13 +78,19 @@ export async function signNetworkObservation(
   const supportsDelivery =
     (receipt.source === "bluesky" || receipt.source === "mastodon") &&
     receipt.historySurface;
+  const standardLifetime = supportsDelivery
+    ? deliveryLifetime
+    : learningLifetime;
+  const lifetime = warmImpressionSurface(receipt)
+    ? warmDeliveryLifetime
+    : standardLifetime;
   const sign = (topics: string[]) =>
     new SignJWT({ ...receipt, topics })
       .setProtectedHeader({ alg: "HS256" })
       .setIssuer("asm:network-observation")
       .setAudience(userId)
       .setIssuedAt()
-      .setExpirationTime(supportsDelivery ? deliveryLifetime : learningLifetime)
+      .setExpirationTime(lifetime)
       .sign(signingKey());
   const token = await sign(receipt.topics);
   if (token.length <= tokenLimit) {
@@ -120,4 +131,32 @@ export async function verifyNetworkObservation(
     maxTokenAge: purpose === "delivery" ? deliveryLifetime : learningLifetime,
   });
   return observationSchema.parse(payload);
+}
+
+// Only an impression of a signed speculative ASM row may use the extra time.
+// Ordinary impressions, interest signals and federation keep their own limits.
+export async function verifyNetworkEvent(
+  userId: string,
+  token: string,
+  eventType: string
+) {
+  if (eventType === "FEED_DELIVERED") {
+    return verifyNetworkObservation(userId, token, "delivery");
+  }
+  try {
+    return await verifyNetworkObservation(userId, token);
+  } catch (error) {
+    if (
+      eventType !== "IMPRESSION" ||
+      !(error instanceof errors.JWTExpired) ||
+      error.claim !== "iat"
+    ) {
+      throw error;
+    }
+    const receipt = await verifyNetworkObservation(userId, token, "delivery");
+    if (!warmImpressionSurface(receipt)) {
+      throw error;
+    }
+    return receipt;
+  }
 }
