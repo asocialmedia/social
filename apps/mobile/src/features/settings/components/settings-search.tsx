@@ -3,10 +3,11 @@
 // it lives in. Selecting one switches to that tab and scrolls to the section.
 import { searchSettings, TAB_LABELS } from "@asm/ui/lib/settings-search";
 import { Search, X } from "lucide-react-native";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Keyboard,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,16 +20,25 @@ import { SURFACE_SHADOWS, SURFACE_SHADOWS_DARK, useAppTheme } from "@/theme";
 import type { SettingsTab } from "../lib/settings-tabs";
 
 interface SettingsSearchProps {
+  activeTab?: SettingsTab;
   onNavigate: (tab: SettingsTab, sectionId?: string) => void;
 }
 
-export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
+export function SettingsSearch({ activeTab, onNavigate }: SettingsSearchProps) {
   const { isDark, theme } = useAppTheme();
   const text = themeText(isDark);
   const [focused, setFocused] = useState(false);
   const field = premiumInput(isDark, focused);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const previousTabRef = useRef(activeTab);
+
+  useEffect(() => {
+    if (previousTabRef.current !== activeTab) {
+      previousTabRef.current = activeTab;
+      setOpen(false);
+    }
+  }, [activeTab]);
 
   const results = useMemo(() => searchSettings(query), [query]);
 
@@ -68,8 +78,10 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
             setFocused(true);
             setOpen(true);
           }}
+          onSubmitEditing={() => Keyboard.dismiss()}
           placeholder="Search settings"
           placeholderTextColor={field.placeholder}
+          returnKeyType="search"
           style={[styles.input, { color: field.text }]}
           value={query}
         />
@@ -87,7 +99,11 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
       </View>
 
       {showPanel ? (
-        <View
+        <ScrollView
+          contentContainerStyle={styles.panelContent}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
           style={[
             styles.panel,
             {
@@ -139,11 +155,12 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
               </View>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       ) : null}
 
       {showEmpty ? (
         <View
+          accessibilityLiveRegion="polite"
           style={[
             styles.panel,
             {
@@ -197,14 +214,15 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     elevation: 12,
-    gap: 2,
     left: 0,
+    maxHeight: 280,
     padding: 6,
     position: "absolute",
     right: 0,
     top: "100%",
     zIndex: 50,
   },
+  panelContent: { gap: 2 },
   resultDesc: { fontFamily: "SofiaProReg", fontSize: 12 },
   resultLabel: { fontFamily: "SofiaProMed", fontSize: 14 },
   resultRow: {

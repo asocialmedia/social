@@ -28,12 +28,52 @@ export function resolveLegalDocument(
     : DEFAULT_LEGAL_DOCUMENT;
 }
 
+export function resolveLegalFragment(
+  raw: string | string[] | undefined
+): string | undefined {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const trimmed = value?.trim().replace(/^#+/, "");
+  return trimmed || undefined;
+}
+
 export function legalDocumentPath(
   document: LegalDocument,
   fragment?: string
 ): string {
   const { path } = LEGAL_DOCUMENTS[document];
-  return fragment ? `${path}#${fragment}` : path;
+  const normalized = resolveLegalFragment(fragment);
+  return normalized ? `${path}#${normalized}` : path;
+}
+
+const normalize = (pathname: string) => pathname.replace(/\/+$/, "") || "/";
+
+// Ignore subresource HTTP errors (such as missing favicons or images) so only
+// a failing main document replaces the reader view with the retry card.
+export function isMainLegalHttpError({
+  documentUrl,
+  errorUrl,
+  statusCode,
+}: {
+  documentUrl: string;
+  errorUrl?: string;
+  statusCode: number;
+}): boolean {
+  if (statusCode < 400) {
+    return false;
+  }
+  if (!errorUrl) {
+    return true;
+  }
+  try {
+    const expected = new URL(documentUrl);
+    const actual = new URL(errorUrl);
+    return (
+      expected.origin === actual.origin &&
+      normalize(expected.pathname) === normalize(actual.pathname)
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function legalDocumentTitle(document: LegalDocument): string {

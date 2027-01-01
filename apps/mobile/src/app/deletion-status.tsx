@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import background from "@/assets/images/signup-image.jpg";
@@ -17,8 +17,10 @@ import { useAppTheme } from "@/theme";
 
 const unavailable =
   "Couldn’t check deletion. Keep your code and try again later.";
-async function lookup(receipt: string): Promise<SettingsMutationResult> {
-  const controller = new AbortController();
+async function lookup(
+  receipt: string,
+  controller: AbortController
+): Promise<SettingsMutationResult> {
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
     const response = await fetch(
@@ -55,14 +57,33 @@ export default function DeletionStatus() {
   const [receipt, setReceipt] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const mountedRef = useRef(true);
+  const activeControllerRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeControllerRef.current?.abort();
+      activeControllerRef.current = null;
+    };
+  }, []);
   async function check() {
+    if (busy) {
+      return;
+    }
+    activeControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
     setMessage("");
     setBusy(true);
     try {
       const result = await runWithInstallToken(
-        () => lookup(receipt),
+        () => lookup(receipt, controller),
         (value) => value.kind === "install-token-required"
       );
+      if (!mountedRef.current || activeControllerRef.current !== controller) {
+        return;
+      }
       if (result?.kind === "success") {
         setMessage(describeDeletion(result.data) ?? unavailable);
       } else if (result?.kind === "error" && result.status === 404) {
@@ -73,9 +94,15 @@ export default function DeletionStatus() {
         setMessage(unavailable);
       }
     } catch {
+      if (!mountedRef.current || activeControllerRef.current !== controller) {
+        return;
+      }
       setMessage(unavailable);
     }
-    setBusy(false);
+    if (activeControllerRef.current === controller) {
+      activeControllerRef.current = null;
+      setBusy(false);
+    }
   }
   return (
     <AuthShell backgroundImage={background} heading="Deletion status">

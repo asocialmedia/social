@@ -231,6 +231,17 @@ export function ProfileTab({
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const bioOffset = useRef(0);
+  const mountedRef = useRef(true);
+  const loadGenerationRef = useRef(0);
+  const draftDirtyRef = useRef(false);
+  const profileRef = useRef<ProfileHeaderProfile | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadGenerationRef.current += 1;
+    };
+  }, []);
   const focusBio = useCallback(() => {
     scrollRef.current?.scrollTo({
       animated: true,
@@ -241,6 +252,8 @@ export function ProfileTab({
   const profileName = user?.username ?? user?.id;
   const saveLabel = saving ? "Saving…" : "Save Changes";
   const load = useCallback(async () => {
+    const generation = loadGenerationRef.current + 1;
+    loadGenerationRef.current = generation;
     if (!profileName) {
       setLoading(false);
       return;
@@ -252,14 +265,25 @@ export function ProfileTab({
         apiBase: getApiBaseUrl(),
         cookie,
       });
+      if (!mountedRef.current || generation !== loadGenerationRef.current) {
+        return;
+      }
+      const hadProfile = profileRef.current !== null;
+      profileRef.current = next;
       setProfile(next);
-      setDraft(draftFromProfile(next));
+      // Preserve in-progress edits if a background reload completes after the
+      // reader already started editing their profile draft.
+      if (!hadProfile || !draftDirtyRef.current) {
+        setDraft(draftFromProfile(next));
+      }
       setAvatarUrl(next.avatarUrl);
       setBannerUrl(next.bannerUrl);
     } catch {
       // Show the retry inside Profile. Other settings tabs share this pager.
     }
-    setLoading(false);
+    if (mountedRef.current && generation === loadGenerationRef.current) {
+      setLoading(false);
+    }
   }, [profileName]);
 
   useReconnect(() => {
@@ -276,6 +300,7 @@ export function ProfileTab({
     key: Key,
     value: ProfileDraft[Key]
   ) => {
+    draftDirtyRef.current = true;
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
@@ -354,6 +379,9 @@ export function ProfileTab({
       },
       (value) => value.kind === "install-token-required"
     );
+    if (!mountedRef.current) {
+      return;
+    }
     setSaving(false);
     if (result === null) {
       return;
@@ -370,10 +398,15 @@ export function ProfileTab({
       return;
     }
     const savedUrls = customUrls.filter(Boolean);
+    draftDirtyRef.current = false;
     setDraft((current) => ({ ...current, customUrls: savedUrls }));
-    setProfile((current) =>
-      current ? { ...current, ...parsed.data, customUrls: savedUrls } : current
-    );
+    setProfile((current) => {
+      const updated = current
+        ? { ...current, ...parsed.data, customUrls: savedUrls }
+        : current;
+      profileRef.current = updated;
+      return updated;
+    });
     toast({
       description: "Your profile is looking fresh!",
       title: "Profile Updated",

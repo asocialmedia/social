@@ -62,7 +62,7 @@ export function AuthShell({
         style={styles.safeArea}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={styles.keyboardAvoid}
         >
           <ScrollView
@@ -90,6 +90,7 @@ export function AuthShell({
                     style={styles.brandLogo}
                   />
                   <Text
+                    accessibilityRole="header"
                     className="text-3xl tracking-tight"
                     style={[styles.fontBold, { color: headingColor }]}
                   >
@@ -104,6 +105,7 @@ export function AuthShell({
               </View>
               {onGuestPress ? (
                 <Pressable
+                  accessibilityRole="button"
                   className="mt-4 flex-row items-center justify-center gap-1.5 py-1"
                   hitSlop={6}
                   onPress={onGuestPress}

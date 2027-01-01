@@ -9,8 +9,15 @@
 // in sync with `router.setParams`, which updates in place and never remounts
 // the screen, so switching tabs no longer refreshes the header, search or data.
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import type { ScrollViewInstance as ScrollViewType } from "react-native";
 
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -87,21 +94,33 @@ export function SettingsScreen() {
   // facts web's `settings/page.tsx` reads (verified TOTP row, linked accounts,
   // password presence) are fetched and merged once.
   const baseFacts = useMemo(() => accountFactsFrom(user), [user]);
-  const [linked, setLinked] = useState<LinkedAccountInfo | null>(null);
-  const [hasAuthenticatorApp, setHasAuthenticatorApp] = useState(false);
-  const [securityLoaded, setSecurityLoaded] = useState(false);
+  const [securityState, setSecurityState] = useState<{
+    hasAuthenticatorApp: boolean;
+    linked: LinkedAccountInfo | null;
+    ownerId: string;
+  } | null>(null);
+  const currentOwnerId = user?.id ?? null;
+  const activeSecurityState =
+    currentOwnerId && securityState?.ownerId === currentOwnerId
+      ? securityState
+      : null;
+  const linked = activeSecurityState?.linked ?? null;
+  const hasAuthenticatorApp = activeSecurityState?.hasAuthenticatorApp ?? false;
+  const securityLoaded = Boolean(activeSecurityState);
   const facts = useMemo(
     () => (linked ? withLinkedAccounts(baseFacts, linked) : baseFacts),
     [baseFacts, linked]
   );
   const [accountsToken, setAccountsToken] = useState(0);
+  const scrollCleanupRef = useRef<(() => void) | null>(null);
+  const previousTabRef = useRef(tab);
 
   const section = Array.isArray(params.section)
     ? params.section[0]
     : params.section;
 
   useEffect(() => {
-    if (!user) {
+    if (!currentOwnerId) {
       return;
     }
     let cancelled = false;
@@ -113,20 +132,42 @@ export function SettingsScreen() {
       if (cancelled) {
         return;
       }
-      if (state) {
-        setLinked({
-          hasPassword: state.hasPassword,
-          linkedProviders: state.linkedProviders,
-        });
-        setHasAuthenticatorApp(state.hasAuthenticatorApp);
-      }
-      setSecurityLoaded(true);
+      setSecurityState((previous) => {
+        if (!state) {
+          return previous?.ownerId === currentOwnerId ? previous : null;
+        }
+        return {
+          hasAuthenticatorApp: state.hasAuthenticatorApp,
+          linked: {
+            hasPassword: state.hasPassword,
+            linkedProviders: state.linkedProviders,
+          },
+          ownerId: currentOwnerId,
+        };
+      });
     })();
     return () => {
       cancelled = true;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- accountsToken re-reads after a link/unlink
-  }, [user, accountsToken]);
+  }, [currentOwnerId, accountsToken]);
+
+  useEffect(
+    () => () => {
+      scrollCleanupRef.current?.();
+      scrollCleanupRef.current = null;
+    },
+    []
+  );
+
+  // Dismiss any focused input when switching tabs so the keyboard never stays
+  // bound to an offscreen, accessibility-hidden page.
+  useEffect(() => {
+    if (previousTabRef.current !== tab) {
+      previousTabRef.current = tab;
+      Keyboard.dismiss();
+    }
+  }, [tab]);
 
   const onChanged = useCallback(() => {
     void refresh();
@@ -137,9 +178,11 @@ export function SettingsScreen() {
   // search never remount, only the pager's active page changes.
   const goToTab = useCallback(
     (next: SettingsTab, sectionId?: string) => {
+      scrollCleanupRef.current?.();
+      scrollCleanupRef.current = null;
       router.setParams({ section: sectionId ?? "", tab: next });
       if (sectionId) {
-        scrollToSection(sectionId, scrollRefs);
+        scrollCleanupRef.current = scrollToSection(sectionId, scrollRefs);
       }
     },
     [router, scrollRefs]
@@ -165,9 +208,17 @@ export function SettingsScreen() {
   // that owns it has rendered. The retry loop inside scrollToSection handles
   // the layout race.
   useEffect(() => {
-    if (section) {
-      scrollToSection(section, scrollRefs);
+    if (!section) {
+      return;
     }
+    const cancel = scrollToSection(section, scrollRefs);
+    scrollCleanupRef.current = cancel;
+    return () => {
+      cancel();
+      if (scrollCleanupRef.current === cancel) {
+        scrollCleanupRef.current = null;
+      }
+    };
   }, [section, scrollRefs]);
 
   const userForHeader = user
@@ -206,51 +257,61 @@ export function SettingsScreen() {
         <View
           style={[styles.searchRow, { borderBottomColor: theme.cardBorder }]}
         >
-          <SettingsSearch onNavigate={goToTab} />
+          <SettingsSearch activeTab={tab} onNavigate={goToTab} />
         </View>
       </View>
 
-      <SettingsPager
-        activeIndex={activeIndex}
-        onIndexChange={handleIndexChange}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.pagerWrap}
       >
-        <MemoProfileTab
-          key={user?.id ?? "guest"}
-          onChanged={onChanged}
-          onNavigateToAccount={navigateToAccount}
-          scrollRef={scrollRefs.profile}
-          user={user}
-        />
-        <MemoAccountTab
-          facts={facts}
-          onChanged={onChanged}
-          scrollRef={scrollRefs.account}
-        />
-        <MemoPrivacyTab onChanged={onChanged} scrollRef={scrollRefs.privacy} />
-        {securityReady ? (
-          <MemoSecurityTab
-            active={tab === "security"}
+        <SettingsPager
+          activeIndex={activeIndex}
+          onIndexChange={handleIndexChange}
+        >
+          <MemoProfileTab
             key={user?.id ?? "guest"}
-            email={facts.email}
-            emailVerified={facts.emailVerified}
-            hasAuthenticatorApp={hasAuthenticatorApp}
-            scrollRef={scrollRefs.security}
-            twoFactorEnabled={user?.twoFactorEnabled === true}
+            onChanged={onChanged}
+            onNavigateToAccount={navigateToAccount}
+            scrollRef={scrollRefs.profile}
+            user={user}
           />
-        ) : (
-          <ScrollView
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.securitySkeleton}
-            showsVerticalScrollIndicator={false}
-          >
-            <SettingsHeaderSkeleton />
-            <SettingsCardSkeleton fields={2} />
-            <SettingsCardSkeleton fields={1} />
-          </ScrollView>
-        )}
-        <MemoPersonalizationTab scrollRef={scrollRefs.personalization} />
-        <NetworkTab scrollRef={scrollRefs.network} />
-      </SettingsPager>
+          <MemoAccountTab
+            key={user?.id ?? "guest"}
+            facts={facts}
+            onChanged={onChanged}
+            scrollRef={scrollRefs.account}
+          />
+          <MemoPrivacyTab
+            key={user?.id ?? "guest"}
+            onChanged={onChanged}
+            scrollRef={scrollRefs.privacy}
+          />
+          {securityReady ? (
+            <MemoSecurityTab
+              active={tab === "security"}
+              key={user?.id ?? "guest"}
+              email={facts.email}
+              emailVerified={facts.emailVerified}
+              hasAuthenticatorApp={hasAuthenticatorApp}
+              scrollRef={scrollRefs.security}
+              twoFactorEnabled={user?.twoFactorEnabled === true}
+            />
+          ) : (
+            <ScrollView
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.securitySkeleton}
+              showsVerticalScrollIndicator={false}
+            >
+              <SettingsHeaderSkeleton />
+              <SettingsCardSkeleton fields={2} />
+              <SettingsCardSkeleton fields={1} />
+            </ScrollView>
+          )}
+          <MemoPersonalizationTab scrollRef={scrollRefs.personalization} />
+          <NetworkTab scrollRef={scrollRefs.network} />
+        </SettingsPager>
+      </KeyboardAvoidingView>
 
       <MobileBottomNav />
     </View>
@@ -261,6 +322,7 @@ export default SettingsScreen;
 
 const styles = StyleSheet.create({
   chrome: { zIndex: 20 },
+  pagerWrap: { flex: 1 },
   root: { flex: 1 },
   // Web's mobile search row: `flex items-center gap-2 border-b px-3 py-2`.
   searchRow: {
