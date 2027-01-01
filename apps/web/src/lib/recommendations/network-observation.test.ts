@@ -5,6 +5,7 @@ import { SignJWT } from "jose";
 import {
   signNetworkObservation,
   verifyNetworkObservation,
+  verifyNetworkEvent,
 } from "./network-observation";
 
 const receipt = {
@@ -112,4 +113,75 @@ test("long Bluesky identities and multilingual topics fit delivery and events wi
     topics: expected.topics.slice(0, observed.topics.length),
   });
   await expect(verifyNetworkObservation("reader-b", token)).rejects.toThrow();
+});
+
+test("cached ASM impressions can confirm delivery through Explore retention and retry, without extending learning", async () => {
+  const now = Date.now();
+  const prepared = {
+    ...receipt,
+    source: "asm",
+    historySurface: "home:gust:trending",
+  };
+  const token = await signNetworkObservation("reader-a", prepared);
+  const page = await signNetworkObservation("reader-a", {
+    ...prepared,
+    historySurface: "explore:post:personalized",
+  });
+  const ordinary = await signNetworkObservation("reader-a", {
+    ...receipt,
+    source: "asm",
+  });
+  const external = await signNetworkObservation("reader-a", {
+    ...receipt,
+    source: "bluesky",
+    historySurface: "bluesky:home:all:default",
+  });
+  try {
+    expect(await verifyNetworkEvent("reader-a", token, "DWELL")).toEqual(
+      prepared
+    );
+    const checkDelivery = async (minutes: number) => {
+      setSystemTime(new Date(now + minutes * 60_000));
+      expect(await verifyNetworkEvent("reader-a", token, "IMPRESSION")).toEqual(
+        prepared
+      );
+      const impression = await verifyNetworkEvent(
+        "reader-a",
+        page,
+        "IMPRESSION"
+      );
+      expect(impression.historySurface).toBe("explore:post:personalized");
+      await Promise.all(
+        ["BOOKMARK", "DWELL", "COMMENT"].map(async (action) => {
+          await expect(
+            verifyNetworkEvent("reader-a", token, action)
+          ).rejects.toThrow();
+        })
+      );
+      await expect(
+        verifyNetworkEvent("reader-b", token, "IMPRESSION")
+      ).rejects.toThrow();
+      await expect(
+        verifyNetworkEvent("reader-a", ordinary, "IMPRESSION")
+      ).rejects.toThrow();
+      await expect(
+        verifyNetworkEvent("reader-a", external, "IMPRESSION")
+      ).rejects.toThrow();
+      const badge = await verifyNetworkEvent(
+        "reader-a",
+        external,
+        "FEED_DELIVERED"
+      );
+      expect(badge.source).toBe("bluesky");
+    };
+    await checkDelivery(20);
+    await checkDelivery(30);
+    await checkDelivery(45);
+    setSystemTime(new Date(now + 47 * 60_000));
+    await expect(
+      verifyNetworkEvent("reader-a", token, "IMPRESSION")
+    ).rejects.toThrow();
+  } finally {
+    setSystemTime();
+  }
 });

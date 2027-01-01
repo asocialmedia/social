@@ -13,7 +13,8 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react-native";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { TextInputInstance } from "react-native";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -134,6 +135,16 @@ export default function LoginScreen() {
   // second tap in the same frame would slip past the state guard and fire a
   // duplicate send/verify. The ref closes that window for both entry points.
   const verifyingRef = useRef(false);
+  const loginSubmittingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const passwordInputRef = useRef<TextInputInstance | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const shakeTranslateX = useSharedValue(0);
 
@@ -154,6 +165,9 @@ export default function LoginScreen() {
   }, [shakeTranslateX]);
 
   const handleLogin = useCallback(async () => {
+    if (loginSubmittingRef.current || isSigningOut) {
+      return;
+    }
     if (!username.trim() || !password.trim()) {
       setError("Invalid username/email or password");
       triggerShake();
@@ -166,8 +180,13 @@ export default function LoginScreen() {
     // only shows the install gate if the server explicitly demands a token,
     // and resumes the request afterwards, so the spinner stays on until it
     // settles.
+    loginSubmittingRef.current = true;
     setLoginPending(true);
     const result = await signIn(username, password);
+    loginSubmittingRef.current = false;
+    if (!mountedRef.current) {
+      return;
+    }
     setLoginPending(false);
     if (result.ok) {
       // Web raises the welcome toast before `window.location.assign("/")`, and
@@ -205,7 +224,7 @@ export default function LoginScreen() {
       title: "Login Failed",
       variant: "destructive",
     });
-  }, [router, signIn, password, triggerShake, username]);
+  }, [isSigningOut, router, signIn, password, triggerShake, username]);
 
   const handleSendEmailCode = useCallback(async () => {
     if (verifyingRef.current) {
@@ -216,6 +235,10 @@ export default function LoginScreen() {
     setError(null);
     try {
       const result = await authClient.twoFactor.sendOtp({ trustDevice });
+      if (!mountedRef.current) {
+        verifyingRef.current = false;
+        return;
+      }
       if (result.error) {
         setError(
           describeAuthError(
@@ -231,10 +254,14 @@ export default function LoginScreen() {
         });
       }
     } catch {
-      setError("We couldn't send a security code. Try again.");
+      if (mountedRef.current) {
+        setError("We couldn't send a security code. Try again.");
+      }
     }
     verifyingRef.current = false;
-    setIsVerifying(false);
+    if (mountedRef.current) {
+      setIsVerifying(false);
+    }
   }, [trustDevice]);
 
   const handleVerifyCode = useCallback(
@@ -267,6 +294,10 @@ export default function LoginScreen() {
             trustDevice,
           });
         }
+        if (!mountedRef.current) {
+          verifyingRef.current = false;
+          return;
+        }
         if (result.error) {
           const described = describeAuthError(
             result.error,
@@ -283,16 +314,20 @@ export default function LoginScreen() {
           router.replace("/");
         }
       } catch {
-        setError("We couldn't verify that code. Try again.");
-        triggerShake();
-        toast({
-          description: "We couldn’t verify that code. Try again.",
-          title: "Couldn’t verify code",
-          variant: "destructive",
-        });
+        if (mountedRef.current) {
+          setError("We couldn't verify that code. Try again.");
+          triggerShake();
+          toast({
+            description: "We couldn’t verify that code. Try again.",
+            title: "Couldn’t verify code",
+            variant: "destructive",
+          });
+        }
       }
       verifyingRef.current = false;
-      setIsVerifying(false);
+      if (mountedRef.current) {
+        setIsVerifying(false);
+      }
     },
     [code, isVerifying, router, triggerShake, trustDevice, twoFactorMethod]
   );
@@ -312,6 +347,9 @@ export default function LoginScreen() {
       setActiveSocial(provider);
       setError(null);
       const result = await signInSocial(provider);
+      if (!mountedRef.current) {
+        return;
+      }
       setActiveSocial(null);
       if (result.ok) {
         router.replace("/");
@@ -330,6 +368,9 @@ export default function LoginScreen() {
     setActiveSocial("passkey");
     setError(null);
     const result = await signInPasskey();
+    if (!mountedRef.current) {
+      return;
+    }
     setActiveSocial(null);
     if (result.ok) {
       router.replace("/");
@@ -378,7 +419,7 @@ export default function LoginScreen() {
         style={styles.safeArea}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={styles.keyboardAvoid}
         >
           <ScrollView
@@ -533,6 +574,8 @@ export default function LoginScreen() {
                 {/* Error Banner (premium-error) */}
                 {error ? (
                   <View
+                    accessibilityLiveRegion="polite"
+                    accessibilityRole="alert"
                     className="mb-3 flex-row items-center justify-center gap-2 rounded-xl px-3 py-2"
                     style={{
                       backgroundColor: theme.errorBannerBg,
@@ -576,8 +619,14 @@ export default function LoginScreen() {
                         </Text>
                       </View>
                       <Pressable
+                        accessibilityRole="button"
                         hitSlop={6}
-                        onPress={() => setTwoFactorRequired(false)}
+                        onPress={() => {
+                          setTwoFactorRequired(false);
+                          setCode("");
+                          setError(null);
+                          setEmailSent(false);
+                        }}
                       >
                         <Text
                           className="text-xs"
@@ -788,6 +837,7 @@ export default function LoginScreen() {
                       >
                         <TextInput
                           autoCapitalize="none"
+                          autoComplete="username"
                           autoCorrect={false}
                           className="flex-1 p-0 text-sm"
                           onBlur={() => setIsFocusedUser(false)}
@@ -798,12 +848,18 @@ export default function LoginScreen() {
                             }
                           }}
                           onFocus={() => setIsFocusedUser(true)}
+                          onSubmitEditing={() =>
+                            passwordInputRef.current?.focus()
+                          }
                           placeholder="cooluser or email@cool.user"
                           placeholderTextColor={theme.inputPlaceholder}
+                          returnKeyType="next"
                           style={[
                             styles.fontRegular,
                             { color: theme.inputText },
                           ]}
+                          submitBehavior="submit"
+                          textContentType="username"
                           value={username}
                         />
                         {error ? <XCircle color="#ff7b63" size={15} /> : null}
@@ -835,6 +891,7 @@ export default function LoginScreen() {
                       >
                         <TextInput
                           autoCapitalize="none"
+                          autoComplete="current-password"
                           autoCorrect={false}
                           className="flex-1 p-0 text-sm"
                           onBlur={() => setIsFocusedPass(false)}
@@ -845,16 +902,26 @@ export default function LoginScreen() {
                             }
                           }}
                           onFocus={() => setIsFocusedPass(true)}
+                          onSubmitEditing={() => {
+                            void handleLogin();
+                          }}
                           placeholder="supersecret"
                           placeholderTextColor={theme.inputPlaceholder}
+                          ref={passwordInputRef}
+                          returnKeyType="go"
                           secureTextEntry={!showPassword}
                           style={[
                             styles.fontRegular,
                             { color: theme.inputText },
                           ]}
+                          textContentType="password"
                           value={password}
                         />
                         <Pressable
+                          accessibilityLabel={
+                            showPassword ? "Hide password" : "Show password"
+                          }
+                          accessibilityRole="button"
                           hitSlop={8}
                           onPress={() => setShowPassword(!showPassword)}
                         >
@@ -870,6 +937,7 @@ export default function LoginScreen() {
                     {/* Auxiliary links: Forgot password & Need help */}
                     <View className="mt-0.5 mb-3 flex-row items-center justify-end">
                       <Pressable
+                        accessibilityRole="link"
                         hitSlop={4}
                         onPress={() => router.push("/(auth)/reset-password")}
                       >
@@ -890,6 +958,7 @@ export default function LoginScreen() {
                         or
                       </Text>
                       <Pressable
+                        accessibilityRole="link"
                         hitSlop={4}
                         onPress={() => router.push("/(auth)/help")}
                       >
@@ -962,6 +1031,7 @@ export default function LoginScreen() {
                 {/* Sign Up Link */}
                 <View className="mt-5 items-center">
                   <Pressable
+                    accessibilityRole="link"
                     hitSlop={6}
                     onPress={() => router.push("/(auth)/signup")}
                   >
@@ -977,6 +1047,7 @@ export default function LoginScreen() {
 
               {/* Bottom Guest Link */}
               <Pressable
+                accessibilityRole="button"
                 className="mt-4 flex-row items-center justify-center gap-1.5 py-1"
                 hitSlop={6}
                 onPress={() => router.replace("/")}

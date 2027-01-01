@@ -787,3 +787,47 @@ test.each([
     }
   }
 );
+
+test("a prepared neighbour becomes visible without fetching its first page twice", async () => {
+  const fetchFeed = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      () =>
+        Promise.resolve(
+          Response.json({ posts: [post("prepared")], nextCursor: "tail" })
+        ),
+      { preconnect: fetch.preconnect }
+    )
+  );
+  network.ready = true;
+  const canOpenAtTop = mock(() => true);
+  function Neighbour({ active }: { active: boolean }) {
+    const feed = useFeedTab({
+      active,
+      canOpenAtTop,
+      enabled: true,
+      userId: "neighbour",
+      variant: "latest",
+    });
+    return <span>{feed.posts.at(0)?.id}</span>;
+  }
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  try {
+    await act(() => root.render(<Neighbour active={false} />));
+    await act(async () => {
+      await Bun.sleep(10);
+    });
+    expect(fetchFeed).toHaveBeenCalledTimes(1);
+    await act(() => root.render(<Neighbour active />));
+    await act(async () => {
+      await Bun.sleep(10);
+    });
+    expect(node.textContent).toBe("prepared");
+    expect(fetchFeed).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => root.unmount());
+    network.ready = false;
+    fetchFeed.mockRestore();
+    feedCache.clear();
+  }
+});

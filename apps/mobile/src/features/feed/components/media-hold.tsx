@@ -8,6 +8,7 @@ import Animated, { measure, useAnimatedRef } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { haptic } from "@/lib/interaction/haptics";
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 
 import type { FeedMedia, FeedPost } from "../lib/feed-types";
 import { useMediaPreviewStore } from "../state/media-preview-store";
@@ -18,24 +19,16 @@ const createLongPress = Gesture.LongPress;
 export const MediaPostContext = createContext<FeedPost | null>(null);
 
 function openPreview(post: FeedPost, media: FeedMedia, bounds: MediaBounds) {
+  mobileMark("media.hold");
   haptic("hold");
   useMediaPreviewStore.getState().open({ bounds, media, post });
 }
 
 function createHoldGesture(
   ref: AnimatedRef<Animated.View>,
-  post: FeedPost | null,
-  media: FeedMedia
+  armed: boolean,
+  present: (bounds: MediaBounds) => void
 ) {
-  // Web's hold drawer only arms for IMAGE/VIDEO rows on a real post that is
-  // neither explicit-locked nor moderated; scroll cancels via the 10px slop
-  // (a scrolling finger cannot hold still for 350ms) and the scroll view
-  // taking the responder.
-  const armed =
-    Boolean(post) &&
-    !post?.explicitContent &&
-    !post?.moderated &&
-    (media.type === "IMAGE" || media.type === "VIDEO");
   return createLongPress()
     .enabled(armed)
     .minDuration(350)
@@ -44,8 +37,8 @@ function createHoldGesture(
     .onStart(() => {
       "worklet";
       const bounds = measure(ref);
-      if (post && bounds && bounds.width > 0 && bounds.height > 0) {
-        scheduleOnRN(openPreview, post, media, {
+      if (bounds && bounds.width > 0 && bounds.height > 0) {
+        scheduleOnRN(present, {
           height: bounds.height,
           width: bounds.width,
           x: bounds.pageX,
@@ -94,9 +87,19 @@ export function MediaHold({
     !post?.moderated &&
     (media.type === "IMAGE" || media.type === "VIDEO");
   const gesture = useMemo(
-    // oxlint-disable-next-line react/refs -- creation retains the animated ref for the native gesture callback, without reading it during render
-    () => createHoldGesture(ref, post, media),
-    [media, post, ref]
+    () =>
+      // oxlint-disable-next-line react/refs -- measure reads the retained ref only after activation
+      createHoldGesture(ref, armed, (bounds) => {
+        // Only four numbers cross the UI boundary, never a serialized post or gallery.
+        if (
+          post &&
+          AppState.currentState === "active" &&
+          !useMediaPreviewStore.getState().request
+        ) {
+          openPreview(post, media, bounds);
+        }
+      }),
+    [armed, media, post, ref]
   );
   return (
     <GestureDetector gesture={gesture}>
@@ -108,10 +111,23 @@ export function MediaHold({
           armed ? [{ label: "Media actions", name: "longpress" }] : undefined
         }
         onAccessibilityAction={(event) => {
-          if (armed && post && event.nativeEvent.actionName === "longpress") {
-            ref.current?.measureInWindow((x, y, width, height) =>
-              openPreview(post, media, { height, width, x, y })
-            );
+          if (
+            armed &&
+            post &&
+            event.nativeEvent.actionName === "longpress" &&
+            AppState.currentState === "active" &&
+            !useMediaPreviewStore.getState().request
+          ) {
+            ref.current?.measureInWindow((x, y, width, height) => {
+              if (
+                width > 0 &&
+                height > 0 &&
+                AppState.currentState === "active" &&
+                !useMediaPreviewStore.getState().request
+              ) {
+                openPreview(post, media, { height, width, x, y });
+              }
+            });
           }
         }}
       >

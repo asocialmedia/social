@@ -3,6 +3,7 @@ import { mixFeedItems, reconcileFeedOrder } from "@asm/protocols/discovery";
 import type { FeedSource, MixedFeedItem } from "@asm/protocols/discovery";
 
 import type { FeedRow } from "./feed-rows";
+import { externalLeadTime } from "./home-pull";
 
 export type TimelineRow = MixedFeedItem<FeedRow>;
 
@@ -13,9 +14,10 @@ export function orderedTimelineRows(
   previous: TimelineRow[],
   incoming: TimelineRow[],
   orders: string[][],
-  ranked: boolean
+  ranked: boolean,
+  provisional = false
 ) {
-  return chronologicalHead
+  return chronologicalHead || provisional
     ? incoming
     : reconcileFeedOrder(
         previous,
@@ -23,6 +25,100 @@ export function orderedTimelineRows(
         orders,
         ranked ? (row) => row.kind : undefined
       );
+}
+
+export function visibleLeadTime(row: TimelineRow | undefined) {
+  if (!row) {
+    return Number.NaN;
+  }
+  if (row.kind !== "asm") {
+    return externalLeadTime(row.value);
+  }
+  const { post, hasThreadParent } = row.value;
+  if (!hasThreadParent) {
+    if (post.external?.quote) {
+      return externalLeadTime(post.external);
+    }
+    if (post.parentPostId || post.externalParent) {
+      return Date.parse(post.parentPost?.createdAt ?? "");
+    }
+  }
+  return Date.parse(row.createdAt);
+}
+
+// Choose one recent root from the opening viewport and its buffer.
+// Keep replies attached and preserve the ranking of every other group.
+export function freshestOpening(rows: TimelineRow[], now = Date.now()) {
+  let index = 0;
+  let newest = -Infinity;
+  for (let i = 0; i < Math.min(20, rows.length); i += 1) {
+    const row = rows[i];
+    if (!row || (row.kind === "asm" && row.value.hasThreadParent)) {
+      continue;
+    }
+    const time = visibleLeadTime(row);
+    if (time > newest && time <= now) {
+      newest = time;
+      index = i;
+    }
+  }
+  if (!index) {
+    return rows;
+  }
+  let end = index + 1;
+  while (end < rows.length) {
+    const row = rows[end];
+    if (row?.kind !== "asm" || !row.value.hasThreadParent) {
+      break;
+    }
+    end += 1;
+  }
+  return [
+    ...rows.slice(index, end),
+    ...rows.slice(0, index),
+    ...rows.slice(end),
+  ];
+}
+
+// Restore only the visible neighbourhood, using rows that still passed the
+// current filters. A thread moves as a unit even if the saved row was a reply.
+export function resumeReadingWindow(
+  rows: TimelineRow[],
+  id: string,
+  following: string[]
+) {
+  const index = rows.findIndex((row) => row.id === id);
+  if (index === -1 || !following.length) {
+    return rows;
+  }
+  const groups: TimelineRow[][] = [];
+  const byId = new Map<string, TimelineRow[]>();
+  for (const row of rows) {
+    let group = groups.at(-1);
+    if (!group || row.kind !== "asm" || !row.value.hasThreadParent) {
+      group = [];
+      groups.push(group);
+    }
+    group.push(row);
+    byId.set(row.id, group);
+  }
+  const anchor = byId.get(id);
+  if (!anchor) {
+    return rows;
+  }
+  const after = new Set<TimelineRow[]>();
+  for (const key of following) {
+    const group = byId.get(key);
+    if (group && group !== anchor) {
+      after.add(group);
+    }
+  }
+  return groups.flatMap((group) => {
+    if (group === anchor) {
+      return [...group, ...[...after].flat()];
+    }
+    return after.has(group) ? [] : group;
+  });
 }
 
 export function nativePostForRow(row: TimelineRow | undefined) {

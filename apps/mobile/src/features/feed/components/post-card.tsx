@@ -134,6 +134,7 @@ function ThreadRail({
 
 interface PostCardProps {
   world?: {
+    wideImage: boolean;
     openAuthor: () => void;
     discussion: React.ReactNode;
     vote: React.ComponentProps<typeof VoteCluster>["controller"];
@@ -686,7 +687,7 @@ export const PostCard = memo(
                               apiBase={apiBase}
                               embeds={plainEmbeds}
                               postId={post.id}
-                              largeMedia={Boolean(world)}
+                              largeMedia={world?.wideImage}
                               siteIconUrl={
                                 world
                                   ? (author?.avatarUrl ?? undefined)
@@ -711,7 +712,7 @@ export const PostCard = memo(
                             apiBase={apiBase}
                             embeds={plainEmbeds}
                             postId={post.id}
-                            largeMedia={Boolean(world)}
+                            largeMedia={world?.wideImage}
                             siteIconUrl={
                               world
                                 ? (author?.avatarUrl ?? undefined)

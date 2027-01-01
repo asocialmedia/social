@@ -147,15 +147,24 @@ export function PrivacyTab({
             title="Who can add me to a group"
           />
           {loadFailed ? (
-            <SettingsButton
-              label="Retry privacy settings"
-              tone="gray"
-              onPress={() => {
-                setLoaded(false);
-                setLoadFailed(false);
-                setLoadAttempt((value) => value + 1);
-              }}
-            />
+            <View style={styles.errorBlock}>
+              <Text
+                accessibilityLiveRegion="polite"
+                accessibilityRole="alert"
+                style={[styles.note, { color: theme.dividerText }]}
+              >
+                Couldn’t load your privacy settings. Try again to change them.
+              </Text>
+              <SettingsButton
+                label="Retry privacy settings"
+                tone="gray"
+                onPress={() => {
+                  setLoaded(false);
+                  setLoadFailed(false);
+                  setLoadAttempt((value) => value + 1);
+                }}
+              />
+            </View>
           ) : null}
           <View accessibilityRole="radiogroup" style={styles.options}>
             {GROUP_ADD_OPTIONS.map((option) => (
@@ -189,6 +198,7 @@ export function PrivacyTab({
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1, gap: 14, padding: 16, paddingBottom: 0 },
+  errorBlock: { alignItems: "flex-start", gap: 10 },
   marker: {
     borderCurve: "continuous",
     borderRadius: 999,

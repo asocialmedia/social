@@ -36,6 +36,7 @@ const start = mock();
 const stop = mock();
 const prepare = mock(() => viewer);
 interface SurfaceStyle {
+  opacity?: number;
   borderWidth?: number;
   borderColor?: string;
   borderRadius?: number;
@@ -58,6 +59,9 @@ function Surface({
   const radius = styles.find((entry) => entry?.borderRadius !== undefined);
   return (
     <div
+      data-opacity={
+        styles.find((entry) => entry?.opacity !== undefined)?.opacity
+      }
       data-border={border?.borderColor}
       data-width={border?.borderWidth}
       data-radius={radius?.borderRadius}
@@ -206,6 +210,11 @@ test("Android home reuses one drawer, keeps both themed edges and releases the f
       host.querySelector(
         '[data-pointer-events="none"][data-accessibility="no-hide-descendants"]'
       )?.textContent;
+    const drawerOpacity = () =>
+      host
+        .querySelector<HTMLButtonElement>('button[name="close"]')
+        ?.closest<HTMLElement>("[data-opacity]")?.dataset.opacity;
+    expect(drawerOpacity()).toBe("0");
     expect(hiddenDrawer()).toBe("first");
     const moving = () => host.querySelector('[data-moving="true"]') !== null;
     const cycle = async (mode: "dark" | "light") => {
@@ -218,6 +227,7 @@ test("Android home reuses one drawer, keeps both themed edges and releases the f
       await act(() => finish());
       expect(layers()).toBe(0);
       expect(moving()).toBe(false);
+      expect(drawerOpacity()).toBe("1");
       const edge = host.querySelector<HTMLElement>(
         `[data-border="${theme.cardBorder}"]`
       );
@@ -237,6 +247,7 @@ test("Android home reuses one drawer, keeps both themed edges and releases the f
       await act(() => finish());
       expect(layers()).toBe(0);
       expect(moving()).toBe(false);
+      expect(drawerOpacity()).toBe("0");
       expect(hiddenDrawer()).toBe("first");
     };
     await cycle("dark");

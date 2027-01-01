@@ -28,7 +28,9 @@ export function SidebarFooterLinks({ onClose }: { onClose: () => void }) {
       {links.map((link) => (
         <Pressable
           key={link.label}
+          accessibilityHint={"url" in link ? "Opens in browser" : undefined}
           accessibilityRole="link"
+          hitSlop={8}
           className="py-1"
           onPress={() => {
             if ("url" in link) {

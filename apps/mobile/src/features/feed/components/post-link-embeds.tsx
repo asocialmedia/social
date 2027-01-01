@@ -6,12 +6,11 @@ import { useMappingHelper, useRecyclingState } from "@shopify/flash-list";
 // loaded after an explicit play request.
 import { Image } from "expo-image";
 import { ArrowUpRight, Play } from "lucide-react-native";
-import { lazy, Suspense, useCallback } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
-import noMediaImage from "@/assets/images/nomedia.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
   ORANGE_BUTTON_SHADOWS,
@@ -152,7 +151,7 @@ function YouTubeEmbed({
                   cachePolicy="memory-disk"
                   recyclingKey={videoId}
                   contentFit="cover"
-                  onError={() => setThumbFailed(true, true)}
+                  onError={() => setThumbFailed(true)}
                   source={{ uri: embedImageUrl(apiBase, thumbnail) }}
                   style={StyleSheet.absoluteFill}
                 />
@@ -216,6 +215,7 @@ function EmbedBadge({
   siteIconUrl?: string | null;
   url: string;
 }) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
   // Explicit null suppresses site artwork for sources that disallow lookups.
   if (siteIconUrl === null) {
     return null;
@@ -227,12 +227,13 @@ function EmbedBadge({
       </View>
     );
   }
-  if (siteIconUrl) {
+  if (siteIconUrl && failedUri !== siteIconUrl) {
     return (
       <View style={styles.badgeTileLight}>
         <Image
           accessibilityLabel=""
           contentFit="contain"
+          onError={() => setFailedUri(siteIconUrl)}
           source={{ uri: siteIconUrl }}
           style={styles.badgeImg}
         />
@@ -262,11 +263,11 @@ export function LinkEmbedCard({
     embed.url,
     embed.imageUrl,
   ]);
-  // Reserve the same thumbnail in both layouts, even when the proxy fails.
-  const thumbnail = embed.imageUrl
-    ? { uri: embedImageUrl(apiBase, embed.imageUrl) }
-    : null;
-  const imageSource = thumbFailed ? noMediaImage : thumbnail;
+  // A failed preview is a text link. Recycled cards can try the next URL.
+  const thumbnail =
+    !thumbFailed && embed.imageUrl
+      ? { uri: embedImageUrl(apiBase, embed.imageUrl) }
+      : null;
   const host = hostLabel(embed.url);
   const siteLabel = embed.siteName || host || "Link";
   const showHost = Boolean(
@@ -298,10 +299,10 @@ export function LinkEmbedCard({
             <Image
               accessibilityLabel=""
               cachePolicy="memory-disk"
-              recyclingKey={embed.url}
+              recyclingKey={embed.imageUrl ?? embed.url}
               contentFit="cover"
-              onError={() => setThumbFailed(true, true)}
-              source={imageSource}
+              onError={() => setThumbFailed(true)}
+              source={thumbnail}
               style={styles.ogHero}
             />
           </View>
@@ -376,10 +377,10 @@ export function LinkEmbedCard({
           <Image
             accessibilityLabel=""
             cachePolicy="memory-disk"
-            recyclingKey={embed.url}
+            recyclingKey={embed.imageUrl ?? embed.url}
             contentFit="cover"
             onError={() => setThumbFailed(true, true)}
-            source={imageSource}
+            source={thumbnail}
             style={compact ? styles.ogThumbCompact : styles.ogThumb}
           />
         ) : null}

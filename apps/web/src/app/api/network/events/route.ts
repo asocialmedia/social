@@ -8,6 +8,7 @@ import { createLogger } from "@asm/logger";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { warmImpressionSurface } from "@/lib/recommendations/native-prefetch";
 import {
   networkFeedbackSummary,
   verificationFailure,
@@ -16,7 +17,7 @@ import type {
   FeedbackOutcome,
   Verification,
 } from "@/lib/recommendations/network-feedback-summary";
-import { verifyNetworkObservation } from "@/lib/recommendations/network-observation";
+import { verifyNetworkEvent } from "@/lib/recommendations/network-observation";
 import { recordServedIds } from "@/lib/recommendations/served-set";
 import { isTrustedMutationOrigin } from "@/lib/security/request-origin";
 
@@ -93,10 +94,10 @@ export async function POST(request: Request) {
         checks[index] = eventType === "DWELL" ? "shortDwell" : "unsupported";
         return null;
       }
-      const receipt = await verifyNetworkObservation(
+      const receipt = await verifyNetworkEvent(
         session.user.id,
         event.networkToken,
-        eventType === "FEED_DELIVERED" ? "delivery" : "learning"
+        eventType
       ).catch((error: unknown) => {
         checks[index] = verificationFailure(error);
         return null;
@@ -121,8 +122,18 @@ export async function POST(request: Request) {
   const outcomes = await Promise.all(
     events.map((event, index): FeedbackOutcome | Promise<FeedbackOutcome> => {
       const receipt = verified[index];
-      if (!receipt || event.eventType === "IMPRESSION") {
+      if (!receipt) {
         return "ignored";
+      }
+      if (event.eventType === "IMPRESSION") {
+        const surface = warmImpressionSurface(receipt);
+        if (!surface) {
+          return "ignored";
+        }
+        const ids = deliveries.get(surface) ?? new Set<string>();
+        ids.add(receipt.postId);
+        deliveries.set(surface, ids);
+        return "accepted";
       }
       if (event.eventType === "FEED_DELIVERED") {
         if (

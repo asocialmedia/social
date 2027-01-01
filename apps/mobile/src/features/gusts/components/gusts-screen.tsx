@@ -385,12 +385,15 @@ export function GustsScreen() {
   useEffect(
     () =>
       subscribeFeedTopRequests(() => {
-        if (!consumeFeedTop("gusts")) {
+        if (!focused || !consumeFeedTop("gusts")) {
           return;
         }
-        listRef.current?.scrollToOffset({ animated: true, offset: 0 });
+        listRef.current?.scrollToOffset({
+          animated: activeIndex <= 1,
+          offset: 0,
+        });
       }),
-    []
+    [activeIndex, focused]
   );
 
   // Keep the active index inside the list when it shrinks (a hide).
@@ -466,7 +469,10 @@ export function GustsScreen() {
     if (next === tab && !initialId) {
       if (safeIndex > 0) {
         haptic("selection");
-        listRef.current?.scrollToOffset({ animated: true, offset: 0 });
+        listRef.current?.scrollToOffset({
+          animated: safeIndex <= 1,
+          offset: 0,
+        });
       }
       return;
     }
@@ -799,7 +805,7 @@ export function GustsScreen() {
         dockVisibility={dockVisibility}
         eddiesOpen={eddiesPostId === item.id}
         isActive={index === safeIndex}
-        mountVideo={shouldMountVideo(index, safeIndex)}
+        mountVideo={focused && shouldMountVideo(index, safeIndex)}
         onCloseTranscript={closeTranscript}
         onMore={openMore}
         onOpenEddies={openEddies}

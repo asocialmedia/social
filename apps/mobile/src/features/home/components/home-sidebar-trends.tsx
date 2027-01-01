@@ -73,6 +73,7 @@ function TrendRow({ item, onClose }: { item: Trend; onClose: () => void }) {
   }
   return (
     <Pressable
+      accessibilityHint={link.kind === "topic" ? "Opens in browser" : undefined}
       accessibilityRole="link"
       className="min-h-12 flex-row items-center gap-2.5 px-2 py-1.5 active:opacity-60"
       onPress={() => {
@@ -171,6 +172,7 @@ export function HomeSidebarTrends({ onClose }: { onClose: () => void }) {
       <View className="flex-row items-center gap-2 px-2">
         <TrendingUp color={theme.dividerText} size={16} />
         <Text
+          accessibilityRole="header"
           className="font-sofiaProSoftBold flex-1 text-sm"
           style={{ color: theme.inputText }}
         >
@@ -179,6 +181,7 @@ export function HomeSidebarTrends({ onClose }: { onClose: () => void }) {
         <Pressable
           accessibilityLabel="Refresh trending"
           accessibilityRole="button"
+          accessibilityState={{ busy: pending, disabled: pending }}
           disabled={pending}
           hitSlop={6}
           className="size-7 items-center justify-center"
@@ -216,6 +219,7 @@ export function HomeSidebarTrends({ onClose }: { onClose: () => void }) {
         >
           <Flame size={16} color="#ef4444" fill="#ef4444" />
           <Text
+            accessibilityRole="header"
             className="font-sofiaProSoftBold text-sm"
             style={{ color: theme.inputText }}
           >

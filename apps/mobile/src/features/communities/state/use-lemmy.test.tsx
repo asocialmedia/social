@@ -362,9 +362,10 @@ test("visible readers revalidate on return, foreground, reconnect and pull, clea
     await act(reconnect);
     expect(host.textContent).toBe("Version 4");
     const props = list.mock.calls.at(-1)?.[0];
-    const moving = host.querySelector('[data-pull-shift="linked"]');
-    expect(moving?.querySelector("[data-reader-list]")).toBeTruthy();
-    expect(moving?.querySelector("button")).toBeNull();
+    const reader = host.querySelector("[data-reader-list]");
+    expect(reader).toBeTruthy();
+    expect(reader?.closest('[data-pull-shift="linked"]')).toBeNull();
+    expect(reader?.querySelector("button")).toBeNull();
     expect(props?.onScroll).toBe(handleScroll);
     expect(props?.onScrollEndDrag).toBe(handleScrollEndDrag);
     expect(props).not.toHaveProperty("onRefresh");
@@ -514,6 +515,114 @@ test("native feed and discussion sync a save by canonical ID and keep it after a
     ]);
   } finally {
     request.mockRestore();
+    await act(() => root.unmount());
+  }
+});
+
+const scrollEvent = (y: number) => ({
+  nativeEvent: { contentOffset: { y } },
+});
+
+test("Lemmy sticky header ignores idle jitter and keeps revealed sorts through holds", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const callerScrollEndDrag = mock();
+  const sticky = {
+    identity: <div data-sticky-identity="">Identity</div>,
+    sorts: <div data-sticky-sorts="">Sorts</div>,
+  };
+  try {
+    await act(() =>
+      root.render(
+        <LemmyReaderList
+          listRef={{ current: null }}
+          discussion={false}
+          failed={false}
+          data={[]}
+          renderItem={() => null}
+          refetch={() => Promise.resolve()}
+          ListHeaderComponent={<div>Header</div>}
+          stickyHeader={sticky}
+          onScrollEndDrag={callerScrollEndDrag}
+        />
+      )
+    );
+    const props = list.mock.calls.at(-1)?.[0] as Record<
+      string,
+      ((event: unknown) => void) | undefined
+    >;
+    const header = props.ListHeaderComponent as {
+      props?: { onLayout?: (event: unknown) => void };
+    };
+    await act(() => {
+      header?.props?.onLayout?.({ nativeEvent: { layout: { height: 248 } } });
+    });
+    const onScroll = () =>
+      (
+        (list.mock.calls.at(-1)?.[0] ?? {}) as Record<
+          string,
+          (e: unknown) => void
+        >
+      ).onScroll;
+    const onBeginDrag = () =>
+      (
+        (list.mock.calls.at(-1)?.[0] ?? {}) as Record<
+          string,
+          (e: unknown) => void
+        >
+      ).onScrollBeginDrag;
+    const onEndDrag = () =>
+      (
+        (list.mock.calls.at(-1)?.[0] ?? {}) as Record<
+          string,
+          (e: unknown) => void
+        >
+      ).onScrollEndDrag;
+    const onMomentumEnd = () =>
+      (
+        (list.mock.calls.at(-1)?.[0] ?? {}) as Record<
+          string,
+          (e: unknown) => void
+        >
+      ).onMomentumScrollEnd;
+
+    // Idle scroll past the header shows identity without hiding via jitter.
+    await act(() => {
+      onScroll()(scrollEvent(220));
+      onScroll()(scrollEvent(260));
+    });
+    expect(host.querySelector("[data-sticky-identity]")).toBeTruthy();
+    expect(host.querySelector("[data-sticky-sorts]")).toBeTruthy();
+
+    // A deliberate drag down hides sorts and stale momentum-end does not clear drag.
+    await act(() => {
+      onBeginDrag()(scrollEvent(220));
+      onMomentumEnd()(scrollEvent(220));
+      onScroll()(scrollEvent(260));
+    });
+    expect(host.querySelector("[data-sticky-identity]")).toBeTruthy();
+    expect(host.querySelector("[data-sticky-sorts]")).toBeNull();
+
+    // A deliberate reverse drag reveals sorts and hold jitter must not re-hide them.
+    await act(() => {
+      onScroll()(scrollEvent(240));
+    });
+    expect(host.querySelector("[data-sticky-sorts]")).toBeTruthy();
+    await act(() => {
+      onScroll()(scrollEvent(290));
+      onEndDrag()(scrollEvent(290));
+    });
+    expect(host.querySelector("[data-sticky-sorts]")).toBeTruthy();
+    expect(callerScrollEndDrag).toHaveBeenCalledTimes(1);
+    expect(handleScrollEndDrag).toHaveBeenCalledTimes(1);
+
+    // Returning to offset 0 restores the expanded header.
+    await act(() => {
+      onScroll()(scrollEvent(0));
+    });
+    expect(host.querySelector("[data-sticky-identity]")).toBeNull();
+    expect(host.querySelector("[data-sticky-sorts]")).toBeNull();
+  } finally {
     await act(() => root.unmount());
   }
 });

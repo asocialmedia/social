@@ -31,10 +31,10 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
   HEADER_BAR_HEIGHT,
-  reportFeedScroll,
   resetHeaderScroll,
   subscribeHeaderVisibility,
 } from "@/features/feed/lib/header-visibility";
+import { useHeaderDrag } from "@/features/feed/lib/use-header-drag";
 import { GuestAuthBar } from "@/features/home/components/guest-auth-bar";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import {
@@ -207,9 +207,15 @@ export function CommunitiesScreen() {
   const quota = quotaResult?.userId === viewerId ? quotaResult?.value : null;
   // Unread community-chat activity for the joined rail, from the same inbox
   // web's rails read. Best effort: the rail renders without it on failure.
-  const [unreadSlugs, setUnreadSlugs] = useState<ReadonlySet<string>>(
-    new Set()
-  );
+  // Scoped by viewerId so signing out never retains a previous viewer's marks.
+  const [unreadResult, setUnreadResult] = useState<{
+    slugs: ReadonlySet<string>;
+    userId: string;
+  } | null>(null);
+  const unreadSlugs =
+    unreadResult && unreadResult.userId === viewerId
+      ? unreadResult.slugs
+      : new Set<string>();
 
   useEffect(() => {
     let active = true;
@@ -223,13 +229,14 @@ export function CommunitiesScreen() {
           cookie: await authClient.getCookie(),
         });
         if (active) {
-          setUnreadSlugs(
-            new Set(
+          setUnreadResult({
+            slugs: new Set(
               inbox.communities
                 .filter((entry) => entry.hasUnread)
                 .map((entry) => entry.community.slug)
-            )
-          );
+            ),
+            userId: viewerId,
+          });
         }
       } catch {
         // The joined rail renders without unread marks when this fails.
@@ -264,7 +271,14 @@ export function CommunitiesScreen() {
   }, [nativeReady, viewerId]);
 
   const refreshAll = async () => {
-    await Promise.all([directory.refetch(), native.refresh()]);
+    const tasks: Promise<unknown>[] = [];
+    if (showLemmy) {
+      tasks.push(directory.refetch());
+    }
+    if (showNative) {
+      tasks.push(native.refresh());
+    }
+    await Promise.all(tasks);
   };
   useReconnect(refreshAll);
   const refresh = async () => {
@@ -272,7 +286,9 @@ export function CommunitiesScreen() {
     await refreshAll().finally(() => setRefreshing(false));
   };
 
+  const headerDrag = useHeaderDrag(focused, COMMUNITY_HIDE_AFTER);
   const pull = usePullToRefresh({
+    offsetTop: HEADER_BAR_HEIGHT,
     failed: Boolean(
       (showNative && native.error) || (showLemmy && directory.error)
     ),
@@ -351,6 +367,12 @@ export function CommunitiesScreen() {
 
   function categoryCount(key: string) {
     if (loading) {
+      return "—";
+    }
+    if (showNative && !page && (!showLemmy || !federated)) {
+      return "—";
+    }
+    if (showLemmy && !federated && (!showNative || !page)) {
       return "—";
     }
     const local = showNative ? (counts[key] ?? 0) : 0;
@@ -497,7 +519,10 @@ export function CommunitiesScreen() {
           </Text>
         ) : null}
       </View>
-      {showNative && Boolean(native.error) && matches.length > 0 ? (
+      {showNative &&
+      Boolean(native.error) &&
+      communities.length === 0 &&
+      matches.length > 0 ? (
         <View className="mb-4 flex-row items-center gap-3 px-8">
           <Text
             className="font-sofiaProSoft flex-1 text-sm"
@@ -590,6 +615,32 @@ export function CommunitiesScreen() {
     );
   };
 
+  const directoryFooter = (() => {
+    if (showNative && native.loadingMore) {
+      return <CommunityLoadingState count={1} />;
+    }
+    if (showNative && Boolean(native.error) && communities.length > 0) {
+      return (
+        <View className="mb-4 flex-row items-center gap-3 px-4 py-4">
+          <Text
+            accessibilityRole="alert"
+            className="font-sofiaProSoft flex-1 text-sm"
+            style={{ color: theme.dividerText }}
+          >
+            Couldn’t load more ASM communities.
+          </Text>
+          <SettingsButton
+            label="Retry"
+            size="sm"
+            tone="gray"
+            onPress={() => {
+              void refresh();
+            }}
+          />
+        </View>
+      );
+    }
+  })();
   const directoryPage = (
     <View style={[styles.root, { backgroundColor: theme.backgroundAlt }]}>
       <MobileHeader
@@ -597,7 +648,7 @@ export function CommunitiesScreen() {
       />
       <Animated.View
         style={[
-          styles.chromeFollow,
+          { zIndex: 4, backgroundColor: theme.backgroundAlt },
           {
             marginBottom: -HEADER_BAR_HEIGHT,
             transform: [{ translateY: followUp }],
@@ -672,64 +723,55 @@ export function CommunitiesScreen() {
             </ScrollView>
           </SidebarHorizontalScroll>
         </View>
-        <GestureDetector gesture={pull.gesture}>
-          <View style={styles.listWrap}>
-            <Animated.View
-              style={[
-                styles.listShift,
-                { transform: [{ translateY: pull.pullShift }] },
-              ]}
-            >
-              <GestureDetector gesture={pull.nativeScrollGesture}>
-                <Animated.FlatList
-                  showsHorizontalScrollIndicator={false}
-                  {...LIST_VIRTUALIZATION_PROPS}
-                  ListFooterComponent={
-                    showNative && native.loadingMore ? (
-                      <CommunityLoadingState />
-                    ) : undefined
-                  }
-                  contentContainerStyle={[
-                    styles.content,
-                    {
-                      paddingBottom:
-                        (headerHidden ? 0 : HEADER_BAR_HEIGHT) +
-                        bottomDockPadding({
-                          bottomInset: insets.bottom,
-                          dockHeight: headerHidden ? 0 : dockHeight,
-                          guestBarHeight: showGuestBar
-                            ? guestBarHeight + 12
-                            : 0,
-                        }),
-                    },
-                  ]}
-                  contentInsetAdjustmentBehavior="automatic"
-                  data={rows}
-                  keyExtractor={(row) => row.key}
-                  stickyHeaderIndices={[COMMUNITY_SEARCH_ROW_INDEX]}
-                  removeClippedSubviews={false}
-                  onEndReached={handleEndReached}
-                  onEndReachedThreshold={0.6}
-                  onScroll={(event) => {
-                    pull.onScroll(event);
-                    if (focused) {
-                      reportFeedScroll(
-                        event.nativeEvent.contentOffset.y,
-                        COMMUNITY_HIDE_AFTER
-                      );
-                    }
-                  }}
-                  scrollEventThrottle={16}
-                  onScrollEndDrag={() => pull.onScrollEndDrag()}
-                  renderItem={renderRow}
-                  showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-                />
-              </GestureDetector>
-            </Animated.View>
-            {pull.loader}
-          </View>
-        </GestureDetector>
       </Animated.View>
+      <GestureDetector gesture={pull.gesture}>
+        <View style={styles.listWrap}>
+          <View style={{ flex: 1 }}>
+            <GestureDetector gesture={pull.nativeScrollGesture}>
+              <Animated.FlatList
+                showsHorizontalScrollIndicator={false}
+                {...LIST_VIRTUALIZATION_PROPS}
+                ListFooterComponent={directoryFooter}
+                contentContainerStyle={[
+                  styles.content,
+                  {
+                    paddingTop: HEADER_BAR_HEIGHT,
+                    paddingBottom:
+                      HEADER_BAR_HEIGHT +
+                      bottomDockPadding({
+                        bottomInset: insets.bottom,
+                        dockHeight: headerHidden ? 0 : dockHeight,
+                        guestBarHeight: showGuestBar ? guestBarHeight + 12 : 0,
+                      }),
+                  },
+                ]}
+                contentInsetAdjustmentBehavior="automatic"
+                data={rows}
+                keyExtractor={(row) => row.key}
+                stickyHeaderIndices={
+                  headerHidden ? [COMMUNITY_SEARCH_ROW_INDEX] : undefined
+                }
+                removeClippedSubviews={false}
+                onEndReached={handleEndReached}
+                onEndReachedThreshold={0.6}
+                {...headerDrag.events}
+                onScroll={(event) => {
+                  pull.onScroll(event);
+                  headerDrag.scroll(event.nativeEvent.contentOffset.y);
+                }}
+                scrollEventThrottle={16}
+                onScrollEndDrag={() => {
+                  headerDrag.end();
+                  pull.onScrollEndDrag();
+                }}
+                renderItem={renderRow}
+                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+              />
+            </GestureDetector>
+          </View>
+          {pull.loader}
+        </View>
+      </GestureDetector>
       {showGuestBar ? (
         <View
           onLayout={(event) =>
@@ -777,7 +819,7 @@ export function CommunitiesScreen() {
   );
 }
 
-function CommunityLoadingState() {
+function CommunityLoadingState({ count = 2 }: { count?: 1 | 2 }) {
   const { theme } = useAppTheme();
   return (
     <View
@@ -789,9 +831,11 @@ function CommunityLoadingState() {
       <View
         style={[styles.loadingCard, { backgroundColor: theme.dividerLine }]}
       />
-      <View
-        style={[styles.loadingCard, { backgroundColor: theme.dividerLine }]}
-      />
+      {count > 1 ? (
+        <View
+          style={[styles.loadingCard, { backgroundColor: theme.dividerLine }]}
+        />
+      ) : null}
     </View>
   );
 }

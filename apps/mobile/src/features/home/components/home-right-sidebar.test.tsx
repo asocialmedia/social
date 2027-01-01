@@ -163,7 +163,8 @@ mock.module("@/features/feed/state/use-post-history", () => ({
       : [],
   }),
 }));
-const { HomeRightSidebar } = await import("./home-right-sidebar");
+const { HomeRightSidebar, HomeSidebarPlaceholder } =
+  await import("./home-right-sidebar");
 
 test("native home drawer refreshes both trend sources and closes before opening a recent post", () => {
   signedIn = true;
@@ -236,4 +237,14 @@ test("sidebar skeletons resolve independently and cached rows stay visible on re
     localReady = false;
     loading = false;
   }
+});
+
+test("Home opens with the actual sidebar sections and a working close affordance", () => {
+  const markup = renderToStaticMarkup(
+    <HomeSidebarPlaceholder onClose={mock()} />
+  );
+  expect(markup).toMatch(
+    /Loading trending topics.*Loading top aura.*Loading suggestions.*Loading recent posts/
+  );
+  expect(markup).not.toContain("Spinner");
 });

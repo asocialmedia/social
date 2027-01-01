@@ -1097,15 +1097,21 @@ export function ProfileFeed({
   // old columnWrapperStyle used to provide, with each cell taking a column.
   // The sticky pin and the pull's iOS bounce reading both need the same scroll
   // event, so chain them rather than picking a winner.
+  // Destructure pull callbacks so scroll handlers stay stable across renders
+  // instead of rebuilding whenever usePullToRefresh returns a new wrapper object.
+  const { onScroll: onPullScroll, onScrollEndDrag: onPullEndDrag } = pull;
   const handleContentScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       handleScroll(event);
-      pull.onScroll(event);
+      onPullScroll(event);
     },
-    [handleScroll, pull]
+    [handleScroll, onPullScroll]
   );
 
-  const handleScrollEndDrag = useCallback(() => pull.onScrollEndDrag(), [pull]);
+  const handleScrollEndDrag = useCallback(
+    () => onPullEndDrag(),
+    [onPullEndDrag]
+  );
 
   // The row carries its own `grid` flag, because "one cell" means two different
   // things: a whole row on a single-column tab (rendered bare, which is what
@@ -1257,15 +1263,19 @@ export function ProfileFeed({
       return null;
     }
     const amplified = tab === "amplified";
+    let feedErrorMessage = amplified
+      ? "Couldn’t load amplified posts."
+      : "Couldn’t load replies.";
+    if (feed.hasData) {
+      feedErrorMessage = amplified
+        ? "Couldn’t load more amplified posts."
+        : "Couldn’t load more replies.";
+    }
     return (
       <>
         {feed.error ? (
           <ProfileFeedErrorNotice
-            message={
-              amplified
-                ? "Couldn’t load more amplified posts."
-                : "Couldn’t load more replies."
-            }
+            message={feedErrorMessage}
             onRetry={handleRetry}
           />
         ) : null}

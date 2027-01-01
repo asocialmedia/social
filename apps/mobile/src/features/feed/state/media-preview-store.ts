@@ -23,7 +23,7 @@ interface MediaPreviewState {
 
 // One preview for the app; retained feed rows never allocate a modal or player.
 export const useMediaPreviewStore = create<MediaPreviewState>((set) => ({
-  close: () => set({ request: null }),
+  close: () => set((state) => (state.request ? { request: null } : state)),
   open: (request) => set({ request }),
   request: null,
 }));

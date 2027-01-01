@@ -11,9 +11,10 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { usePathname, useRouter } from "expo-router";
 import { ArrowLeft, Bell, Search, X } from "lucide-react-native";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   Platform,
@@ -22,10 +23,7 @@ import {
   Text,
   View,
 } from "react-native";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import asmLogo from "@/assets/images/asm.png";
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
@@ -69,6 +67,61 @@ import { UserProfilePopup } from "./user-profile-popup";
 // scope: exactly one header instance owns the animation.
 export const headerSlide = new Animated.Value(0);
 
+// Retained routes share one native animation. A newly mounted header must
+// never restart or cancel another route's transition.
+let currentHeaderHidden = false;
+let headerAnimating = false;
+let headerReduceMotion = false;
+let activeHeaderAnimation: Animated.CompositeAnimation | null = null;
+const headerMotionListeners = new Set<
+  (state: { hidden: boolean; animating: boolean }) => void
+>();
+
+function emitHeaderMotion() {
+  const snapshot = { hidden: currentHeaderHidden, animating: headerAnimating };
+  for (const listener of headerMotionListeners) {
+    listener(snapshot);
+  }
+}
+
+if (typeof AccessibilityInfo?.isReduceMotionEnabled === "function") {
+  void AccessibilityInfo.isReduceMotionEnabled()
+    .then((enabled) => {
+      headerReduceMotion = enabled;
+      return enabled;
+    })
+    .catch(() => null);
+  AccessibilityInfo.addEventListener?.("reduceMotionChanged", (enabled) => {
+    headerReduceMotion = enabled;
+  });
+}
+
+subscribeHeaderVisibility((hidden) => {
+  currentHeaderHidden = hidden;
+  activeHeaderAnimation?.stop();
+  const duration = headerReduceMotion ? 0 : 220;
+  headerAnimating = duration > 0;
+  emitHeaderMotion();
+  const animation = Animated.timing(headerSlide, {
+    duration,
+    easing: Easing.out(Easing.cubic),
+    toValue: hidden ? 1 : 0,
+    useNativeDriver: Platform.OS !== "web",
+  });
+  activeHeaderAnimation = animation;
+  animation.start(({ finished }) => {
+    if (activeHeaderAnimation === animation) {
+      activeHeaderAnimation = null;
+    }
+    if (finished && headerAnimating) {
+      headerAnimating = false;
+      emitHeaderMotion();
+    }
+  });
+});
+
+const HEADER_DISPATCH_COOLDOWN_MS = 350;
+
 interface MobileHeaderProps {
   children?: ReactNode;
   onBack?: () => void;
@@ -101,6 +154,33 @@ export function MobileHeader({
   const router = useRouter();
   const pathname = usePathname();
   const showSidebar = useContext(ProfileSidebarContext);
+  const dispatchedAt = useRef(-Infinity);
+  const [headerMotion, setHeaderMotion] = useState(() => ({
+    hidden: currentHeaderHidden,
+    animating: headerAnimating,
+  }));
+  useEffect(() => {
+    if (!hideOnScroll) {
+      return;
+    }
+    const listener = (next: { hidden: boolean; animating: boolean }) => {
+      setHeaderMotion(next);
+    };
+    headerMotionListeners.add(listener);
+    return () => {
+      headerMotionListeners.delete(listener);
+    };
+  }, [hideOnScroll]);
+  const barHidden = hideOnScroll && headerMotion.hidden;
+  const barAnimating = hideOnScroll && headerMotion.animating;
+  const allowDispatch = () => {
+    const now = performance.now();
+    if (now - dispatchedAt.current < HEADER_DISPATCH_COOLDOWN_MS) {
+      return false;
+    }
+    dispatchedAt.current = now;
+    return true;
+  };
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   if (profileUserId && (showSidebar || profileUserId !== user?.id)) {
     setProfileUserId(null);
@@ -109,36 +189,9 @@ export function MobileHeader({
   // (valid) URL must render normally, which comparing against the failed
   // one guarantees without key-remount tricks.
   const [failedAvatarUri, setFailedAvatarUri] = useState<string | null>(null);
-  // Hide-on-scroll: one shared native-driven value slides the bar away and
-  // the content below follows by the same distance, so the two stay in sync
-  // at 60fps with zero layout work (a single view can only use one driver,
-  // which is why the slide and the follow live on separate nodes sharing
-  // this value). The bar travels its full height plus the status inset so
-  // no sliver stays visible.
-  const [headerHidden, setHeaderHidden] = useState(false);
-  const insets = useSafeAreaInsets();
-
-  useEffect(
-    () => subscribeHeaderVisibility((isHidden) => setHeaderHidden(isHidden)),
-    []
-  );
-
-  useEffect(() => {
-    const slide = Animated.timing(headerSlide, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      toValue: headerHidden ? 1 : 0,
-      useNativeDriver: Platform.OS !== "web",
-    });
-    slide.start();
-    return () => {
-      slide.stop();
-    };
-  }, [headerHidden]);
-
   const translateUp = headerSlide.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, -(HEADER_BAR_HEIGHT + insets.top)],
+    outputRange: [0, -HEADER_BAR_HEIGHT],
   });
   const iconShadows = isDark
     ? ICON_BUTTON_SHADOWS_DARK
@@ -206,7 +259,10 @@ export function MobileHeader({
   ) : null;
   const bar = (
     <Animated.View
-      renderToHardwareTextureAndroid
+      accessibilityElementsHidden={barHidden}
+      importantForAccessibility={barHidden ? "no-hide-descendants" : "auto"}
+      pointerEvents={barHidden ? "none" : "auto"}
+      renderToHardwareTextureAndroid={barAnimating}
       style={{
         transform: [{ translateY: hideOnScroll ? translateUp : 0 }],
       }}
@@ -237,16 +293,23 @@ export function MobileHeader({
             pass through everywhere except the logo itself. */}
         <View style={[styles.centerOverlay, { pointerEvents: "box-none" }]}>
           <Pressable
+            accessibilityLabel={
+              pathname === "/"
+                ? "asocialmedia, Home"
+                : "asocialmedia, go to Home"
+            }
+            accessibilityRole="link"
             hitSlop={6}
             onPress={() => {
-              if (pathname !== "/") {
+              if (pathname !== "/" && allowDispatch()) {
                 router.dismissTo("/");
               }
             }}
           >
             <Image
-              accessibilityLabel="asocialmedia"
+              accessibilityElementsHidden
               contentFit="contain"
+              importantForAccessibility="no"
               source={asmLogo}
               style={styles.logo}
             />
@@ -261,10 +324,18 @@ export function MobileHeader({
         >
           {user ? (
             <Pressable
-              accessibilityLabel="Notifications"
+              accessibilityLabel={
+                unreadCount > 0
+                  ? `Notifications, ${unreadCount} unread`
+                  : "Notifications"
+              }
               accessibilityRole="button"
               hitSlop={6}
-              onPress={() => router.push("/notifications")}
+              onPress={() => {
+                if (allowDispatch()) {
+                  router.push("/notifications");
+                }
+              }}
             >
               {({ pressed }) => {
                 // Web adds `.pill-nav-active` to the bell on /notifications:
@@ -284,6 +355,8 @@ export function MobileHeader({
                 const badge =
                   unreadCount > 0 ? (
                     <View
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
                       style={[styles.badge, { borderColor: theme.containerBg }]}
                     >
                       <LinearGradient
@@ -332,7 +405,9 @@ export function MobileHeader({
               accessibilityLabel="Log in"
               accessibilityRole="button"
               onPress={() => {
-                router.push("/(auth)/login");
+                if (allowDispatch()) {
+                  router.push("/(auth)/login");
+                }
               }}
             >
               {({ pressed }) => (
@@ -393,7 +468,7 @@ export function MobileHeader({
           {children}
         </HomeHeaderRows>
       ) : (
-        bar
+        <View style={{ overflow: "hidden" }}>{bar}</View>
       )}
       {showSidebar ? null : (
         <UserProfilePopup

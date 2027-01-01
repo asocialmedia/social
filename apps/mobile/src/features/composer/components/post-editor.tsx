@@ -306,9 +306,11 @@ function PublishButton({
 }
 
 export function PostEditor({
+  onFocusChange,
   onPublished,
   variant = "modal",
 }: {
+  onFocusChange?: (focused: boolean) => void;
   onPublished?: () => void;
   // "modal" is the floating composer (ComposerModal): transparent, no edge
   // treatment, and the caption field takes focus the moment it opens. "feed"
@@ -807,6 +809,7 @@ export function PostEditor({
           }}
           onFocusChange={(value) => {
             setFocused(value);
+            onFocusChange?.(value);
             return Promise.resolve();
           }}
           onHeightChange={(height) => {

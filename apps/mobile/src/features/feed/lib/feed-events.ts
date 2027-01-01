@@ -137,16 +137,25 @@ export function subscribeFeedReads(
   const scheduler = createFeedReadScheduler(
     async () => {
       if (AppState.currentState === "active") {
-        if (mode) {
-          nextEventAt = Date.now() + (mode === "latest" ? 6000 : 15_000);
-        }
+        // A busy native stream can announce several unrelated posts per
+        // second. Keep one pending check instead of fetching on every hint.
+        nextEventAt = Date.now() + (mode === "latest" ? 6000 : 15_000);
         await read();
       }
     },
     () => Math.max(1500, nextEventAt - Date.now()),
-    mode ? 30_000 + Math.random() * 5000 : undefined
+    // Only federated inventory needs a quiet-stream safety check. Most
+    // changes arrive over the shared event stream, including reconnect hints.
+    mode ? 120_000 + Math.random() * 10_000 : undefined
   );
   const unsubscribe = subscribeFeedEvents(viewer, locale, (change) => {
+    if (
+      change.source === "connected" &&
+      headLoadedAt > 0 &&
+      Date.now() < nextEventAt
+    ) {
+      return;
+    }
     if (shouldReadFeed(change, source, mode)) {
       scheduler.schedule();
     }

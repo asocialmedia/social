@@ -1,11 +1,16 @@
+import { Image } from "expo-image";
+import type { ImageProps } from "expo-image";
 import { usePathname, useRouter } from "expo-router";
-import { memo } from "react";
+import { memo, useContext, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { SidebarContent } from "@/components/surface/sidebar-motion";
+import {
+  SidebarContent,
+  SidebarOpenContext,
+} from "@/components/surface/sidebar-motion";
 import { useSessionContext } from "@/features/auth/state/session";
 import { CommunityAvatar } from "@/features/communities/components/community-avatar";
 import type { CommunityData } from "@/features/communities/lib/communities-api";
@@ -107,6 +112,36 @@ function Shortcut({
   );
 }
 
+// An invisible but mounted drawer still decodes animated chat and community
+// icons. Autoplay covers late arrivals. Already loaded images need a command.
+export function ShortcutImage(props: ImageProps) {
+  const open = useContext(SidebarOpenContext);
+  const image = useRef<Image>(null);
+  const animated = useRef(false);
+  useEffect(() => {
+    if (!animated.current || !image.current) {
+      return;
+    }
+    const command = open
+      ? image.current.startAnimating()
+      : image.current.stopAnimating();
+    void command.catch(() => {
+      // The native image may have been recycled while the command was queued.
+    });
+  }, [open]);
+  return (
+    <Image
+      {...props}
+      ref={image}
+      autoplay={open}
+      onLoad={(event) => {
+        animated.current = event.source.isAnimated === true;
+        props.onLoad?.(event);
+      }}
+    />
+  );
+}
+
 const PeerAvatar = memo(UserAvatar);
 
 // Message polls rebuild conversation objects even when only the preview or
@@ -172,6 +207,7 @@ function ChatRow({
           />
         ) : (
           <PeerAvatar
+            ImageComponent={ShortcutImage}
             size={32}
             userId={peerId}
             url={avatarUrl}
@@ -258,6 +294,7 @@ function CommunityRow({
       active={active}
       avatar={
         <CommunityAvatar
+          ImageComponent={ShortcutImage}
           community={{ accentColor, avatarUrl, name, slug }}
           size={32}
         />

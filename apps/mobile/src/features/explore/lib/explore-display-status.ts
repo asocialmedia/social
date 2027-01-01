@@ -1,6 +1,27 @@
+import type { FeedMotion } from "@/features/feed/lib/header-visibility";
+
 import type { ExploreResource } from "./explore-cache";
 
 export type ExploreStatus = "error" | "loading" | "success";
+
+export interface ExploreScrollReset {
+  atTop: boolean;
+  hidden: false;
+  motion: FeedMotion;
+  offset: number;
+  revealed: false;
+}
+
+export function exploreScrollReset(offset: number): ExploreScrollReset {
+  const clamped = Number.isFinite(offset) ? Math.max(0, offset) : 0;
+  return {
+    atTop: clamped === 0,
+    hidden: false,
+    motion: "idle",
+    offset: clamped,
+    revealed: false,
+  };
+}
 
 export function exploreDisplayStatus(
   hasContent: boolean,

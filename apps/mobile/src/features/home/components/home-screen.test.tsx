@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 let memoryReady = true;
+let signedIn = false;
 function Container({ children }: { children: ReactNode }) {
   return <div>{children}</div>;
 }
@@ -41,10 +42,13 @@ mock.module("@/components/surface/sidebar-reveal", () => ({
   useSidebarBack: () => null,
 }));
 mock.module("@/features/auth/state/session", () => ({
-  useSessionContext: () => ({ isPending: true, user: null }),
+  useSessionContext: () => ({
+    isPending: !signedIn,
+    user: signedIn ? { id: "viewer" } : null,
+  }),
 }));
 mock.module("@/features/composer/components/post-editor", () => ({
-  PostEditor: () => null,
+  PostEditor: () => <article>composer</article>,
 }));
 mock.module("@/features/composer/state/composer-store", () => ({
   useComposerStore: () => false,
@@ -59,7 +63,18 @@ mock.module("@/features/feed/components/feed-list", () => ({
   }) => (active ? <main data-spacer={headerHeight} /> : null),
 }));
 mock.module("@/features/feed/components/feed-pager", () => ({
-  FeedPager: Container,
+  FeedPager: ({
+    children,
+    overlay,
+  }: {
+    children: ReactNode;
+    overlay: ReactNode;
+  }) => (
+    <div>
+      <div data-track="feed">{children}</div>
+      {overlay}
+    </div>
+  ),
 }));
 mock.module("@/features/feed/components/feed-skeleton", () => ({
   FeedSkeleton: () => <div>post skeletons</div>,
@@ -82,11 +97,15 @@ mock.module("@/lib/lifecycle/use-screen-foreground", () => ({
   useScreenForeground: () => true,
 }));
 mock.module("@/theme", () => ({ useAppTheme: () => ({ theme: {} }) }));
+mock.module("./use-warm-feeds", () => ({ useWarmFeeds: () => {} }));
 mock.module("./guest-auth-bar", () => ({ GuestAuthBar: () => null }));
 mock.module("./home-feed-controls", () => ({
   HomeFeedControls: () => <nav />,
 }));
-mock.module("./home-right-sidebar", () => ({ HomeRightSidebar: () => null }));
+mock.module("./home-right-sidebar", () => ({
+  HomeRightSidebar: () => null,
+  HomeSidebarPlaceholder: () => null,
+}));
 mock.module("./mobile-bottom-nav", () => ({ MobileBottomNav: () => null }));
 mock.module("./mobile-header", () => ({
   headerSlide: { interpolate: () => 0 },
@@ -116,4 +135,20 @@ test("waiting for the saved home tab uses post skeletons", () => {
   const html = renderToStaticMarkup(<HomeScreen />);
   expect(html).toContain("post skeletons");
   expect(html).not.toContain("<main");
+});
+
+test("the editor follows the animated controls without moving the timeline", () => {
+  signedIn = true;
+  memoryReady = true;
+  try {
+    const html = renderToStaticMarkup(<HomeScreen />);
+    expect(html).toContain(
+      "<section><div><article>composer</article></div></section>"
+    );
+    const track = html.indexOf('data-track="feed"');
+    expect(track).toBeGreaterThan(html.indexOf("</section>"));
+    expect(track).toBeLessThan(html.indexOf("<article>"));
+  } finally {
+    signedIn = false;
+  }
 });

@@ -17,7 +17,7 @@ See [feed delivery](feed-delivery.svg) for ingestion and [recommendations](recom
 
 The [identity contract](../../packages/protocols/src/mastodon.ts) uses the original actor and status URIs. Numeric IDs are strings scoped to the reading server. Two servers can both have a status numbered `42`. Copies of one original share a bookmark and a discussion, while unrelated originals keep separate keys. Existing Bluesky identifiers remain unchanged.
 
-The server checks the viewer and current post before accepting an interaction. A private `external-state` event carries a revision. Signed-in web and Android clients refresh local feedback and up to 20 mounted posts at a time. Failed refreshes can retry the same revision. A disconnected client catches up after reconnecting.
+The server checks the viewer and current post before accepting an interaction. Native cards and the media viewer announce the confirmed Amplify or Bookmark state, including removals. A private `external-state` event carries a revision. Signed-in web and Android clients refresh local feedback and up to 20 mounted posts at a time. Failed refreshes can retry the same revision. A disconnected client catches up after reconnecting.
 
 ## Find a public server or account
 

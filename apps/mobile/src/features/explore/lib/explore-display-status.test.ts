@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { ExploreData } from "./explore-cache";
 import {
   exploreDisplayStatus,
+  exploreScrollReset,
   canApplyExploreUpdates,
   peopleDiscoveryStatus,
 } from "./explore-display-status";
@@ -80,4 +81,35 @@ test("Explore only admits incoming posts at the top outside a refresh", () => {
   for (const offset of [-24, 1, 16, 2400]) {
     expect(canApplyExploreUpdates(true, false, offset)).toBe(false);
   }
+});
+
+test("exploreScrollReset clears header motion and clamps offsets for list switches", () => {
+  expect(exploreScrollReset(0)).toEqual({
+    atTop: true,
+    hidden: false,
+    motion: "idle",
+    offset: 0,
+    revealed: false,
+  });
+  expect(exploreScrollReset(-40)).toEqual({
+    atTop: true,
+    hidden: false,
+    motion: "idle",
+    offset: 0,
+    revealed: false,
+  });
+  expect(exploreScrollReset(Number.NaN)).toEqual({
+    atTop: true,
+    hidden: false,
+    motion: "idle",
+    offset: 0,
+    revealed: false,
+  });
+  expect(exploreScrollReset(420)).toEqual({
+    atTop: false,
+    hidden: false,
+    motion: "idle",
+    offset: 420,
+    revealed: false,
+  });
 });

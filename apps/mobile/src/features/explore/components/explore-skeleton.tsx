@@ -31,14 +31,20 @@ function useBlock() {
 }
 
 // The "Trending Gusts" rail: a header row then a horizontal row of 9:16 tiles.
-export function LoadingGustTile({ overlay = false }: { overlay?: boolean }) {
+export function LoadingGustTile({
+  overlay = false,
+  label = "Loading Gust",
+}: {
+  overlay?: boolean;
+  label?: string;
+}) {
   const { width } = useWindowDimensions();
   const pulse = useSkeletonPulse();
   const block = useBlock();
   return (
     <Animated.View
       accessible
-      accessibilityLabel="Loading Gust"
+      accessibilityLabel={label}
       style={[
         block,
         overlay

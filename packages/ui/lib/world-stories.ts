@@ -610,8 +610,9 @@ export function articleIdentity(url: string) {
             key
           )
       )
-      .map(([key, value]) => [key, value].map(encodeURIComponent).join("="))
-      .toSorted();
+      .map(([key, value]) => [key, value].map(encodeURIComponent).join("="));
+    // This private list is also sorted on Hermes versions without toSorted.
+    params.sort();
     return (
       parsed.hostname.replace(/^www\./i, "") +
       parsed.pathname.replace(/\/(?:amp\/?)?$/i, "") +
@@ -705,7 +706,8 @@ export function homeSlots<T>(
   links: (row: T) => string[],
   end: (row: T) => boolean,
   createdAt?: (row: T) => string,
-  source?: (row: T) => string
+  source?: (row: T) => string,
+  rankedStartId?: string
 ) {
   const slots = new Map<string, WorldEntry>();
   if (!articles.length || !rows.length) {
@@ -765,7 +767,15 @@ export function homeSlots<T>(
   }
   let count = 0;
   let consecutive = 0;
-  for (const row of rows) {
+  // The pull preview contains only posts. Keep news after the original
+  // threads while still checking links in every newly admitted post.
+  const first = rankedStartId
+    ? Math.max(
+        0,
+        rows.findIndex((row) => id(row) === rankedStartId)
+      )
+    : 0;
+  for (const row of first ? rows.slice(first) : rows) {
     if (!end(row)) {
       continue;
     }

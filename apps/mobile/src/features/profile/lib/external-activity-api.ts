@@ -1,3 +1,4 @@
+import { beginExternalRead } from "@/features/feed/lib/external-action-order";
 import { networkRequest } from "@/features/network/lib/network-api";
 
 import { externalProfileActivityPageSchema } from "./profile-activity-schema";
@@ -25,9 +26,14 @@ export async function readExternalProfileActivity(
   cursor: ProfileActivityCursor | null,
   signal?: AbortSignal
 ): Promise<ExternalProfileActivityPage> {
-  return externalProfileActivityPageSchema.parse(
+  const noteRead = beginExternalRead();
+  const page = externalProfileActivityPageSchema.parse(
     await networkRequest(buildExternalActivityPath(userId, kind, cursor), {
       signal,
     })
   );
+  for (const item of page.items) {
+    noteRead(item.post);
+  }
+  return page;
 }

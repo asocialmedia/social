@@ -7,7 +7,9 @@ let pressed = false;
 function Container({ children }: { children: ReactNode }) {
   return <div>{children}</div>;
 }
+const platform = { OS: "android", Version: 36 };
 mock.module("react-native", () => ({
+  Platform: platform,
   Pressable: ({
     children,
     accessibilityLabel,
@@ -36,6 +38,16 @@ mock.module("lucide-react-native", () => ({
   ArrowUp: () => <span>↑</span>,
   UserRound: () => <span>Author</span>,
 }));
+mock.module("./feed-viewport", () => ({ FeedGlass: null }));
+mock.module("expo-blur", () => ({
+  BlurView: ({
+    blurMethod,
+    blurTarget,
+  }: {
+    blurMethod: string;
+    blurTarget?: unknown;
+  }) => <span data-blur={blurMethod} data-target={blurTarget === target} />,
+}));
 mock.module("expo-image", () => ({
   Image: ({ recyclingKey }: { recyclingKey: string }) => (
     <span data-avatar={recyclingKey} />
@@ -52,6 +64,7 @@ mock.module("../../home/components/profile-utils", () => ({
   resolveAvatarWithFallback: (_url: unknown, _base: string, id: string) => id,
 }));
 
+const target = { current: null };
 const { NewContentPill } = await import("./new-content-pill");
 
 test("pending photos have local initials and anonymous authors have an icon", () => {
@@ -70,15 +83,24 @@ test("pending photos have local initials and anonymous authors have an icon", ()
   expect(html).toContain("↑");
 });
 
-test("the new posts button stays opaque over feed text in both press states", () => {
+test("the new posts button keeps a single live Android blur behind the translucent rail while pressed", () => {
   const authors = ["first", "second", "third", "fourth"].map((id) => ({ id }));
   for (const isPressed of [false, true]) {
     pressed = isPressed;
     const html = renderToStaticMarkup(
-      <NewContentPill authors={authors} count={22} onPress={mock()} />
+      <NewContentPill
+        authors={authors}
+        blurTarget={target}
+        count={22}
+        onPress={mock()}
+      />
     );
-    expect(html).toMatch(/data-fill="#[\da-f]{6},#[\da-f]{6}"/i);
-    expect(html).toContain('aria-label="Show 20+ new posts"');
+    expect(html.match(/data-blur="dimezisBlurViewSdk31Plus"/g)).toHaveLength(1);
+    expect(html).toContain('data-target="true"');
+    expect(html).toContain(
+      isPressed ? "rgba(40, 44, 54, 0.6)" : "rgba(18, 20, 24, 0.45)"
+    );
+    expect(html).toContain('aria-label="Show 22 new posts"');
     expect(html.match(/data-avatar="[^"]+"/g)).toEqual([
       'data-avatar="first"',
       'data-avatar="second"',
@@ -93,7 +115,30 @@ const renderWithoutAuthors = (count: number) =>
   );
 
 test("the button handles missing authors and disappears when caught up", () => {
+  expect(renderWithoutAuthors(1)).not.toContain("data-blur");
   expect(renderWithoutAuthors(1)).toContain("Show 1 new post");
   expect(renderWithoutAuthors(1)).not.toContain("data-avatar");
   expect(renderWithoutAuthors(0)).toBe("");
+});
+
+test("the native viewport provides the only backdrop, then releases it at zero", () => {
+  mock.module("./feed-viewport", () => ({
+    FeedGlass: () => <span data-sample="viewport" />,
+  }));
+  try {
+    const render = (count: number) =>
+      renderToStaticMarkup(
+        <NewContentPill
+          authors={[]}
+          count={count}
+          blurTarget={target}
+          onPress={mock()}
+        />
+      );
+    expect(render(5).match(/data-sample="viewport"/g)).toHaveLength(1);
+    expect(render(5)).not.toContain("data-blur");
+    expect(render(0)).toBe("");
+  } finally {
+    mock.module("./feed-viewport", () => ({ FeedGlass: null }));
+  }
 });

@@ -72,7 +72,13 @@ mock.module("react-native", () => ({
   Platform: { OS: "android" },
 }));
 mock.module("expo-application", () => ({ applicationId }));
-mock.module("expo-image", () => ({ Image: icon }));
+let failPreview: (() => void) | undefined;
+mock.module("expo-image", () => ({
+  Image: ({ onError }: { onError?: () => void }) => {
+    failPreview = onError;
+    return <span data-preview="true" />;
+  },
+}));
 mock.module("lucide-react-native", () => ({ ArrowUpRight: icon, Play: icon }));
 mock.module("react-native-svg", () => ({ default: icon, Path: icon }));
 mock.module("@/components/surface/gradient-3d", () => ({ Gradient3D: wrap }));
@@ -153,5 +159,35 @@ test("play and retry stay in the post and scrolling away releases the player", a
     await act(() => root.unmount());
     setFeedMediaActive(feed, false);
     setVisiblePostIds(new Set());
+  }
+});
+
+test("failed RSS art collapses to a working article link without a broken-image panel", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(() =>
+      root.render(
+        <PostLinkEmbeds
+          apiBase="https://example.org"
+          postId="world:story"
+          largeMedia
+          embeds={[
+            {
+              type: "link",
+              title: "News",
+              url: "https://example.org/article",
+              imageUrl: `https://asocialmedia.cc/api/world/image?key=${"a".repeat(64)}`,
+            },
+          ]}
+        />
+      )
+    );
+    expect(host.querySelector("[data-preview]")).not.toBeNull();
+    await act(() => failPreview?.());
+    expect(host.querySelector("[data-preview]")).toBeNull();
+    expect(host.querySelector('[aria-label="Open link: News"]')).not.toBeNull();
+  } finally {
+    await act(() => root.unmount());
   }
 });

@@ -10,6 +10,7 @@ import { invalidateProtocolResources } from "@/features/network/state/use-protoc
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
 
+import { nextActionOrder } from "../lib/external-action-order";
 import { subscribeFeedEvents } from "../lib/feed-events";
 import { restoredMastodonVisibility } from "./effective-exclusions";
 import { useFeedSourceStore } from "./feed-source-store";
@@ -37,6 +38,7 @@ export function MastodonSync() {
       });
       const state = useExternalFollowRevision.getState();
       const sync = createMastodonSync(async (signal, revision) => {
+        const order = nextActionOrder();
         const ids = mountedMastodonPosts(viewer);
         const cookie = await authClient.getCookie();
         const response = await fetch(
@@ -59,7 +61,7 @@ export function MastodonSync() {
         }
         const data: unknown = await response.json();
         if (!signal.aborted) {
-          if (ids.length && !applyMastodonStates(viewer, ids, data)) {
+          if (ids.length && !applyMastodonStates(viewer, ids, data, order)) {
             throw new Error("Invalid mounted post states");
           }
           useFeedSourceStore.setState(({ excluded }) => ({

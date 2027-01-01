@@ -4,10 +4,12 @@
 
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AlertCircle, Eye, EyeOff } from "lucide-react-native";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { TextInputInstance } from "react-native";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import confirmBgImage from "@/assets/images/confirm-reset-image.jpg";
+import { Spinner3D } from "@/components/feedback/spinner-3d";
 import {
   confirmPasswordReset,
   validateResetToken,
@@ -27,8 +29,9 @@ import { PasswordStrength } from "./password-strength";
 export default function ConfirmResetScreen() {
   const { theme } = useAppTheme();
   const router = useRouter();
-  const params = useLocalSearchParams<{ token?: string }>();
-  const token = typeof params.token === "string" ? params.token : "";
+  const params = useLocalSearchParams<{ token?: string | string[] }>();
+  const rawToken = Array.isArray(params.token) ? params.token[0] : params.token;
+  const token = typeof rawToken === "string" ? rawToken : "";
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -38,10 +41,29 @@ export default function ConfirmResetScreen() {
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  // null while the token check is in flight, so the form does not flash.
-  const [isTokenValid, setIsTokenValid] = useState<boolean | null>(
-    token ? null : false
-  );
+  // Key the validation result to the active token so switching reset links
+  // never shows a previous token's result or flashes the form while loading.
+  const [tokenValidation, setTokenValidation] = useState<{
+    token: string;
+    valid: boolean;
+  } | null>(null);
+  const mountedRef = useRef(true);
+  const submittingRef = useRef(false);
+  const confirmPasswordRef = useRef<TextInputInstance | null>(null);
+
+  let isTokenValid: boolean | null = null;
+  if (!token) {
+    isTokenValid = false;
+  } else if (tokenValidation?.token === token) {
+    isTokenValid = tokenValidation.valid;
+  }
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -51,7 +73,7 @@ export default function ConfirmResetScreen() {
     void (async () => {
       const valid = await validateResetToken(token);
       if (active) {
-        setIsTokenValid(valid);
+        setTokenValidation({ token, valid });
       }
     })();
     return () => {
@@ -70,6 +92,9 @@ export default function ConfirmResetScreen() {
   }
 
   const handleSubmit = useCallback(async () => {
+    if (submittingRef.current || isTokenValid !== true) {
+      return;
+    }
     if (!token) {
       setError("This reset link is missing its token. Request a new one.");
       return;
@@ -84,8 +109,13 @@ export default function ConfirmResetScreen() {
       return;
     }
     setError(null);
+    submittingRef.current = true;
     setIsLoading(true);
     const result = await confirmPasswordReset(password, token);
+    submittingRef.current = false;
+    if (!mountedRef.current) {
+      return;
+    }
     setIsLoading(false);
     if (!result.ok) {
       setError(result.error ?? "Couldn't reset your password, try again?");
@@ -93,7 +123,7 @@ export default function ConfirmResetScreen() {
     }
     // Only reached once the server accepted the new password.
     router.replace("/(auth)/login");
-  }, [confirmPassword, password, router, token]);
+  }, [confirmPassword, isTokenValid, password, router, token]);
 
   const renderPasswordField = (
     label: string,
@@ -121,6 +151,7 @@ export default function ConfirmResetScreen() {
       >
         <TextInput
           autoCapitalize="none"
+          autoComplete="new-password"
           autoCorrect={false}
           className="flex-1 p-0 text-sm"
           onBlur={() => setFocusedField(null)}
@@ -131,13 +162,33 @@ export default function ConfirmResetScreen() {
             }
           }}
           onFocus={() => setFocusedField(field)}
+          onSubmitEditing={() => {
+            if (field === "password") {
+              confirmPasswordRef.current?.focus();
+            } else {
+              void handleSubmit();
+            }
+          }}
           placeholder={placeholder}
           placeholderTextColor={theme.inputPlaceholder}
+          ref={field === "confirm" ? confirmPasswordRef : undefined}
+          returnKeyType={field === "password" ? "next" : "go"}
           secureTextEntry={!visible}
           style={{ color: theme.inputText, fontFamily: "SofiaProReg" }}
+          submitBehavior={field === "password" ? "submit" : undefined}
+          textContentType="newPassword"
           value={value}
         />
-        <Pressable hitSlop={8} onPress={onToggleVisible}>
+        <Pressable
+          accessibilityLabel={
+            visible
+              ? `Hide ${label.toLowerCase()}`
+              : `Show ${label.toLowerCase()}`
+          }
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onToggleVisible}
+        >
           {visible ? (
             <EyeOff color={theme.eyeIcon} size={16} />
           ) : (
@@ -155,8 +206,26 @@ export default function ConfirmResetScreen() {
       headingColor="#3b82f6"
       onGuestPress={() => router.replace("/")}
     >
+      {isTokenValid === null ? (
+        <View
+          accessibilityLiveRegion="polite"
+          className="items-center gap-3 py-6"
+        >
+          <Spinner3D color="#3b82f6" size={28} />
+          <Text
+            className="text-center text-sm"
+            style={{ color: theme.dividerText, fontFamily: "SofiaProReg" }}
+          >
+            Checking reset link…
+          </Text>
+        </View>
+      ) : null}
       {isTokenValid === false ? (
-        <View className="items-center gap-3 py-4">
+        <View
+          accessibilityLiveRegion="polite"
+          accessibilityRole="alert"
+          className="items-center gap-3 py-4"
+        >
           <AlertCircle color="#ff7b63" size={22} />
           <Text
             className="text-center text-sm"
@@ -166,6 +235,7 @@ export default function ConfirmResetScreen() {
             continue.
           </Text>
           <Pressable
+            accessibilityRole="button"
             hitSlop={6}
             onPress={() => router.replace("/(auth)/reset-password")}
           >
@@ -177,10 +247,13 @@ export default function ConfirmResetScreen() {
             </Text>
           </Pressable>
         </View>
-      ) : (
+      ) : null}
+      {isTokenValid === true ? (
         <>
           {error ? (
             <View
+              accessibilityLiveRegion="polite"
+              accessibilityRole="alert"
               className="mb-3 flex-row items-center justify-center gap-2 rounded-xl px-3 py-2"
               style={{
                 backgroundColor: theme.errorBannerBg,
@@ -228,7 +301,7 @@ export default function ConfirmResetScreen() {
             />
           </View>
         </>
-      )}
+      ) : null}
     </AuthShell>
   );
 }

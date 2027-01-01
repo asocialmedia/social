@@ -139,6 +139,32 @@ export function mergePeoplePages(
   return [...map.values()];
 }
 
+export function explorePeopleFetchMode(params: {
+  loadedKey: string | null;
+  nextKey: string;
+  remoteChanged: boolean;
+}): "initial" | "refresh" | "skip" {
+  if (params.loadedKey !== params.nextKey) {
+    return "initial";
+  }
+  return params.remoteChanged ? "refresh" : "skip";
+}
+
+// Stop paging if the server repeats the requested cursor so an empty filtered
+// page cannot trigger an unbounded auto-append loop.
+export function nextPeopleCursor(
+  requestedCursor: string | null,
+  returnedCursor: string | null
+): string | null {
+  if (
+    !returnedCursor ||
+    (requestedCursor && returnedCursor === requestedCursor)
+  ) {
+    return null;
+  }
+  return returnedCursor;
+}
+
 export function externalFollowErrorMessage(code: string): string {
   if (code === "follow_limit") {
     return "You can follow up to 100 external accounts.";

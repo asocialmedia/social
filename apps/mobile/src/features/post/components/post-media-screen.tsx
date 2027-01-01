@@ -34,6 +34,7 @@ import {
   Text,
   useWindowDimensions,
   View,
+  AppState,
 } from "react-native";
 import Animated, {
   useAnimatedScrollHandler,
@@ -45,6 +46,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
 import errorImage from "@/assets/images/error.png";
+import noMediaImage from "@/assets/images/nomedia.png";
 import notFoundImage from "@/assets/images/notfound.png";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
@@ -84,9 +86,11 @@ import {
   isGifMedia,
   mediaGridImageUrl,
   mediaImageUrl,
-  mediaPosterUrl,
   mediaVideoSource,
+  nextVideoSource,
+  videoPosterUrl,
 } from "@/features/feed/lib/media-url";
+import type { VideoSourceStep } from "@/features/feed/lib/media-url";
 import { saveMedia } from "@/features/feed/lib/save-media";
 import {
   cuesFromTranscript,
@@ -193,12 +197,22 @@ function VideoSurface({
   const isMuted = useVideoMuteStore((state) => state.isMuted);
   const setMuted = useVideoMuteStore((state) => state.setMuted);
   const viewRef = useRef<VideoViewType>(null);
-  const player = useVideoPlayer(mediaVideoSource(apiBase, media), (created) => {
-    // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
-    created.muted = useVideoMuteStore.getState().isMuted;
-    // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
-    created.timeUpdateEventInterval = 0.25;
-  });
+  const [step, setStep] = useState<VideoSourceStep>("primary");
+  const player = useVideoPlayer(
+    mediaVideoSource(apiBase, media, step),
+    (created) => {
+      // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
+      created.muted = useVideoMuteStore.getState().isMuted;
+      // oxlint-disable-next-line react/immutability -- configure native buffering as one object
+      created.bufferOptions = {
+        maxBufferBytes: 8 * 1024 * 1024,
+        minBufferForPlayback: 1.5,
+        preferredForwardBufferDuration: 8,
+      };
+      // oxlint-disable-next-line react/immutability -- expo-video's documented player API; no setter exists
+      created.timeUpdateEventInterval = 0.25;
+    }
+  );
   const clock = useMemo(
     () =>
       clocks.get(media.id) ??
@@ -227,12 +241,20 @@ function VideoSurface({
     onSnapshot({ clock, duration, playing, rate });
   }, [clock, duration, onSnapshot, playing, rate]);
 
-  // Paging away pauses, like scrolling a feed video out of the viewport.
+  // Paging away or backgrounding pauses, like scrolling a feed video away.
   useEffect(() => {
     if (!active && player.playing) {
       player.pause();
     }
   }, [active, player]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active" && player.playing) {
+        player.pause();
+      }
+    });
+    return () => subscription.remove();
+  }, [player]);
 
   useEffect(() => {
     const handle: VideoHandle = {
@@ -333,6 +355,11 @@ function VideoSurface({
       }),
       player.addListener("statusChange", (payload) => {
         if (payload.status === "error") {
+          const next = nextVideoSource(media, step);
+          if (next) {
+            setStep(next);
+            return;
+          }
           setFailed(true);
           setBuffering(false);
           return;
@@ -355,7 +382,7 @@ function VideoSurface({
       // useVideoPlayer releases playback before this effect's cleanup runs.
       // Calling pause here would touch an already-released native object.
     };
-  }, [clock, player]);
+  }, [clock, media, player, step]);
 
   useEffect(() => {
     let cancelled = false;
@@ -427,6 +454,31 @@ function VideoSurface({
         <ViewerCaption clock={clock} cues={cues} />
       ) : null}
     </View>
+  );
+}
+
+function InactiveVideoPoster({
+  apiBase,
+  item,
+}: {
+  apiBase: string;
+  item: FeedMedia;
+}) {
+  const posterUri = videoPosterUrl(apiBase, item);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const missing = !posterUri || failedUri === posterUri;
+  return (
+    <Image
+      cachePolicy={missing ? "none" : imageCachePolicy(posterUri)}
+      contentFit="contain"
+      onError={() => {
+        if (posterUri) {
+          setFailedUri(posterUri);
+        }
+      }}
+      source={missing ? noMediaImage : { uri: posterUri }}
+      style={styles.media}
+    />
   );
 }
 
@@ -901,18 +953,7 @@ export function PostMediaScreen({
     const body = (() => {
       if (isVideoMedia(item)) {
         if (!active) {
-          return (
-            <Image
-              cachePolicy={imageCachePolicy(
-                mediaPosterUrl(apiBase, item.id, item.thumbnailKey)
-              )}
-              contentFit="contain"
-              source={{
-                uri: mediaPosterUrl(apiBase, item.id, item.thumbnailKey),
-              }}
-              style={styles.media}
-            />
-          );
+          return <InactiveVideoPoster apiBase={apiBase} item={item} />;
         }
         return (
           <VideoSurface

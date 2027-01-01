@@ -16,9 +16,16 @@ import type {
   FeedSourceStatus,
 } from "@asm/protocols/discovery";
 
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
+
+import { beginExternalRead } from "./external-action-order";
+import { insertionOrder } from "./feed-types";
+import { externalLeadTime, heldWithFreshLead } from "./home-pull";
+
 // Start times keep a delayed response from crossing a later block cutoff.
 export const receivedAt = new WeakMap<ExternalPost, number>();
 export interface BlueskyReadContext {
+  openWithLatest?: boolean;
   warmScope?: string;
   maximumLevel?: 1 | 2;
   timeoutMs?: number;
@@ -55,8 +62,18 @@ export function createBlueskyFeed(
   following = false,
   context: BlueskyReadContext = {}
 ) {
-  const { timeoutMs = context.mixed ? 10_000 : 30_000, ...readContext } =
-    context;
+  const {
+    openWithLatest,
+    timeoutMs = context.mixed ? 10_000 : 30_000,
+    ...readContext
+  } = context;
+  const freshHome =
+    openWithLatest &&
+    mode === "personalized" &&
+    context.mixed &&
+    !following &&
+    !context.mastodonOnly &&
+    context.surface === "home";
   let state: DiscoveryState = {
     error: null,
     loadingMore: false,
@@ -73,6 +90,7 @@ export function createBlueskyFeed(
   let headRetryAt = 0;
   let headLoadedAt = 0;
   let showingPreview = false;
+  let canReplacePreview: (() => boolean) | undefined;
   let followRevision: number | undefined;
   let pendingFollowRefresh = false;
   let failedRead: {
@@ -96,6 +114,7 @@ export function createBlueskyFeed(
     if (controller) {
       return;
     }
+    const noteRead = beginExternalRead();
     const startedAt = Date.now();
     const current = new AbortController();
     const requestGeneration = generation;
@@ -114,6 +133,7 @@ export function createBlueskyFeed(
       refreshing: manual && state.pages.length > 0,
       status: state.pages.length === 0 ? "loading" : state.status,
     });
+    let latestController: AbortController | undefined;
     try {
       const options = {
         ...readContext,
@@ -125,6 +145,23 @@ export function createBlueskyFeed(
         mode,
         signal: current.signal,
       };
+      latestController =
+        freshHome &&
+        !manual &&
+        !cursor &&
+        replace &&
+        !headLoadedAt &&
+        !pendingFollowRefresh
+          ? new AbortController()
+          : undefined;
+      const latest = latestController
+        ? readDiscoveryPage({
+            ...options,
+            mode: "latest",
+            refresh: true,
+            signal: latestController.signal,
+          }).catch(() => null)
+        : undefined;
       let expired = false;
       // Initial pages can be empty after server-side filtering and still have
       // a continuation. Advance those too: an empty list cannot be scrolled
@@ -164,7 +201,58 @@ export function createBlueskyFeed(
           throw error;
         }
       })();
-      const page = await abortable(read, current.signal);
+      let page = await abortable(read, current.signal);
+      // Give an in-flight freshness check a short grace period. It owns
+      // neither the ranked continuation nor a second visible publication.
+      if (
+        latestController &&
+        latest &&
+        !page.sourceStatus &&
+        page.items.length &&
+        !current.signal.aborted
+      ) {
+        const freshness = latestController;
+        const grace = setTimeout(() => freshness.abort(), 120);
+        try {
+          const recent = await abortable(
+            abortable(latest, freshness.signal).catch(() => null),
+            current.signal
+          );
+          mobileMark("home.freshness", {
+            elapsed: Date.now() - startedAt,
+            available: Boolean(recent && !recent.sourceStatus),
+            timedOut: freshness.signal.aborted,
+          });
+          if (recent && !recent.sourceStatus) {
+            const known = new Set(page.items.map((item) => item.id));
+            const [ranked] = page.items;
+            const first = ranked ? externalLeadTime(ranked) : Number.NaN;
+            const now = Date.now();
+            const candidates = recent.items.filter((item) => {
+              const time = externalLeadTime(item);
+              if (
+                known.has(item.id) ||
+                !(time <= now) ||
+                (Number.isFinite(first) && time <= first)
+              ) {
+                return false;
+              }
+              known.add(item.id);
+              return true;
+            });
+            const lead = insertionOrder(
+              candidates,
+              (a, b) => externalLeadTime(b) - externalLeadTime(a)
+            ).slice(0, 3);
+            mobileMark("home.freshness.mix", { added: lead.length });
+            if (lead.length) {
+              page = { ...page, items: [...lead, ...page.items] };
+            }
+          }
+        } finally {
+          clearTimeout(grace);
+        }
+      }
       if (generation !== requestGeneration || current.signal.aborted) {
         return;
       }
@@ -201,11 +289,18 @@ export function createBlueskyFeed(
       // A recovered cursor may overlap the pending head. Accepting the pill
       // must never insert those IDs a second time.
       for (const item of page.items) {
+        noteRead(item);
         receivedAt.set(item, startedAt);
       }
       // A slow first read may finish after saved rows have become readable.
       // Keep that window and adopt the live cursor without moving the reader.
-      if (replace && showingPreview && !manual && !pendingFollowRefresh) {
+      if (
+        replace &&
+        showingPreview &&
+        !manual &&
+        !pendingFollowRefresh &&
+        !canReplacePreview?.()
+      ) {
         const [preview] = state.pages;
         if (preview) {
           const known = new Set(preview.items.map((item) => item.id));
@@ -220,6 +315,17 @@ export function createBlueskyFeed(
         }
       }
       showingPreview = false;
+      canReplacePreview = undefined;
+      // A head accepted while the tail was in flight wins any overlap.
+      if (!replace && !expired && state.pages.length) {
+        const currentIds = new Set(
+          state.pages.flatMap((entry) => entry.items.map((item) => item.id))
+        );
+        page = {
+          ...page,
+          items: page.items.filter((item) => !currentIds.has(item.id)),
+        };
+      }
       const admitted = new Set(page.items.map((item) => item.id));
       update({
         newItems:
@@ -255,13 +361,16 @@ export function createBlueskyFeed(
         });
       }
     } finally {
+      latestController?.abort();
       clearTimeout(timer);
       if (controller === current) {
         controller = null;
         if (replace) {
           pendingFollowRefresh = false;
         }
-        update({ loadingMore: false, refreshing: false });
+        if (state.loadingMore || state.refreshing) {
+          update({ loadingMore: false, refreshing: false });
+        }
       }
     }
   }
@@ -289,6 +398,7 @@ export function createBlueskyFeed(
     }
     const tail = state.pages.at(-1);
     const recoverContinuation = Boolean(tail?.sourceStatus && !tail.cursor);
+    const noteRead = beginExternalRead();
     const startedAt = Date.now();
     const current = new AbortController();
     headController = current;
@@ -324,6 +434,7 @@ export function createBlueskyFeed(
         state.pages.flatMap((entry) => entry.items.map((item) => item.id))
       );
       for (const item of page.items) {
+        noteRead(item);
         receivedAt.set(item, startedAt);
       }
       const fresh = page.items.filter((item) => !known.has(item.id));
@@ -354,9 +465,18 @@ export function createBlueskyFeed(
       // A foreground check may repair the continuation, but changing the first
       // page while returning from a post would move the reader's anchor.
       const pending = new Set(state.newItems.map((post) => post.id));
-      const unseen = fresh.filter((item) => !pending.has(item.id));
+      const unseen = fresh.filter((item) => {
+        if (pending.has(item.id)) {
+          return false;
+        }
+        pending.add(item.id);
+        return true;
+      });
       if (unseen.length) {
-        patch.newItems = [...unseen, ...state.newItems].slice(0, 100);
+        const queue = [...unseen, ...state.newItems].slice(0, 100);
+        patch.newItems = freshHome
+          ? heldWithFreshLead(queue, Date.now())
+          : queue;
       }
       update(patch);
     } catch (error) {
@@ -380,7 +500,7 @@ export function createBlueskyFeed(
       : load(failedRead.cursor, failedRead.replace, failedRead.position);
   };
   return {
-    showPreview: (posts: ExternalPost[]) => {
+    showPreview: (posts: ExternalPost[], untouched?: () => boolean) => {
       if (
         !posts.length ||
         state.pages.some((page) => page.items.length) ||
@@ -389,17 +509,20 @@ export function createBlueskyFeed(
         return;
       }
       showingPreview = true;
+      canReplacePreview = untouched;
       update({ pages: [{ items: posts, cursor: null, partial: true }] });
     },
-    acceptNew: () => {
+    acceptNew: (ids?: ReadonlySet<string>) => {
       const [first, ...rest] = state.pages;
-      if (first && state.newItems.length) {
+      const batch = ids
+        ? state.newItems.filter((post) => ids.has(post.id))
+        : state.newItems;
+      if (first && batch.length) {
         update({
-          newItems: [],
-          pages: [
-            { ...first, items: [...state.newItems, ...first.items] },
-            ...rest,
-          ],
+          newItems: ids
+            ? state.newItems.filter((post) => !ids.has(post.id))
+            : [],
+          pages: [{ ...first, items: [...batch, ...first.items] }, ...rest],
         });
       }
     },
@@ -435,6 +558,7 @@ export function createBlueskyFeed(
       cancel();
       pendingFollowRefresh = false;
       followRevision = undefined;
+      canReplacePreview = undefined;
       showingPreview = false;
       failedRead = null;
       retryable = false;
@@ -465,6 +589,7 @@ export function createBlueskyFeed(
     },
     // Keep loaded pages during short detours. Activation refreshes an expired head.
     pause: () => {
+      canReplacePreview = undefined;
       cancel();
       update({ loadingMore: false, refreshing: false });
     },

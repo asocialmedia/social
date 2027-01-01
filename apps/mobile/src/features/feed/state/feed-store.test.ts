@@ -10,6 +10,7 @@ import {
   findCachedFeedPost,
   FEED_CACHE_RETENTION_MS,
   stageFeedHead,
+  reconcileFeedHead,
   feedFetchStatus,
   clearFeedTopRequest,
   consumeFeedTop,
@@ -693,4 +694,35 @@ test("platform reinstatement and personal unblocking are independent", () => {
   expect(refresh()).toEqual([]);
   cache.setAuthorSuspended("u", false);
   expect(refresh()).toHaveLength(1);
+});
+
+test("a native tail finishing after a head acceptance cannot duplicate that post", () => {
+  const cache = new FeedCache();
+  cache.applyPage("active", [post("earlier")], "next", {}, false);
+  cache.showPublishedPost("active", post("queued"));
+  const result = cache.applyPage(
+    "active",
+    [post("queued"), post("tail")],
+    "more",
+    {},
+    true
+  );
+  expect(result.pages.flat().map((item) => item.id)).toEqual([
+    "queued",
+    "earlier",
+    "tail",
+  ]);
+  expect(result.cursor).toBe("more");
+});
+
+test("a retained opening honors a reordered live head without discarding the cached tail", () => {
+  const pages = [
+    [post("A"), post("B")],
+    [post("C"), post("D")],
+  ];
+  const head = [post("C"), post("E"), post("A"), post("C")];
+  expect(
+    reconcileFeedHead(pages, head).map((page) => page.map((item) => item.id))
+  ).toEqual([["C", "E", "A", "B"], ["D"]]);
+  expect(stageFeedHead(pages, head).pages).toEqual(pages);
 });

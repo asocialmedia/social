@@ -8,6 +8,7 @@ import {
   worldStats,
 } from "@asm/ui/lib/world-filters";
 import {
+  articleIdentity,
   worldFeedPost,
   outlets,
   sources,
@@ -23,6 +24,7 @@ import {
   setWorldBookmark,
   savedKey,
 } from "./world-api";
+import { worldPreview } from "./world-preview";
 
 const story: WorldStory = {
   key: "a".repeat(64),
@@ -53,6 +55,9 @@ test("World sources, outlet preferences and fallback stats work on Hermes withou
     value: undefined,
   });
   try {
+    expect(
+      articleIdentity("https://www.example.org/post/?utm_source=test&z=2&a=1")
+    ).toBe("example.org/post?a=1&z=2");
     const groups = worldSourceGroups();
     const listed = groups.flatMap((group) => group.outlets);
     expect(new Set(listed)).toEqual(new Set(sources));
@@ -234,4 +239,20 @@ test("mobile World can finish a rebuilt order with a genuine terminal cursor res
   expect(calls).toEqual(["window.20", null, "window.20"]);
   expect(finalPage.stories).toEqual([hn]);
   expect(finalPage.nextCursor).toBeNull();
+});
+
+test("RSS photo slots honor missing, unknown and validated artwork", () => {
+  const image = `https://asocialmedia.cc/api/world/image?key=${story.key}`;
+  expect(worldPreview({ ...story, imageStatus: "missing", image })).toEqual({
+    image: undefined,
+    wideImage: false,
+  });
+  expect(worldPreview({ ...story, imageStatus: "unknown" })).toEqual({
+    image,
+    wideImage: false,
+  });
+  expect(worldPreview({ ...story, imageStatus: "ready" })).toEqual({
+    image,
+    wideImage: true,
+  });
 });

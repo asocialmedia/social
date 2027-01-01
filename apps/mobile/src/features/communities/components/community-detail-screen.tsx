@@ -62,11 +62,13 @@ import type { FeedRow } from "@/features/feed/lib/feed-rows";
 import { groupPostsIntoThreads } from "@/features/feed/lib/feed-types";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import {
-  advanceHeaderScroll,
+  advanceOwnedHeader,
+  nextFeedMotion,
   HEADER_BAR_HEIGHT,
   resetHeaderScroll,
   setHeaderHidden,
 } from "@/features/feed/lib/header-visibility";
+import type { FeedMotion } from "@/features/feed/lib/header-visibility";
 import { viewBatcher } from "@/features/feed/lib/view-batcher";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import {
@@ -165,8 +167,21 @@ export function CommunityDetailScreen() {
     "1";
   const { theme, isDark } = useAppTheme();
   const { user } = useSessionContext();
-  const [detail, setDetail] = useState<CommunityDetail | null>(null);
+  const [detailState, setDetailState] = useState<{
+    detail: CommunityDetail;
+    scope: string;
+  } | null>(null);
+  const viewerScope = user?.id ?? "guest";
+  const detailScope = `${viewerScope}:${slug}`;
+  const detail = detailState?.scope === detailScope ? detailState.detail : null;
+  const detailRef = useRef<{ detail: CommunityDetail; scope: string } | null>(
+    null
+  );
+  useEffect(() => {
+    detailRef.current = detailState;
+  }, [detailState]);
   const [detailError, setDetailError] = useState(false);
+  const [detailRefreshError, setDetailRefreshError] = useState(false);
   // A PRIVATE community the viewer cannot read: the detail route answers 404,
   // and the public preview drives the members-only landing instead. Stamped
   // with the viewer and slug so a navigation never shows another community's
@@ -219,6 +234,7 @@ export function CommunityDetailScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [feedError, setFeedError] = useState(false);
+  const [moreError, setMoreError] = useState(false);
   const [acceptedSlug, setAcceptedSlug] = useState<string | null>(null);
   const matureAccepted = acceptedSlug === slug;
   const [menuPost, setMenuPost] = useState<FeedPost | null>(null);
@@ -279,20 +295,17 @@ export function CommunityDetailScreen() {
       return;
     }
     let active = true;
-    const viewerScope = user?.id ?? "guest";
-    if (!viewerScope) {
-      return;
-    }
+    const scope = detailScope;
     const load = async () => {
-      setDetail((current) =>
-        current?.community.slug === slug ? current : null
-      );
+      const hadDetail = detailRef.current?.scope === scope;
+      setDetailState((current) => (current?.scope === scope ? current : null));
       setDetailError(false);
+      setDetailRefreshError(false);
       try {
         const options = { apiBase, cookie: await authClient.getCookie() };
         const next = await fetchCommunityDetail(slug, options);
         if (active) {
-          setDetail(next);
+          setDetailState({ detail: next, scope });
           setPrivatePreview(null);
         }
       } catch (error) {
@@ -309,7 +322,10 @@ export function CommunityDetailScreen() {
           return;
         }
         if (preview && !preview.permissions.canReadContent) {
-          setPrivatePreview({ preview, scope: `${viewerScope}:${slug}` });
+          setDetailState(null);
+          setPrivatePreview({ preview, scope });
+        } else if (hadDetail) {
+          setDetailRefreshError(true);
         } else {
           setDetailError(true);
         }
@@ -326,7 +342,7 @@ export function CommunityDetailScreen() {
       active = false;
       clearTimeout(timer);
     };
-  }, [apiBase, slug, user?.id, revision]);
+  }, [apiBase, detailScope, slug, revision]);
   // oxlint-disable-next-line react/set-state-in-effect -- hydrate the selected external page cache before its request settles
   useEffect(() => {
     if (revision < 0) {
@@ -343,9 +359,11 @@ export function CommunityDetailScreen() {
       if (!forced) {
         setPosts(cached?.posts ?? []);
         setCursor(cached?.nextCursor ?? null);
+        setRefreshing(false);
       }
       setLoading(!cached && !forced);
       setFeedError(false);
+      setMoreError(false);
       setLoadingMore(false);
       paging.current = false;
       try {
@@ -474,7 +492,8 @@ export function CommunityDetailScreen() {
     }, [scrollHeader, slug, user?.id])
   );
   const pull = usePullToRefresh({
-    failed: feedError || detailError,
+    offsetTop: HEADER_BAR_HEIGHT,
+    failed: feedError || detailError || detailRefreshError,
     onRefresh: handleRefresh,
     refreshing,
     scrollOffset,
@@ -525,8 +544,25 @@ export function CommunityDetailScreen() {
     },
     [headerContentHeight]
   );
+  const motion = useSharedValue<FeedMotion>("idle");
+  const revealed = useSharedValue(false);
   const handleScroll = useAnimatedScrollHandler({
-    onEndDrag: () => scheduleOnRN(endPull),
+    onBeginDrag: (event) => {
+      motion.set("drag");
+      revealed.set(false);
+      visibility.set({
+        ...visibility.get(),
+        baseline: Math.max(0, event.contentOffset.y),
+      });
+    },
+    onEndDrag: () => {
+      motion.set(nextFeedMotion(motion.get(), "endDrag"));
+      scheduleOnRN(endPull);
+    },
+    onMomentumBegin: () =>
+      motion.set(nextFeedMotion(motion.get(), "beginMomentum")),
+    onMomentumEnd: () =>
+      motion.set(nextFeedMotion(motion.get(), "endMomentum")),
     onScroll: (event) => {
       const offset = event.contentOffset.y;
       const previous = scrollOffset.get();
@@ -534,7 +570,15 @@ export function CommunityDetailScreen() {
       if (active.get()) {
         const state = visibility.get();
         const next = { ...state };
-        advanceHeaderScroll(next, offset, COMMUNITY_HIDE_AFTER);
+        revealed.set(
+          advanceOwnedHeader(
+            next,
+            offset,
+            COMMUNITY_HIDE_AFTER,
+            motion.get(),
+            revealed.get()
+          )
+        );
         visibility.set(next);
         if (state.hidden !== next.hidden) {
           scheduleOnRN(publishVisibility, next.hidden);
@@ -545,47 +589,61 @@ export function CommunityDetailScreen() {
       }
     },
   });
-  const handleMore = useCallback(async () => {
-    if (!cursor || paging.current || loading || feedError) {
-      return;
-    }
-    const token = generation.current;
-    paging.current = true;
-    setLoadingMore(true);
-    try {
-      const page = await fetchCommunityPosts(
-        slug,
-        cursor,
-        { apiBase, cookie: await authClient.getCookie() },
-        deferredSort,
-        deferredFilters
-      );
-      if (generation.current === token) {
-        const next = communityPageCache.append(cacheKey, page);
-        setPosts(next.posts);
-        setCursor(next.nextCursor);
+  const handleMore = useCallback(
+    async (retry = false) => {
+      if (
+        !cursor ||
+        paging.current ||
+        loading ||
+        feedError ||
+        (moreError && !retry)
+      ) {
+        return;
       }
-    } catch {
-      if (generation.current === token) {
-        setFeedError(true);
+      const token = generation.current;
+      paging.current = true;
+      setLoadingMore(true);
+      setMoreError(false);
+      try {
+        const page = await fetchCommunityPosts(
+          slug,
+          cursor,
+          { apiBase, cookie: await authClient.getCookie() },
+          deferredSort,
+          deferredFilters
+        );
+        if (generation.current === token) {
+          const next = communityPageCache.append(cacheKey, page);
+          setPosts(next.posts);
+          setCursor(next.nextCursor);
+        }
+      } catch {
+        if (generation.current === token) {
+          setMoreError(true);
+        }
       }
-    }
-    if (generation.current === token) {
-      paging.current = false;
-      setLoadingMore(false);
-    }
-  }, [
-    apiBase,
-    cacheKey,
-    cursor,
-    deferredFilters,
-    deferredSort,
-    feedError,
-    loading,
-    slug,
-  ]);
+      if (generation.current === token) {
+        paging.current = false;
+        setLoadingMore(false);
+      }
+    },
+    [
+      apiBase,
+      cacheKey,
+      cursor,
+      deferredFilters,
+      deferredSort,
+      feedError,
+      loading,
+      moreError,
+      slug,
+    ]
+  );
   const handleEndReached = useCallback(() => {
     void handleMore();
+  }, [handleMore]);
+  const handleRetryMore = useCallback(() => {
+    void handleMore(true);
   }, [handleMore]);
   const overflow = usePostOverflow({
     onDeleted: (id) => {
@@ -641,7 +699,7 @@ export function CommunityDetailScreen() {
     [detail?.community.mature, matureAccepted, user?.id, visiblePostIds]
   );
   const listEmpty = useMemo(() => {
-    if (loading) {
+    if (loading || filters !== deferredFilters || sort !== deferredSort) {
       return <FeedSkeleton />;
     }
     if (feedError) {
@@ -673,17 +731,41 @@ export function CommunityDetailScreen() {
       </View>
     );
   }, [
+    deferredFilters,
+    deferredSort,
     feedError,
     filters,
     handleRetry,
     loading,
+    sort,
     theme.dividerText,
     theme.inputText,
   ]);
-  const listFooter = useMemo(
-    () => (loadingMore ? <FeedSkeletonCard /> : undefined),
-    [loadingMore]
-  );
+  const listFooter = useMemo(() => {
+    if (loadingMore) {
+      return <FeedSkeletonCard />;
+    }
+    if (moreError && posts.length > 0 && cursor) {
+      return (
+        <View style={styles.state}>
+          <Text
+            accessibilityRole="alert"
+            style={{ color: theme.dividerText, fontFamily: "SofiaProReg" }}
+          >
+            Couldn't load more posts.
+          </Text>
+          <StatusActionButton label="Try again" onPress={handleRetryMore} />
+        </View>
+      );
+    }
+  }, [
+    cursor,
+    handleRetryMore,
+    loadingMore,
+    moreError,
+    posts.length,
+    theme.dividerText,
+  ]);
   const handleBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -724,15 +806,7 @@ export function CommunityDetailScreen() {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
         {header}
-        <Animated.View
-          style={[
-            styles.listWrap,
-            {
-              marginBottom: -HEADER_BAR_HEIGHT,
-              transform: [{ translateY: followUp }],
-            },
-          ]}
-        >
+        <View style={styles.listWrap}>
           <CommunityPrivateLanding
             key={landingScope}
             bottomPadding={bottomDockPadding({
@@ -744,7 +818,7 @@ export function CommunityDetailScreen() {
             onAccessGranted={handleRetry}
             onRequireLogin={handleRequireLogin}
           />
-        </Animated.View>
+        </View>
         <MobileBottomNav onHeightChange={setDockHeight} />
       </View>
     );
@@ -789,19 +863,16 @@ export function CommunityDetailScreen() {
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
       {header}
       <GestureDetector gesture={pull.gesture}>
-        <Animated.View
-          style={[
-            styles.listWrap,
-            {
-              marginBottom: -HEADER_BAR_HEIGHT,
-              transform: [{ translateY: followUp }],
-            },
-          ]}
-        >
+        <View style={[styles.listWrap, { marginTop: -HEADER_BAR_HEIGHT }]}>
           <Animated.View
+            pointerEvents="box-none"
             style={[
-              styles.root,
-              { transform: [{ translateY: pull.pullShift }] },
+              StyleSheet.absoluteFill,
+              {
+                zIndex: 3,
+                top: HEADER_BAR_HEIGHT,
+                transform: [{ translateY: followUp }],
+              },
             ]}
           >
             <GestureDetector gesture={headerPan}>
@@ -1009,57 +1080,64 @@ export function CommunityDetailScreen() {
                 </CommunityToolbar>
               </Reanimated.View>
             </GestureDetector>
-            <GestureDetector gesture={pull.nativeScrollGesture}>
-              <Reanimated.FlatList
-                ref={listRef}
-                {...LIST_VIRTUALIZATION_PROPS}
-                style={{ flex: 1 }}
-                contentContainerStyle={{
-                  flexGrow: posts.length ? 0 : 1,
-                  paddingBottom:
-                    HEADER_BAR_HEIGHT +
-                    bottomDockPadding({
-                      bottomInset: insets.bottom,
-                      dockHeight,
-                    }),
-                }}
-                data={rows}
-                keyExtractor={(row) => row.post.id}
-                ListHeaderComponent={
-                  <>
-                    <Reanimated.View style={headerSpacerStyle} />
-                    <CommunityPostFilterSummary
-                      filters={filters}
-                      onClear={() =>
-                        setFilters(
-                          readCommunityFeedSelection(new URLSearchParams())
-                        )
-                      }
-                    />
-                    {feedError && posts.length > 0 ? (
-                      <Pressable onPress={handleRefresh}>
-                        <Text style={{ color: theme.dividerText, padding: 12 }}>
-                          Couldn't load more posts. Tap to retry.
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </>
-                }
-                ListEmptyComponent={listEmpty ?? undefined}
-                ListFooterComponent={listFooter}
-                onScroll={handleScroll}
-                scrollEventThrottle={16}
-                onEndReached={handleEndReached}
-                onEndReachedThreshold={0.6}
-                viewabilityConfig={COMMUNITY_VIEWABILITY}
-                onViewableItemsChanged={handleViewable}
-                renderItem={renderPost}
-                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-              />
-            </GestureDetector>
           </Animated.View>
+          <GestureDetector gesture={pull.nativeScrollGesture}>
+            <Reanimated.FlatList
+              ref={listRef}
+              {...LIST_VIRTUALIZATION_PROPS}
+              style={{ flex: 1 }}
+              contentContainerStyle={{
+                flexGrow: posts.length ? 0 : 1,
+                paddingTop: HEADER_BAR_HEIGHT,
+                paddingBottom:
+                  HEADER_BAR_HEIGHT +
+                  bottomDockPadding({
+                    bottomInset: insets.bottom,
+                    dockHeight,
+                  }),
+              }}
+              data={rows}
+              keyExtractor={(row) => row.post.id}
+              ListHeaderComponent={
+                <>
+                  <Reanimated.View style={headerSpacerStyle} />
+                  <CommunityPostFilterSummary
+                    filters={filters}
+                    onClear={() =>
+                      setFilters(
+                        readCommunityFeedSelection(new URLSearchParams())
+                      )
+                    }
+                  />
+                  {feedError && posts.length > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={handleRefresh}
+                    >
+                      <Text
+                        accessibilityRole="alert"
+                        style={{ color: theme.dividerText, padding: 12 }}
+                      >
+                        Couldn't refresh posts. Tap to retry.
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </>
+              }
+              ListEmptyComponent={listEmpty ?? undefined}
+              ListFooterComponent={listFooter}
+              onScroll={handleScroll}
+              scrollEventThrottle={16}
+              onEndReached={handleEndReached}
+              onEndReachedThreshold={0.6}
+              viewabilityConfig={COMMUNITY_VIEWABILITY}
+              onViewableItemsChanged={handleViewable}
+              renderItem={renderPost}
+              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+            />
+          </GestureDetector>
           {pull.loader}
-        </Animated.View>
+        </View>
       </GestureDetector>
       <MobileBottomNav onHeightChange={setDockHeight} />
       <MoreMenu

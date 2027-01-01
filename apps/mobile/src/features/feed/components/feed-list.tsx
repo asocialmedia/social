@@ -20,11 +20,26 @@ import { worldLeadSlot } from "@asm/ui/lib/world-stories";
 import { FlashList } from "@shopify/flash-list";
 import type { FlashListRef, ViewToken } from "@shopify/flash-list";
 import { Image } from "expo-image";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactElement, ReactNode, Ref } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type {
+  ComponentRef,
+  ReactElement,
+  ReactNode,
+  Ref,
+  RefObject,
+} from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
   Animated,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -33,7 +48,9 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import {
+import Reanimated, {
+  useAnimatedStyle,
+  ReduceMotion,
   createAnimatedComponent,
   scrollTo,
   useAnimatedRef,
@@ -64,6 +81,11 @@ import { useNetworkSettings } from "@/features/network/state/use-network-setting
 import { HomeStory, useWorldHome } from "@/features/world/home-story";
 import { haptic } from "@/lib/interaction/haptics";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
+import {
+  deliveryDuration,
+  mobileMark,
+  traceMobile,
+} from "@/lib/lifecycle/mobile-performance";
 import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { withAuthHeaders } from "@/lib/network/auth-headers";
@@ -78,21 +100,33 @@ import {
   createFeedPrefetchQueue,
 } from "../lib/feed-prefetch";
 import type { FeedPrefetchItem } from "../lib/feed-prefetch";
-import { feedDrawDistance, feedRowType } from "../lib/feed-render-window";
+import {
+  feedDrawDistance,
+  feedRowType,
+  lastMountedRow,
+  outrunningFeed,
+} from "../lib/feed-render-window";
 import { feedReturnDuration, feedReturnEasing } from "../lib/feed-return";
 import { incomingFeedRows } from "../lib/feed-rows";
 import { orderByIndex } from "../lib/feed-types";
 import type { FeedPost } from "../lib/feed-types";
 import {
   HEADER_BAR_HEIGHT,
-  advanceHeaderScroll,
+  advanceHomeHeader,
+  homeHeaderPosition,
   nextFeedMotion,
-  FEED_HIDE_AFTER,
   SHOW_SLIP,
   setHeaderHidden,
   resetHeaderScroll,
 } from "../lib/header-visibility";
 import type { FeedMotion } from "../lib/header-visibility";
+import { externalArrivalKeys, homeArrivals } from "../lib/home-arrivals";
+import {
+  clearHomePosition,
+  rememberHomePosition,
+  positionForHome,
+  settleHomePosition,
+} from "../lib/home-position";
 import {
   rememberHomePreview,
   useHomePreview,
@@ -100,16 +134,25 @@ import {
 } from "../lib/home-preview";
 import {
   homePullAction,
+  externalLeadDate,
+  revealDistance,
+  pullLanding,
+  pullListOffset,
+  canPlaceFeedHead,
+  openingDelay,
   postsAbove,
-  remainingHomeNotice,
+  homePreviewWindow,
+  previewCapacity,
 } from "../lib/home-pull";
-import type { HomeNotice } from "../lib/home-pull";
 import { hasVideoAttachment } from "../lib/media-kind";
 import { feedImagePixelWidth } from "../lib/media-url";
 import {
   needsTimelineCommit,
   latestWindow,
   mixedFeedRows,
+  freshestOpening,
+  resumeReadingWindow,
+  visibleLeadTime,
   orderedTimelineRows,
   nativePostForRow,
   stableTimelineRows,
@@ -142,7 +185,14 @@ import { useFeedTab } from "../state/use-feed";
 import { useFeedImpressions } from "../state/use-feed-impressions";
 import { useVideoCaptionsStore } from "../state/video-captions-store";
 import { BlueskyPostCard } from "./bluesky-post-card";
+import { FeedDivider } from "./feed-divider";
 import { FeedSkeleton } from "./feed-skeleton";
+import {
+  FeedViewport,
+  nativeRenderer,
+  partialPull,
+  stripHandoff,
+} from "./feed-viewport";
 import { buildMoreEntries, MoreMenu } from "./more-menu";
 import type { MenuAnchor, MoreAction } from "./more-menu";
 import { NewContentPill } from "./new-content-pill";
@@ -176,6 +226,51 @@ const STABLE_VIEWABILITY = {
   viewAreaCoveragePercentThreshold: 50,
 };
 type HomeRow = TimelineRow | { kind: "world"; id: string; value: WorldEntry };
+function MountedRow({
+  id,
+  mounted,
+  children,
+}: {
+  id: string;
+  mounted: RefObject<Set<string>>;
+  children: ReactNode;
+}) {
+  useLayoutEffect(() => {
+    const ids = mounted.current;
+    ids.add(id);
+    return () => {
+      ids.delete(id);
+    };
+  }, [id, mounted]);
+  return children;
+}
+
+function requestMomentumEvents() {
+  // Android only emits native momentum events with an explicit callback.
+  // The scroll worklet consumes the events on the UI thread.
+}
+
+function reportDragEnd(offset: number, end: number) {
+  mobileMark("home.drag.end", {
+    offset: Math.round(offset),
+    end: Math.round(end),
+  });
+}
+
+function reportCoastStart(offset: number, end: number) {
+  mobileMark("home.coast.start", {
+    offset: Math.round(offset),
+    end: Math.round(end),
+  });
+}
+
+function reportCoastStop(offset: number, end: number) {
+  mobileMark("home.coast.stop", {
+    offset: Math.round(offset),
+    end: Math.round(end),
+  });
+}
+
 function feedRowKey(row: HomeRow): string {
   return row.id;
 }
@@ -183,12 +278,16 @@ function feedRowKey(row: HomeRow): string {
 // Start paging as the forward render window approaches the tail.
 const FEED_PREFETCH_SCREENS = 3.5;
 
-// Toggling disabled during a gesture removes FlashList's native scroll anchor.
-// Retain layout corrections without issuing animated jumps near the top.
+// At offset zero an Android anchor can undo a requested prepend, even if
+// disabled in the same commit. Enable row anchoring only below the head.
 const feedAnchor = { disabled: false };
 const freeScroll = { disabled: true };
 const RETURN_IDLE = -1;
 const RETURN_PENDING = -2;
+// FlashList also keeps unused cells in the native content view. Bound their
+// display lists on Android without reducing the forward or reverse window.
+const recyclePoolLimit = Platform.OS === "android" ? 8 : 24;
+
 const AnimatedFeedList = createAnimatedComponent(FlashList<HomeRow>);
 
 // Guest prompt copy (web client-home AuthPromptCard) and empty-feed copy
@@ -284,36 +383,26 @@ const FeedRowItem = memo(
   }) => {
     const postId = item.kind === "asm" ? item.value.post.id : item.id;
     const showAlt = useAltVisible(postId);
-    if (item.kind !== "asm") {
-      return (
-        <View style={[styles.group, { borderBottomColor: cardBorder }]}>
-          <BlueskyPostCard onShare={onShare} post={item.value} />
-        </View>
-      );
-    }
-    const row = item.value;
+    const row = item.kind === "asm" ? item.value : null;
     return (
-      <View
-        style={[
-          styles.group,
-          {
-            borderBottomColor: cardBorder,
-            borderBottomWidth: row.hasThreadChild ? 0 : 1,
-          },
-        ]}
-      >
-        <PostCard
-          active
-          hasThreadChild={row.hasThreadChild}
-          hasThreadParent={row.hasThreadParent}
-          onMore={onMore}
-          onShare={onShare}
-          post={row.post}
-          showAlt={showAlt}
-          showCommunityReason={showCommunityReason}
-          viewerId={viewerId}
-        />
-      </View>
+      <>
+        {item.kind === "asm" ? (
+          <PostCard
+            active
+            hasThreadChild={item.value.hasThreadChild}
+            hasThreadParent={item.value.hasThreadParent}
+            onMore={onMore}
+            onShare={onShare}
+            post={item.value.post}
+            showAlt={showAlt}
+            showCommunityReason={showCommunityReason}
+            viewerId={viewerId}
+          />
+        ) : (
+          <BlueskyPostCard onShare={onShare} post={item.value} />
+        )}
+        <FeedDivider color={cardBorder} continuesThread={row?.hasThreadChild} />
+      </>
     );
   }
 );
@@ -331,6 +420,7 @@ interface FeedListProps {
   bottomInset?: number;
   enabled: boolean;
   // Every page reserves the same space for the persistent editor above the pager.
+  editorActive?: boolean;
   headerHeight?: number;
   noticeOffset: Animated.AnimatedInterpolation<number>;
   headerScrollOffset?: SharedValue<number>;
@@ -343,6 +433,7 @@ export const FeedList = memo(
     active,
     bottomInset = 0,
     enabled,
+    editorActive = false,
     headerHeight = 0,
     noticeOffset,
     headerScrollOffset,
@@ -369,10 +460,34 @@ export const FeedList = memo(
         (variant !== "following" || Boolean(userId)),
       userId,
       variant === "following",
-      { mixed: source === "all", mastodonOnly: source === "mastodon" }
+      {
+        surface: "home",
+        mixed: source === "all",
+        mastodonOnly: source === "mastodon",
+      }
     );
     const rowScope = `${variant}:${userId ?? "guest"}:${network.previewScope ?? network.scope}:${source}:${network.locale}`;
     const { offline, restores } = useConnectivity();
+    const viewer = userId ?? "guest";
+    const [historyReady, setHistoryReady] = useState(false);
+    useEffect(() => {
+      let cancelled = false;
+      void homeArrivals
+        .hydrate()
+        .then(() => !cancelled && setHistoryReady(true));
+      return () => {
+        cancelled = true;
+      };
+    }, []);
+    const arrivalViewer =
+      isActive && enabled && userId === user?.id ? viewer : null;
+    const seenViewer = useRef<string | null>(null);
+    useLayoutEffect(() => {
+      seenViewer.current = arrivalViewer;
+      return () => {
+        seenViewer.current = null;
+      };
+    }, [arrivalViewer]);
     const [saved, setSaved] = useState<{
       scope: string;
       posts: typeof external.posts;
@@ -501,6 +616,7 @@ export const FeedList = memo(
       external.posts,
       externalPosts,
     ]);
+    const blurTarget = useRef<ComponentRef<typeof View>>(null);
     const listRef = useRef<FlashListRef<HomeRow>>(null);
     const previousSource = useRef(source);
     useEffect(() => {
@@ -517,12 +633,62 @@ export const FeedList = memo(
       network.scope,
       network.locale,
     ]);
+    const resume = useMemo(
+      () =>
+        userId && !scrollMemory.has(memoryKey)
+          ? positionForHome(rowScope)
+          : undefined,
+      [memoryKey, rowScope, userId]
+    );
+    const { showPreview } = external;
+    useLayoutEffect(() => {
+      if (
+        resume?.preview.length &&
+        network.ready &&
+        isActive &&
+        enabled &&
+        userId === user?.id &&
+        variant !== "following" &&
+        includeBluesky &&
+        source !== "mastodon" &&
+        !scrollMemory.has(memoryKey)
+      ) {
+        // Preserve the read window. The existing preview handoff puts the
+        // live response in the queue and retains its continuation cursor.
+        showPreview(resume.preview, () => false);
+      }
+    }, [
+      resume,
+      network.ready,
+      isActive,
+      enabled,
+      userId,
+      user?.id,
+      variant,
+      includeBluesky,
+      source,
+      memoryKey,
+      showPreview,
+    ]);
     const scrollOffset = useSharedValue(scrollMemory.get(memoryKey) ?? 0);
     const [atHead, setAtHead] = useState(
       () => (scrollMemory.get(memoryKey) ?? 0) < 16
     );
+    const anchorInvalidated = useRef(false);
+    const publishAtHead = useCallback((next: boolean) => {
+      if (!next && anchorInvalidated.current) {
+        // While anchoring was off, a prepend moved the old tracked row.
+        // Rebase once without applying its height a second time. FlashList
+        // restores normal recycling at the end of this layout commit.
+        listRef.current?.prepareForLayoutAnimationRender();
+        anchorInvalidated.current = false;
+        mobileMark("home.anchor.rebase");
+      }
+      setAtHead(next);
+    }, []);
     const chronologicalHead =
       variant === "latest" && source === "all" && atHead;
+    const pinnedHeaderOffset = useSharedValue(0);
     const scrollActive = useSharedValue(false);
     const motion = useSharedValue<FeedMotion>("idle");
     const userDragged = useSharedValue(false);
@@ -545,6 +711,7 @@ export const FeedList = memo(
     // same reason as the ids: switching back to this tab restores playback
     // without waiting for a scroll event that may never come.
     const latestAutoplayRef = useRef<string | null>(null);
+    const mediaReady = useRef(false);
     const [sharePost, setSharePost] = useState<FeedPost | null>(null);
     const [moreTarget, setMoreTarget] = useState<{
       anchor: MenuAnchor;
@@ -559,14 +726,46 @@ export const FeedList = memo(
     const toggleCaptions = useVideoCaptionsStore(
       (state) => state.toggleCaptions
     );
-    const opened = useRef<string | null>(null);
+    // Layout can publish zero before the live sources arrive. Only real intent
+    // or a meaningful restoration ends the provisional opening.
+    const [engagedScope, setEngagedScope] = useState<string | null>(null);
+    const [settledScope, setSettledScope] = useState<string | null>(null);
+    const reader = useRef({ scope: rowScope, engaged: false });
+    const engageReader = useCallback(() => {
+      if (reader.current.scope !== rowScope || reader.current.engaged) {
+        return;
+      }
+      reader.current.engaged = true;
+      mobileMark("home.engaged", { variant });
+      if (settledScope !== rowScope) {
+        setEngagedScope(rowScope);
+      }
+    }, [rowScope, variant, settledScope]);
+    if (
+      editorActive &&
+      engagedScope !== rowScope &&
+      settledScope !== rowScope
+    ) {
+      setEngagedScope(rowScope);
+    }
+    useLayoutEffect(() => {
+      if (reader.current.scope !== rowScope) {
+        reader.current = { scope: rowScope, engaged: false };
+        userDragged.set(false);
+      }
+      if (editorActive) {
+        reader.current.engaged = true;
+      }
+    }, [editorActive, rowScope, userDragged]);
     const canOpenAtTop = useCallback(
       () =>
-        opened.current !== rowScope &&
+        enabledRef.current &&
+        reader.current.scope === rowScope &&
+        !reader.current.engaged &&
         !useConnectivity.getState().offline &&
         !userDragged.get() &&
-        !scrollMemory.has(memoryKey) &&
-        scrollOffset.get() <= 0,
+        (scrollMemory.get(memoryKey) ?? 0) < 16 &&
+        scrollOffset.get() < 16,
       [memoryKey, rowScope, scrollOffset, userDragged]
     );
     const {
@@ -701,24 +900,47 @@ export const FeedList = memo(
       // oxlint-disable-next-line react/set-state-in-effect -- a one-shot navigation request resets head placement
       setAtHead(true);
       scrollMemory.delete(memoryKey);
+      void clearHomePosition(rowScope);
       feedCache.rememberAnchor(cacheKey, undefined);
       scrollOffset.set(0);
+      pinnedHeaderOffset.set(0);
       headerScrollOffset?.set(0);
       listRef.current?.scrollToOffset({ animated: false, offset: 0 });
     }, [
       cacheKey,
+      rowScope,
       isActive,
       memoryKey,
       variant,
       scrollOffset,
+      pinnedHeaderOffset,
       headerScrollOffset,
     ]);
 
-    // FlashList scrollToIndex teleports to within two screens of its target.
-    // Drive the underlying scroller so the recycler sees the entire return.
+    // Reserve the remaining editor height in the notice plane, even at rest.
+    const noticeStyle = useAnimatedStyle(() => ({
+      transform: [
+        {
+          translateY: Math.max(
+            0,
+            headerHeight -
+              HEADER_BAR_HEIGHT -
+              Math.max(0, scrollOffset.get() - pinnedHeaderOffset.get())
+          ),
+        },
+      ],
+    }));
     const returnRef = useAnimatedRef<typeof FlashList<HomeRow>>();
     const returnOffset = useSharedValue(RETURN_IDLE);
     const [returning, setReturning] = useState(false);
+    const placement = useRef(0);
+    const accepting = useRef(false);
+    useLayoutEffect(() => {
+      if (accepting.current) {
+        accepting.current = false;
+        mobileMark("home.accept.commit");
+      }
+    });
     const reduceMotion = useReducedMotion();
     useDerivedValue(() => {
       const y = returnOffset.get();
@@ -726,51 +948,130 @@ export const FeedList = memo(
         scrollTo(returnRef, 0, y, false);
       }
     });
-    const returnToTop = useCallback(() => {
-      const list = listRef.current;
-      if (!list || !enabledRef.current) {
-        return;
-      }
-      scrollMemory.delete(memoryKey);
-      feedCache.rememberAnchor(cacheKey, undefined);
-      const start = Math.max(0, scrollOffset.get());
-      scrollVisibility.set({ baseline: start, hidden: false });
-      setHeaderHidden(false);
-      const scroller = list.getNativeScrollRef();
-      if (reduceMotion || !scroller) {
-        void list.scrollToIndex({
-          animated: false,
-          index: 0,
-          viewOffset: -list.getFirstItemOffset(),
+    const finishReturn = useCallback(() => {
+      placement.current += 1;
+      returnOffset.set(RETURN_IDLE);
+      setReturning(false);
+      mobileMark("home.return.end");
+    }, [returnOffset]);
+    const returnToTop = useCallback(
+      (immediate = false, preservePull = false) => {
+        const list = listRef.current;
+        if (!list || !enabledRef.current) {
+          return;
+        }
+        placement.current += 1;
+        const ticket = placement.current;
+        scrollMemory.delete(memoryKey);
+        void clearHomePosition(rowScope);
+        feedCache.rememberAnchor(cacheKey, undefined);
+        const start = Math.max(0, scrollOffset.get());
+        scrollVisibility.set({ baseline: start, hidden: false });
+        setHeaderHidden(false);
+        motion.set("idle");
+        revealedByPan.set(true);
+        if (immediate && partialPull) {
+          anchorInvalidated.current = true;
+        }
+        if (preservePull) {
+          // The measured handoff owns the only scroll command. A return
+          // scheduled here would overwrite the partial offset next frame.
+          setAtHead(true);
+          return;
+        }
+        if (immediate && start === 0 && atHead) {
+          // A prepend at rest has no return animation. Keep the recycler's
+          // overscan and the next gesture intact through the handoff.
+          return;
+        }
+        setReturning(true);
+        const duration =
+          reduceMotion || immediate
+            ? 0
+            : feedReturnDuration(start, list.getWindowSize().height);
+        mobileMark("home.return.begin", {
+          distance: Math.round(start),
+          duration,
         });
-        return;
-      }
-      // A layout correction during this glide can pull the reader back down
-      // when Latest switches to chronological order at the top.
-      setReturning(true);
-      returnRef(list);
-      returnOffset.set(start);
-      returnOffset.set(
-        withTiming(
-          0,
-          {
-            duration: feedReturnDuration(start, list.getWindowSize().height),
-            easing: feedReturnEasing,
-          },
-          () => {
-            scheduleOnRN(setReturning, false);
+        if (start < 1 || (immediate && start <= list.getWindowSize().height)) {
+          if (immediate) {
+            if (start > 0) {
+              list.scrollToOffset({ offset: 0, animated: false });
+            }
+            setAtHead(true);
+            returnOffset.set(RETURN_PENDING);
+            requestAnimationFrame(() => {
+              if (
+                returnOffset.get() === RETURN_PENDING &&
+                placement.current === ticket
+              ) {
+                // Never correct a reader's next drag. onBeginDrag clears
+                // RETURN_PENDING before a new input can take ownership.
+                if (enabledRef.current && scrollOffset.get() > 0) {
+                  list.scrollToOffset({ offset: 0, animated: false });
+                }
+                finishReturn();
+              }
+            });
+          } else {
+            list.scrollToOffset({ offset: 0, animated: false });
+            finishReturn();
           }
-        )
-      );
-    }, [
-      cacheKey,
-      memoryKey,
-      reduceMotion,
-      returnOffset,
-      returnRef,
-      scrollOffset,
-      scrollVisibility,
-    ]);
+          return;
+        }
+        if (!duration || !list.getNativeScrollRef()) {
+          returnOffset.set(RETURN_PENDING);
+          const completePlacement = () => {
+            if (
+              enabledRef.current &&
+              placement.current === ticket &&
+              returnOffset.get() === RETURN_PENDING
+            ) {
+              finishReturn();
+            }
+          };
+          void list
+            .scrollToIndex({
+              animated: false,
+              index: 0,
+              viewOffset: -list.getFirstItemOffset(),
+            })
+            .then(completePlacement)
+            .catch(completePlacement);
+          return;
+        }
+        returnRef(list);
+        returnOffset.set(start);
+        returnOffset.set(
+          withTiming(
+            0,
+            {
+              duration,
+              easing: feedReturnEasing,
+            },
+            (finished) => {
+              if (finished) {
+                scheduleOnRN(finishReturn);
+              }
+            }
+          )
+        );
+      },
+      [
+        atHead,
+        cacheKey,
+        rowScope,
+        memoryKey,
+        reduceMotion,
+        finishReturn,
+        motion,
+        revealedByPan,
+        returnOffset,
+        returnRef,
+        scrollOffset,
+        scrollVisibility,
+      ]
+    );
 
     // Requests that arrive while this feed is already on screen: the variant's
     // own (a publish landing in Latest) or the dock's "home" reselect, which
@@ -793,9 +1094,14 @@ export const FeedList = memo(
     // tab cannot keep an off-screen video playing.
     useEffect(() => {
       enabledRef.current = isActive;
-      setFeedMediaActive(memoryKey, isActive);
+      if (!isActive) {
+        setFeedMediaActive(memoryKey, false);
+      }
       if (isActive) {
-        const offset = Math.max(0, scrollOffset.get());
+        const offset = Math.max(
+          0,
+          scrollOffset.get() - pinnedHeaderOffset.get()
+        );
         headerScrollOffset?.set(offset);
         scrollVisibility.set({ baseline: offset, hidden: false });
         scrollActive.set(true);
@@ -805,9 +1111,17 @@ export const FeedList = memo(
         // The list need not send a second visibility event on activation.
         markNativeViews();
         setVisiblePostIds(stored);
-        setAutoplayPostId(latestAutoplayRef.current);
+        // Keep the poster during the route transition. Recheck the actual
+        // visible owner after settling instead of waking a covered player.
+        const play = setTimeout(() => {
+          mediaReady.current = true;
+          setFeedMediaActive(memoryKey, true);
+          setAutoplayPostId(latestAutoplayRef.current);
+        }, 250);
         return () => {
-          returnOffset.set(RETURN_IDLE);
+          clearTimeout(play);
+          mediaReady.current = false;
+          finishReturn();
           enabledRef.current = false;
           setFeedMediaActive(memoryKey, false);
           scrollActive.set(false);
@@ -820,10 +1134,11 @@ export const FeedList = memo(
       isActive,
       markNativeViews,
       memoryKey,
-      returnOffset,
+      finishReturn,
       scrollActive,
       scrollOffset,
       scrollVisibility,
+      pinnedHeaderOffset,
       headerScrollOffset,
     ]);
 
@@ -855,19 +1170,13 @@ export const FeedList = memo(
         }
         setVisiblePostIds(new Set(ids));
         // Exactly one tile autoplays, the topmost visible video of this tab.
-        setAutoplayPostId(autoplayPostId);
+        if (mediaReady.current) {
+          setAutoplayPostId(autoplayPostId);
+        }
       },
       [markNativeViews, userId]
     );
 
-    const [unread, setUnread] = useState<HomeNotice<FeedPost> | null>(null);
-    // A prepend can replace row zero without changing any viewable indices.
-    // Acknowledge the loaded head independently of the analytics dwell timer.
-    const reachedLoadedHead = useCallback(() => {
-      if (enabledRef.current) {
-        setUnread((notice) => (notice?.scope === rowScope ? null : notice));
-      }
-    }, [rowScope]);
     const prefetchStart = useRef(0);
     const schedulePrefetch = useRef<(() => void) | null>(null);
     const prefetch = useMemo(
@@ -920,6 +1229,16 @@ export const FeedList = memo(
         const nativeIds = new Set<string>();
         let autoplayPostId: string | null = null;
         const ordered = orderByIndex(viewableItems);
+        if (seenViewer.current && enabledRef.current) {
+          homeArrivals.record(
+            seenViewer.current,
+            ordered.flatMap(({ item }) =>
+              item.kind === "asm" || item.kind === "world"
+                ? [item.id]
+                : externalArrivalKeys(item.value)
+            )
+          );
+        }
         if (historyScope.current && enabledRef.current) {
           rememberViewed(
             historyScope.current,
@@ -946,11 +1265,6 @@ export const FeedList = memo(
             }
           }
         }
-        if (enabledRef.current && ids.size) {
-          setUnread((previous) =>
-            remainingHomeNotice(previous, ids, ordered[0]?.index === 0)
-          );
-        }
         latestNativeRef.current = nativeIds;
         publishVisibleIds(ids, autoplayPostId);
       },
@@ -968,73 +1282,92 @@ export const FeedList = memo(
         }
         revealedByPan.set(true);
         scrollVisibility.set({
-          baseline: Math.max(0, scrollOffset.get()),
+          baseline: Math.max(0, scrollOffset.get() - pinnedHeaderOffset.get()),
           hidden: false,
         });
         setHeaderHidden(false);
       },
-      [scrollOffset, scrollVisibility, revealedByPan]
+      [scrollOffset, pinnedHeaderOffset, scrollVisibility, revealedByPan]
     );
+    // Keep the probe buffers separate from the list until the reader asks for them.
+    // Prepending even with anchoring changes the measured rows during a native fling.
+    const acceptExternalHead = external.acceptNew;
+    const strip = useSharedValue(0);
+    const limitHeight = useSharedValue(0);
+    const cardHeights = useSharedValue<number[]>([]);
+    const pendingLanding = useRef<{
+      id: string;
+      offset: number;
+      serial: number;
+    } | null>(null);
+    const origin = useSharedValue(0);
+    const carry = useSharedValue(0);
+    const distanceToHead = useSharedValue(0);
+    const dragging = useSharedValue(false);
+    const pillOrigin = useSharedValue(-1);
+    const edge = useMemo(
+      () => ({
+        carry: partialPull ? carry : undefined,
+        distanceToHead:
+          partialPull && Platform.OS === "android" ? distanceToHead : undefined,
+        limit: limitHeight,
+        origin,
+        shift: strip,
+        dragging,
+        moveFromPill: (distance: number) => {
+          "worklet";
+          // The floating button is outside ScrollView. Continue a partial
+          // pull even if the next finger lands directly on the pill.
+          const start = pillOrigin.get();
+          if (start > 0 && distance > 0) {
+            scrollTo(returnRef, 0, Math.max(0, start - distance), false);
+          }
+        },
+        snap: (distance: number, velocity: number) => {
+          "worklet";
+          return partialPull
+            ? pullLanding(cardHeights.get(), distance, velocity)
+            : revealDistance(cardHeights.get(), distance).height;
+        },
+      }),
+      [
+        cardHeights,
+        carry,
+        distanceToHead,
+        limitHeight,
+        origin,
+        strip,
+        dragging,
+        pillOrigin,
+        returnRef,
+      ]
+    );
+    const [storyOrigin, setStoryOrigin] = useState<{
+      scope: string;
+      id: string;
+    } | null>(null);
+    const storyStart =
+      storyOrigin?.scope === rowScope ? storyOrigin.id : undefined;
     const pull = usePullToRefresh({
+      edge,
       onReverseDrag: revealAfterDrag,
-      onPullAbove: () => {
-        // Add rows once, on a deliberate drag into the old top edge. Native
-        // anchoring keeps the current card under the finger as scrolling resumes.
-        if (pullAction !== "reveal" || paging || !queuedPosts) {
-          return;
-        }
-        setUnread({
-          scope: rowScope,
-          native: nativeNotice,
-          external: externalNotice,
-        });
-        const oldHead = listRef.current?.props.data?.[0]?.id;
-        acceptFeedHead();
-        // Android can clamp the whole drag at zero while FlashList measures
-        // the prepend. Only complete the step if the finger didn't pass it.
-        const revealPrevious = async () => {
-          const list = listRef.current;
-          if (!enabledRef.current || !list || !oldHead) {
-            return;
-          }
-          const anchor =
-            list.props.data?.findIndex((row) => row.id === oldHead) ?? -1;
-          const index = anchor - 1;
-          if (index < 0 || list.getFirstVisibleIndex() < index) {
-            return;
-          }
-          await list.scrollToIndex({
-            animated: true,
-            index,
-            viewOffset: index === 0 ? -list.getFirstItemOffset() : 0,
-          });
-          if (
-            index === 0 &&
-            listRef.current === list &&
-            list.getAbsoluteLastScrollOffset() < 16
-          ) {
-            reachedLoadedHead();
-          }
-        };
-        return (target) => {
-          if (target === "newest") {
-            jumpToNewest();
-            return;
-          }
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              void revealPrevious();
-            });
-          });
-        };
-      },
-      failed: status === "error",
+      onPullAbove: () => beginReveal(),
+      failed: status === "error" || external.status === "error",
       onRefresh: () => {
-        if (pullAction === "reveal") {
+        if (
+          pullAction === "reveal" &&
+          !editorActive &&
+          !nativeNewCount &&
+          !externalNewCount
+        ) {
           revealNewPosts();
           return;
         }
         if (pullAction === "refresh") {
+          mobileMark("home.refresh", {
+            retry: status === "error" || external.status === "error",
+          });
+          setStoryOrigin(null);
           void reloadWorld();
           refresh();
           if (includeBluesky) {
@@ -1045,18 +1378,106 @@ export const FeedList = memo(
       refreshing,
       scrollOffset,
     });
-    const saveOffset = useCallback(
+    const savePosition = useCallback(
       (offset: number) => {
+        const list = listRef.current;
+        if (
+          !list ||
+          !enabledRef.current ||
+          !userDragged.get() ||
+          reader.current.scope !== rowScope
+        ) {
+          return;
+        }
         scrollMemory.set(memoryKey, Math.max(0, offset));
+        const index = list.getFirstVisibleIndex();
+        const { data } = list.props;
+        const first = data?.[index];
+        const layout = index >= 0 ? list.getLayout(index) : undefined;
+        if (offset > 16 && (!first || !layout?.height)) {
+          return;
+        }
         if (includesNativeSource(source)) {
-          const anchor =
-            offset > 16
-              ? [...latestVisibleRef.current].find((id) => !id.includes("://"))
-              : undefined;
-          feedCache.rememberAnchor(cacheKey, anchor);
+          feedCache.rememberAnchor(
+            cacheKey,
+            offset > 16 && first?.kind === "asm"
+              ? first.value.post.id
+              : undefined
+          );
+        }
+        if (!userId || userId !== user?.id) {
+          return;
+        }
+        if (
+          offset <= 16 ||
+          !first ||
+          !layout ||
+          first.kind === "world" ||
+          first.kind === "mastodon"
+        ) {
+          void clearHomePosition(rowScope);
+          return;
+        }
+        const inset = Math.round(offset - list.getFirstItemOffset() - layout.y);
+        const nearby =
+          first.kind === "bluesky" && variant !== "following"
+            ? (data
+                ?.slice(index, index + 6)
+                .flatMap((row) =>
+                  row.kind === "bluesky" ? [row.value] : []
+                ) ?? [])
+            : [];
+        const following = data
+          ?.slice(index + 1, index + 6)
+          .flatMap((row) =>
+            row.kind === "asm" || row.kind === "bluesky" ? [row.id] : []
+          );
+        void rememberHomePosition(rowScope, first.id, inset, nearby, following);
+        mobileMark("home.position.saved", { index, inset, source: first.kind });
+      },
+      [
+        cacheKey,
+        memoryKey,
+        source,
+        rowScope,
+        userDragged,
+        userId,
+        user?.id,
+        variant,
+      ]
+    );
+    // Programmatic settling can emit many idle offsets. Persist only the
+    // final measured row, and never replay a delayed save after a jump.
+    const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(
+      () => () => {
+        if (saveTimer.current) {
+          clearTimeout(saveTimer.current);
         }
       },
-      [cacheKey, memoryKey, source]
+      []
+    );
+    const saveOffset = useCallback(
+      (offset: number) => {
+        if (saveTimer.current) {
+          clearTimeout(saveTimer.current);
+        }
+        if (offset <= 16) {
+          savePosition(offset);
+          return;
+        }
+        const ticket = placement.current;
+        saveTimer.current = setTimeout(() => {
+          if (
+            ticket === placement.current &&
+            motion.get() === "idle" &&
+            returnOffset.get() === RETURN_IDLE
+          ) {
+            savePosition(scrollOffset.get());
+          }
+        }, 125);
+      },
+      [savePosition, motion, returnOffset, scrollOffset]
     );
     const publishHidden = useCallback(
       (hidden: boolean) => {
@@ -1066,19 +1487,38 @@ export const FeedList = memo(
       },
       [revealedByPan]
     );
-    // Keep the probe buffers separate from the list until the reader asks for them.
-    // Prepending even with anchoring changes the measured rows during a native fling.
-    const acceptExternalHead = external.acceptNew;
-    const acceptFeedHead = useCallback(() => {
-      if (includesNativeSource(source)) {
-        showNewPosts();
-      }
-      if (source !== "asm") {
-        acceptExternalHead();
-      }
-    }, [source, showNewPosts, acceptExternalHead]);
     const reportPullOffset = pull.onScrollOffset;
     const endPull = pull.onScrollEndDrag;
+    const updateHeader = (offset: number) => {
+      "worklet";
+      const pinned = pinnedHeaderOffset.get();
+      const { origin: nextPin, travel } = homeHeaderPosition(
+        offset,
+        pinned,
+        headerHeight
+      );
+      if (nextPin !== pinned) {
+        pinnedHeaderOffset.set(nextPin);
+      }
+      const editor = Math.min(headerHeight, travel);
+      if (headerScrollOffset && headerScrollOffset.get() !== editor) {
+        headerScrollOffset.set(editor);
+      }
+      const state = scrollVisibility.get();
+      const next = { ...state };
+      advanceHomeHeader(
+        next,
+        travel,
+        headerHeight,
+        motion.get(),
+        revealedByPan.get()
+      );
+      scrollVisibility.set(next);
+      if (next.hidden !== state.hidden) {
+        scheduleOnRN(publishHidden, next.hidden);
+      }
+      return travel;
+    };
     const finishMotion = (event: "endDrag" | "endMomentum", offset: number) => {
       "worklet";
       const current = motion.get();
@@ -1086,37 +1526,55 @@ export const FeedList = memo(
         return;
       }
       // Android may coalesce the last scroll sample into the end event.
-      if (scrollActive.get() && !revealedByPan.get()) {
-        const state = scrollVisibility.get();
-        const next = { ...state };
-        advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
-        scrollVisibility.set(next);
-        if (next.hidden !== state.hidden) {
-          scheduleOnRN(publishHidden, next.hidden);
-        }
+      if (scrollActive.get()) {
+        updateHeader(offset);
       }
       motion.set("idle");
       scheduleOnRN(saveOffset, offset);
     };
+    const mounted = useRef(new Set<string>());
+    const filledEnd = useSharedValue(0);
+    // Android can combine several flings into a single momentum interval.
+    // Each drag release owns the next coast, even without another begin event.
+    const coasting = useSharedValue(false);
     const handleScroll = useAnimatedScrollHandler({
       onBeginDrag: (event) => {
-        returnOffset.set(RETURN_IDLE);
+        if (returnOffset.get() !== RETURN_IDLE) {
+          returnOffset.set(RETURN_IDLE);
+          scheduleOnRN(setReturning, false);
+        }
+        coasting.set(false);
         userDragged.set(true);
         revealedByPan.set(false);
         motion.set(nextFeedMotion(motion.get(), "beginDrag"));
         scrollVisibility.set({
           ...scrollVisibility.get(),
-          baseline: Math.max(0, event.contentOffset.y),
+          baseline: Math.max(
+            0,
+            event.contentOffset.y - pinnedHeaderOffset.get()
+          ),
         });
       },
       onEndDrag: (event) => {
         finishMotion("endDrag", event.contentOffset.y);
+        coasting.set(event.contentOffset.y > 0);
+        if (traceMobile) {
+          scheduleOnRN(reportDragEnd, event.contentOffset.y, filledEnd.get());
+        }
         scheduleOnRN(endPull);
       },
-      onMomentumBegin: () => {
+      onMomentumBegin: (event) => {
+        if (traceMobile) {
+          scheduleOnRN(
+            reportCoastStart,
+            event.contentOffset.y,
+            filledEnd.get()
+          );
+        }
         motion.set(nextFeedMotion(motion.get(), "beginMomentum"));
       },
       onMomentumEnd: (event) => {
+        coasting.set(false);
         finishMotion("endMomentum", event.contentOffset.y);
       },
       onScroll: (event) => {
@@ -1124,31 +1582,37 @@ export const FeedList = memo(
         const previous = scrollOffset.get();
         scrollOffset.set(offset);
         if (scrollActive.get()) {
-          // The composer is fully clipped beyond the spacer. Keep its transform idle.
           if (
-            headerScrollOffset &&
-            (offset <= headerHeight || previous <= headerHeight)
+            Platform.OS === "android" &&
+            coasting.get() &&
+            motion.get() !== "drag" &&
+            returnOffset.get() === RETURN_IDLE &&
+            outrunningFeed(
+              offset,
+              previous,
+              event.layoutMeasurement.height,
+              filledEnd.get()
+            )
           ) {
-            headerScrollOffset.set(Math.min(headerHeight, Math.max(0, offset)));
+            // Android aborts the scroller on a non-animated position command.
+            // Preserve this exact offset instead of jumping back to a row.
+            coasting.set(false);
+            scrollTo(returnRef, 0, offset, false);
+            if (traceMobile) {
+              scheduleOnRN(reportCoastStop, offset, filledEnd.get());
+            }
           }
-          const state = scrollVisibility.get();
-          const next = { ...state };
-          if (motion.get() === "idle" || revealedByPan.get()) {
-            next.baseline = Math.max(0, offset);
-          } else {
-            advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
-          }
-          scrollVisibility.set(next);
-          if (next.hidden !== state.hidden) {
-            scheduleOnRN(publishHidden, next.hidden);
-          }
-          if (motion.get() === "idle" && returnOffset.get() <= 0) {
+          const previousTravel = previous - pinnedHeaderOffset.get();
+          const travel = updateHeader(offset);
+          if (motion.get() === "idle" && returnOffset.get() === RETURN_IDLE) {
             scheduleOnRN(saveOffset, offset);
           }
-          const nearTop = offset < 16;
-          const wasNearTop = previous < 16;
-          if (variant === "latest" && nearTop !== wasNearTop) {
-            scheduleOnRN(setAtHead, nearTop);
+          // The unexposed part of a newly accepted card is not a fling.
+          // Preserve the compact render window through the transfer.
+          const nearTop = travel < 16;
+          const wasNearTop = previousTravel < 16;
+          if (nearTop !== wasNearTop) {
+            scheduleOnRN(publishAtHead, nearTop);
           }
           // Ordinary scrolling stays on the UI thread. The custom refresh
           // loader only needs top crossings and iOS bounce distances on JS.
@@ -1167,6 +1631,12 @@ export const FeedList = memo(
             showsVerticalScrollIndicator={false}
             showsHorizontalScrollIndicator={false}
             {...props}
+            // The native preview already tracks the finger. Android's
+            // additional stretch distorts the cached timeline underneath.
+            overScrollMode={partialPull ? "never" : props.overScrollMode}
+            onMomentumScrollEnd={
+              props.onMomentumScrollEnd ?? requestMomentumEvents
+            }
           />
         </GestureDetector>
       ),
@@ -1218,12 +1688,45 @@ export const FeedList = memo(
     // Keep the inputs with the committed order. A render-phase state update
     // must not rebuild the maps, sort or compare every row a second time.
 
-    const [rowState, setRowState] = useState({
+    const provisional =
+      isActive &&
+      enabled &&
+      settledScope !== rowScope &&
+      engagedScope !== rowScope &&
+      !editorActive &&
+      (scrollMemory.get(memoryKey) ?? 0) < 16 &&
+      (resume !== undefined ||
+        source !== "asm" ||
+        !feedCache.get(cacheKey).anchorId);
+    const chooseLead =
+      provisional && !offline && variant === "personalized" && source === "all";
+    const openingRows = (items: TimelineRow[]) => {
+      if (
+        provisional &&
+        resume &&
+        variant === "personalized" &&
+        items.some((row) => row.id === resume.id)
+      ) {
+        return resumeReadingWindow(items, resume.id, resume.following);
+      }
+      return chooseLead ? freshestOpening(items) : items;
+    };
+    const [rowState, setRowState] = useState(() => ({
       scope: rowScope,
       input: freshRows,
       chronologicalHead,
-      rows: freshRows,
-    });
+      rows: openingRows(freshRows),
+    }));
+    if (
+      provisional &&
+      network.ready &&
+      !offline &&
+      (!includesNativeSource(source) || !nativeOpening) &&
+      (!includeBluesky ||
+        (external.status === "success" && !external.sourceStatus))
+    ) {
+      setSettledScope(rowScope);
+    }
     const stableRows = rowState.rows;
     if (
       rowState.scope !== rowScope ||
@@ -1245,9 +1748,10 @@ export const FeedList = memo(
               ],
               source === "all" &&
                 variant !== "latest" &&
-                variant !== "following"
+                variant !== "following",
+              provisional
             );
-      const next = stableTimelineRows(previous, ordered);
+      const next = stableTimelineRows(previous, openingRows(ordered));
       if (
         needsTimelineCommit(
           previous,
@@ -1284,7 +1788,7 @@ export const FeedList = memo(
       more: moreWorld,
       hasMore: worldHasMore,
       failed: worldFailed,
-      fresh: worldFresh,
+      fresh: incomingStories,
       accept: acceptWorld,
       reload: reloadWorld,
     } = useWorldHome(
@@ -1298,68 +1802,411 @@ export const FeedList = memo(
         network.ready &&
         variant !== "following" &&
         source === "all",
-      variant
+      variant,
+      storyStart
     );
-    const retained = unread?.scope === rowScope ? unread : null;
     const firstTimestamp =
       variant === "latest" ? rows[0]?.createdAt : undefined;
-    const pendingNative = includesNativeSource(source)
-      ? postsAbove(newItems, firstTimestamp)
-      : [];
-    const pendingExternal = includeBluesky
-      ? postsAbove(
-          filterExternalRecommendations(external.newItems, excluded),
-          firstTimestamp
-        )
-      : [];
-    const nativeNotice = [...pendingNative, ...(retained?.native ?? [])];
-    const externalNotice = [
-      ...pendingExternal.map(getExternalPostView),
-      ...(retained?.external ?? []),
-    ];
-    const queuedPosts = pendingNative.length > 0 || pendingExternal.length > 0;
-    const nativeNewCount = nativeNotice.length;
-    const externalNewCount = externalNotice.length;
+    // Recheck held IDs after every tab return. Background tabs never
+    // advertise a batch computed before another feed showed those posts.
+    const pendingViewer = historyReady ? arrivalViewer : null;
+    const pendingNative = useMemo(
+      () =>
+        pendingViewer && includesNativeSource(source)
+          ? homeArrivals.unseen(
+              pendingViewer,
+              postsAbove(newItems, firstTimestamp),
+              (post) => `asm:${post.id}`
+            )
+          : [],
+      [pendingViewer, source, newItems, firstTimestamp]
+    );
+    const pendingExternal = useMemo(
+      () =>
+        pendingViewer && includeBluesky
+          ? homeArrivals.unseen(
+              pendingViewer,
+              postsAbove(
+                filterExternalRecommendations(external.newItems, excluded),
+                firstTimestamp
+              ),
+              externalArrivalKeys
+            )
+          : [],
+      [
+        pendingViewer,
+        includeBluesky,
+        external.newItems,
+        excluded,
+        firstTimestamp,
+      ]
+    );
+    const worldFresh = useMemo(
+      () =>
+        pendingViewer
+          ? homeArrivals.unseen(
+              pendingViewer,
+              incomingStories,
+              (story) => `world:${story.key}`
+            )
+          : [],
+      [pendingViewer, incomingStories]
+    );
+    const nativeNewCount = pendingNative.length;
+    const externalNewCount = pendingExternal.length;
     const pendingCount = nativeNewCount + externalNewCount + worldFresh.length;
     const pullAction = homePullAction(isActive, refreshing, pendingCount);
-    const pendingReveal = useRef<string | null>(null);
-    const paging = status === "loading-more" || external.loadingMore;
-    const revealNewPosts = () => {
-      if (paging) {
-        pendingReveal.current = rowScope;
+    // This clipped strip has no place in FlashList, its anchor calculations
+    // or its visibility callbacks. A probe cannot move the reading position.
+    const canPreview = isActive && !editorActive && pullAction === "reveal";
+    const pendingRows = useMemo(
+      () =>
+        canPreview
+          ? mixedFeedRows(
+              incomingFeedRows(pendingNative, new Set()),
+              pendingExternal,
+              source,
+              variant === "latest"
+            )
+          : [],
+      [canPreview, pendingNative, pendingExternal, source, variant]
+    );
+    const [expandedPreview, setExpandedPreview] = useState<string | null>(null);
+    const neighbourId = pendingRows.at(-1)?.id;
+    const capacity = neighbourId === expandedPreview ? 4 : 2;
+    const { destination, neighbours: candidates } = useMemo(
+      () => homePreviewWindow(pendingRows, capacity),
+      [pendingRows, capacity]
+    );
+    const [handoff, setHandoff] = useState<{
+      scope: string;
+      id: string;
+      height: number;
+      items: typeof candidates;
+    } | null>(null);
+    const holding =
+      handoff &&
+      isActive &&
+      handoff.scope === rowScope &&
+      rows[0]?.id === handoff.id
+        ? handoff
+        : null;
+    // Keep the exact preview views mounted across the first list layout.
+    // New candidates remain measurable behind them. A touch cancels this
+    // cover synchronously in Android, including when JS is busy.
+    useLayoutEffect(() => {
+      if (!handoff) {
         return;
       }
-      acceptFeedHead();
-      jumpToNewest();
-    };
-    const jumpToNewest = () => {
-      if (!enabledRef.current) {
-        return;
-      }
-      setUnread(null);
-      haptic();
-      acceptWorld();
-      // Read the anchored position after the new rows commit. A new drag or
-      // leaving this feed cancels both the pending request and the animation.
-      returnOffset.set(RETURN_PENDING);
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          if (returnOffset.get() === RETURN_PENDING) {
-            returnToTop();
-          }
+      let frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => setHandoff(null));
         });
       });
-    };
-    // Let an in-flight page commit before accepting a head that may overlap it.
-    useEffect(() => {
-      if (pendingReveal.current !== rowScope || pullAction !== "reveal") {
-        pendingReveal.current = null;
-      } else if (!paging) {
-        pendingReveal.current = null;
-        revealNewPosts();
+      return () => cancelAnimationFrame(frame);
+    }, [handoff]);
+    const previewRows = holding
+      ? [
+          ...candidates.filter(
+            (row) => !holding.items.some((held) => held.id === row.id)
+          ),
+          ...holding.items,
+        ]
+      : candidates;
+    const pendingMedia = `pending:${memoryKey}`;
+    const destinationHeight = useRef<{ id: string; height: number } | null>(
+      null
+    );
+    const jump = useSharedValue(0);
+    const jumping = useSharedValue(false);
+    const pillStyle = useAnimatedStyle(() => ({
+      opacity: jumping.get() ? 0 : 1,
+    }));
+    const measured = useRef(new Map<string, number>());
+    const gestureSerial = useRef(0);
+    const revealIntent = useRef<string | null>(null);
+    useLayoutEffect(() => {
+      if (traceMobile && revealIntent.current && !returning) {
+        mobileMark("home.placed", {
+          matched: rows[0]?.id === revealIntent.current,
+          offset: Math.round(scrollOffset.get()),
+        });
+        revealIntent.current = null;
       }
-    });
-    const renderRow = useCallback(
+    }, [returning, rows, scrollOffset]);
+    // Submit the real list offset in the same layout pass that replaced
+    // the measured strip. Waiting for a subsequent layout event shows the
+    // full card at zero for one frame before it jumps back to the finger.
+    useLayoutEffect(() => {
+      const landing = pendingLanding.current;
+      if (!landing) {
+        return;
+      }
+      pendingLanding.current = null;
+      if (
+        !isActive ||
+        landing.serial !== gestureSerial.current ||
+        rows[0]?.id !== landing.id
+      ) {
+        return;
+      }
+      const list = listRef.current;
+      if (!list) {
+        return;
+      }
+      pinnedHeaderOffset.set(landing.offset);
+      headerScrollOffset?.set(0);
+      scrollVisibility.set({ baseline: 0, hidden: false });
+      list.scrollToOffset({ offset: landing.offset, animated: false });
+      if (traceMobile) {
+        const timer = setTimeout(() => {
+          mobileMark("home.landing", {
+            expected: Math.round(landing.offset),
+            offset: Math.round(scrollOffset.get()),
+            actual: Math.round(list.getAbsoluteLastScrollOffset()),
+          });
+        }, 200);
+        return () => clearTimeout(timer);
+      }
+    }, [
+      isActive,
+      rows,
+      pinnedHeaderOffset,
+      scrollOffset,
+      headerScrollOffset,
+      scrollVisibility,
+    ]);
+    const measureStrip = useCallback(() => {
+      const heights: number[] = [];
+      for (let index = candidates.length - 1; index >= 0; index -= 1) {
+        const height = measured.current.get(candidates[index].id);
+        if (!height) {
+          break;
+        }
+        heights.push(height);
+      }
+      cardHeights.set(heights);
+      limitHeight.set(heights.reduce((sum, value) => sum + value, 0));
+      return heights;
+    }, [cardHeights, limitHeight, candidates]);
+    const liveCandidates = useRef(candidates);
+    const previousNeighbour = useRef<string | undefined>(undefined);
+    useLayoutEffect(() => {
+      liveCandidates.current = candidates;
+      const adjacent = candidates.at(-1)?.id;
+      if (adjacent !== previousNeighbour.current) {
+        gestureSerial.current += 1;
+        strip.set(0);
+        jump.set(0);
+        jumping.set(false);
+      }
+      previousNeighbour.current = adjacent;
+      measureStrip();
+      const keys = new Set(candidates.map((row) => row.id));
+      for (const id of measured.current.keys()) {
+        if (!keys.has(id)) {
+          measured.current.delete(id);
+        }
+      }
+    }, [strip, jump, jumping, measureStrip, candidates]);
+    const beginReveal = () => {
+      if (
+        !candidates.length ||
+        !enabledRef.current ||
+        returnOffset.get() !== RETURN_IDLE
+      ) {
+        return;
+      }
+      const limit = candidates.reduce(
+        (sum, row) => sum + (measured.current.get(row.id) ?? 0),
+        0
+      );
+      gestureSerial.current += 1;
+      const serial = gestureSerial.current;
+      mobileMark("home.peek", {
+        count: pendingCount,
+        measured: candidates.filter((row) => measured.current.has(row.id))
+          .length,
+      });
+      return (travel: number, released?: boolean, settled?: boolean) => {
+        if (serial !== gestureSerial.current || !enabledRef.current) {
+          return;
+        }
+        if (!released) {
+          strip.set(Math.min(limit, travel));
+          return;
+        }
+        // Match the measurements that were live at release. An image or
+        // another row may have finished measuring while the finger moved.
+        const queue = liveCandidates.current;
+        const neighbours = Array.from(
+          queue,
+          (_, index) => queue[queue.length - 1 - index]
+        );
+        const heights = neighbours.map(
+          (row) => measured.current.get(row.id) ?? 0
+        );
+        const target = revealDistance(
+          heights,
+          travel,
+          partialPull && settled === true
+        );
+        const commit = () => {
+          if (
+            serial !== gestureSerial.current ||
+            !enabledRef.current ||
+            reader.current.scope !== rowScope ||
+            !target.count
+          ) {
+            return;
+          }
+          const seen = neighbours.slice(0, target.count);
+          const native = seen.flatMap((item) =>
+            item.kind === "asm" ? [item.value.post] : []
+          );
+          const remote = seen.flatMap((item) =>
+            item.kind === "asm" ? [] : [item.value]
+          );
+          // Probes can arrive during the drag. Only the committed queue
+          // knows how many remain after these IDs are removed.
+          const lead = seen.at(-1);
+          const preservePull = partialPull && settled === true;
+          const consumed = preservePull ? scrollOffset.get() : 0;
+          const offset = preservePull
+            ? pullListOffset(target.height, travel, consumed)
+            : 0;
+          mobileMark("home.reveal", {
+            count: target.count,
+            offset: Math.round(offset),
+            travel: Math.round(travel),
+            consumed: Math.round(consumed),
+            height: Math.round(target.height),
+          });
+          revealIntent.current = lead?.id ?? null;
+          if (
+            source === "all" &&
+            variant === "personalized" &&
+            rows[0] &&
+            (!storyStart || !rows.some((row) => row.id === storyStart))
+          ) {
+            setStoryOrigin({ scope: rowScope, id: rows[0].id });
+          }
+          returnToTop(true, preservePull);
+          if (lead && preservePull && stripHandoff && travel > 0) {
+            setHandoff({
+              scope: rowScope,
+              id: lead.id,
+              height: travel,
+              items: [...seen].toReversed(),
+            });
+          }
+          if (lead && offset > 0) {
+            pendingLanding.current = { id: lead.id, offset, serial };
+          }
+          homeArrivals.record(
+            viewer,
+            seen.flatMap((row) =>
+              row.kind === "asm" ? [row.id] : externalArrivalKeys(row.value)
+            )
+          );
+          if (native.length) {
+            showNewPosts(new Set(native.map((post) => post.id)));
+          }
+          if (remote.length) {
+            acceptExternalHead(new Set(remote.map((post) => post.id)));
+          }
+        };
+        if (settled) {
+          commit();
+          return;
+        }
+        strip.set(
+          withTiming(
+            target.height,
+            { duration: 130, reduceMotion: ReduceMotion.System },
+            (done) => {
+              if (done && target.count) {
+                scheduleOnRN(commit);
+              }
+            }
+          )
+        );
+      };
+    };
+    const revealNewPosts = () => {
+      if (
+        accepting.current ||
+        !enabledRef.current ||
+        returnOffset.get() !== RETURN_IDLE
+      ) {
+        return;
+      }
+      gestureSerial.current += 1;
+      // At the head the destination can paint immediately while React
+      // reconciles the accepted rows. A deep return owns its own placement.
+      const target = destinationHeight.current;
+      const headHeight =
+        target && target.id === destination?.id ? target.height : 0;
+      const height = destination ? headHeight : limitHeight.get();
+      const current = scrollOffset.get();
+      const nearby =
+        partialPull &&
+        canPlaceFeedHead(
+          current,
+          pinnedHeaderOffset.get(),
+          listRef.current?.getWindowSize().height ?? 0
+        );
+      const ready =
+        height > 0 && candidates.length > 0 && (current <= 0 || nearby);
+      if (ready) {
+        jumping.set(true);
+        jump.set(destination ? height : 0);
+        strip.set(destination ? 0 : height);
+      } else {
+        strip.set(0);
+      }
+      revealIntent.current = destination?.id ?? candidates[0]?.id ?? null;
+      accepting.current = true;
+      mobileMark("home.accept", {
+        count: pendingCount,
+        distance: Math.round(current),
+        ready,
+        ageSeconds: Math.round(
+          (Date.now() - visibleLeadTime(destination ?? candidates[0])) / 1000
+        ),
+      });
+      // Keep the existing recycler window until the prepared post lands.
+      // Issuing a scroll first would render the previous head in between.
+      const direct = nearby && ready && revealIntent.current !== null;
+      if (direct && revealIntent.current) {
+        headerScrollOffset?.set(0);
+        pendingLanding.current = {
+          id: revealIntent.current,
+          offset: 0,
+          serial: gestureSerial.current,
+        };
+      }
+      returnToTop(true, direct);
+      haptic();
+      // Accept exactly what this pill advertised. The raw probe can also
+      // contain filtered rows, old backfill and arrivals from another tab.
+      homeArrivals.record(viewer, [
+        ...pendingNative.map((post) => `asm:${post.id}`),
+        ...pendingExternal.flatMap(externalArrivalKeys),
+        ...worldFresh.map((story) => `world:${story.key}`),
+      ]);
+      if (pendingNative.length) {
+        showNewPosts(new Set(pendingNative.map((post) => post.id)));
+      }
+      if (pendingExternal.length) {
+        acceptExternalHead(new Set(pendingExternal.map((post) => post.id)));
+      }
+      if (worldFresh.length) {
+        setStoryOrigin(null);
+        acceptWorld();
+      }
+    };
+    const renderContent = useCallback(
       ({ item }: { item: HomeRow }) => {
         if (item.kind === "world") {
           return userId ? (
@@ -1426,8 +2273,21 @@ export const FeedList = memo(
       ]
     );
 
+    const renderRow = useCallback(
+      ({ item }: { item: HomeRow }) => (
+        <MountedRow mounted={mounted} id={item.id}>
+          {renderContent({ item })}
+        </MountedRow>
+      ),
+      [renderContent]
+    );
+
     // Commit one opening window. Never let the preview flash before the first
     // live response or bring skeletons back on a warm return.
+    const [visited, setVisited] = useState(isActive);
+    if (isActive && !visited) {
+      setVisited(true);
+    }
     const [openedScope, setOpenedScope] = useState<string | null>(null);
     const waitingForOpening =
       openedScope !== rowScope &&
@@ -1437,26 +2297,30 @@ export const FeedList = memo(
         !network.ready ||
         (includesNativeSource(source) && nativeOpening) ||
         (includeBluesky && external.status === "loading"));
-    const { showPreview } = external;
     const previewVisible = preview === visibleExternal;
     useEffect(() => {
       if (!enabled || !isActive) {
         return;
       }
       if (!waitingForOpening) {
-        opened.current = rowScope;
         if (preview && previewVisible && network.ready) {
-          showPreview(preview);
+          showPreview(preview, canOpenAtTop);
         }
         return;
       }
+      const delay = openingDelay(
+        network.ready && includeBluesky && preview?.[0]
+          ? externalLeadDate(preview[0])
+          : undefined,
+        Date.now()
+      );
       const timer = setTimeout(() => {
-        opened.current = rowScope;
+        mobileMark("home.preview.timeout", { delay });
         if (includeBluesky && preview && network.ready) {
-          showPreview(preview);
+          showPreview(preview, canOpenAtTop);
         }
         setOpenedScope(rowScope);
-      }, 2500);
+      }, delay);
       return () => clearTimeout(timer);
     }, [
       enabled,
@@ -1466,6 +2330,7 @@ export const FeedList = memo(
       preview,
       rowScope,
       showPreview,
+      canOpenAtTop,
       previewVisible,
       waitingForOpening,
     ]);
@@ -1493,12 +2358,23 @@ export const FeedList = memo(
         restoredScroll.current = true;
         return;
       }
+      if (
+        resume &&
+        rows.some((row) => row.id === resume.id) &&
+        !scrollMemory.has(memoryKey)
+      ) {
+        restoredScroll.current = true;
+        mobileMark("home.position.requested", {
+          index: rows.findIndex((row) => row.id === resume.id),
+          inset: resume.inset,
+          source: resume.id.split(":")[0],
+        });
+        return;
+      }
+      // Older mixed bookmarks could point at the second or third visible
+      // post. Only the native-only list can safely reuse those bookmarks.
       const anchor =
-        // A disk anchor only identifies a native post. Restoring it without
-        // the matching Bluesky pages can jump Latest back several days.
-        !includesNativeSource(source) || mixedLatest
-          ? undefined
-          : feedCache.get(cacheKey).anchorId;
+        source === "asm" ? feedCache.get(cacheKey).anchorId : undefined;
       if (anchor && !scrollMemory.has(memoryKey)) {
         const index = rows.findIndex(
           (row) => nativePostForRow(row)?.id === anchor
@@ -1543,7 +2419,7 @@ export const FeedList = memo(
       waitingForOpening,
       rows,
       memoryKey,
-      mixedLatest,
+      resume,
       posts.length,
       externalPosts.length,
       external.status,
@@ -1580,38 +2456,72 @@ export const FeedList = memo(
       (source !== "asm" && external.hasMore);
     const sourcesPending = nativePending || externalPending;
     const delivery = useRef({
-      firstAt: 0,
-      reported: false,
       scope: rowScope,
       startedAt: 0,
+      reported: false,
+      painted: false,
     });
-    useEffect(() => {
-      if (delivery.current.scope !== rowScope || !delivery.current.startedAt) {
-        delivery.current = {
-          firstAt: 0,
-          reported: false,
-          scope: rowScope,
-          startedAt: Date.now(),
-        };
+    useLayoutEffect(() => {
+      if (!isActive || !enabled) {
+        return;
       }
-      if (
-        !isActive ||
-        !userId ||
-        source !== "all" ||
-        !rows.length ||
-        variant === "following"
-      ) {
+      delivery.current = {
+        scope: rowScope,
+        startedAt: performance.now(),
+        reported: false,
+        painted: false,
+      };
+      mobileMark("home.focus", {
+        variant,
+        source,
+        nativeRenderer,
+        partialPull,
+      });
+    }, [isActive, enabled, rowScope, variant, source]);
+    const listVisible =
+      hasRows &&
+      !waitingForOpening &&
+      availability !== "loading" &&
+      availability !== "error";
+    useEffect(() => {
+      if (isActive) {
+        mobileMark("home.queued", {
+          native: nativeNewCount,
+          external: externalNewCount,
+          externalCandidates: external.newItems.length,
+          world: worldFresh.length,
+        });
+      }
+    }, [
+      isActive,
+      nativeNewCount,
+      externalNewCount,
+      external.newItems.length,
+      worldFresh.length,
+    ]);
+    const openingPending =
+      sourcesPending ||
+      !network.ready ||
+      (includesNativeSource(source) && nativeOpening);
+    useEffect(() => {
+      if (!isActive || !enabled) {
+        return;
+      }
+      mobileMark("home.sources", {
+        native: status,
+        external: external.status,
+        openingPending,
+      });
+    }, [enabled, isActive, status, external.status, openingPending]);
+    useEffect(() => {
+      if (!isActive || !enabled || !listVisible || offline) {
         return;
       }
       const state = delivery.current;
-      if (!state.firstAt) {
-        state.firstAt = Date.now();
-      }
-      if (sourcesPending || state.reported) {
+      if (state.reported || state.scope !== rowScope) {
         return;
       }
-      state.reported = true;
-      const report = async () => {
+      const report = async (durationMs: number) => {
         let cookie: string | null;
         try {
           cookie = await authClient.getCookie();
@@ -1621,10 +2531,7 @@ export const FeedList = memo(
         await sendFeedMixReport(
           {
             client: "mobile",
-            durationMs: Math.min(
-              60_000,
-              Math.max(0, state.firstAt - state.startedAt)
-            ),
+            durationMs,
             mode: discoveryMode(variant),
             sources: rows.slice(0, 20).map((row) => row.kind),
           },
@@ -1634,8 +2541,119 @@ export const FeedList = memo(
           }
         );
       };
-      void report();
-    }, [isActive, rowScope, rows, source, sourcesPending, userId, variant]);
+      // Require a committed visible cell and a frame boundary. A render with
+      // only skeletons, an inactive neighbour or a saved-only preview does not qualify.
+      let frame = 0;
+      let attempts = 0;
+      const sample = () => {
+        const list = listRef.current;
+        if (!list || !enabledRef.current || delivery.current !== state) {
+          return;
+        }
+        const index = list.getFirstVisibleIndex();
+        if (index < 0 || !list.getLayout(index)?.height) {
+          if ((attempts += 1) < 30) {
+            frame = requestAnimationFrame(sample);
+          }
+          return;
+        }
+        if (!state.painted) {
+          state.painted = true;
+          mobileMark("home.first.layout", {
+            ageSeconds: Math.round(
+              (Date.now() - visibleLeadTime(rows[0])) / 1000
+            ),
+            preview: previewVisible || openingPending,
+            index,
+          });
+        }
+        if (
+          openingPending ||
+          external.sourceStatus ||
+          (includeBluesky && external.status !== "success") ||
+          (includesNativeSource(source) && status !== "success")
+        ) {
+          return;
+        }
+        state.reported = true;
+        const duration = deliveryDuration(state.startedAt, performance.now());
+        const layout = list.getLayout(index);
+        if (layout && resume) {
+          mobileMark("home.position.result", {
+            index,
+            matched: rows[index]?.id === resume.id,
+            inset: Math.round(
+              list.getAbsoluteLastScrollOffset() -
+                list.getFirstItemOffset() -
+                layout.y
+            ),
+            expected: resume.inset,
+          });
+        }
+        mobileMark("home.stable.layout", {
+          duration: duration ?? -1,
+          index,
+          ageSeconds: Math.round(
+            (Date.now() - visibleLeadTime(rows[0])) / 1000
+          ),
+        });
+        if (duration && userId && source === "all" && variant !== "following") {
+          void report(duration);
+        }
+      };
+      frame = requestAnimationFrame(sample);
+      return () => cancelAnimationFrame(frame);
+    }, [
+      enabled,
+      isActive,
+      rowScope,
+      listVisible,
+      resume,
+      rows,
+      source,
+      openingPending,
+      userId,
+      variant,
+      previewVisible,
+      offline,
+      includeBluesky,
+      external.sourceStatus,
+      external.status,
+      status,
+    ]);
+    useEffect(() => {
+      if (!traceMobile || !isActive || !listVisible || !returning) {
+        return;
+      }
+      let frame = 0;
+      const sample = () => {
+        const list = listRef.current;
+        if (!list) {
+          return;
+        }
+        const { startIndex, endIndex } = list.computeVisibleIndices();
+        const first = list.getLayout(startIndex);
+        const last = list.getLayout(endIndex);
+        const top =
+          list.getAbsoluteLastScrollOffset() - list.getFirstItemOffset();
+        const { height } = list.getWindowSize();
+        mobileMark("home.window", {
+          startIndex,
+          endIndex,
+          offset: Math.round(top),
+          height,
+          gapTop: first
+            ? Math.max(0, Math.round(first.y - Math.max(top, 0)))
+            : height,
+          gapBottom: last
+            ? Math.max(0, Math.round(top + height - last.y - last.height))
+            : height,
+        });
+        frame = requestAnimationFrame(sample);
+      };
+      frame = requestAnimationFrame(sample);
+      return () => cancelAnimationFrame(frame);
+    }, [isActive, listVisible, returning]);
     const nativeFailed = includesNativeSource(source) && status === "error";
     const externalFailed = source !== "asm" && external.status === "error";
     const sourceDeferred = source === "all" && Boolean(external.sourceStatus);
@@ -1696,6 +2714,101 @@ export const FeedList = memo(
         })),
       ];
     }, [rows, userId, worldTail, feedComplete]);
+    const initialIndex = useMemo(
+      () => (resume ? listRows.findIndex((row) => row.id === resume.id) : -1),
+      [listRows, resume]
+    );
+    const alignPosition = useCallback(() => {
+      const list = listRef.current;
+      if (!resume || initialIndex < 0 || !list) {
+        return;
+      }
+      const valid = () =>
+        listRef.current === list &&
+        enabledRef.current &&
+        !jumpedToTop.current &&
+        !reader.current.engaged &&
+        !userDragged.get() &&
+        reader.current.scope === rowScope &&
+        positionForHome(rowScope) === resume;
+      let index = initialIndex;
+      let corrections = 0;
+      settleHomePosition(
+        () => {
+          if (!valid()) {
+            return false;
+          }
+          const { data } = list.props;
+          if (data?.[index]?.id !== resume.id) {
+            index = data?.findIndex((item) => item.id === resume.id) ?? -1;
+          }
+          if (index < 0) {
+            return false;
+          }
+          const layout = list.getLayout(index);
+          if (!layout?.height) {
+            return true;
+          }
+          const start = list.getFirstItemOffset() + layout.y;
+          const target = Math.max(
+            0,
+            start + Math.min(resume.inset, layout.height - 1)
+          );
+          if (Math.abs(list.getAbsoluteLastScrollOffset() - target) > 1) {
+            corrections += 1;
+            list.scrollToOffset({ offset: target, animated: false });
+          }
+          return true;
+        },
+        () => {
+          if (!traceMobile || !valid()) {
+            return;
+          }
+          const visible = list.getFirstVisibleIndex();
+          const layout = visible >= 0 ? list.getLayout(visible) : undefined;
+          if (!layout) {
+            return;
+          }
+          mobileMark("home.position.settled", {
+            index: visible,
+            targetIndex: index,
+            matched: list.props.data?.[visible]?.id === resume.id,
+            inset: Math.round(
+              list.getAbsoluteLastScrollOffset() -
+                list.getFirstItemOffset() -
+                layout.y
+            ),
+            expected: resume.inset,
+            corrections,
+            rows: list.props.data?.length ?? 0,
+          });
+        }
+      );
+    }, [initialIndex, resume, rowScope, userDragged]);
+    const publishWindow = useCallback(() => {
+      const list = listRef.current;
+      if (!list || !isActive || returning) {
+        filledEnd.set(0);
+        return;
+      }
+      const last = lastMountedRow(
+        listRows,
+        mounted.current,
+        list.getFirstVisibleIndex()
+      );
+      if (last < 0) {
+        // A temporarily empty render window cannot extend the previous one.
+        return;
+      }
+      const layout =
+        last < listRows.length - 1 ? list.getLayout(last) : undefined;
+      if (layout && returnRef.current !== list) {
+        returnRef(list);
+      }
+      filledEnd.set(
+        layout ? list.getFirstItemOffset() + layout.y + layout.height : 0
+      );
+    }, [filledEnd, isActive, listRows, returnRef, returning]);
     // Coalesce viewability changes without waiting for a fling to stop.
     useEffect(() => {
       if (!presented || !isActive || !enabled || offline) {
@@ -1713,7 +2826,9 @@ export const FeedList = memo(
           const ahead: FeedPrefetchItem[] = [];
           for (const row of listRows.slice(start, start + 20)) {
             if (row.kind === "world") {
-              ahead.push({ worldKey: row.value.key });
+              if (row.value.imageStatus !== "missing") {
+                ahead.push({ worldKey: row.value.key });
+              }
               continue;
             }
             ahead.push(
@@ -1722,7 +2837,7 @@ export const FeedList = memo(
                 : getExternalPostView(row.value)
             );
             const story = slots.get(row.id);
-            if (story && userId) {
+            if (story && story.imageStatus !== "missing" && userId) {
               ahead.push({ worldKey: story.key });
             }
           }
@@ -1960,9 +3075,19 @@ export const FeedList = memo(
       );
     }
 
+    // Warm neighbouring data without mounting entire video and image trees
+    // before the first visit. Keep visited lists for native scroll restoration.
     // The shared editor stays above loading and empty feeds as well as populated lists.
-    if ((waitingForOpening || availability === "loading") && !isActive) {
-      return null;
+    if (
+      (!visited || waitingForOpening || availability === "loading") &&
+      !isActive
+    ) {
+      return enabled ? (
+        <FeedState>
+          {listHeader}
+          <FeedSkeleton animate={false} count={2} />
+        </FeedState>
+      ) : null;
     }
     if (offline && !hasRows) {
       return (
@@ -2064,8 +3189,10 @@ export const FeedList = memo(
     // Web's Following renders two pills (following.tsx), one per head probe.
     // For you and Latest (home-feed.tsx) render one pill that merges both
     // heads' authors (deduped by id) and sums their counts.
-    const nativeAuthors: PillAuthor[] = pillAuthors(nativeNotice);
-    const externalAuthors: PillAuthor[] = pillAuthors(externalNotice);
+    const nativeAuthors: PillAuthor[] = pillAuthors(pendingNative);
+    const externalAuthors: PillAuthor[] = pillAuthors(
+      pendingExternal.slice(0, 3).map(getExternalPostView)
+    );
     const splitPills = variant === "following";
     const mergedAuthors: PillAuthor[] = [
       ...new Map(
@@ -2079,110 +3206,241 @@ export const FeedList = memo(
     return (
       <FeedMediaScope.Provider value={memoryKey}>
         <GestureDetector gesture={pull.gesture}>
-          <View collapsable={false} style={styles.listWrap}>
-            {/* Keep the feed fixed while the refresh chip animates above it. */}
-            <AnimatedFeedList
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{
-                paddingBottom: bottomInset,
-              }}
-              data={listRows}
-              maintainVisibleContentPosition={
-                returning ? freeScroll : feedAnchor
+          <View
+            collapsable={false}
+            style={styles.listWrap}
+            onTouchStartCapture={() => {
+              pillOrigin.set(-1);
+            }}
+            onTouchStart={() => {
+              gestureSerial.current += 1;
+              pendingLanding.current = null;
+              if (handoff) {
+                setHandoff(null);
               }
-              drawDistance={feedDrawDistance(
-                viewport.height,
-                isActive,
-                presented
-              )}
-              decelerationRate="normal"
-              maxItemsInRecyclePool={24}
-              keyExtractor={feedRowKey}
-              getItemType={feedRowType}
-              onEndReached={() => {
-                // A failed source waits for the reader's retry instead of
-                // re-firing on every end-reached, like web's manual gate.
-                if (
-                  !feedRenderPolicy({
-                    active: isActive,
-                    initialLoading: sourcesPending && !rows.length,
-                    offset: scrollOffset.get(),
-                    paging: status === "loading-more" || external.loadingMore,
-                    pendingHeadCount: 0,
-                    refreshing,
-                  }).loadTail
-                ) {
-                  return;
+              engageReader();
+            }}
+          >
+            {/* Keep the feed fixed while the refresh chip animates above it. */}
+            <FeedViewport
+              blurTarget={blurTarget}
+              headerHeight={headerHeight}
+              handoffHeight={holding?.height}
+              strip={strip}
+              jump={jump}
+              jumping={jumping}
+              background={theme.containerBg}
+              adjacent={
+                previewRows.length ? (
+                  <FeedMediaScope.Provider value={pendingMedia}>
+                    {previewRows.map((item) => (
+                      <View
+                        key={item.id}
+                        collapsable={false}
+                        onLayout={(event) => {
+                          measured.current.set(
+                            item.id,
+                            event.nativeEvent.layout.height
+                          );
+                          const heights = measureStrip();
+                          if (
+                            Platform.OS === "android" &&
+                            partialPull &&
+                            neighbourId &&
+                            capacity === 2 &&
+                            candidates.length >= 2 &&
+                            heights.length === candidates.length &&
+                            previewCapacity(heights, viewport.height) > capacity
+                          ) {
+                            setExpandedPreview(neighbourId);
+                          }
+                        }}
+                      >
+                        <FeedRowItem
+                          item={item}
+                          cardBorder={theme.cardBorder}
+                          onMore={handleOpenMore}
+                          onShare={handleShare}
+                          showCommunityReason={showCommunityReason}
+                          viewerId={userId}
+                        />
+                      </View>
+                    ))}
+                  </FeedMediaScope.Provider>
+                ) : null
+              }
+              destination={
+                destination ? (
+                  <View
+                    collapsable={false}
+                    key={destination.id}
+                    onLayout={(event) => {
+                      destinationHeight.current = {
+                        id: destination.id,
+                        height: event.nativeEvent.layout.height,
+                      };
+                    }}
+                  >
+                    <FeedMediaScope.Provider value={pendingMedia}>
+                      <FeedRowItem
+                        item={destination}
+                        cardBorder={theme.cardBorder}
+                        onMore={handleOpenMore}
+                        onShare={handleShare}
+                        showCommunityReason={showCommunityReason}
+                        viewerId={userId}
+                      />
+                    </FeedMediaScope.Provider>
+                  </View>
+                ) : null
+              }
+            >
+              <AnimatedFeedList
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{
+                  paddingBottom: bottomInset,
+                }}
+                data={listRows}
+                onLoad={alignPosition}
+                initialScrollIndex={
+                  initialIndex >= 0 ? initialIndex : undefined
                 }
-                if (feedComplete && worldHasMore && !worldFailed && !offline) {
-                  void moreWorld();
-                  return;
+                initialScrollIndexParams={
+                  initialIndex >= 0 && resume
+                    ? { viewOffset: resume.inset }
+                    : undefined
                 }
-                if (
-                  pageNative &&
-                  includesNativeSource(source) &&
-                  !sparseTail &&
-                  status !== "error"
-                ) {
-                  fetchNext();
+                maintainVisibleContentPosition={
+                  returning || provisional || atHead ? freeScroll : feedAnchor
                 }
-                if (
-                  pageExternal &&
-                  source !== "asm" &&
-                  external.status !== "error"
-                ) {
-                  void external.fetchNext();
+                drawDistance={
+                  returning
+                    ? 0
+                    : feedDrawDistance(
+                        viewport.height,
+                        isActive,
+                        presented,
+                        atHead
+                      )
                 }
-              }}
-              onEndReachedThreshold={FEED_PREFETCH_SCREENS}
-              onStartReached={reachedLoadedHead}
-              onStartReachedThreshold={0.02}
-              onScroll={handleScroll}
-              onViewableItemsChanged={handleViewableItemsChanged}
-              ref={listRef}
-              renderItem={renderRow}
-              renderScrollComponent={renderScrollComponent}
-              scrollEventThrottle={16}
-              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-              viewabilityConfig={STABLE_VIEWABILITY}
-              viewabilityConfigCallbackPairs={prefetchVisibility}
-              ListFooterComponent={footer ?? undefined}
-              // The spacer and editor move together; preserving the visible
-              // spacer prevents typing from scrolling the editor out of view.
-              ListHeaderComponent={header ?? undefined}
-            />
+                decelerationRate="normal"
+                onCommitLayoutEffect={
+                  Platform.OS === "android" ? publishWindow : undefined
+                }
+                maxItemsInRecyclePool={recyclePoolLimit}
+                keyExtractor={feedRowKey}
+                getItemType={feedRowType}
+                onEndReached={() => {
+                  // A failed source waits for the reader's retry instead of
+                  // re-firing on every end-reached, like web's manual gate.
+                  if (
+                    !feedRenderPolicy({
+                      active: isActive,
+                      initialLoading: sourcesPending && !rows.length,
+                      offset: scrollOffset.get(),
+                      paging:
+                        (!pageNative || status === "loading-more") &&
+                        (!pageExternal || external.loadingMore),
+                      pendingHeadCount: 0,
+                      refreshing,
+                    }).loadTail
+                  ) {
+                    return;
+                  }
+                  if (
+                    feedComplete &&
+                    worldHasMore &&
+                    !worldFailed &&
+                    !offline
+                  ) {
+                    void moreWorld();
+                    return;
+                  }
+                  if (
+                    pageNative &&
+                    status !== "loading-more" &&
+                    includesNativeSource(source) &&
+                    !sparseTail &&
+                    status !== "error"
+                  ) {
+                    fetchNext();
+                  }
+                  if (
+                    pageExternal &&
+                    !external.loadingMore &&
+                    source !== "asm" &&
+                    external.status !== "error"
+                  ) {
+                    void external.fetchNext();
+                  }
+                }}
+                onEndReachedThreshold={FEED_PREFETCH_SCREENS}
+                onScroll={handleScroll}
+                onViewableItemsChanged={handleViewableItemsChanged}
+                ref={listRef}
+                renderItem={renderRow}
+                renderScrollComponent={renderScrollComponent}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+                viewabilityConfig={STABLE_VIEWABILITY}
+                viewabilityConfigCallbackPairs={prefetchVisibility}
+                ListFooterComponent={footer ?? undefined}
+                // The spacer and editor move together; preserving the visible
+                // spacer prevents typing from scrolling the editor out of view.
+                ListHeaderComponent={header ?? undefined}
+              />
+            </FeedViewport>
             <Animated.View
               pointerEvents="box-none"
               style={[
                 StyleSheet.absoluteFill,
-                { transform: [{ translateY: noticeOffset }] },
+                { zIndex: 6, transform: [{ translateY: noticeOffset }] },
               ]}
             >
-              {pullAction === "refresh" || pullAction === "refreshing"
-                ? pull.loader
-                : null}
-              {pullAction === "reveal" && !splitPills ? (
-                <NewContentPill
-                  authors={mergedAuthors}
-                  count={pendingCount}
-                  onPress={revealNewPosts}
-                />
-              ) : null}
-              {pullAction === "reveal" && splitPills && nativeNewCount > 0 ? (
-                <NewContentPill
-                  authors={nativeAuthors}
-                  count={nativeNewCount}
-                  onPress={revealNewPosts}
-                />
-              ) : null}
-              {pullAction === "reveal" && splitPills && externalNewCount > 0 ? (
-                <NewContentPill
-                  authors={externalAuthors}
-                  count={externalNewCount}
-                  onPress={revealNewPosts}
-                  style={nativeNewCount > 0 ? { top: 60 } : undefined}
-                />
-              ) : null}
+              <Reanimated.View
+                pointerEvents="box-none"
+                onTouchStart={() => {
+                  if (partialPull && pinnedHeaderOffset.get() > 0) {
+                    pillOrigin.set(scrollOffset.get());
+                  }
+                }}
+                style={[StyleSheet.absoluteFill, noticeStyle, pillStyle]}
+              >
+                {pullAction === "refresh" || pullAction === "refreshing"
+                  ? pull.loader
+                  : null}
+                {pullAction === "reveal" && !splitPills ? (
+                  <NewContentPill
+                    background={theme.containerBg}
+                    blurTarget={blurTarget}
+                    ranked={variant !== "latest"}
+                    authors={mergedAuthors}
+                    count={pendingCount}
+                    onPress={revealNewPosts}
+                  />
+                ) : null}
+                {pullAction === "reveal" && splitPills && nativeNewCount > 0 ? (
+                  <NewContentPill
+                    background={theme.containerBg}
+                    blurTarget={blurTarget}
+                    authors={nativeAuthors}
+                    count={nativeNewCount}
+                    onPress={revealNewPosts}
+                  />
+                ) : null}
+                {pullAction === "reveal" &&
+                splitPills &&
+                externalNewCount > 0 ? (
+                  <NewContentPill
+                    background={theme.containerBg}
+                    blurTarget={blurTarget}
+                    authors={externalAuthors}
+                    count={externalNewCount}
+                    onPress={revealNewPosts}
+                    style={nativeNewCount > 0 ? { top: 60 } : undefined}
+                  />
+                ) : null}
+              </Reanimated.View>
             </Animated.View>
             <ShareSheet onClose={handleCloseShare} post={sharePost} />
             <MoreMenu
@@ -2254,9 +3512,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 56,
-  },
-  group: {
-    borderBottomWidth: 1,
   },
   listWrap: {
     flex: 1,

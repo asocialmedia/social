@@ -35,6 +35,7 @@ import type { Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
   useWindowDimensions,
+  AppState,
   Animated,
   FlatList,
   Pressable,
@@ -69,12 +70,14 @@ import { subscribeFeedReads } from "@/features/feed/lib/feed-events";
 import { findUnseenRankedItems } from "@/features/feed/lib/feed-types";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import {
-  advanceHeaderScroll,
+  advanceOwnedHeader,
+  nextFeedMotion,
   FEED_HIDE_AFTER,
   HEADER_BAR_HEIGHT,
   resetHeaderScroll,
   setHeaderHidden,
 } from "@/features/feed/lib/header-visibility";
+import type { FeedMotion } from "@/features/feed/lib/header-visibility";
 import {
   setAutoplayPostId,
   setFeedMediaActive,
@@ -98,6 +101,7 @@ import {
   headerSlide,
   MobileHeader,
 } from "@/features/home/components/mobile-header";
+import { trackNetworkObservation } from "@/features/network/lib/network-learning";
 import {
   EMPTY_EXPOSURES,
   useFeedExposures,
@@ -110,6 +114,7 @@ import { useNetworkSettings } from "@/features/network/state/use-network-setting
 import { useNetworkSearch } from "@/features/search/state/use-network-search";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -123,9 +128,7 @@ import {
   ExploreApiError,
   blueskyAuthorToPeopleAccount,
   fetchExploreHeadPosts,
-  fetchExplorePage,
-  fetchExplorePeople,
-  fetchExploreTopGusts,
+  fetchExploreData,
   mutateExploreFollow,
 } from "../lib/explore-api";
 import type { ExploreUser } from "../lib/explore-api";
@@ -136,6 +139,7 @@ import { hydrateExploreCache } from "../lib/explore-cache-native";
 import {
   canApplyExploreUpdates,
   exploreDisplayStatus,
+  exploreScrollReset,
   peopleDiscoveryStatus,
 } from "../lib/explore-display-status";
 import {
@@ -158,6 +162,7 @@ import { LoadingGustTile, ExploreLoadingSkeleton } from "./explore-skeleton";
 import { ExploreTrends } from "./explore-trends";
 import { ExploreUserCard } from "./explore-user-card";
 import { ExplorePeopleScreen } from "./people/explore-people-screen";
+import { useRailImpressions } from "./use-rail-impressions";
 
 type ExploreItem =
   | { kind: "post"; post: FeedPost }
@@ -166,6 +171,7 @@ type ExploreItem =
 
 const AnimatedExploreList = createAnimatedComponent(FlashList<ExploreItem>);
 const MAINTAIN_POSITION = { disabled: true };
+const RAIL_VIEWABILITY = { itemVisiblePercentThreshold: 70 };
 const VIDEO_VIEWABILITY = {
   itemVisiblePercentThreshold: 70,
   minimumViewTime: 300,
@@ -285,53 +291,68 @@ export function ExploreScreen() {
   );
   return (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-      <MobileHeader user={mobileHeaderUser} />
       <Animated.View
         style={{
-          flex: 1,
+          zIndex: 4,
+          backgroundColor: theme.containerBg,
           marginBottom: -HEADER_BAR_HEIGHT,
           transform: [{ translateY: followUp }],
         }}
       >
+        <MobileHeader user={mobileHeaderUser} hideOnScroll={false} />
         <ExploreFeedControls
           pages={pages}
           active={activeTab}
           onChange={selectTab}
         />
         {showGuestBar && activeTab !== "people" ? <ExploreGuestSearch /> : null}
-        {memoryReady && pagerReady ? (
-          <FeedPager
-            activeIndex={activeIndex}
-            onIndexChange={changeIndex}
-            publishOnSettle
-          >
-            {pages.map((tab, index) => {
-              if (tab.value === "people") {
-                return (
-                  <ExplorePeopleScreen
-                    key={`people:${user?.id ?? "guest"}`}
-                    isActive={isFocused && index === activeIndex}
-                    enabled={isFocused && Math.abs(index - activeIndex) <= 1}
-                    bottomInset={HEADER_BAR_HEIGHT + (showGuestBar ? 176 : 96)}
-                  />
-                );
-              }
+      </Animated.View>
+      <View
+        pointerEvents="none"
+        style={{
+          backgroundColor: theme.containerBg,
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: insets.top,
+          zIndex: 5,
+        }}
+      />
+      {memoryReady && pagerReady ? (
+        <FeedPager
+          activeIndex={activeIndex}
+          onIndexChange={changeIndex}
+          publishOnSettle
+        >
+          {pages.map((tab, index) => {
+            if (tab.value === "people") {
               return (
-                <ExploreTabContent
-                  key={`${tab.value}:${user?.id ?? "guest"}`}
-                  activeTab={tab.value}
+                <ExplorePeopleScreen
+                  key={`people:${user?.id ?? "guest"}`}
                   isActive={isFocused && index === activeIndex}
                   enabled={isFocused && Math.abs(index - activeIndex) <= 1}
-                  selectTab={selectTab}
                   bottomInset={HEADER_BAR_HEIGHT + (showGuestBar ? 176 : 96)}
                 />
               );
-            })}
-          </FeedPager>
-        ) : (
+            }
+            return (
+              <ExploreTabContent
+                key={`${tab.value}:${user?.id ?? "guest"}`}
+                activeTab={tab.value}
+                isActive={isFocused && index === activeIndex}
+                enabled={isFocused && Math.abs(index - activeIndex) <= 1}
+                selectTab={selectTab}
+                bottomInset={HEADER_BAR_HEIGHT + (showGuestBar ? 176 : 96)}
+              />
+            );
+          })}
+        </FeedPager>
+      ) : (
+        <View style={{ paddingTop: HEADER_BAR_HEIGHT }}>
           <ExploreLoadingSkeleton tab={activeTab} />
-        )}
-      </Animated.View>
+        </View>
+      )}
       {showGuestBar ? (
         <View
           pointerEvents="box-none"
@@ -529,12 +550,46 @@ const ExploreTabContent = memo(
     const mediaActive = useRef(isActive);
     const visiblePosts = useRef<FeedPost[]>([]);
     const autoplayPost = useRef<string | null>(null);
+    // Reuse the Explore list's minimum view time. An idle preload, a hidden page
+    // or an offscreen rail must never generate delivery history.
+    const observed = useRef(new WeakSet<FeedPost>());
+    const recordPrepared = useCallback(
+      (items: FeedPost[]) => {
+        if (
+          !viewerId ||
+          !mediaActive.current ||
+          AppState.currentState !== "active"
+        ) {
+          return;
+        }
+        const { data } = exploreCache.read(cacheKey);
+        if (!data?.prefetched) {
+          return;
+        }
+        for (const item of items) {
+          if (
+            !item.external &&
+            item.networkRecommendationToken &&
+            !observed.current.has(item) &&
+            (data.posts.includes(item) || data.gusts.includes(item))
+          ) {
+            observed.current.add(item);
+            mobileMark("warm.explore.impression", {
+              rail: data.gusts.includes(item),
+            });
+            trackNetworkObservation(viewerId, item, "IMPRESSION");
+          }
+        }
+      },
+      [cacheKey, viewerId]
+    );
     useEffect(() => {
       mediaActive.current = isActive;
       setFeedMediaActive(mediaScope, isActive);
       if (!isActive) {
         return;
       }
+      recordPrepared(visiblePosts.current);
       setVisiblePostIds(new Set(visiblePosts.current.map((post) => post.id)));
       setAutoplayPostId(autoplayPost.current);
       return () => {
@@ -543,7 +598,7 @@ const ExploreTabContent = memo(
         setVisiblePostIds(new Set());
         setAutoplayPostId(null);
       };
-    }, [isActive, mediaScope]);
+    }, [isActive, mediaScope, recordPrepared]);
     const handleViewableItemsChanged = useCallback(
       ({ viewableItems }: { viewableItems: ViewToken<ExploreItem>[] }) => {
         const viewablePosts = viewableItems.flatMap(({ item, isViewable }) =>
@@ -555,11 +610,12 @@ const ExploreTabContent = memo(
           autoplayPost.current
         );
         if (mediaActive.current) {
+          recordPrepared(viewablePosts);
           setVisiblePostIds(new Set(viewablePosts.map((post) => post.id)));
           setAutoplayPostId(autoplayPost.current);
         }
       },
-      []
+      [recordPrepared]
     );
     const resource = useSyncExternalStore(exploreCache.subscribe, () =>
       exploreCache.read(cacheKey)
@@ -665,10 +721,7 @@ const ExploreTabContent = memo(
       : exploreDisplayStatus(
           posts.length > 0 ||
             users.length > 0 ||
-            (activeTab === "people" && blueskyPeople.length > 0) ||
-            (activeTab !== "gusts" &&
-              activeTab !== "people" &&
-              gusts.length > 0),
+            (activeTab === "people" && blueskyPeople.length > 0),
           resource,
           blueskyStatus
         );
@@ -683,6 +736,7 @@ const ExploreTabContent = memo(
     const [newItems, setNewItems] = useState<FeedPost[]>([]);
     const scrollViewRef = useRef<FlashListRef<ExploreItem>>(null);
     const restoredKey = useRef<string | null>(null);
+    const [paintedKey, setPaintedKey] = useState<string | null>(null);
     const initialOffset = useMemo(
       () => exploreCache.scrollOffset(cacheKey),
       [cacheKey]
@@ -699,6 +753,7 @@ const ExploreTabContent = memo(
         }
         const replacementMode = refresh ? "refresh" : "initial";
         if (!append && !refresh && exploreCache.isFresh(cacheKey)) {
+          mobileMark("warm.explore.open", { tab: activeTab, hit: true });
           logInfo("explore.cache_hit", { tab: activeTab });
         }
         await exploreCache.load(
@@ -715,18 +770,7 @@ const ExploreTabContent = memo(
               cookie: await authClient.getCookie(),
               network: { ...network.request, surface: "explore" as const },
             };
-            const [page, topGusts] = await Promise.all([
-              activeTab === "people"
-                ? fetchExplorePeople(deferredSearch, options)
-                : fetchExplorePage(activeTab, deferredSearch, cursor, options),
-              // Web hides the rail while searching, so a search skips it.
-              !append &&
-              !deferredSearch &&
-              (activeTab === "for-you" || activeTab === "trending")
-                ? fetchExploreTopGusts(options)
-                : Promise.resolve([]),
-            ]);
-            return { ...page, gusts: topGusts };
+            return fetchExploreData(activeTab, deferredSearch, cursor, options);
           },
           append ? "append" : replacementMode,
           cursor ?? undefined
@@ -835,7 +879,9 @@ const ExploreTabContent = memo(
         viewerId || undefined,
         "asm",
         probe,
-        network.request.locale
+        network.request.locale,
+        undefined,
+        exploreCache.read(key).fetchedAt
       );
       return () => {
         cancelled = true;
@@ -961,7 +1007,19 @@ const ExploreTabContent = memo(
     ]);
 
     const scrollOffset = useSharedValue(initialOffset);
+    const rail = useRailImpressions(
+      Boolean(
+        isActive &&
+        hasGustRail &&
+        resource.data?.prefetched &&
+        paintedKey === cacheKey
+      ),
+      scrollOffset,
+      HEADER_BAR_HEIGHT,
+      recordPrepared
+    );
     const pull = usePullToRefresh({
+      offsetTop: HEADER_BAR_HEIGHT,
       failed: Boolean(resource.error || remote.error || remoteClips.error),
       onRefresh: refresh,
       refreshing,
@@ -989,16 +1047,6 @@ const ExploreTabContent = memo(
       baseline: initialOffset,
       hidden: false,
     });
-    useEffect(() => {
-      if (isActive) {
-        visibility.set({ baseline: scrollOffset.get(), hidden: false });
-      }
-    }, [isActive, scrollOffset, visibility]);
-    const publishHeader = useCallback((hidden: boolean) => {
-      if (mediaActive.current) {
-        setHeaderHidden(hidden);
-      }
-    }, []);
     const reportPullOffset = pull.onScrollOffset;
     const endPull = pull.onScrollEndDrag;
     const saveOffset = useCallback(
@@ -1008,12 +1056,71 @@ const ExploreTabContent = memo(
       [cacheKey]
     );
     // Only edge crossings and the end of a drag/fling need the RN thread.
+    const motion = useSharedValue<FeedMotion>("idle");
+    const revealed = useSharedValue(false);
+    const applyScrollReset = useCallback(
+      (offset: number) => {
+        const next = exploreScrollReset(offset);
+        scrollOffset.set(next.offset);
+        motion.set(next.motion);
+        revealed.set(next.revealed);
+        visibility.set({ baseline: next.offset, hidden: next.hidden });
+        setAtTop(next.atTop);
+        reportPullOffset(next.offset);
+      },
+      [motion, reportPullOffset, revealed, scrollOffset, visibility]
+    );
+    const trackedScrollKey = useRef(cacheKey);
+    useEffect(() => {
+      if (trackedScrollKey.current === cacheKey) {
+        return;
+      }
+      trackedScrollKey.current = cacheKey;
+      applyScrollReset(initialOffset);
+      if (isActive) {
+        resetHeaderScroll(initialOffset);
+      }
+    }, [applyScrollReset, cacheKey, initialOffset, isActive]);
+    useEffect(() => {
+      if (!isActive) {
+        motion.set("idle");
+        revealed.set(false);
+        return;
+      }
+      motion.set("idle");
+      revealed.set(false);
+      visibility.set({ baseline: scrollOffset.get(), hidden: false });
+      return () => {
+        motion.set("idle");
+        revealed.set(false);
+      };
+    }, [isActive, motion, revealed, scrollOffset, visibility]);
+    const publishHeader = useCallback((hidden: boolean) => {
+      if (mediaActive.current) {
+        setHeaderHidden(hidden);
+      }
+    }, []);
     const handleContentScroll = useAnimatedScrollHandler({
+      onBeginDrag: (event) => {
+        motion.set("drag");
+        revealed.set(false);
+        visibility.set({
+          ...visibility.get(),
+          baseline: Math.max(0, event.contentOffset.y),
+        });
+      },
+      onMomentumBegin: () =>
+        motion.set(nextFeedMotion(motion.get(), "beginMomentum")),
       onEndDrag: (event) => {
+        motion.set(nextFeedMotion(motion.get(), "endDrag"));
         scheduleOnRN(saveOffset, event.contentOffset.y);
         scheduleOnRN(endPull);
       },
       onMomentumEnd: (event) => {
+        if (motion.get() === "drag") {
+          return;
+        }
+        motion.set("idle");
         scheduleOnRN(saveOffset, event.contentOffset.y);
       },
       onScroll: (event) => {
@@ -1023,7 +1130,15 @@ const ExploreTabContent = memo(
         if (isActive) {
           const state = { ...visibility.get() };
           const previousHidden = state.hidden;
-          advanceHeaderScroll(state, offset, FEED_HIDE_AFTER);
+          revealed.set(
+            advanceOwnedHeader(
+              state,
+              offset,
+              FEED_HIDE_AFTER,
+              motion.get(),
+              revealed.get()
+            )
+          );
           visibility.set(state);
           if (state.hidden !== previousHidden) {
             scheduleOnRN(publishHeader, state.hidden);
@@ -1193,6 +1308,7 @@ const ExploreTabContent = memo(
             accessibilityLabel="Trending Gusts"
             style={styles.gustRail}
             testID="explore-gusts-rail"
+            onLayout={rail.handleRail}
           >
             <View style={styles.railHeading}>
               <View style={styles.railTitleRow}>
@@ -1240,6 +1356,9 @@ const ExploreTabContent = memo(
               horizontal
               contentContainerStyle={styles.gustRow}
               data={gusts}
+              onLayout={rail.handleTiles}
+              onViewableItemsChanged={rail.handleViewableItemsChanged}
+              viewabilityConfig={RAIL_VIEWABILITY}
               initialNumToRender={Math.ceil(width / gustRailWidth(width)) + 1}
               keyExtractor={(gust) => gust.id}
               maxToRenderPerBatch={4}
@@ -1319,8 +1438,16 @@ const ExploreTabContent = memo(
           </Pressable>
         </View>
       );
-    } else if (status === "loading") {
-      empty = <ExploreLoadingSkeleton tab={activeTab} />;
+    } else if (status === "loading" && !items.length) {
+      // FlashList can take a layout pass to mount its empty slot. Paint the
+      // initial grid directly and keep it up until the first cells are ready.
+      return (
+        <View
+          style={{ flex: 1, paddingTop: HEADER_BAR_HEIGHT, overflow: "hidden" }}
+        >
+          {isActive ? <ExploreLoadingSkeleton tab={activeTab} /> : null}
+        </View>
+      );
     } else if (status === "error") {
       const message = errorMessageFor(activeTab);
       empty = (
@@ -1374,12 +1501,7 @@ const ExploreTabContent = memo(
       <FeedMediaScope.Provider value={mediaScope}>
         <GestureDetector gesture={pull.gesture}>
           <View style={styles.listWrap}>
-            <Animated.View
-              style={[
-                styles.listShift,
-                { transform: [{ translateY: pull.pullShift }] },
-              ]}
-            >
+            <View style={{ flex: 1 }} onLayout={rail.handleViewport}>
               <AnimatedExploreList
                 showsHorizontalScrollIndicator={false}
                 key={cacheKey}
@@ -1395,17 +1517,19 @@ const ExploreTabContent = memo(
                 contentContainerStyle={{
                   paddingBottom: bottomInset,
                   paddingHorizontal: activeTab === "people" ? 16 : 8,
-                  paddingTop: hasGustRail ? 0 : 16,
+                  paddingTop: HEADER_BAR_HEIGHT + (hasGustRail ? 0 : 16),
                 }}
                 keyboardShouldPersistTaps="handled"
                 maintainVisibleContentPosition={MAINTAIN_POSITION}
                 onLoad={() => {
+                  setPaintedKey(cacheKey);
                   if (!items.length || restoredKey.current === cacheKey) {
                     return;
                   }
                   restoredKey.current = cacheKey;
                   const offset = initialOffset;
                   if (offset > 0) {
+                    applyScrollReset(offset);
                     scrollViewRef.current?.scrollToOffset({
                       animated: false,
                       offset,
@@ -1424,7 +1548,25 @@ const ExploreTabContent = memo(
                 ListFooterComponent={footer ?? undefined}
                 renderItem={renderCell}
               />
-            </Animated.View>
+              {isActive &&
+              !empty &&
+              items.length > 0 &&
+              paintedKey !== cacheKey ? (
+                <View
+                  pointerEvents="none"
+                  style={[
+                    StyleSheet.absoluteFill,
+                    {
+                      paddingTop: HEADER_BAR_HEIGHT,
+                      backgroundColor: theme.containerBg,
+                      overflow: "hidden",
+                    },
+                  ]}
+                >
+                  <ExploreLoadingSkeleton tab={activeTab} />
+                </View>
+              ) : null}
+            </View>
             {pull.loader}
           </View>
         </GestureDetector>

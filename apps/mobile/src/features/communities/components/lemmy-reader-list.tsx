@@ -1,7 +1,7 @@
 import type { LemmyPost, LemmyReplyNode } from "@asm/protocols/contracts";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref, RefObject } from "react";
-import { Animated, FlatList, ScrollView, View } from "react-native";
+import { FlatList, ScrollView, View } from "react-native";
 import type {
   FlatListProps,
   ScrollViewInstance,
@@ -10,7 +10,11 @@ import type {
 import { GestureDetector } from "react-native-gesture-handler";
 
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
-import { advanceHeaderScroll } from "@/features/feed/lib/header-visibility";
+import {
+  advanceOwnedHeader,
+  nextFeedMotion,
+} from "@/features/feed/lib/header-visibility";
+import type { FeedMotion } from "@/features/feed/lib/header-visibility";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 
 import {
@@ -43,7 +47,6 @@ type ReaderListProps = Omit<
   | "refreshing"
   | "refreshControl"
   | "onScroll"
-  | "onScrollEndDrag"
 > & {
   ListHeaderComponent?: ReactElement;
   stickyHeader?: { identity: ReactNode; sorts: ReactNode };
@@ -75,15 +78,66 @@ export function LemmyReaderList({
     },
   });
 
-  const { onScroll: handleScroll, onScrollEndDrag: handleScrollEndDrag } = pull;
+  const {
+    nativeScrollGesture,
+    onScroll: handleScroll,
+    onScrollEndDrag: handleScrollEndDrag,
+  } = pull;
+  const renderScrollComponent = useCallback(
+    (props: ScrollViewProps & { ref?: Ref<ScrollViewInstance> }) => (
+      <ReaderScrollView {...props} gesture={nativeScrollGesture} />
+    ),
+    [nativeScrollGesture]
+  );
   const headerHeight = useRef(0);
   const direction = useRef({ baseline: 0, hidden: false });
+  const motion = useRef<FeedMotion>("idle");
+  const revealed = useRef(false);
   const [mode, setMode] =
     useState<ReturnType<typeof lemmyHeaderMode>>("expanded");
+  const {
+    onScrollBeginDrag: callerBeginDrag,
+    onScrollEndDrag: callerEndDrag,
+    onMomentumScrollBegin: callerMomentumBegin,
+    onMomentumScrollEnd: callerMomentumEnd,
+  } = listProps;
+  const handleBeginDrag: NonNullable<
+    FlatListProps<ReaderItem>["onScrollBeginDrag"]
+  > = (event) => {
+    motion.current = "drag";
+    revealed.current = false;
+    direction.current.baseline = Math.max(0, event.nativeEvent.contentOffset.y);
+    callerBeginDrag?.(event);
+  };
+  const handleMomentumBegin: NonNullable<
+    FlatListProps<ReaderItem>["onMomentumScrollBegin"]
+  > = (event) => {
+    motion.current = nextFeedMotion(motion.current, "beginMomentum");
+    callerMomentumBegin?.(event);
+  };
+  const handleMomentumEnd: NonNullable<
+    FlatListProps<ReaderItem>["onMomentumScrollEnd"]
+  > = (event) => {
+    motion.current = nextFeedMotion(motion.current, "endMomentum");
+    callerMomentumEnd?.(event);
+  };
+  const handleOwnedEndDrag: NonNullable<
+    FlatListProps<ReaderItem>["onScrollEndDrag"]
+  > = (event) => {
+    motion.current = nextFeedMotion(motion.current, "endDrag");
+    handleScrollEndDrag();
+    callerEndDrag?.(event);
+  };
   const handleFeedScroll: typeof handleScroll = (event) => {
     handleScroll(event);
     const offset = event.nativeEvent.contentOffset.y;
-    advanceHeaderScroll(direction.current, offset, COMMUNITY_HIDE_AFTER);
+    revealed.current = advanceOwnedHeader(
+      direction.current,
+      offset,
+      COMMUNITY_HIDE_AFTER,
+      motion.current,
+      revealed.current
+    );
     const next = lemmyHeaderMode(
       headerHeight.current,
       offset,
@@ -96,16 +150,12 @@ export function LemmyReaderList({
   return (
     <GestureDetector gesture={pull.gesture}>
       <View collapsable={false} style={{ flex: 1, overflow: "hidden" }}>
-        <Animated.View
-          style={{ flex: 1, transform: [{ translateY: pull.pullShift }] }}
-        >
+        <View style={{ flex: 1 }}>
           <FlatList
             {...LIST_VIRTUALIZATION_PROPS}
             {...listProps}
             ref={listRef}
-            renderScrollComponent={(props) => (
-              <ReaderScrollView {...props} gesture={pull.nativeScrollGesture} />
-            )}
+            renderScrollComponent={renderScrollComponent}
             alwaysBounceVertical
             overScrollMode="never"
             showsVerticalScrollIndicator={false}
@@ -128,9 +178,18 @@ export function LemmyReaderList({
               )
             }
             onScroll={stickyHeader ? handleFeedScroll : handleScroll}
-            onScrollEndDrag={handleScrollEndDrag}
+            onScrollBeginDrag={stickyHeader ? handleBeginDrag : callerBeginDrag}
+            onScrollEndDrag={
+              stickyHeader ? handleOwnedEndDrag : handleScrollEndDrag
+            }
+            onMomentumScrollBegin={
+              stickyHeader ? handleMomentumBegin : callerMomentumBegin
+            }
+            onMomentumScrollEnd={
+              stickyHeader ? handleMomentumEnd : callerMomentumEnd
+            }
           />
-        </Animated.View>
+        </View>
         {stickyHeader && mode !== "expanded" ? (
           <View className="absolute inset-x-0 top-0">
             {stickyHeader.identity}

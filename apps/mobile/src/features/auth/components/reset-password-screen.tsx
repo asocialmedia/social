@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 // 1:1 native port of web ResetPasswordForm. UI-only: validates the
 // identifier, then swaps to the "Check Your Email" success panel.
 import { ArrowLeft, Mail, XCircle } from "lucide-react-native";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import resetBgImage from "@/assets/images/password-reset-image.jpg";
@@ -22,6 +22,15 @@ export default function ResetPasswordScreen() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isEmailSent, setIsEmailSent] = useState(false);
+  const mountedRef = useRef(true);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   function getFieldShadow(): string {
     if (error) {
@@ -34,14 +43,22 @@ export default function ResetPasswordScreen() {
   }
 
   const handleSubmit = useCallback(async () => {
+    if (submittingRef.current) {
+      return;
+    }
     const validationError = validateIdentifier(identifier);
     if (validationError) {
       setError(validationError);
       return;
     }
     setError(null);
+    submittingRef.current = true;
     setIsLoading(true);
     const result = await requestPasswordReset(identifier.trim());
+    submittingRef.current = false;
+    if (!mountedRef.current) {
+      return;
+    }
     setIsLoading(false);
     if (result.ok) {
       setIsEmailSent(true);
@@ -69,6 +86,7 @@ export default function ResetPasswordScreen() {
           </Text>
           {isLoading ? <Spinner3D color="#ff9500" size={24} /> : null}
           <Pressable
+            accessibilityRole="button"
             className="mt-4 flex-row items-center gap-2"
             hitSlop={6}
             onPress={() => router.replace("/(auth)/login")}
@@ -85,7 +103,11 @@ export default function ResetPasswordScreen() {
       ) : (
         <View>
           {error ? (
-            <View className="mb-3 flex-row items-center justify-center gap-2">
+            <View
+              accessibilityLiveRegion="polite"
+              accessibilityRole="alert"
+              className="mb-3 flex-row items-center justify-center gap-2"
+            >
               <XCircle color="#ff7b63" size={15} />
               <Text
                 className="flex-1 text-xs"
@@ -113,6 +135,7 @@ export default function ResetPasswordScreen() {
           >
             <TextInput
               autoCapitalize="none"
+              autoComplete="username"
               autoCorrect={false}
               className="flex-1 p-0 text-sm"
               onBlur={() => setIsFocused(false)}
@@ -123,8 +146,12 @@ export default function ResetPasswordScreen() {
                 }
               }}
               onFocus={() => setIsFocused(true)}
+              onSubmitEditing={() => {
+                void handleSubmit();
+              }}
               placeholder="Enter your username or email"
               placeholderTextColor={theme.inputPlaceholder}
+              returnKeyType="go"
               style={{ color: theme.inputText, fontFamily: "SofiaProReg" }}
               value={identifier}
             />
@@ -141,6 +168,7 @@ export default function ResetPasswordScreen() {
           </View>
           <View className="mt-6 items-center">
             <Pressable
+              accessibilityRole="button"
               className="flex-row items-center gap-2"
               hitSlop={6}
               onPress={() => router.replace("/(auth)/login")}

@@ -3,10 +3,18 @@ import { expect, test } from "bun:test";
 import type { ExternalPost } from "@asm/protocols/contracts";
 import { groupFeedUpdates, toggleUpdateGroup } from "@asm/protocols/discovery";
 
-import { feedDrawDistance, feedRowType } from "./feed-render-window";
+import {
+  feedDrawDistance,
+  feedRowType,
+  lastMountedRow,
+  outrunningFeed,
+} from "./feed-render-window";
 import type { FeedRow } from "./feed-rows";
 import {
   mixedFeedRows,
+  freshestOpening,
+  resumeReadingWindow,
+  visibleLeadTime,
   needsTimelineCommit,
   latestWindow,
   orderedTimelineRows,
@@ -402,6 +410,12 @@ test("the active feed prepares both fling directions and bounds the cost of hidd
   for (const height of [640, 812, 960, 1024]) {
     expect(feedDrawDistance(height, true, false)).toBe(0);
     const distance = feedDrawDistance(height, true, true);
+    const opening = feedDrawDistance(height, true, true, true);
+    expect(opening).toBeLessThan(distance);
+    expect(opening).toBeGreaterThanOrEqual(height);
+    expect(feedDrawDistance(height, false, true, true)).toBe(
+      feedDrawDistance(height, false, true)
+    );
     expect(distance * 2 * 0.3).toBeGreaterThanOrEqual(height);
     expect(distance * 2 * 0.7).toBeGreaterThanOrEqual(3 * height);
     expect(feedDrawDistance(height, false, true)).toBeLessThan(height);
@@ -438,4 +452,151 @@ test("recycled feed cells separate text, images, videos, albums and native cards
   );
   expect(new Set(rows.map(feedRowType)).size).toBe(6);
   expect(feedRowType({ kind: "world" })).toBe("world");
+});
+
+test("a provisional A/B opening converges on the atomic 2+18 mix in either order", () => {
+  const now = Date.now();
+  const ago = (minutes: number) =>
+    new Date(now - minutes * 60_000).toISOString();
+  const local = ["A", "B"].map((id, index) => ({
+    hasThreadChild: false,
+    hasThreadParent: false,
+    post: { id, userId: "reader", createdAt: ago((index ? 7 : 62) * 1440) },
+  }));
+  const remote = Array.from({ length: 18 }, (_, i) => ({
+    ...external,
+    id: `R${i}`,
+    createdAt: ago(i + 1),
+  }));
+  const mixed = mixedFeedRows(local, remote, "all", false);
+  const nativeFirst = mixedFeedRows(local, [], "all", false);
+  const remoteFirst = mixedFeedRows([], remote, "all", false);
+  const orders = [nativeFirst, remoteFirst].map((rows) =>
+    rows.map((row) => row.id)
+  );
+  expect(mixed[0].id).toBe("bluesky:R0");
+  for (const previous of [nativeFirst, remoteFirst]) {
+    expect(
+      orderedTimelineRows(false, previous, mixed, orders, true, true)
+    ).toEqual(mixed);
+    expect(
+      orderedTimelineRows(false, previous, mixed, orders, true, false)[0].id
+    ).toBe(previous[0].id);
+  }
+});
+
+test("a retained cell after a hole never extends the committed window", () => {
+  const rows = ["a", "b", "c", "d", "e"].map((id) => ({ id }));
+  const cells = new Set(["a", "b", "c", "e"]);
+  expect(lastMountedRow(rows, cells, 1)).toBe(2);
+  expect(lastMountedRow(rows, cells, 3)).toBe(-1);
+  expect(lastMountedRow(rows, cells, -1)).toBe(-1);
+  cells.add("d");
+  expect(lastMountedRow(rows, cells, 2)).toBe(4);
+});
+
+test("the momentum brake ignores reversals, a full buffer and an unlimited tail", () => {
+  expect(outrunningFeed(2400, 2300, 800, 3300)).toBe(true);
+  expect(outrunningFeed(2400, 2500, 800, 3300)).toBe(false);
+  expect(outrunningFeed(2400, 2400, 800, 3300)).toBe(false);
+  expect(outrunningFeed(2400, 2300, 800, 4900)).toBe(false);
+  expect(outrunningFeed(2400, 2300, 800, 0)).toBe(false);
+});
+
+test("the opening lead moves as a whole thread, ignores future dates and keeps ties stable", () => {
+  const rows = mixedFeedRows(
+    [
+      {
+        hasThreadChild: true,
+        hasThreadParent: false,
+        post: { id: "root", userId: "a", createdAt: "2026-10-17T00:00:00Z" },
+      },
+      {
+        hasThreadChild: false,
+        hasThreadParent: true,
+        post: { id: "reply", userId: "a", createdAt: "2026-10-18T00:00:00Z" },
+      },
+    ],
+    [],
+    "all",
+    false
+  );
+  const remote = mixedFeedRows(
+    [],
+    [
+      external,
+      { ...external, id: "future", createdAt: "2099-01-01T00:00:00Z" },
+    ],
+    "all",
+    false
+  );
+  const shuffled = [...rows, ...remote];
+  expect(
+    resumeReadingWindow(shuffled, remote[0].id, [
+      "asm:reply",
+      "asm:root",
+      "removed",
+    ])
+  ).toEqual([remote[0], ...rows, remote[1]]);
+  expect(resumeReadingWindow(shuffled, "missing", ["asm:reply"])).toBe(
+    shuffled
+  );
+  const now = Date.parse("2026-10-19T00:00:00Z");
+  const sorted = freshestOpening([...remote, ...rows], now);
+  expect(sorted).toEqual([...rows, ...remote]);
+  expect(freshestOpening(sorted, now)).toBe(sorted);
+  expect(freshestOpening(remote, now)).toBe(remote);
+});
+
+test("an old quoted original or unresolved parent cannot appear ahead of a recent standalone card", () => {
+  const recent = {
+    ...external,
+    id: "plain",
+    createdAt: "2026-10-18T08:30:00Z",
+  };
+  const quoted = {
+    ...external,
+    id: "comment",
+    createdAt: "2026-10-18T08:59:00Z",
+    quote: external,
+  };
+  const unknown = {
+    ...external,
+    id: "pending",
+    quotedUri: external.id,
+    createdAt: "2026-10-18T08:58:00Z",
+  };
+  const rows = mixedFeedRows([], [quoted, unknown, recent], "all", false);
+  expect(visibleLeadTime(rows[0])).toBe(Date.parse(external.createdAt));
+  expect(visibleLeadTime(rows[1])).toBeNaN();
+  const ordered = freshestOpening(rows, Date.parse("2026-10-18T09:00:00Z"));
+  expect(ordered.map((item) => item.id)).toEqual([
+    "bluesky:plain",
+    "bluesky:comment",
+    "bluesky:pending",
+  ]);
+  expect(visibleLeadTime(ordered[0])).toBe(Date.parse(recent.createdAt));
+  const response = mixedFeedRows(
+    [
+      {
+        hasThreadChild: false,
+        hasThreadParent: false,
+        post: {
+          id: "response",
+          userId: "a",
+          createdAt: quoted.createdAt,
+          parentPostId: "source",
+          parentPost: {
+            id: "source",
+            userId: "b",
+            createdAt: external.createdAt,
+          },
+        },
+      },
+    ],
+    [],
+    "all",
+    false
+  );
+  expect(visibleLeadTime(response[0])).toBe(Date.parse(external.createdAt));
 });

@@ -64,26 +64,51 @@ export function SectionAnchor({
   );
 }
 
+let activeCancel: (() => void) | null = null;
+
 // Scrolls the section's owning tab ScrollView to it once it has been laid out.
 // Offsets are measured after render, so a deep link or search selection that
 // requests a scroll polls briefly until the offset and the ref both exist,
-// then scrolls.
+// then scrolls. Starting a new request cancels any prior pending poll, and the
+// returned cleanup cancels this request on unmount or navigation.
 export function scrollToSection(
   sectionId: string,
   refs: Record<SettingsTab, RefObject<ScrollViewInstance | null>>
-): void {
+): () => void {
+  activeCancel?.();
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const cancel = () => {
+    cancelled = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (activeCancel === cancel) {
+      activeCancel = null;
+    }
+  };
+  activeCancel = cancel;
+
   let attempts = 0;
   const tick = () => {
+    if (cancelled) {
+      return;
+    }
     const target = offsets.get(sectionId);
     const ref = target ? refs[target.tab] : null;
     if (target && ref?.current) {
       ref.current.scrollTo({ animated: true, y: Math.max(0, target.y - 12) });
+      cancel();
       return;
     }
     attempts += 1;
     if (attempts < 24) {
-      setTimeout(tick, 50);
+      timer = setTimeout(tick, 50);
+    } else {
+      cancel();
     }
   };
   tick();
+  return cancel;
 }

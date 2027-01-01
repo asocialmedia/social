@@ -7,9 +7,21 @@ import {
   GitPullRequest,
   ShieldAlert,
 } from "lucide-react-native";
-import { useCallback, useState } from "react";
-import { Platform, Pressable, Text, TextInput, View } from "react-native";
-import Animated, { withTiming } from "react-native-reanimated";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
 import signupBgImage from "@/assets/images/signup-image.jpg";
 import { toast } from "@/components/feedback/toast";
@@ -103,7 +115,13 @@ function NativeSelect({
   return (
     <View>
       <Pressable
-        onPress={() => setOpen(!open)}
+        accessibilityLabel={selected ? selected.label : placeholder}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => {
+          Keyboard.dismiss();
+          setOpen(!open);
+        }}
         style={[
           {
             alignItems: "center",
@@ -146,6 +164,8 @@ function NativeSelect({
             const isActive = option.value === value;
             return (
               <Pressable
+                accessibilityRole="radio"
+                accessibilityState={{ checked: isActive }}
                 key={option.value}
                 onPress={() => {
                   onValueChange(option.value);
@@ -193,6 +213,28 @@ export default function HelpScreen() {
     text: string;
     title: string;
   } | null>(null);
+  const mountedRef = useRef(true);
+  const submittingRef = useRef(false);
+  const progress = useSharedValue(step / 3);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    // oxlint-disable-next-line react/immutability
+    progress.value = withTiming(step / 3, {
+      duration: 300,
+      reduceMotion: ReduceMotion.System,
+    });
+  }, [progress, step]);
+
+  const progressStyle = useAnimatedStyle(() => ({
+    width: `${progress.value * 100}%`,
+  }));
 
   const emailValid = EMAIL_REGEX.test(formData.email);
   const showEmailError = emailTouched && !emailValid;
@@ -215,7 +257,10 @@ export default function HelpScreen() {
   }, [formData.email, formData.type]);
 
   const handleSubmit = useCallback(async () => {
-    if (!formData.message.trim() || sending) {
+    if (submittingRef.current || sending) {
+      return;
+    }
+    if (!formData.message.trim()) {
       setNotice({
         kind: "error",
         text: "Add a message so we know how to help before sending.",
@@ -223,12 +268,18 @@ export default function HelpScreen() {
       });
       return;
     }
+    setNotice(null);
+    submittingRef.current = true;
     setSending(true);
     try {
       await submitSupportTicket(formData, [], {
         apiBase: getApiBaseUrl(),
         cookie: await authClient.getCookie(),
       });
+      if (!mountedRef.current) {
+        submittingRef.current = false;
+        return;
+      }
       toast({
         description: "We'll get back to you as soon as we can!",
         title: "Message Sent",
@@ -238,13 +289,18 @@ export default function HelpScreen() {
       setNotice(null);
       setStep(1);
     } catch {
-      setNotice({
-        kind: "error",
-        text: "Delivery couldn’t be confirmed. Your message is still here. Choose Open email below to send it to hello@asocialmedia.cc.",
-        title: "Not sent",
-      });
+      if (mountedRef.current) {
+        setNotice({
+          kind: "error",
+          text: "Delivery couldn’t be confirmed. Your message is still here. Choose Open email below to send it to hello@asocialmedia.cc.",
+          title: "Not sent",
+        });
+      }
     }
-    setSending(false);
+    submittingRef.current = false;
+    if (mountedRef.current) {
+      setSending(false);
+    }
   }, [formData, sending]);
 
   const inputShadow = (name: string, hasError: boolean) => {
@@ -276,6 +332,8 @@ export default function HelpScreen() {
 
       {notice ? (
         <View
+          accessibilityLiveRegion="polite"
+          accessibilityRole={notice.kind === "error" ? "alert" : "text"}
           className="mb-3 flex-row items-center justify-center gap-2 rounded-xl px-3 py-2"
           style={{
             backgroundColor: theme.errorBannerBg,
@@ -357,6 +415,7 @@ export default function HelpScreen() {
               >
                 <TextInput
                   autoCapitalize="none"
+                  autoComplete="email"
                   autoCorrect={false}
                   className="flex-1 p-0 text-sm"
                   keyboardType="email-address"
@@ -368,12 +427,18 @@ export default function HelpScreen() {
                   onFocus={() => setFocusedField("email")}
                   placeholder="Your email address"
                   placeholderTextColor={theme.inputPlaceholder}
+                  returnKeyType="next"
                   style={{ color: theme.inputText, fontFamily: "SofiaProReg" }}
+                  textContentType="emailAddress"
                   value={formData.email}
                 />
               </View>
               {showEmailError ? (
-                <View className="flex-row items-center gap-1.5">
+                <View
+                  accessibilityLiveRegion="polite"
+                  accessibilityRole="alert"
+                  className="flex-row items-center gap-1.5"
+                >
                   <AlertCircle color="#ff7b63" size={14} />
                   <Text
                     className="text-xs"
@@ -442,12 +507,14 @@ export default function HelpScreen() {
                 onFocus={() => setFocusedField("subject")}
                 placeholder="Subject"
                 placeholderTextColor={theme.inputPlaceholder}
+                returnKeyType="done"
                 style={{ color: theme.inputText, fontFamily: "SofiaProReg" }}
                 value={formData.subject}
               />
             </View>
             <View className="flex-row gap-2">
               <Pressable
+                accessibilityRole="button"
                 onPress={() => setStep(1)}
                 style={{ justifyContent: "center" }}
               >
@@ -560,7 +627,11 @@ export default function HelpScreen() {
             </Pressable>
             <View className="flex-row gap-2">
               <Pressable
-                onPress={() => setStep(2)}
+                accessibilityRole="button"
+                onPress={() => {
+                  setNotice(null);
+                  setStep(2);
+                }}
                 style={{ justifyContent: "center" }}
               >
                 {({ pressed }) => (
@@ -615,8 +686,8 @@ export default function HelpScreen() {
               backgroundColor: "#ff9500",
               borderRadius: 9999,
               height: "100%",
-              width: withTiming(`${(step / 3) * 100}%`, { duration: 300 }),
             },
+            progressStyle,
           ]}
         />
       </View>

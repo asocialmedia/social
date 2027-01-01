@@ -448,7 +448,7 @@ export function ConversationListScreen({
                   accessibilityLabel={
                     searching
                       ? `${option.label} message results`
-                      : `${option.label}, ${counts[option.key]} conversations${unreadCounts[option.key] > 0 ? ", unread messages" : ""}`
+                      : `${option.label}, ${counts[option.key]} conversation${counts[option.key] === 1 ? "" : "s"}${unreadCounts[option.key] > 0 ? ", unread messages" : ""}`
                   }
                   accessibilityState={{ selected: filter === option.key }}
                   key={option.key}

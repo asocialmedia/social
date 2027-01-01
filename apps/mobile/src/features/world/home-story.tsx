@@ -6,7 +6,6 @@ import {
   homeSlots,
   articleLinks,
   worldFeedPost,
-  worldImageUrl,
 } from "@asm/ui/lib/world-stories";
 import type { WorldEntry } from "@asm/ui/lib/world-stories";
 import * as Clipboard from "expo-clipboard";
@@ -29,6 +28,7 @@ import {
 } from "@/features/bookmarks/lib/bookmark-changes";
 import { useComposerStore } from "@/features/composer/state/composer-store";
 import { DiscussionView } from "@/features/feed/components/external-discussion";
+import { FeedDivider } from "@/features/feed/components/feed-divider";
 import { MoreMenu } from "@/features/feed/components/more-menu";
 import type { MenuAnchor } from "@/features/feed/components/more-menu";
 import {
@@ -37,6 +37,10 @@ import {
 } from "@/features/feed/components/post-actions";
 import { PostCard } from "@/features/feed/components/post-card";
 import { ArticleShareSheet } from "@/features/feed/components/share-sheet";
+import {
+  amplificationFeedback,
+  bookmarkFeedback,
+} from "@/features/feed/lib/engagement-feedback";
 import { embedImageUrl } from "@/features/feed/lib/link-embeds";
 import type { TimelineRow } from "@/features/feed/lib/mixed-feed-rows";
 import { openExternalUrl } from "@/lib/interaction/open-url";
@@ -52,6 +56,7 @@ import {
   setWorldBookmark,
 } from "./world-api";
 import { logoFiles } from "./world-card";
+import { worldPreview } from "./world-preview";
 
 export function useWorldHome(
   rows: TimelineRow[],
@@ -60,7 +65,8 @@ export function useWorldHome(
   profile: string,
   locale: string,
   enabled: boolean,
-  variant: string
+  variant: string,
+  rankedStartId?: string
 ) {
   const prefs = useOutletPrefs();
   const { data, more, failed, cacheKey, fresh, accept, reload } = useWorldPages(
@@ -101,9 +107,10 @@ export function useWorldHome(
               ],
         (row) => row.kind !== "asm" || !row.value.hasThreadChild,
         variant === "latest" ? (row) => row.createdAt : undefined,
-        (row) => row.kind
+        (row) => row.kind,
+        rankedStartId
       ),
-    [rows, stories, variant]
+    [rows, stories, variant, rankedStartId]
   );
   return {
     slots,
@@ -235,7 +242,7 @@ export function HomeStory({
   const api = getApiBaseUrl();
   const name = outlets[source];
   const caption = `${title} — ${name}`;
-  const image = worldImageUrl(key);
+  const { image, wideImage } = worldPreview(story);
   const thumbnail = image ? embedImageUrl(api, image) : undefined;
   const muted = { color: theme.dividerText, fontFamily: "SofiaProReg" };
   const patch = useCallback(
@@ -291,6 +298,9 @@ export function HomeStory({
       );
       if (result) {
         patch({ vote: result.vote, amplifications: result.amplifications });
+        if (value === 1) {
+          toast(amplificationFeedback(result.vote === 1, "this story"));
+        }
       }
     });
   }
@@ -300,6 +310,7 @@ export function HomeStory({
         throw new Error("Bookmark failed");
       }
       bookmarkChanged(viewer, bookmarkId, !saved);
+      toast(bookmarkFeedback(!saved));
     });
   }
   if (story.vote === -1) {
@@ -342,6 +353,7 @@ export function HomeStory({
         onShare={share}
         onOpenDetail={openArticle}
         world={{
+          wideImage,
           openAuthor,
           discussion: <WorldDiscussion story={story} patch={patch} />,
           vote: { aura: data.aura, userVote: story.vote ?? 0, vote },
@@ -366,6 +378,7 @@ export function HomeStory({
           ),
         }}
       />
+      <FeedDivider color={theme.cardBorder} />
       {sharing && (
         <ArticleShareSheet
           article={{ url, caption, thumbnail }}

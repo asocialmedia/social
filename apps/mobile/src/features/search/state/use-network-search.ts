@@ -12,11 +12,13 @@ import {
 import { useEffect, useState, useMemo } from "react";
 import { z } from "zod";
 
+import { beginExternalRead } from "@/features/feed/lib/external-action-order";
 import {
   NetworkRequestError,
   networkRequest,
 } from "@/features/network/lib/network-api";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
+import { registerViewerCache } from "@/lib/offline/logout";
 
 import { parseSpotlightResponse } from "../lib/search-api";
 import type { SpotlightResponse } from "../lib/search-api";
@@ -45,6 +47,33 @@ interface SearchState {
   remoteError: string | null;
 }
 const cache = new Map<string, { value: SearchState; updatedAt: number }>();
+registerViewerCache(() => cache.clear());
+
+export function searchCacheKey(params: {
+  externalOnly: boolean;
+  kind: SearchKind;
+  scope: string;
+  source: SearchSource;
+  trimmed: string;
+  viewer: string;
+}): string {
+  const mode = params.externalOnly ? "ext" : "mix";
+  return `${params.viewer}:${params.scope}:${mode}:${params.source}:${params.kind}:${params.trimmed}`;
+}
+
+export function shouldCacheSearchState(
+  state: Pick<
+    SearchState,
+    "asmError" | "asmLoading" | "remoteError" | "remoteLoading"
+  >
+): boolean {
+  return (
+    !state.asmLoading &&
+    !state.remoteLoading &&
+    !state.asmError &&
+    !state.remoteError
+  );
+}
 
 // The row-ready reason a source failed (web's SearchReadError message).
 function readErrorCopy(error: unknown): string {
@@ -64,7 +93,14 @@ export function useNetworkSearch(
 ) {
   const network = useNetworkSettings();
   const trimmed = query.trim();
-  const key = `${network.viewer}:${network.scope}:${source}:${kind}:${trimmed}`;
+  const key = searchCacheKey({
+    externalOnly,
+    kind,
+    scope: network.scope,
+    source,
+    trimmed,
+    viewer: network.viewer,
+  });
   // A retry forces a fresh read for the key it was pressed on only; later
   // keys go back to the 30s cache instead of bypassing it forever.
   const [retryOf, setRetryOf] = useState({ attempt: 0, key: "" });
@@ -106,7 +142,7 @@ export function useNetworkSearch(
       }
       next = { ...next, ...value };
       setState(next);
-      if (!next.asmLoading && !next.remoteLoading) {
+      if (shouldCacheSearchState(next)) {
         cache.set(key, { updatedAt: Date.now(), value: next });
         if (cache.size > 100) {
           cache.delete(cache.keys().next().value ?? "");
@@ -126,12 +162,16 @@ export function useNetworkSearch(
     };
     const readRemote = async () => {
       try {
+        const noteRead = beginExternalRead();
         const parsed = remoteSchema.parse(
           await networkRequest(
             `/api/protocols/bluesky/search?${new URLSearchParams({ kind, q: trimmed, ...externalSearchParams(source) })}`,
             { signal: controller.signal }
           )
         );
+        for (const post of parsed.posts) {
+          noteRead(post);
+        }
         patch({
           bluesky: parsed,
           remoteError: parsed.unavailable.length

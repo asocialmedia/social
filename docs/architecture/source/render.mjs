@@ -367,16 +367,23 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Home timeline",
-          "ASM and verified network posts",
+          "Open with a fresh ranked mix",
         ],
-        [1075, 1025, "sync", "purple", "Fresh head check", "Buffer new posts"],
+        [
+          1075,
+          1025,
+          "sync",
+          "purple",
+          "Feed events",
+          "Coalesce checks, skip seen IDs",
+        ],
         [
           1310,
           1025,
           "Notification worker",
           "orange",
           "New posts pill",
-          "Tap or pull on mobile",
+          "Scroll into posts or tap",
         ],
       ];
   const shifted = lines.map(([p, c, d]) => [
@@ -436,7 +443,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
       [687, 1015, "Ranked pages", "blue"],
       [946, 1015, "Feed events", "cyan"],
       [1193, 1015, "Unread", "purple"],
-      [1065, 1124, "Jump to newest", "purple"]
+      [1065, 1124, "Reveal posts", "purple"]
     );
   }
   shifted.push(["550,913 550,998", "blue"]);
@@ -641,12 +648,12 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Native Home shows cached posts or skeletons. Credit each tab. Web and Android seal passive feedback per login.",
+      "Home resumes by row. Visible posts and rail tiles confirm warm delivery for 46 min. Learning lasts 15 min.",
     ],
     [
       "orange",
       "Local checks",
-      "Recheck V2 consent before reordering a Home page. Render two Web rows early. Check RSS expiry and withdrawals.",
+      "Recheck V2 consent. Web paints two rows early. Check RSS expiry and withdrawals. Native pulls keep RSS slots.",
     ],
   ]
 );

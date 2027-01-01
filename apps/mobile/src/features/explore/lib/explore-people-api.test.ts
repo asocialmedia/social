@@ -4,6 +4,8 @@ import type { ExplorePerson } from "@asm/protocols/discovery";
 
 import {
   applyPendingFollows,
+  explorePeopleFetchMode,
+  nextPeopleCursor,
   reconcilePeoplePage,
   followWriteKey,
   buildExplorePeoplePath,
@@ -210,4 +212,42 @@ test("Mastodon follows use only the local Mastodon endpoint with a canonical act
     }
   );
   expect(result.following).toBe(true);
+});
+
+test("explorePeopleFetchMode preserves loaded People rows on refocus and refreshes in place on remote follow changes", () => {
+  expect(
+    explorePeopleFetchMode({
+      loadedKey: null,
+      nextKey: "all",
+      remoteChanged: false,
+    })
+  ).toBe("initial");
+  expect(
+    explorePeopleFetchMode({
+      loadedKey: "all",
+      nextKey: "bluesky",
+      remoteChanged: false,
+    })
+  ).toBe("initial");
+  expect(
+    explorePeopleFetchMode({
+      loadedKey: "all",
+      nextKey: "all",
+      remoteChanged: false,
+    })
+  ).toBe("skip");
+  expect(
+    explorePeopleFetchMode({
+      loadedKey: "all",
+      nextKey: "all",
+      remoteChanged: true,
+    })
+  ).toBe("refresh");
+});
+
+test("nextPeopleCursor stops pagination when a server repeats the requested cursor", () => {
+  expect(nextPeopleCursor("cursor-1", "cursor-1")).toBeNull();
+  expect(nextPeopleCursor("cursor-1", null)).toBeNull();
+  expect(nextPeopleCursor("cursor-1", "cursor-2")).toBe("cursor-2");
+  expect(nextPeopleCursor(null, "cursor-1")).toBe("cursor-1");
 });

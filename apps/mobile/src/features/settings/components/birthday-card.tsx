@@ -18,7 +18,7 @@ import {
   LockKeyhole,
   ChevronDown,
 } from "lucide-react-native";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { Gradient3D } from "@/components/surface/gradient-3d";
@@ -66,14 +66,30 @@ export function BirthdayCard() {
   const [saved, setSaved] = useState("");
   const [issue, setIssue] = useState(false);
   const [loading, setLoading] = useState(false);
+  const mountedRef = useRef(true);
+  const loadingRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   async function reveal(edit = false) {
+    if (loadingRef.current) {
+      return;
+    }
     setIssue(false);
     if (saved && !edit) {
       setSaved("");
       return;
     }
+    loadingRef.current = true;
     setLoading(true);
     const stored = saved || (await fetchBirthday().catch(() => null));
+    loadingRef.current = false;
+    if (!mountedRef.current) {
+      return;
+    }
     setLoading(false);
     if (!stored) {
       setIssue(true);
@@ -104,7 +120,8 @@ export function BirthdayCard() {
         ...preferences,
         birthdayInput: date,
         showExplicitContent: false,
-      }))
+      })) &&
+      mountedRef.current
     ) {
       closeEditor();
     }

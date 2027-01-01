@@ -20,13 +20,16 @@ import type { RefObject } from "react";
 import { Animated, Easing, Platform } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { Gesture } from "react-native-gesture-handler";
+import { withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 
 import {
   PULL_THRESHOLD,
   PullLoader,
 } from "@/features/feed/components/pull-loader";
 import { SHOW_SLIP } from "@/features/feed/lib/header-visibility";
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 import { REFRESH_TIMING } from "@/lib/lifecycle/refresh-timing";
 
 import { pullDistance } from "./android-pull";
@@ -46,7 +49,29 @@ function createNativeScrollGesture() {
   return Gesture.Native();
 }
 
+interface EdgePosition<T> {
+  get: () => T;
+  set: (next: T) => void;
+}
+
+function glideOut(progress: number) {
+  "worklet";
+  return progress * (2 - progress);
+}
+
+interface EdgePreview {
+  distanceToHead?: EdgePosition<number>;
+  carry?: EdgePosition<number>;
+  snap?: (travel: number, velocity: number) => number;
+  moveFromPill?: (travel: number) => void;
+  limit: EdgePosition<number>;
+  origin: EdgePosition<number>;
+  shift: EdgePosition<number>;
+  dragging: EdgePosition<boolean>;
+}
+
 function createPullGestures(refs: {
+  edge?: EdgePreview;
   nativeScroll: ReturnType<typeof createNativeScrollGesture>;
   enabled: boolean;
   // The list's slide: follows the pull, parks under the loader while
@@ -70,95 +95,269 @@ function createPullGestures(refs: {
     refs.pullRef.current = 0;
     refs.pullUpdateRef.current?.(0);
   };
-  const { nativeScroll } = refs;
+  const { nativeScroll, edge, scrollOffset } = refs;
+  const begin = (startedAtHead?: boolean) => {
+    reportedReverse = false;
+    above = undefined;
+    resetPull();
+    if (startedAtHead ?? offset() <= 0) {
+      baseline = 0;
+    }
+  };
+  const reverseInList = (translationY: number) => {
+    if (!reportedReverse) {
+      reportedReverse = true;
+      refs.onReverseDrag?.(translationY);
+    }
+  };
+  const leaveHead = () => {
+    baseline = null;
+    if (refs.pullRef.current > 0) {
+      resetPull();
+      refs.pullShift.setValue(0);
+    }
+  };
+  const update = (translationY: number) => {
+    if (above) {
+      above(Math.max(0, translationY - (baseline ?? 0)));
+      return;
+    }
+    if (
+      !reportedReverse &&
+      refs.onReverseDrag &&
+      translationY > SHOW_SLIP &&
+      offset() > 0
+    ) {
+      reportedReverse = true;
+      refs.onReverseDrag(translationY);
+    }
+    if (refs.refreshingRef.current || offset() > 0) {
+      leaveHead();
+      return;
+    }
+    if (baseline === null) {
+      baseline = translationY;
+    }
+    const distance = pullDistance(translationY, baseline);
+    if (distance > SHOW_SLIP && refs.aboveRef.current) {
+      above = refs.aboveRef.current();
+      if (above) {
+        above(translationY - baseline);
+        refs.pullUpdateRef.current?.(0);
+        refs.pullShift.setValue(0);
+        refs.pullRef.current = 0;
+        return;
+      }
+    }
+    if (Math.abs(distance - refs.pullRef.current) > 1) {
+      refs.pullRef.current = distance;
+      refs.pullUpdateRef.current?.(distance);
+      refs.pullShift.setValue(distance);
+    }
+  };
+  const finish = (translationY: number, success: boolean, settled = false) => {
+    if (above) {
+      const travel = Math.max(0, translationY - (baseline ?? 0));
+      if (settled) {
+        above(success ? travel : 0, true, true);
+      } else {
+        above(success ? travel : 0, true);
+      }
+      above = undefined;
+      baseline = null;
+      mobileMark("pull.release", { action: success ? "reveal" : "cancel" });
+      return;
+    }
+    if (!reportedReverse && success && translationY > 0 && offset() > 0) {
+      refs.onReverseDrag?.(translationY);
+    }
+    const trigger =
+      success &&
+      offset() <= 0 &&
+      !refs.refreshingRef.current &&
+      refs.pullRef.current > PULL_THRESHOLD;
+    if (!trigger && refs.pullRef.current === 0) {
+      baseline = null;
+      return;
+    }
+    if (trigger) {
+      mobileMark("pull.release", { action: "refresh" });
+      refs.refreshRef.current();
+    }
+    Animated.spring(refs.pullShift, {
+      bounciness: 0,
+      toValue: trigger ? PULL_PARK : 0,
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+    resetPull();
+  };
+  const startPreview = () => {
+    above = refs.aboveRef.current?.();
+    baseline = 0;
+    refs.pullRef.current = 0;
+    refs.pullUpdateRef.current?.(0);
+    refs.pullShift.setValue(0);
+  };
+  const finishPreview = (travel: number, success: boolean, settled = false) => {
+    if (above) {
+      finish(travel, success, settled);
+    } else {
+      edge?.shift.set(0);
+    }
+  };
+  // Keep all state transitions on the same gesture event path. Only the
+  // start and release of a measured preview need to cross to React.
   const pull = Gesture.Pan()
     .enabled(refs.enabled)
-    .runOnJS(true)
-    .activeOffsetY(8)
+    .activeOffsetY(edge?.distanceToHead ? 5 : 8)
     .failOffsetX([-16, 16])
     .maxPointers(1)
     .simultaneousWithExternalGesture(nativeScroll)
     .onBegin(() => {
-      reportedReverse = false;
-      above = undefined;
-      resetPull();
+      "worklet";
+      if (edge && scrollOffset) {
+        // Stop the old glide at its current pixel. A new downward pan can
+        // take over that exposed distance without first closing the strip.
+        const shown = edge.shift.get();
+        const carry =
+          edge.carry && scrollOffset.get() <= 0 && edge.limit.get() > 0
+            ? Math.min(edge.limit.get(), shown)
+            : 0;
+        edge.carry?.set(carry);
+        if (shown !== 0) {
+          edge.shift.set(carry);
+        }
+        const remaining = Math.max(0, scrollOffset.get());
+        edge.distanceToHead?.set(remaining);
+        const atHead = remaining === 0;
+        edge.origin.set(atHead ? 0 : -1);
+        edge.dragging.set(false);
+        scheduleOnRN(begin, atHead);
+        return;
+      }
+      scheduleOnRN(begin);
     })
     .onUpdate((event) => {
-      if (above) {
-        return;
-      }
-      if (
-        !reportedReverse &&
-        refs.onReverseDrag &&
-        event.translationY > SHOW_SLIP &&
-        offset() > 0
-      ) {
-        reportedReverse = true;
-        refs.onReverseDrag(event.translationY);
-      }
-      if (refs.refreshingRef.current || offset() > 0) {
-        baseline = null;
-        if (refs.pullRef.current > 0) {
-          resetPull();
-          refs.pullShift.setValue(0);
+      "worklet";
+      if (edge && scrollOffset && edge.limit.get() > 0) {
+        if (!edge.dragging.get()) {
+          edge.moveFromPill?.(event.translationY);
+          if (scrollOffset.get() > 0) {
+            // Stay off the React thread while traversing a partial card.
+            // A single notification can reveal the dock. Only the worklet
+            // decides when the native scroll reaches the beginning.
+            if (edge.origin.get() !== -2) {
+              if (event.translationY > SHOW_SLIP) {
+                edge.origin.set(-2);
+                scheduleOnRN(reverseInList, event.translationY);
+              } else {
+                edge.origin.set(-1);
+              }
+            }
+            return;
+          }
+          const carried = Math.min(edge.carry?.get() ?? 0, edge.shift.get());
+          if (carried > 0) {
+            edge.origin.set(-carried);
+          } else if (edge.origin.get() < 0) {
+            // The zero-offset event can arrive a frame after the pan has
+            // already crossed it. Retain the part beyond the old offset.
+            const crossing = edge.distanceToHead?.get() ?? event.translationY;
+            edge.origin.set(Math.min(event.translationY, crossing));
+          }
+          // The recognizer has already rejected tap jitter. A preview can
+          // move immediately without committing anything until release.
+          if (
+            event.translationY - edge.origin.get() <=
+            (edge.distanceToHead ? 0 : SHOW_SLIP)
+          ) {
+            return;
+          }
+          edge.carry?.set(0);
+          edge.dragging.set(true);
+          scheduleOnRN(startPreview);
         }
+        edge.shift.set(
+          Math.max(
+            0,
+            Math.min(edge.limit.get(), event.translationY - edge.origin.get())
+          )
+        );
         return;
       }
-      if (baseline === null) {
-        baseline = event.translationY;
-      }
-      const distance = pullDistance(event.translationY, baseline);
-      if (distance > SHOW_SLIP && refs.aboveRef.current) {
-        above = refs.aboveRef.current();
-        if (above) {
-          refs.pullShift.setValue(0);
-          refs.pullRef.current = 0;
+      if (edge && scrollOffset && !edge.dragging.get()) {
+        // Reversing through a list with no pending posts needs only one
+        // dock notification. Start measuring refresh at the actual crossing.
+        if (scrollOffset.get() > 0) {
+          if (edge.origin.get() >= 0) {
+            edge.origin.set(-1);
+            scheduleOnRN(leaveHead);
+          }
+          if (edge.origin.get() !== -2 && event.translationY > SHOW_SLIP) {
+            edge.origin.set(-2);
+            scheduleOnRN(reverseInList, event.translationY);
+          }
           return;
         }
+        edge.origin.set(0);
       }
-      if (Math.abs(distance - refs.pullRef.current) > 1) {
-        refs.pullRef.current = distance;
-        refs.pullUpdateRef.current?.(distance);
-        refs.pullShift.setValue(distance);
+      if (!edge?.dragging.get()) {
+        scheduleOnRN(update, event.translationY);
       }
     })
     .onFinalize((event, success) => {
-      if (above) {
-        const distance = pullDistance(event.translationY, baseline ?? 0);
-        const finish = above;
-        above = undefined;
-        baseline = null;
-        if (success && distance > SHOW_SLIP) {
-          finish(distance > PULL_THRESHOLD ? "newest" : "previous");
+      "worklet";
+      if (edge?.dragging.get()) {
+        edge.dragging.set(false);
+        const travel = Math.max(0, event.translationY - edge.origin.get());
+        if (edge.snap) {
+          // Finish the visual motion on the gesture thread even when the
+          // JS thread is busy mounting images or processing a background read.
+          const velocity = event.velocityY ?? 0;
+          const target = success ? edge.snap(travel, velocity) : 0;
+          const shown = edge.shift.get();
+          const delta = Math.abs(shown - target);
+          if (
+            delta < 1 ||
+            (edge.distanceToHead && target > shown && velocity <= 100)
+          ) {
+            edge.shift.set(target);
+            scheduleOnRN(finishPreview, target, success, true);
+            return;
+          }
+          edge.shift.set(
+            withTiming(
+              target,
+              edge.distanceToHead
+                ? {
+                    // With quadratic deceleration the initial speed is 2d/t.
+                    // Avoid stopping and accelerating again at finger-up.
+                    duration:
+                      target > shown && velocity > 100
+                        ? Math.max(32, Math.min(200, (2000 * delta) / velocity))
+                        : Math.min(135, 48 + delta * 0.45),
+                    easing: glideOut,
+                  }
+                : { duration: Math.min(180, 82 + delta * 0.8) },
+              (done) => {
+                if (done) {
+                  scheduleOnRN(finishPreview, target, success, true);
+                }
+              }
+            )
+          );
+        } else {
+          scheduleOnRN(finishPreview, travel, success);
         }
         return;
       }
-      if (
-        !reportedReverse &&
-        success &&
-        event.translationY > 0 &&
-        offset() > 0
-      ) {
-        refs.onReverseDrag?.(event.translationY);
+      if (edge?.carry && edge.carry.get() > 0) {
+        edge.carry.set(0);
+        if (edge.shift.get() > 0) {
+          edge.shift.set(withTiming(0, { duration: 120 }));
+        }
       }
-      const trigger =
-        success &&
-        offset() <= 0 &&
-        !refs.refreshingRef.current &&
-        refs.pullRef.current > PULL_THRESHOLD;
-      if (!trigger && refs.pullRef.current === 0) {
-        baseline = null;
-        return;
-      }
-      if (trigger) {
-        refs.refreshRef.current();
-      }
-      Animated.spring(refs.pullShift, {
-        bounciness: 0,
-        toValue: trigger ? PULL_PARK : 0,
-        useNativeDriver: Platform.OS !== "web",
-      }).start();
-      resetPull();
+      scheduleOnRN(finish, event.translationY, success);
     });
   return { nativeScroll, pull };
 }
@@ -181,11 +380,14 @@ export interface PullToRefresh {
   loader: React.ReactElement;
 }
 
-// The list can extend above its old first row during a drag. Returning a
-// callback gives that gesture exclusive ownership through release.
-type StartAbove = () => ((target: "previous" | "newest") => void) | undefined;
+// A queued batch has its own drag. Report unresisted travel while the
+// list measures its prepend, even after the scroll offset becomes positive.
+type StartAbove = () =>
+  | ((travel: number, released?: boolean, settled?: boolean) => void)
+  | undefined;
 
 export function usePullToRefresh({
+  edge,
   failed,
   onPullAbove,
   onRefresh,
@@ -198,6 +400,7 @@ export function usePullToRefresh({
 }: {
   // The refresh that just finished failed: the pill says so.
   failed: boolean;
+  edge?: EdgePreview;
   onPullAbove?: StartAbove;
   onRefresh: () => void;
   onReverseDrag?: (distance: number) => void;
@@ -224,6 +427,7 @@ export function usePullToRefresh({
   const refreshingRef = useRef(refreshing);
   const refreshRef = useRef(onRefresh);
   const aboveRef = useRef(onPullAbove);
+  const releasedBounce = useRef(false);
   const bounceAbove = useRef<ReturnType<StartAbove>>(undefined);
   // Crossing the top edge changes pull eligibility, but must never replace
   // the recognizer that currently owns the native scroll/fling.
@@ -246,6 +450,7 @@ export function usePullToRefresh({
       // oxlint-disable-next-line react/refs -- gesture creation retains refs for touch callbacks, never reads them during render
       createPullGestures({
         aboveRef,
+        edge,
         enabled: Platform.OS === "android",
         nativeScroll,
         onReverseDrag,
@@ -259,6 +464,7 @@ export function usePullToRefresh({
       }),
     [
       aboveRef,
+      edge,
       nativeScroll,
       onReverseDrag,
       pullRef,
@@ -280,12 +486,18 @@ export function usePullToRefresh({
       if (Platform.OS !== "ios") {
         return;
       }
-      if (!refreshing && offsetY < 0) {
+      // Negative offsets continue after release while UIKit springs back.
+      // Those samples cannot acquire a second preview or cancel its commit.
+      if (offsetY >= 0) {
+        releasedBounce.current = false;
+      }
+      if (!refreshing && !releasedBounce.current && offsetY < 0) {
         const distance = -offsetY;
         if (distance > SHOW_SLIP && !bounceAbove.current) {
           bounceAbove.current = aboveRef.current?.();
         }
         if (bounceAbove.current) {
+          bounceAbove.current(distance);
           pullRef.current = distance;
           return;
         }
@@ -294,6 +506,8 @@ export function usePullToRefresh({
           pullUpdateRef.current?.(distance);
         }
       } else if (pullRef.current > 0) {
+        bounceAbove.current?.(0, true);
+        bounceAbove.current = undefined;
         pullRef.current = 0;
         pullUpdateRef.current?.(0);
       }
@@ -311,13 +525,15 @@ export function usePullToRefresh({
     if (Platform.OS !== "ios") {
       return;
     }
-    if (!refreshing && bounceAbove.current && pullRef.current > SHOW_SLIP) {
-      bounceAbove.current(
-        pullRef.current > PULL_THRESHOLD ? "newest" : "previous"
-      );
-    } else if (!refreshing && pullRef.current > PULL_THRESHOLD) {
+    if (
+      !refreshing &&
+      !bounceAbove.current &&
+      pullRef.current > PULL_THRESHOLD
+    ) {
       refreshRef.current();
     }
+    releasedBounce.current = pullRef.current > 0;
+    bounceAbove.current?.(refreshing ? 0 : pullRef.current, true);
     bounceAbove.current = undefined;
     pullRef.current = 0;
     pullUpdateRef.current?.(0);

@@ -42,6 +42,7 @@ import {
   selectPreviewEmbed,
 } from "../lib/explore-embed";
 import { ExploreBadge } from "./explore-badge";
+import { LoadingGustTile } from "./explore-skeleton";
 
 function previewUrl(
   apiBase: string,
@@ -85,7 +86,6 @@ export function ExplorePostCard({
 }) {
   const { isDark, theme } = useAppTheme();
   const apiBase = getApiBaseUrl();
-  const [imageFailed, setImageFailed] = useRecyclingState(false, [post.id]);
   const media = post.attachments?.find(
     (attachment) => attachment.type === "IMAGE" || attachment.type === "VIDEO"
   );
@@ -94,6 +94,15 @@ export function ExplorePostCard({
     [post.embeds]
   );
   const imageUrl = previewUrl(apiBase, media, embed);
+  const [imageStatus, setImageStatus] = useRecyclingState<
+    "loading" | "failed" | "displayed"
+  >("loading", [post.id, imageUrl]);
+  const missingMediaUrl =
+    Boolean(media) &&
+    media?.type !== "VIDEO" &&
+    !post.explicitContent &&
+    !imageUrl;
+  const imageFailed = imageStatus === "failed" || missingMediaUrl;
   const embedTextRow =
     !media && embed && (!imageUrl || imageFailed) ? embed : null;
   const aspectRatio = previewAspect(post, media, embed);
@@ -129,7 +138,8 @@ export function ExplorePostCard({
       accessibilityLabel="Post media"
       cachePolicy="memory-disk"
       contentFit="cover"
-      onError={() => setImageFailed(true)}
+      onDisplay={() => setImageStatus("displayed", true)}
+      onError={() => setImageStatus("failed")}
       source={{ uri: imageUrl ?? undefined }}
       style={styles.image}
     />
@@ -196,7 +206,15 @@ export function ExplorePostCard({
                   </Text>
                 </View>
               ) : (
-                visual
+                <>
+                  {imageStatus === "loading" &&
+                  imageUrl &&
+                  !post.explicitContent &&
+                  media?.type !== "VIDEO" ? (
+                    <LoadingGustTile overlay label="Loading post image" />
+                  ) : null}
+                  {missingMediaUrl ? null : visual}
+                </>
               )}
               {post.isGust ? (
                 <ExploreBadge

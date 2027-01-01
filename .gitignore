@@ -64,9 +64,8 @@ ref/
 .next-windows-smoke/
 /audits/
 .bun-cache
-
+.android-perfaudit-*/
 /obs/
-
 /target/
 /native-bins/
 .env.development.local.*.tmp

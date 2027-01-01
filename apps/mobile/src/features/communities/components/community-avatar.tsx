@@ -1,4 +1,6 @@
 import { Image } from "expo-image";
+import type { ImageProps } from "expo-image";
+import type { ComponentType } from "react";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -13,11 +15,13 @@ import type { CommunityData } from "../lib/communities-api";
 import { resolveCommunityAccentColor } from "../lib/community-accents";
 
 export function CommunityAvatar({
+  ImageComponent = Image,
   community,
   size = 48,
   imageHeaders,
   apiBase = getApiBaseUrl(),
 }: {
+  ImageComponent?: ComponentType<ImageProps>;
   community: Pick<CommunityData, "accentColor" | "avatarUrl" | "name" | "slug">;
   size?: number;
   imageHeaders?: Record<string, string>;
@@ -44,7 +48,7 @@ export function CommunityAvatar({
       ]}
     >
       {uri ? (
-        <Image
+        <ImageComponent
           accessibilityLabel={`${community.name} community`}
           cachePolicy="memory-disk"
           contentFit="cover"

@@ -48,9 +48,10 @@ import { useAppTheme } from "@/theme";
 
 import { GuestAuthBar } from "./guest-auth-bar";
 import { HomeFeedControls } from "./home-feed-controls";
-import { HomeRightSidebar } from "./home-right-sidebar";
+import { HomeRightSidebar, HomeSidebarPlaceholder } from "./home-right-sidebar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { headerSlide, MobileHeader } from "./mobile-header";
+import { useWarmFeeds } from "./use-warm-feeds";
 
 // Moving a ScrollView's parent changes the local touch coordinates on Android.
 // Only the controls and floating notices follow the bar. The pager never moves.
@@ -67,6 +68,14 @@ export default function HomeScreen() {
   const { theme } = useAppTheme();
   const isFocused = useScreenForeground();
   const presented = useStartupPresented();
+  const [warmNeighbors, setWarmNeighbors] = useState(false);
+  useEffect(() => {
+    if (!isFocused || !presented) {
+      return;
+    }
+    const timer = setTimeout(() => setWarmNeighbors(true), 1500);
+    return () => clearTimeout(timer);
+  }, [isFocused, presented]);
 
   const { isPending, user } = useSessionContext();
   // A background session refresh keeps the cached account and layout visible.
@@ -76,6 +85,10 @@ export default function HomeScreen() {
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   useSidebarBack(sidebarOpen, closeSidebar);
   const memoryReady = useHomeTabMemoryReady();
+  useWarmFeeds(
+    isFocused && presented && warmNeighbors && memoryReady && !isPending,
+    user?.id
+  );
   const storedHome = useTabStore((state) =>
     user?.id ? state.homeByUserId[user.id] : state.home
   );
@@ -121,6 +134,8 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(56);
   const [dockHidden, setDockHidden] = useState(false);
+  const [editorFocused, setEditorFocused] = useState(false);
+  const [editorTouched, setEditorTouched] = useState(false);
   const [composerHeight, setComposerHeight] = useState(0);
   const composerScrollOffset = useSharedValue(0);
   const composerStyle = useAnimatedStyle(() => ({
@@ -134,6 +149,10 @@ export default function HomeScreen() {
     ],
   }));
   const composerOpen = useComposerStore((state) => state.isOpen);
+  if ((composerOpen || !isLoggedIn) && (editorFocused || editorTouched)) {
+    setEditorFocused(false);
+    setEditorTouched(false);
+  }
   const [bannerHeight, setBannerHeight] = useState(90);
   const showGuestBar = !isPending && !user;
   const dockLift = dockHeight + insets.bottom + 20;
@@ -217,6 +236,7 @@ export default function HomeScreen() {
       open={sidebarOpen}
       enabled={false}
       onOpenChange={setSidebarOpen}
+      placeholder={<HomeSidebarPlaceholder onClose={closeSidebar} />}
       sidebar={
         <HomeRightSidebar
           following={tab === "following"}
@@ -226,6 +246,7 @@ export default function HomeScreen() {
     >
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
         <Animated.View
+          renderToHardwareTextureAndroid={isFocused}
           style={[styles.controls, { transform: [{ translateY: followUp }] }]}
         >
           <MobileHeader
@@ -265,15 +286,39 @@ export default function HomeScreen() {
           onIndexChange={handleIndexChange}
           overlay={
             isLoggedIn && !composerOpen ? (
-              <Reanimated.View
-                collapsable={false}
-                onLayout={(event) =>
-                  setComposerHeight(event.nativeEvent.layout.height)
-                }
-                style={[styles.composer, composerStyle]}
+              <Animated.View
+                pointerEvents="box-none"
+                style={[
+                  styles.composer,
+                  { transform: [{ translateY: followUp }] },
+                ]}
               >
-                <PostEditor key={user?.id} variant="feed" />
-              </Reanimated.View>
+                <Reanimated.View
+                  collapsable={false}
+                  renderToHardwareTextureAndroid={
+                    isFocused &&
+                    !editorFocused &&
+                    composerHeight > 0 &&
+                    composerHeight <= 176
+                  }
+                  onLayout={(event) =>
+                    setComposerHeight(event.nativeEvent.layout.height)
+                  }
+                  onTouchStart={() => setEditorTouched(true)}
+                  onTouchEnd={() => setEditorTouched(false)}
+                  onTouchCancel={() => setEditorTouched(false)}
+                  style={[
+                    { backgroundColor: theme.containerBg },
+                    composerStyle,
+                  ]}
+                >
+                  <PostEditor
+                    key={user?.id}
+                    onFocusChange={setEditorFocused}
+                    variant="feed"
+                  />
+                </Reanimated.View>
+              </Animated.View>
             ) : null
           }
         >
@@ -302,7 +347,7 @@ export default function HomeScreen() {
                   ]}
                 >
                   {(isLoggedIn && composerHeight === 0) ||
-                  (!presented &&
+                  (!warmNeighbors &&
                     (index !== activeIndex || variant !== def.value)) ? null : (
                     <FeedList
                       active={
@@ -311,10 +356,16 @@ export default function HomeScreen() {
                         variant === def.value
                       }
                       bottomInset={feedBottomPad}
+                      editorActive={
+                        index === activeIndex &&
+                        (editorTouched || editorFocused || composerOpen)
+                      }
                       enabled={
                         isFocused &&
                         variant === def.value &&
-                        Math.abs(index - activeIndex) <= 1 &&
+                        (index === activeIndex ||
+                          (warmNeighbors &&
+                            Math.abs(index - activeIndex) <= 1)) &&
                         // For you and Following are account-only; a guest sees the
                         // sign-in prompt in FeedList instead, and nothing is fetched.
                         (variant === "following" || variant === "personalized"

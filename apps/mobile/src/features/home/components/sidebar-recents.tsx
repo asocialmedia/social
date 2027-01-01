@@ -43,7 +43,7 @@ function RecentPost({
   return (
     <Pressable
       accessibilityRole="link"
-      className="flex-row items-center gap-2 px-2 py-2 active:opacity-60"
+      className="min-h-12 flex-row items-center gap-2 px-2 py-2 active:opacity-60"
       onPress={() => {
         onClose();
         if (post.external) {
@@ -154,6 +154,7 @@ export function SidebarRecents({
       <SettingsDialogIcon icon={History} />
       <View className="flex-1">
         <Text
+          accessibilityRole="header"
           className="font-sofiaProSoftBold text-sm"
           style={{ color: theme.inputText }}
         >

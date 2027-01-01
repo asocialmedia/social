@@ -862,3 +862,384 @@ test("mobile Gusts paint sparse exact matches immediately and continue into the 
   ).toEqual([external("exact").id, external("neighbor").id]);
   store.dispose();
 });
+
+test.each([true, false])(
+  "an untouched preview yields to live posts with overlap %s",
+  async (overlap) => {
+    const response = Promise.withResolvers<Response>();
+    const store = createBlueskyFeed(
+      "https://asm.test",
+      "latest",
+      () => response.promise
+    );
+    const saved = external("old");
+    const items = [external("fresh"), overlap ? saved : external("different")];
+    store.activate(0);
+    store.showPreview([saved], () => true);
+    response.resolve(Response.json({ ...page, items }));
+    await Bun.sleep(0);
+    expect(store.snapshot().pages[0].items).toEqual(items);
+    expect(store.snapshot().newItems).toEqual([]);
+    store.dispose();
+  }
+);
+
+test("a scroll during a delayed opening protects the exposed preview", async () => {
+  let untouched = true;
+  const response = Promise.withResolvers<Response>();
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "latest",
+    () => response.promise
+  );
+  const saved = external("saved");
+  store.activate();
+  store.showPreview([saved], () => untouched);
+  untouched = false;
+  response.resolve(Response.json(page));
+  await Bun.sleep(0);
+  expect(store.snapshot().pages[0].items).toEqual([saved]);
+  expect(store.snapshot().newItems).toEqual(page.items);
+  store.dispose();
+});
+
+test("a tail that overlaps a locally accepted probe keeps one copy and its cursor", async () => {
+  const fresh = external("arrived");
+  const tail = external("tail");
+  const response = Promise.withResolvers<Response>();
+  const responses = [
+    Response.json(page),
+    Response.json({ ...page, items: [fresh] }),
+  ];
+  const store = createBlueskyFeed("https://asm.test", "latest", () =>
+    Promise.resolve(responses.shift() ?? response.promise)
+  );
+  await store.refresh();
+  await store.probe();
+  const read = store.fetchNext();
+  store.acceptNew();
+  store.acceptNew();
+  expect(store.snapshot().pages[0].items[0]).toEqual(fresh);
+  response.resolve(
+    Response.json({ ...page, items: [fresh, tail], cursor: "later" })
+  );
+  await read;
+  expect(store.snapshot().pages.flatMap((p) => p.items)).toEqual([
+    fresh,
+    ...page.items,
+    tail,
+  ]);
+  expect(store.snapshot().pages.at(-1)?.cursor).toBe("later");
+  store.dispose();
+});
+
+test("pulling one card leaves the rest queued until the pill is pressed", async () => {
+  const response = Promise.withResolvers<Response>();
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "latest",
+    () => response.promise
+  );
+  const saved = external("saved");
+  const nearest = external("nearest");
+  const newest = external("newest");
+  try {
+    store.activate(0);
+    store.showPreview([saved]);
+    response.resolve(
+      Response.json({ ...page, items: [newest, nearest, saved] })
+    );
+    await Bun.sleep(0);
+    store.acceptNew(new Set([nearest.id]));
+    store.acceptNew(new Set([nearest.id]));
+    expect(store.snapshot().pages[0]?.items).toEqual([nearest, saved]);
+    expect(store.snapshot().newItems).toEqual([newest]);
+    store.acceptNew();
+    expect(store.snapshot().pages[0]?.items).toEqual([newest, nearest, saved]);
+  } finally {
+    store.dispose();
+  }
+});
+
+const openingContext = {
+  openWithLatest: true,
+  surface: "home",
+  mixed: true,
+} as const;
+
+test("a fresh opening is bounded, unique, and retains the personalized continuation", async () => {
+  const calls: URL[] = [];
+  const recent = [2, 1, 5, 3, 4, 5].map((day) => ({
+    ...external(String(day)),
+    createdAt: `2026-11-0${day}T00:00:00Z`,
+  }));
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    (url) => {
+      const query = new URL(url);
+      calls.push(query);
+      return Promise.resolve(
+        Response.json(
+          query.searchParams.get("mode") === "latest"
+            ? { ...page, items: [...recent, ...page.items], cursor: "other" }
+            : page
+        )
+      );
+    },
+    false,
+    openingContext
+  );
+  store.activate();
+  await Bun.sleep(10);
+  expect(calls.length).toBe(2);
+  expect(calls.filter((url) => url.searchParams.has("refresh"))).toHaveLength(
+    1
+  );
+  expect(store.snapshot().pages[0]?.items.map((item) => item.id)).toEqual(
+    ["5", "4", "3", "baseline"].map((id) => external(id).id)
+  );
+  expect(store.snapshot().pages[0]?.cursor).toBe("next");
+  expect(store.snapshot().newItems).toHaveLength(0);
+  store.dispose();
+});
+
+test("a slow freshness check is cancelled without a late replacement", async () => {
+  const slow = Promise.withResolvers<Response>();
+  const signals: AbortSignal[] = [];
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    (url, init) => {
+      if (url.includes("mode=latest") && init.signal) {
+        signals.push(init.signal);
+        return slow.promise;
+      }
+      return Promise.resolve(Response.json(page));
+    },
+    false,
+    openingContext
+  );
+  store.activate();
+  await Bun.sleep(170);
+  expect(signals[0]?.aborted).toBe(true);
+  const settled = store.snapshot();
+  expect(settled.pages[0]?.items).toEqual(page.items);
+  slow.resolve(Response.json({ ...page, items: [external("late")] }));
+  await Bun.sleep(1);
+  expect(store.snapshot()).toBe(settled);
+  store.dispose();
+});
+
+test("a touched opening preview receives fresh items only in its queue", async () => {
+  const fresh = { ...external("fresh"), createdAt: "2026-11-11T00:00:00Z" };
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    (url) =>
+      Promise.resolve(
+        Response.json(
+          url.includes("mode=latest") ? { ...page, items: [fresh] } : page
+        )
+      ),
+    false,
+    openingContext
+  );
+  store.activate();
+  store.showPreview([external("reading")], () => false);
+  await Bun.sleep(10);
+  expect(store.snapshot().pages[0]?.items).toEqual([external("reading")]);
+  expect(store.snapshot().newItems).toEqual([fresh, ...page.items]);
+  store.dispose();
+});
+
+test("the extra opening read stays out of Explore, Following, unmixed and explicit refreshes", async () => {
+  const requests: URL[] = [];
+  const read = (url: string) => {
+    requests.push(new URL(url));
+    return Promise.resolve(Response.json(page));
+  };
+  await Promise.all(
+    [
+      { ...openingContext, surface: "explore" as const },
+      { ...openingContext, mixed: false },
+      { ...openingContext, openWithLatest: false },
+    ].map(async (context) => {
+      const store = createBlueskyFeed(
+        "https://asm.test",
+        "personalized",
+        read,
+        false,
+        context
+      );
+      store.activate();
+      await Bun.sleep(0);
+      store.dispose();
+    })
+  );
+  const following = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    read,
+    true,
+    openingContext
+  );
+  following.activate();
+  await Bun.sleep(0);
+  following.dispose();
+  const home = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    read,
+    false,
+    openingContext
+  );
+  await home.refresh();
+  home.dispose();
+  expect(requests).toHaveLength(5);
+  expect(
+    requests.some((url) => url.searchParams.get("mode") === "latest")
+  ).toBe(false);
+});
+
+test("pausing while the ranked read is pending cancels both opening requests", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const signals: AbortSignal[] = [];
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    (_url, init) => {
+      if (init.signal) {
+        signals.push(init.signal);
+      }
+      return pending.promise;
+    },
+    false,
+    openingContext
+  );
+  store.activate();
+  store.pause();
+  await Bun.sleep(0);
+  expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+  pending.resolve(Response.json(page));
+  await Bun.sleep(0);
+  expect(store.snapshot().pages).toHaveLength(0);
+  store.dispose();
+});
+
+test("a recent comment on an old quote cannot hide a fresher visible lead from Latest", async () => {
+  const original = external("original");
+  const quoted = {
+    ...external("comment"),
+    quote: original,
+    createdAt: "2026-12-30T20:00:00Z",
+  };
+  const recent = { ...external("recent"), createdAt: "2026-12-30T19:59:00Z" };
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    (url) =>
+      Promise.resolve(
+        Response.json({
+          ...page,
+          items: url.includes("mode=latest") ? [recent] : [quoted],
+        })
+      ),
+    false,
+    openingContext
+  );
+  store.activate();
+  await Bun.sleep(0);
+  expect(store.snapshot().pages[0]?.items).toEqual([recent, quoted]);
+  store.dispose();
+});
+
+test("a failed Latest check leaves the ranked opening usable", async () => {
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    (url) =>
+      Promise.resolve(
+        url.includes("mode=latest")
+          ? new Response(null, { status: 403 })
+          : Response.json(page)
+      ),
+    false,
+    openingContext
+  );
+  store.activate();
+  await Bun.sleep(0);
+  expect(store.snapshot().pages[0]?.items).toEqual(page.items);
+  expect(store.snapshot().error).toBeNull();
+  store.dispose();
+});
+
+test("a fresh held destination survives older backfill and matches the locally admitted lead", async () => {
+  const old = external("backfill");
+  const quoted = {
+    ...external("quote"),
+    quote: old,
+    createdAt: "2026-11-05T12:00:00Z",
+  };
+  const recent = { ...external("recent"), createdAt: "2026-11-05T11:58:00Z" };
+  const nearest = external("nearest");
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "personalized",
+    () => Promise.resolve(Response.json({ ...page, items })),
+    false,
+    openingContext
+  );
+  let { items } = page;
+  store.activate();
+  await Bun.sleep(0);
+  items = [quoted, recent, nearest];
+  await store.probe();
+  expect(store.snapshot().newItems).toEqual([recent, quoted, nearest]);
+  items = [old, recent];
+  await store.probe();
+  expect(store.snapshot().newItems).toEqual([recent, old, quoted, nearest]);
+  expect(store.snapshot().pages[0]?.items).toEqual(page.items);
+  store.acceptNew(new Set([nearest.id]));
+  expect(store.snapshot().newItems.map((item) => item.id)).toEqual([
+    recent.id,
+    old.id,
+    quoted.id,
+  ]);
+  store.acceptNew();
+  expect(store.snapshot().pages[0]?.items).toEqual([
+    recent,
+    old,
+    quoted,
+    nearest,
+    ...page.items,
+  ]);
+  store.dispose();
+});
+
+test("a repeated probe row is held once and accepting a filtered set cannot prepend hidden rows", async () => {
+  let opening = true;
+  const old = external("seen");
+  const next = external("next");
+  const store = createBlueskyFeed("https://asm.test", "latest", () =>
+    Promise.resolve(
+      Response.json(opening ? page : { ...page, items: [next, next, old] })
+    )
+  );
+  try {
+    store.activate();
+    await Bun.sleep(0);
+    opening = false;
+    await store.probe();
+    await store.probe();
+    expect(store.snapshot().newItems.map((item) => item.id)).toEqual([
+      next.id,
+      old.id,
+    ]);
+    store.acceptNew(new Set([next.id]));
+    expect(store.snapshot().pages[0]?.items).toEqual([next, ...page.items]);
+    expect(store.snapshot().newItems).toEqual([old]);
+  } finally {
+    store.dispose();
+  }
+});

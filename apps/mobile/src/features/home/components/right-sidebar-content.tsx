@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { premiumInput } from "@/components/surface/recipes";
+import { SidebarContent } from "@/components/surface/sidebar-motion";
 import { useSearchStore } from "@/features/search/state/search-store";
 import { useAppTheme } from "@/theme";
 
@@ -53,9 +54,12 @@ export function RightSidebarContent({
           onPress={onClose}
         />
       </View>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View className={header ? "gap-3 px-4 pb-4" : "gap-3 p-4"}>
-          {children}
+          <SidebarContent>{children}</SidebarContent>
         </View>
       </ScrollView>
     </SafeAreaView>

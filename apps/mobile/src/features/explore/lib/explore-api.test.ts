@@ -6,6 +6,7 @@ import {
   buildExplorePostsPath,
   buildExploreSearchPath,
   buildExploreTopGustsPath,
+  fetchExploreData,
   fetchExploreHeadPosts,
   fetchExplorePage,
   fetchExplorePeople,
@@ -275,4 +276,45 @@ describe("explore user reasons", () => {
     expect(reasonIcon("Shares your interests")).toBe("interest");
     expect(reasonIcon("Suggested for you")).toBeNull();
   });
+});
+
+test("warm Explore and a foreground visit share the feed and rail while the next page skips the rail", async () => {
+  const { ExploreCache, exploreCacheKey } = await import("./explore-cache");
+  const cache = new ExploreCache();
+  const key = exploreCacheKey(API, "viewer", "for-you", "policy:en:");
+  const requests: URL[] = [];
+  const options = {
+    apiBase: API,
+    network: {
+      locale: "en",
+      profile: "focus",
+      scope: "policy",
+      prefetch: true,
+    },
+    baseFetch: Object.assign(
+      (url: RequestInfo | URL) => {
+        requests.push(new URL(String(url)));
+        return Promise.resolve(
+          Response.json({ posts: [post], nextCursor: "tail" })
+        );
+      },
+      { preconnect: fetch.preconnect }
+    ),
+  };
+  const load = () => fetchExploreData("for-you", "", null, options);
+  await Promise.all([cache.load(key, load), cache.load(key, load)]);
+  await cache.load(key, load);
+  expect(requests).toHaveLength(2);
+  expect(
+    requests.every((url) => url.searchParams.get("prefetch") === "1")
+  ).toBe(true);
+  expect(cache.read(key).data?.gusts[0]?.id).toBe(post.id);
+  await cache.load(
+    key,
+    () => fetchExploreData("for-you", "", "tail", options),
+    "append",
+    "tail"
+  );
+  expect(requests).toHaveLength(3);
+  expect(requests.at(-1)?.searchParams.has("prefetch")).toBe(false);
 });
