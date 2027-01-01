@@ -56,10 +56,9 @@ export function HackerNewsScreen() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [dockHeight, setDockHeight] = useState(56);
-  // Measured from the tabs' natural (unclipped) height, so it is real from the
-  // first layout. The wrapper is never given a zero height up front, which is
-  // what previously made the strip measure as 0 and stay collapsed forever.
-  const [tabsHeight, setTabsHeight] = useState(0);
+  // Measured from the tabs' natural (unclipped) height; seeded to the default
+  // strip height so the first layout does not jump by ~48px on mount.
+  const [tabsHeight, setTabsHeight] = useState(48);
   // Web debounces the search field before it reaches the feed; the same 300ms
   // is applied here so typing does not fire a request per keystroke.
   useEffect(() => {
@@ -107,8 +106,13 @@ export function HackerNewsScreen() {
 
   // The hide-on-scroll signal is module state shared with MobileHeader and the
   // dock, so leaving the page with the bar hidden would hand that state to the
-  // next screen.
-  useEffect(() => resetHeaderScroll, []);
+  // next screen; returning to focus resets it for this screen.
+  useEffect(() => {
+    if (isFocused) {
+      resetHeaderScroll();
+    }
+    return resetHeaderScroll;
+  }, [isFocused]);
 
   // Translate the complete chrome on the native driver. The fixed extension
   // below the viewport replaces a per-frame height collapse and list relayout.

@@ -23,6 +23,7 @@ import type { HnSort, HnStory } from "../lib/hackernews-api";
 import { hnCache, hnCacheKey } from "../lib/hn-cache";
 import type { HnFeedEntry } from "../lib/hn-cache";
 import { hydrateHnCache } from "../lib/hn-cache-native";
+import { createLoadTicket } from "../lib/load-ticket";
 
 interface UseHnFeedOptions {
   active: boolean;
@@ -40,6 +41,7 @@ export interface UseHnFeed {
   now: number;
   rateLimited: boolean;
   refresh: () => void;
+  retry: () => void;
   status: HnFeedEntry["status"];
   stories: HnStory[];
   toggleBookmark: (story: HnStory) => Promise<boolean>;
@@ -78,30 +80,45 @@ export function useHnFeed({
   // The bookmark overlay is a second read, meaningful only with a session. It
   // runs for the visible tab whenever the rows change (first load, refresh,
   // append), so a preloaded neighbour picks its bookmarks up on show without a
-  // page refetch. Keyed on the stories array reference, so a bookmark write -
-  // which keeps that reference - never re-triggers it.
-  const storiesRef = useRef<HnStory[] | null>(null);
+  // page refetch. Guarded by a load ticket so a slower response from an earlier
+  // query, sort, or before a user toggle cannot overwrite newer bookmark state.
+  const storiesRef = useRef<{ key: string; stories: HnStory[] } | null>(null);
+  const bookmarkTicketRef = useRef(createLoadTicket());
+  const lastModeRef = useRef(
+    new Map<string, "append" | "initial" | "refresh">()
+  );
   useEffect(() => {
     if (!active || !userId || entry.stories.length === 0) {
       return;
     }
-    if (storiesRef.current === entry.stories) {
+    if (
+      storiesRef.current?.key === cacheKey &&
+      storiesRef.current.stories === entry.stories
+    ) {
       return;
     }
-    storiesRef.current = entry.stories;
+    const ticket = bookmarkTicketRef.current;
+    const isCurrent = ticket.begin();
+    let cancelled = false;
     void (async () => {
       const states = await fetchHnBookmarkStates(
         entry.stories.map((story) => story.id),
         { apiBase, cookie: await authClient.getCookie() }
       );
-      if (activeRef.current) {
+      if (!cancelled && isCurrent() && activeRef.current) {
+        storiesRef.current = { key: cacheKey, stories: entry.stories };
         hnCache.setBookmarks(cacheKey, states);
       }
     })();
+    return () => {
+      cancelled = true;
+      ticket.cancel();
+    };
   }, [active, apiBase, cacheKey, entry.stories, userId]);
 
   const runLoad = useCallback(
     async (mode: "append" | "initial" | "refresh") => {
+      lastModeRef.current.set(cacheKey, mode);
       const current = hnCache.read(cacheKey);
       const cookie = await authClient.getCookie();
       const options = { apiBase, cookie };
@@ -158,6 +175,11 @@ export function useHnFeed({
     void runLoad("refresh");
   }, [runLoad]);
 
+  const retry = useCallback(() => {
+    const failedMode = lastModeRef.current.get(cacheKey) ?? "initial";
+    void runLoad(failedMode);
+  }, [cacheKey, runLoad]);
+
   const fetchNext = useCallback(() => {
     if (!activeRef.current) {
       return;
@@ -171,6 +193,9 @@ export function useHnFeed({
 
   const toggleBookmark = useCallback(
     async (story: HnStory): Promise<boolean> => {
+      // Cancel any in-flight bookmark-states overlay read so it cannot revert
+      // this optimistic toggle when it settles.
+      bookmarkTicketRef.current.cancel();
       const next = !(hnCache.read(cacheKey).bookmarks[story.id] ?? false);
       hnCache.setBookmark(cacheKey, story.id, next);
       try {
@@ -202,6 +227,7 @@ export function useHnFeed({
     now,
     rateLimited: entry.rateLimited,
     refresh,
+    retry,
     status: entry.status,
     stories: entry.stories,
     toggleBookmark,

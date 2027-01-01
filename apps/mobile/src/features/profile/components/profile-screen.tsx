@@ -151,17 +151,28 @@ export function ProfileScreen() {
   // header's length varies with the wrapped bio, the safe-area inset, and the
   // guest sign-in gate below it. Declared above the early returns below, since
   // hooks cannot be introduced after a conditional return.
-  const [tabsRestingY, setTabsRestingY] = useState<number | null>(null);
-  const handleTabsLayout = useCallback((event: LayoutChangeEvent) => {
-    // Read the offset out of the event before calling setState, never inside
-    // the updater. React invokes the updater later, during the render phase, by
-    // which point the synthetic event has been released and nativeEvent is
-    // null, so touching it there throws "Cannot read property 'layout' of
-    // null". The updater also has to stay pure, and this keeps it free of the
-    // event entirely.
-    const next = event.nativeEvent.layout.y;
-    setTabsRestingY((current) => (current === next ? current : next));
-  }, []);
+  const [tabsResting, setTabsResting] = useState<{
+    key: string;
+    value: number;
+  } | null>(null);
+  const tabsRestingY = tabsResting?.key === username ? tabsResting.value : null;
+  const handleTabsLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      // Read the offset out of the event before calling setState, never inside
+      // the updater. React invokes the updater later, during the render phase, by
+      // which point the synthetic event has been released and nativeEvent is
+      // null, so touching it there throws "Cannot read property 'layout' of
+      // null". The updater also has to stay pure, and this keeps it free of the
+      // event entirely.
+      const next = event.nativeEvent.layout.y;
+      setTabsResting((current) =>
+        current?.key === username && current.value === next
+          ? current
+          : { key: username, value: next }
+      );
+    },
+    [username]
+  );
 
   // The back button only earns its place while the profile header is on screen.
   // Once the tabs pin, the strip is the thing worth the top band, and a back
@@ -272,13 +283,13 @@ export function ProfileScreen() {
       return;
     }
     setFollowPending(true);
-    try {
-      await follow(!isFollowing);
+    const updated = await follow(!isFollowing);
+    if (updated) {
       toast({
         description: `@${profile.username}`,
         title: isFollowing ? "Unfollowed" : "Following",
       });
-    } catch {
+    } else {
       toast({
         description: "Please try again.",
         title: "Couldn’t update follow",

@@ -74,17 +74,24 @@ const profileRequests = new SingleFlight();
 // followPending in the screen, this is the store-level backstop.
 const followInFlight = new Set<string>();
 
+let cacheGeneration = 0;
+
 function loadProfile(key: string, usernameKey: string): Promise<void> {
+  const generation = cacheGeneration;
   return profileRequests.run(key, async () => {
     try {
       const cookie = await authClient.getCookie();
       const options = { apiBase: getApiBaseUrl(), cookie };
       // The username endpoint includes total counts and the viewer's follow relation.
-      profileCache.setData(
-        key,
-        await fetchProfileByUsername(usernameKey, options)
-      );
+      const data = await fetchProfileByUsername(usernameKey, options);
+      if (generation !== cacheGeneration) {
+        return;
+      }
+      profileCache.setData(key, data);
     } catch (error) {
+      if (generation !== cacheGeneration) {
+        return;
+      }
       // A failure after a prefetch still records the error, so a later mount
       // shows the retry state instead of silently fetching forever.
       profileCache.setError(key, errorMessage(error));
@@ -158,7 +165,7 @@ export function useProfile(username: string): {
   refresh: () => Promise<void>;
   status: "error" | "loading" | "success";
   reload: () => void;
-  follow: (next: boolean) => Promise<void>;
+  follow: (next: boolean) => Promise<boolean>;
   isFollowing: boolean;
 } {
   const { user: sessionUser } = useSessionContext();
@@ -197,11 +204,11 @@ export function useProfile(username: string): {
   const follow = useCallback(
     async (next: boolean) => {
       if (followInFlight.has(key)) {
-        return;
+        return false;
       }
       const current = profileCache.read(key).data;
       if (!current) {
-        return;
+        return false;
       }
       followInFlight.add(key);
       const previous: ProfileHeaderProfile = {
@@ -227,15 +234,10 @@ export function useProfile(username: string): {
             }),
           (value) => value.kind === "install-token-required"
         );
-        if (!result) {
+        if (result?.kind !== "success") {
           profileCache.setData(key, previous);
           followInFlight.delete(key);
-          return;
-        }
-        if (result.kind !== "success") {
-          profileCache.setData(key, previous);
-          followInFlight.delete(key);
-          return;
+          return false;
         }
         profileCache.setData(key, {
           ...optimistic,
@@ -246,10 +248,13 @@ export function useProfile(username: string): {
         useFollowStateStore
           .getState()
           .setFollowing(current.id, result.isFollowedByUser);
+        followInFlight.delete(key);
+        return result.isFollowedByUser === next;
       } catch {
         profileCache.setData(key, previous);
+        followInFlight.delete(key);
+        return false;
       }
-      followInFlight.delete(key);
     },
     [key, runWithInstallToken]
   );
@@ -305,7 +310,8 @@ export function useProfileFeed({
     () => profileFeedCache.read(key),
     () => profileFeedCache.read(key)
   );
-  const inFlight = useRef<string | null>(null);
+  const inFlightKeys = useRef(new Set<string>());
+  const keyVersions = useRef(new Map<string, number>());
   const [loadingMoreKey, setLoadingMoreKey] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
@@ -314,35 +320,48 @@ export function useProfileFeed({
     if (!tabEnabled || !userId || profileFeedCache.isFresh(key)) {
       return;
     }
+    const versions = keyVersions.current;
+    const pending = inFlightKeys.current;
     let active = true;
+    const generation = cacheGeneration;
+    const version = (versions.get(key) ?? 0) + 1;
+    versions.set(key, version);
     profileFeedCache.markStale(key);
     void (async () => {
-      if (inFlight.current === key) {
+      if (pending.has(key)) {
         return;
       }
-      inFlight.current = key;
+      pending.add(key);
       try {
         const cookie = await authClient.getCookie();
         const page = await fetchProfileFeedPage(userId, tab, null, {
           apiBase: getApiBaseUrl(),
           cookie,
         });
-        if (active) {
+        if (
+          active &&
+          generation === cacheGeneration &&
+          (versions.get(key) ?? 0) === version
+        ) {
           profileFeedCache.setData(key, appendProfilePage(null, page));
         }
       } catch (error) {
-        if (active) {
+        if (
+          active &&
+          generation === cacheGeneration &&
+          (versions.get(key) ?? 0) === version
+        ) {
           profileFeedCache.setError(key, errorMessage(error));
         }
       }
-      if (active && inFlight.current === key) {
-        inFlight.current = null;
+      if ((versions.get(key) ?? 0) === version) {
+        pending.delete(key);
       }
     })();
     return () => {
       active = false;
-      if (inFlight.current === key) {
-        inFlight.current = null;
+      if ((versions.get(key) ?? 0) === version) {
+        pending.delete(key);
       }
     };
     // reloadToken intentionally re-runs the effect after markStale.
@@ -355,15 +374,17 @@ export function useProfileFeed({
       !tabEnabled ||
       !userId ||
       !current?.nextCursor ||
-      inFlight.current === key
+      inFlightKeys.current.has(key)
     ) {
       return;
     }
     const requestKey = `${key}:${current.nextCursor}`;
-    if (inFlight.current === requestKey) {
+    if (inFlightKeys.current.has(requestKey)) {
       return;
     }
-    inFlight.current = requestKey;
+    const generation = cacheGeneration;
+    const version = keyVersions.current.get(key) ?? 0;
+    inFlightKeys.current.add(requestKey);
     setLoadingMoreKey(key);
     profileFeedCache.patch(key, { error: null, status: "success" });
     void (async () => {
@@ -375,16 +396,26 @@ export function useProfileFeed({
           current.nextCursor,
           { apiBase: getApiBaseUrl(), cookie }
         );
-        profileFeedCache.setData(key, appendProfilePage(current, page));
+        if (
+          generation === cacheGeneration &&
+          (keyVersions.current.get(key) ?? 0) === version
+        ) {
+          profileFeedCache.setData(key, appendProfilePage(current, page));
+        }
       } catch (error) {
-        profileFeedCache.patch(key, { error: errorMessage(error) });
+        if (
+          generation === cacheGeneration &&
+          (keyVersions.current.get(key) ?? 0) === version
+        ) {
+          profileFeedCache.patch(key, { error: errorMessage(error) });
+        }
       }
-      setLoadingMoreKey((pendingKey) =>
-        pendingKey === key ? null : pendingKey
-      );
-      if (inFlight.current === requestKey) {
-        inFlight.current = null;
+      if ((keyVersions.current.get(key) ?? 0) === version) {
+        setLoadingMoreKey((pendingKey) =>
+          pendingKey === key ? null : pendingKey
+        );
       }
+      inFlightKeys.current.delete(requestKey);
     })();
   }, [key, tab, tabEnabled, userId]);
 
@@ -396,14 +427,19 @@ export function useProfileFeed({
     setReloadToken((value) => value + 1);
   }, [key, tabEnabled, userId]);
 
-  // A pull replaces page one and its cursor. Keep the loader scoped to
-  // this tab while the reader can still swipe to another one.
+  // A pull replaces page one and its cursor. Scoped per tab key so a slow
+  // pagination request on another tab never blocks refreshing this one, and
+  // bumps the key version so an older append cannot overwrite page one.
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   const refresh = useCallback(async () => {
-    if (!tabEnabled || !userId || inFlight.current !== null) {
+    if (!tabEnabled || !userId || inFlightKeys.current.has(key)) {
       return;
     }
-    inFlight.current = key;
+    const generation = cacheGeneration;
+    const version = (keyVersions.current.get(key) ?? 0) + 1;
+    keyVersions.current.set(key, version);
+    inFlightKeys.current.add(key);
+    setLoadingMoreKey((pendingKey) => (pendingKey === key ? null : pendingKey));
     setRefreshingKey(key);
     try {
       const cookie = await authClient.getCookie();
@@ -411,15 +447,25 @@ export function useProfileFeed({
         apiBase: getApiBaseUrl(),
         cookie,
       });
-      profileFeedCache.setData(key, appendProfilePage(null, page));
+      if (
+        generation === cacheGeneration &&
+        (keyVersions.current.get(key) ?? 0) === version
+      ) {
+        profileFeedCache.setData(key, appendProfilePage(null, page));
+      }
     } catch (error) {
       // A failed refresh leaves the rows already on screen alone; setError
       // keeps the data, so the pull loader's "failed" chip is the only signal.
-      profileFeedCache.setError(key, errorMessage(error));
+      if (
+        generation === cacheGeneration &&
+        (keyVersions.current.get(key) ?? 0) === version
+      ) {
+        profileFeedCache.setError(key, errorMessage(error));
+      }
     }
     setRefreshingKey((current) => (current === key ? null : current));
-    if (inFlight.current === key) {
-      inFlight.current = null;
+    if ((keyVersions.current.get(key) ?? 0) === version) {
+      inFlightKeys.current.delete(key);
     }
   }, [key, tab, tabEnabled, userId]);
 
@@ -466,6 +512,7 @@ export function useProfileFeed({
 }
 
 registerViewerCache(() => {
+  cacheGeneration += 1;
   profileCache.clear();
   profileFeedCache.clear();
 });

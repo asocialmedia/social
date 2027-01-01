@@ -21,6 +21,7 @@ import { scheduleOnRN } from "react-native-worklets";
 
 import noSearchImage from "@/assets/images/nosearch.png";
 import notFoundImage from "@/assets/images/notfound.png";
+import { StatusActionButton } from "@/components/feedback/status-action-button";
 import { toast } from "@/components/feedback/toast";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { themeText } from "@/components/surface/recipes";
@@ -93,6 +94,7 @@ export const HnFeedTab = memo(
       now,
       rateLimited,
       refresh,
+      retry,
       status,
       stories,
       toggleBookmark,
@@ -233,38 +235,47 @@ export const HnFeedTab = memo(
       },
     });
 
-    // A freshly shown tab starts with the header visible; its own scroll takes
-    // over hiding from there. Only the visible tab drives the shared signal.
+    // A freshly shown tab (or a changed search key) starts with the header
+    // visible and its own saved offset so pull-to-refresh and header ownership
+    // never inherit a previous query's scroll position.
     useEffect(() => {
       if (!active) {
         return;
       }
-      const offset = Math.max(0, scrollOffset.get());
+      const offset = Math.max(0, hnCache.scrollOffset(memoryKey));
+      scrollOffset.set(offset);
+      motion.set("idle");
+      revealed.set(false);
       scrollVisibility.set({ baseline: offset, hidden: false });
       scrollActive.set(true);
       resetHeaderScroll(offset);
       return () => {
         scrollActive.set(false);
       };
-    }, [active, scrollOffset, scrollVisibility, scrollActive]);
+    }, [
+      active,
+      memoryKey,
+      motion,
+      revealed,
+      scrollOffset,
+      scrollVisibility,
+      scrollActive,
+    ]);
 
-    // Restore this tab's offset once per key, after content has landed. Keyed
-    // rather than a boolean so a changed search (a new cache key) restores to its
-    // own remembered position instead of the previous query's.
+    // Restore this tab's offset once per key (including resetting to 0 when a
+    // new search query replaces a scrolled list).
     useEffect(() => {
-      if (
-        !active ||
-        restoredKey.current === memoryKey ||
-        stories.length === 0
-      ) {
+      if (!active || restoredKey.current === memoryKey) {
+        return;
+      }
+      const offset = hnCache.scrollOffset(memoryKey);
+      if (stories.length === 0 && offset > 0) {
         return;
       }
       restoredKey.current = memoryKey;
-      const offset = hnCache.scrollOffset(memoryKey);
-      if (offset > 0) {
-        listRef.current?.scrollToOffset({ animated: false, offset });
-      }
-    }, [active, memoryKey, stories.length]);
+      scrollOffset.set(offset);
+      listRef.current?.scrollToOffset({ animated: false, offset });
+    }, [active, memoryKey, scrollOffset, stories.length]);
 
     const renderItem = useCallback(
       ({ item }: { item: HnStory }) => (
@@ -283,7 +294,7 @@ export const HnFeedTab = memo(
     );
 
     const empty = useMemo(() => {
-      if (status === "loading" || (status === "idle" && enabled)) {
+      if (status === "loading" || status === "idle") {
         return <HnFeedSkeleton />;
       }
       if (rateLimited) {
@@ -295,6 +306,7 @@ export const HnFeedTab = memo(
               style={styles.stateArt}
             />
             <Text
+              accessibilityRole="alert"
               style={[
                 styles.stateTitle,
                 { color: themeText(isDark).destructive },
@@ -303,8 +315,9 @@ export const HnFeedTab = memo(
               Let’s give HackerNews a moment.
             </Text>
             <Text style={[styles.stateHint, { color: theme.dividerText }]}>
-              Please wait a little, then pull down to try again.
+              Please wait a little, then try again.
             </Text>
+            <StatusActionButton label="Try again" onPress={retry} />
           </View>
         );
       }
@@ -317,6 +330,7 @@ export const HnFeedTab = memo(
               style={styles.stateArt}
             />
             <Text
+              accessibilityRole="alert"
               style={[
                 styles.stateTitle,
                 { color: themeText(isDark).destructive },
@@ -325,8 +339,9 @@ export const HnFeedTab = memo(
               We couldn’t load the stories right now.
             </Text>
             <Text style={[styles.stateHint, { color: theme.dividerText }]}>
-              Check your connection, then pull down to try again.
+              Check your connection, then try again.
             </Text>
+            <StatusActionButton label="Try again" onPress={retry} />
           </View>
         );
       }
@@ -346,20 +361,33 @@ export const HnFeedTab = memo(
         </View>
       );
     }, [
-      enabled,
       emptyHeight,
       isDark,
       rateLimited,
+      retry,
       status,
       theme.dividerText,
       theme.inputText,
     ]);
 
     const showLoader = status === "loading-more";
+    const showErrorFooter = status === "error" && stories.length > 0;
     const showEnd = status === "success" && !hasMore && stories.length > 0;
     let footer: ReactNode = null;
     if (showLoader) {
       footer = <HnFeedSkeletonCard />;
+    } else if (showErrorFooter) {
+      footer = (
+        <View style={styles.errorFooter}>
+          <Text
+            accessibilityRole="alert"
+            style={[styles.stateHint, { color: theme.dividerText }]}
+          >
+            Couldn’t load stories right now.
+          </Text>
+          <StatusActionButton label="Try again" onPress={retry} />
+        </View>
+      );
     } else if (showEnd) {
       footer = (
         <View style={styles.endWrap}>
@@ -417,6 +445,12 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   endWrap: { paddingHorizontal: 16, paddingVertical: 40 },
+  errorFooter: {
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 24,
+  },
   group: { borderBottomWidth: 1 },
   listShift: { flex: 1 },
   listWrap: { flex: 1, position: "relative" },

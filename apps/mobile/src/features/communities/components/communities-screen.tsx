@@ -207,9 +207,15 @@ export function CommunitiesScreen() {
   const quota = quotaResult?.userId === viewerId ? quotaResult?.value : null;
   // Unread community-chat activity for the joined rail, from the same inbox
   // web's rails read. Best effort: the rail renders without it on failure.
-  const [unreadSlugs, setUnreadSlugs] = useState<ReadonlySet<string>>(
-    new Set()
-  );
+  // Scoped by viewerId so signing out never retains a previous viewer's marks.
+  const [unreadResult, setUnreadResult] = useState<{
+    slugs: ReadonlySet<string>;
+    userId: string;
+  } | null>(null);
+  const unreadSlugs =
+    unreadResult && unreadResult.userId === viewerId
+      ? unreadResult.slugs
+      : new Set<string>();
 
   useEffect(() => {
     let active = true;
@@ -223,13 +229,14 @@ export function CommunitiesScreen() {
           cookie: await authClient.getCookie(),
         });
         if (active) {
-          setUnreadSlugs(
-            new Set(
+          setUnreadResult({
+            slugs: new Set(
               inbox.communities
                 .filter((entry) => entry.hasUnread)
                 .map((entry) => entry.community.slug)
-            )
-          );
+            ),
+            userId: viewerId,
+          });
         }
       } catch {
         // The joined rail renders without unread marks when this fails.
@@ -264,7 +271,14 @@ export function CommunitiesScreen() {
   }, [nativeReady, viewerId]);
 
   const refreshAll = async () => {
-    await Promise.all([directory.refetch(), native.refresh()]);
+    const tasks: Promise<unknown>[] = [];
+    if (showLemmy) {
+      tasks.push(directory.refetch());
+    }
+    if (showNative) {
+      tasks.push(native.refresh());
+    }
+    await Promise.all(tasks);
   };
   useReconnect(refreshAll);
   const refresh = async () => {
@@ -353,6 +367,12 @@ export function CommunitiesScreen() {
 
   function categoryCount(key: string) {
     if (loading) {
+      return "—";
+    }
+    if (showNative && !page && (!showLemmy || !federated)) {
+      return "—";
+    }
+    if (showLemmy && !federated && (!showNative || !page)) {
       return "—";
     }
     const local = showNative ? (counts[key] ?? 0) : 0;
@@ -499,7 +519,10 @@ export function CommunitiesScreen() {
           </Text>
         ) : null}
       </View>
-      {showNative && Boolean(native.error) && matches.length > 0 ? (
+      {showNative &&
+      Boolean(native.error) &&
+      communities.length === 0 &&
+      matches.length > 0 ? (
         <View className="mb-4 flex-row items-center gap-3 px-8">
           <Text
             className="font-sofiaProSoft flex-1 text-sm"
@@ -592,6 +615,32 @@ export function CommunitiesScreen() {
     );
   };
 
+  const directoryFooter = (() => {
+    if (showNative && native.loadingMore) {
+      return <CommunityLoadingState count={1} />;
+    }
+    if (showNative && Boolean(native.error) && communities.length > 0) {
+      return (
+        <View className="mb-4 flex-row items-center gap-3 px-4 py-4">
+          <Text
+            accessibilityRole="alert"
+            className="font-sofiaProSoft flex-1 text-sm"
+            style={{ color: theme.dividerText }}
+          >
+            Couldn’t load more ASM communities.
+          </Text>
+          <SettingsButton
+            label="Retry"
+            size="sm"
+            tone="gray"
+            onPress={() => {
+              void refresh();
+            }}
+          />
+        </View>
+      );
+    }
+  })();
   const directoryPage = (
     <View style={[styles.root, { backgroundColor: theme.backgroundAlt }]}>
       <MobileHeader
@@ -682,11 +731,7 @@ export function CommunitiesScreen() {
               <Animated.FlatList
                 showsHorizontalScrollIndicator={false}
                 {...LIST_VIRTUALIZATION_PROPS}
-                ListFooterComponent={
-                  showNative && native.loadingMore ? (
-                    <CommunityLoadingState />
-                  ) : undefined
-                }
+                ListFooterComponent={directoryFooter}
                 contentContainerStyle={[
                   styles.content,
                   {
@@ -774,7 +819,7 @@ export function CommunitiesScreen() {
   );
 }
 
-function CommunityLoadingState() {
+function CommunityLoadingState({ count = 2 }: { count?: 1 | 2 }) {
   const { theme } = useAppTheme();
   return (
     <View
@@ -786,9 +831,11 @@ function CommunityLoadingState() {
       <View
         style={[styles.loadingCard, { backgroundColor: theme.dividerLine }]}
       />
-      <View
-        style={[styles.loadingCard, { backgroundColor: theme.dividerLine }]}
-      />
+      {count > 1 ? (
+        <View
+          style={[styles.loadingCard, { backgroundColor: theme.dividerLine }]}
+        />
+      ) : null}
     </View>
   );
 }
