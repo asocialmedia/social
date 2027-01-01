@@ -278,22 +278,30 @@ function useArrivalPhoto(media: FeedMedia, uri: string, pixelWidth: number) {
     ImageRef | null | undefined
   >(() => {
     const photo = preparedPhotos.get(media);
-    if (photo && photo.scope === scope && photo.uri === uri) {return photo.image;}
+    if (photo && photo.scope === scope && photo.uri === uri) {
+      return photo.image;
+    }
     return prepare ? undefined : null;
   }, [media, uri, feed]);
   useEffect(() => {
-    if (!prepare || !scope) {return;}
+    if (!prepare || !scope) {
+      return;
+    }
     if (image) {
       const photo = { image, scope, uri };
       preparedPhotos.set(media, photo);
       return () => {
         // FlashList can mount the receiving cell in a subsequent layout pass.
         setTimeout(() => {
-          if (preparedPhotos.get(media) === photo) {preparedPhotos.delete(media);}
+          if (preparedPhotos.get(media) === photo) {
+            preparedPhotos.delete(media);
+          }
         }, 750);
       };
     }
-    if (image === null) {return;}
+    if (image === null) {
+      return;
+    }
     let active = true;
     const width = Math.min(1280, Math.max(1, Math.round(pixelWidth)));
     void (async () => {
@@ -302,9 +310,13 @@ function useArrivalPhoto(media: FeedMedia, uri: string, pixelWidth: number) {
           { uri, headers: photoHeaders },
           { maxWidth: width, maxHeight: 1600 }
         );
-        if (active) {setImage(decoded.isAnimated ? null : decoded, true);}
+        if (active) {
+          setImage(decoded.isAnimated ? null : decoded, true);
+        }
       } catch {
-        if (active) {setImage(null, true);}
+        if (active) {
+          setImage(null, true);
+        }
       }
     })();
     return () => {
@@ -334,7 +346,8 @@ function SingleImage({
   ]);
   const imageUri = retryOriginal ? media.id : preview;
   const photo = useArrivalPhoto(media, imageUri, pixelWidth);
-  const source = photo === null ? { headers: photoHeaders, uri: imageUri } : photo;
+  const source =
+    photo === null ? { headers: photoHeaders, uri: imageUri } : photo;
   const dimensionsKey = mediaDimensionsKey(apiBase, media.id);
   const ratio = usePreviewRatio(media, dimensionsKey, 4 / 3);
   const [failed, setFailed] = useRecyclingState(false, [imageUri]);
