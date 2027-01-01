@@ -44,6 +44,10 @@ import {
   formatNumber,
   getAuraFlameStyle,
 } from "../../home/components/profile-utils";
+import {
+  amplificationFeedback,
+  bookmarkFeedback,
+} from "../lib/engagement-feedback";
 import type { VoteInfo } from "../lib/feed-api";
 import { FeedApiError } from "../lib/feed-api";
 import type { FeedPost } from "../lib/feed-types";
@@ -172,20 +176,14 @@ export function VoteCluster({
       // Same four branches as web's `onMutate`, keyed off the server's resolved
       // vote rather than the optimistic one.
       if (info.userVote === 1) {
-        toast({
-          description: `Amplified ${authorName}'s ${noun}, nice boost!`,
-          title: "+1 Aura",
-        });
+        toast(amplificationFeedback(true, `${authorName}'s ${noun}`));
       } else if (info.userVote === -1) {
         toast({
           description: `You muted ${authorName}'s ${noun}, we'll show you fewer like this`,
           title: "Muted",
         });
       } else if (previousVote === 1) {
-        toast({
-          description: "You can always amplify it again later",
-          title: "Amplification Removed",
-        });
+        toast(amplificationFeedback(false));
       } else if (previousVote === -1) {
         toast({
           description: "It'll show up normally again",
@@ -384,12 +382,7 @@ export function BookmarkToggle({
     // Web's `onMutate` (`apps/web/src/components/posts/actions/bookmark-button.tsx`)
     // announces both directions as the tap lands, before the request, with
     // the icon matching the outcome.
-    toast({
-      description: bookmarked
-        ? "Removed from your bookmarks"
-        : "Post saved, find it anytime in your bookmarks",
-      title: bookmarked ? "Bookmark Removed" : "Bookmarked",
-    });
+    toast(bookmarkFeedback(!bookmarked));
     try {
       await toggleBookmark();
     } catch {

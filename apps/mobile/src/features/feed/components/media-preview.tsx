@@ -1,5 +1,4 @@
 import { externalReplyTarget } from "@asm/protocols/discovery";
-import { BottomSheet, Host } from "@expo/ui";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
@@ -15,9 +14,8 @@ import {
   Share2,
 } from "lucide-react-native";
 import type { LucideIcon } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useMemo, useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
-import type { ViewInstance } from "react-native";
 import {
   AppState,
   Modal,
@@ -28,7 +26,12 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from "react-native-gesture-handler";
+import type { SharedValue } from "react-native-reanimated";
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -38,7 +41,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 
-import { toast } from "@/components/feedback/toast";
+import { toast, Toaster } from "@/components/feedback/toast";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
   BOOKMARK_ACTIVE_SHADOWS,
@@ -58,9 +61,14 @@ import {
 } from "@/features/composer/state/composer-store";
 import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { haptic } from "@/lib/interaction/haptics";
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import {
+  amplificationFeedback,
+  bookmarkFeedback,
+} from "../lib/engagement-feedback";
 import { getUserVote, isBookmarkedByUser } from "../lib/feed-types";
 import {
   mediaDimensionsCache,
@@ -69,6 +77,7 @@ import {
 import { DownloadRateLimitedError } from "../lib/media-download";
 import { mediaPreviewLayout } from "../lib/media-preview-layout";
 import {
+  feedPreviewImageUrl,
   isVideoMedia,
   mediaImageUrl,
   mediaPosterUrl,
@@ -80,7 +89,30 @@ import type { MediaPreviewRequest } from "../state/media-preview-store";
 import { useExternalFeedback } from "../state/use-external-feedback";
 import { useExternalInteractions } from "../state/use-external-interactions";
 import { usePostEngagement } from "../state/use-post-engagement";
-import { MediaSheetContent } from "./media-sheet-content";
+
+function createDismissGesture(
+  dragOffset: SharedValue<number>,
+  menuHeight: number,
+  close: () => void
+) {
+  return Gesture.Pan()
+    .activeOffsetY(6)
+    .onUpdate((event) => {
+      dragOffset.set(Math.max(0, event.translationY));
+    })
+    .onFinalize((event, success) => {
+      if (
+        success &&
+        (event.translationY > menuHeight * 0.22 || event.velocityY > 850)
+      ) {
+        scheduleOnRN(close);
+      } else {
+        dragOffset.set(
+          withTiming(0, { duration: 145, reduceMotion: ReduceMotion.System })
+        );
+      }
+    });
+}
 
 function MediaAction({
   action,
@@ -236,23 +268,19 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
-  const [presented, setPresented] = useState(true);
   const [videoReady, setVideoReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const closing = useRef(false);
   const afterClose = useRef<(() => void) | null>(null);
   const mounted = useRef(true);
-  const sheetRef = useRef<ViewInstance>(null);
-  const measureTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bottomPadding = Math.max(insets.bottom, 12);
   const menuHeight = Math.min(
     (window.height - insets.bottom) * 0.48,
     7 * 44 + 6 * 4 + 32 + bottomPadding + 16
   );
-  const [sheetTop, setSheetTop] = useState(
-    () => window.height - menuHeight - insets.bottom
-  );
+  const sheetTop = window.height - menuHeight;
+  const dragOffset = useSharedValue(0);
   const panel = panel3d(isDark);
   const knownDimensions = mediaDimensionsCache.get(
     mediaDimensionsKey(getApiBaseUrl(), request.media.id)
@@ -293,6 +321,9 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
           uri: post.external.id,
         })
       : nativeEngagement.toggleBookmark());
+    if (!post.external) {
+      toast(bookmarkFeedback(!engagement.isBookmarkedByUser));
+    }
   };
   const vote = async (value: 1 | -1) => {
     if (post.external) {
@@ -304,13 +335,17 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
           })
         : externalFeedback("post"));
     } else {
-      await nativeEngagement.vote(value);
+      const confirmed = await nativeEngagement.vote(value);
+      if (confirmed && value === 1) {
+        toast(amplificationFeedback(confirmed.userVote === 1));
+      }
     }
   };
   const finishClose = useCallback(() => {
     if (useMediaPreviewStore.getState().request === request) {
       useMediaPreviewStore.getState().close();
     }
+    mobileMark("media.closed");
     afterClose.current?.();
   }, [request]);
   const close = useCallback(
@@ -319,8 +354,8 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
         return;
       }
       closing.current = true;
+      mobileMark("media.closing");
       afterClose.current = next ?? null;
-      setPresented(false);
       setVideoReady(false);
       progress.set(
         withTiming(
@@ -337,6 +372,8 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
     [finishClose, progress]
   );
   useEffect(() => {
+    mounted.current = true;
+    mobileMark("media.mounted");
     progress.set(
       withTiming(
         1,
@@ -350,12 +387,22 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
     );
     return () => {
       mounted.current = false;
-      if (measureTimer.current) {
-        clearTimeout(measureTimer.current);
-      }
     };
   }, [progress]);
-  const previewStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const previewStyle = useAnimatedStyle(() => ({
+    opacity: progress.get(),
+    transform: [{ scale: 0.96 + 0.04 * progress.get() }],
+  }));
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: menuHeight * (1 - progress.get()) + dragOffset.get() },
+    ],
+  }));
+  const dismissGesture = useMemo(
+    // oxlint-disable-next-line react/refs -- close reads the modal refs only after the release event
+    () => createDismissGesture(dragOffset, menuHeight, close),
+    [close, dragOffset, menuHeight]
+  );
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: progress.get() * 0.78,
   }));
@@ -618,126 +665,109 @@ export function MediaPreview({ request }: { request: MediaPreviewRequest }) {
                   ? mediaPosterUrl(getApiBaseUrl(), media.id)
                   : mediaImageUrl(getApiBaseUrl(), media),
               }}
-              placeholder={media.blurDataUrl ?? undefined}
+              placeholder={
+                media.blurDataUrl ??
+                (isVideoMedia(media)
+                  ? undefined
+                  : { uri: feedPreviewImageUrl(getApiBaseUrl(), media) })
+              }
+              placeholderContentFit="contain"
+              recyclingKey={media.id}
               style={{ height: "100%", width: "100%" }}
             />
           )}
         </Animated.View>
-        <Host colorScheme={isDark ? "dark" : "light"}>
-          <BottomSheet
-            isPresented={presented}
-            onDismiss={() => close()}
-            contentPadding={0}
-            showDragIndicator={false}
-            containerColor={theme.cardBg}
-            scrimColor="transparent"
-            testID="media-actions-sheet"
-          >
-            <MediaSheetContent>
+        <Animated.View
+          testID="media-actions-sheet"
+          accessibilityViewIsModal
+          onAccessibilityEscape={() => close()}
+          style={[
+            sheetStyle,
+            {
+              position: "absolute",
+              bottom: 0,
+              backgroundColor: theme.cardBg,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              height: menuHeight,
+              overflow: "hidden",
+              paddingBottom: bottomPadding,
+              width: window.width,
+            },
+          ]}
+        >
+          <View
+            pointerEvents="none"
+            style={{
+              backgroundColor: theme.cardBg,
+              borderColor: panel.border,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              borderWidth: 1,
+              bottom: -16,
+              boxShadow: panel.shadows,
+              left: 0,
+              position: "absolute",
+              right: 0,
+              top: 0,
+            }}
+          />
+          <GestureDetector gesture={dismissGesture}>
+            <View
+              collapsable={false}
+              style={{
+                alignItems: "center",
+                height: 32,
+                justifyContent: "center",
+              }}
+            >
               <View
-                ref={sheetRef}
-                collapsable={false}
-                onLayout={() => {
-                  setSheetTop(window.height - menuHeight - insets.bottom);
-                  if (measureTimer.current) {
-                    clearTimeout(measureTimer.current);
-                  }
-                  // Native presentation translates the sheet after the React layout callback.
-                  measureTimer.current = setTimeout(() => {
-                    sheetRef.current?.measureInWindow((_x, y) => {
-                      if (
-                        mounted.current &&
-                        !closing.current &&
-                        y > insets.top + 24 &&
-                        y < window.height
-                      ) {
-                        setSheetTop(y);
-                      }
-                    });
-                  }, 350);
-                }}
                 style={{
-                  backgroundColor: theme.cardBg,
-                  borderTopLeftRadius: 28,
-                  borderTopRightRadius: 28,
-                  height: menuHeight,
-                  overflow: "hidden",
-                  paddingBottom: bottomPadding,
-                  width: window.width,
+                  backgroundColor: theme.dividerText,
+                  borderRadius: 2,
+                  height: 4,
+                  width: 36,
                 }}
-              >
-                <View
-                  pointerEvents="none"
-                  style={{
-                    backgroundColor: theme.cardBg,
-                    borderColor: panel.border,
-                    borderTopLeftRadius: 28,
-                    borderTopRightRadius: 28,
-                    borderWidth: 1,
-                    bottom: -16,
-                    boxShadow: panel.shadows,
-                    left: 0,
-                    position: "absolute",
-                    right: 0,
-                    top: 0,
-                  }}
+              />
+            </View>
+          </GestureDetector>
+          <ScrollView
+            showsHorizontalScrollIndicator={false}
+            style={{ flex: 1 }}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{
+              gap: 4,
+              paddingHorizontal: 16,
+              paddingVertical: 2,
+            }}
+          >
+            <View className="flex-row">
+              {/* oxlint-disable-next-line react/refs -- descriptors contain press callbacks; refs are read only on a press */}
+              {voteActions.map((item) => (
+                <MediaAction
+                  key={item.label}
+                  {...item}
+                  busy={busy}
+                  centered
+                  color={theme.inputText}
+                  iconColor={theme.dividerText}
                 />
-                <View
-                  pointerEvents="none"
-                  style={{
-                    alignItems: "center",
-                    height: 32,
-                    justifyContent: "center",
-                  }}
-                >
-                  <View
-                    style={{
-                      backgroundColor: theme.dividerText,
-                      borderRadius: 2,
-                      height: 4,
-                      width: 36,
-                    }}
-                  />
-                </View>
-                <ScrollView
-                  showsHorizontalScrollIndicator={false}
-                  style={{ flex: 1 }}
-                  nestedScrollEnabled
-                  showsVerticalScrollIndicator={false}
-                  contentContainerStyle={{
-                    gap: 4,
-                    paddingHorizontal: 16,
-                    paddingVertical: 2,
-                  }}
-                >
-                  <View className="flex-row">
-                    {/* oxlint-disable-next-line react/refs -- descriptors contain press callbacks; refs are read only on a press */}
-                    {voteActions.map((item) => (
-                      <MediaAction
-                        key={item.label}
-                        {...item}
-                        busy={busy}
-                        centered
-                        color={theme.inputText}
-                        iconColor={theme.dividerText}
-                      />
-                    ))}
-                  </View>
-                  {/* oxlint-disable-next-line react/refs -- descriptors contain press callbacks; refs are read only on a press */}
-                  {actions.map((item) => (
-                    <MediaAction
-                      key={item.label}
-                      {...item}
-                      busy={busy}
-                      color={theme.inputText}
-                      iconColor={theme.dividerText}
-                    />
-                  ))}
-                </ScrollView>
-              </View>
-            </MediaSheetContent>
-          </BottomSheet>
-        </Host>
+              ))}
+            </View>
+            {/* oxlint-disable-next-line react/refs -- descriptors contain press callbacks; refs are read only on a press */}
+            {actions.map((item) => (
+              <MediaAction
+                key={item.label}
+                {...item}
+                busy={busy}
+                color={theme.inputText}
+                iconColor={theme.dividerText}
+              />
+            ))}
+          </ScrollView>
+        </Animated.View>
+        <Toaster />
       </GestureHandlerRootView>
     </Modal>
   );

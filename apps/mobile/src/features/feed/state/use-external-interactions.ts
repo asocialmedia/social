@@ -12,6 +12,7 @@ import { useSessionContext } from "@/features/auth/state/session";
 import { bookmarkChanged } from "@/features/bookmarks/lib/bookmark-changes";
 import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
 
+import { externalEngagementFeedback } from "../lib/engagement-feedback";
 import { mutateExternal } from "../lib/external-interactions";
 
 type ExternalState = NonNullable<ExternalPost["asm"]>;
@@ -22,6 +23,9 @@ const EMPTY_STATE: ExternalState = {
   comments: 0,
   responses: 0,
 };
+// Mounting a window of cards must not broadcast a store update per card.
+// Keep payloads as fallbacks for responses written from the composer.
+const initialStates = new Map<string, ExternalState>();
 const useExternalStates = create<{
   values: Record<string, ExternalState>;
   update: (key: string, value: ExternalState) => void;
@@ -70,7 +74,7 @@ export function recordExternalResponse(uri: string, viewer: string) {
   const key = `${viewer}:${uri}`;
   invalidateProtocolResources(`external-responses:${viewer}:${uri}`);
   const store = useExternalStates.getState();
-  const previous = store.values[key] ?? EMPTY_STATE;
+  const previous = store.values[key] ?? initialStates.get(key) ?? EMPTY_STATE;
   store.update(key, { ...previous, responses: (previous.responses ?? 0) + 1 });
 }
 
@@ -109,11 +113,18 @@ export function useExternalInteractions(
   const update = useExternalStates((store) => store.update);
   const state = stored ?? post.asm ?? EMPTY_STATE;
   useEffect(() => {
-    // Each card subscribes through several controls. Seed the shared object only once.
-    if (post.asm && useExternalStates.getState().values[key] !== post.asm) {
-      update(key, post.asm);
+    if (!post.asm || initialStates.get(key) === post.asm) {
+      return;
     }
-  }, [key, post.asm, update]);
+    initialStates.delete(key);
+    initialStates.set(key, post.asm);
+    if (initialStates.size > 1000) {
+      const oldest = initialStates.keys().next().value;
+      if (oldest !== undefined) {
+        initialStates.delete(oldest);
+      }
+    }
+  }, [key, post.asm]);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const mutate = async (input: ExternalMutation) => {
@@ -139,6 +150,10 @@ export function useExternalInteractions(
           description: "Retry or reconnect Bluesky in Account settings.",
           title: "Saved in asocialmedia; Bluesky sync failed",
         });
+      }
+      const feedback = externalEngagementFeedback(input.action, next);
+      if (feedback) {
+        toast(feedback);
       }
       return true;
     } catch (error) {
