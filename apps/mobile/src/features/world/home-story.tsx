@@ -65,7 +65,8 @@ export function useWorldHome(
   profile: string,
   locale: string,
   enabled: boolean,
-  variant: string
+  variant: string,
+  rankedStartId?: string
 ) {
   const prefs = useOutletPrefs();
   const { data, more, failed, cacheKey, fresh, accept, reload } = useWorldPages(
@@ -106,9 +107,10 @@ export function useWorldHome(
               ],
         (row) => row.kind !== "asm" || !row.value.hasThreadChild,
         variant === "latest" ? (row) => row.createdAt : undefined,
-        (row) => row.kind
+        (row) => row.kind,
+        rankedStartId
       ),
-    [rows, stories, variant]
+    [rows, stories, variant, rankedStartId]
   );
   return {
     slots,

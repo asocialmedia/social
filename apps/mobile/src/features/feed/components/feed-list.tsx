@@ -1276,6 +1276,12 @@ export const FeedList = memo(
         returnRef,
       ]
     );
+    const [storyOrigin, setStoryOrigin] = useState<{
+      scope: string;
+      id: string;
+    } | null>(null);
+    const storyStart =
+      storyOrigin?.scope === rowScope ? storyOrigin.id : undefined;
     const pull = usePullToRefresh({
       edge,
       onReverseDrag: revealAfterDrag,
@@ -1295,6 +1301,7 @@ export const FeedList = memo(
           mobileMark("home.refresh", {
             retry: status === "error" || external.status === "error",
           });
+          setStoryOrigin(null);
           void reloadWorld();
           refresh();
           if (includeBluesky) {
@@ -1631,7 +1638,8 @@ export const FeedList = memo(
         network.ready &&
         variant !== "following" &&
         source === "all",
-      variant
+      variant,
+      storyStart
     );
     const firstTimestamp =
       variant === "latest" ? rows[0]?.createdAt : undefined;
@@ -1873,6 +1881,14 @@ export const FeedList = memo(
             height: Math.round(target.height),
           });
           revealIntent.current = lead?.id ?? null;
+          if (
+            source === "all" &&
+            variant === "personalized" &&
+            rows[0] &&
+            (!storyStart || !rows.some((row) => row.id === storyStart))
+          ) {
+            setStoryOrigin({ scope: rowScope, id: rows[0].id });
+          }
           returnToTop(true, preservePull);
           if (lead && offset > 0) {
             pendingLanding.current = { id: lead.id, offset, serial };
@@ -1974,6 +1990,7 @@ export const FeedList = memo(
         acceptExternalHead(new Set(pendingExternal.map((post) => post.id)));
       }
       if (worldFresh.length) {
+        setStoryOrigin(null);
         acceptWorld();
       }
     };

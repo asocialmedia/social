@@ -653,7 +653,7 @@ flow(
     [
       "orange",
       "Local checks",
-      "Recheck V2 consent before reordering a Home page. Render two Web rows early. Check RSS expiry and withdrawals.",
+      "Recheck V2 consent. Web paints two rows early. Check RSS expiry and withdrawals. Native pulls keep RSS slots.",
     ],
   ]
 );
