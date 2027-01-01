@@ -29,8 +29,7 @@ import Reanimated, {
 import nosearchImage from "@/assets/images/nosearch.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { APPLE_PANEL_TOKENS } from "@/components/surface/recipes";
-import { explicitBlurSupported } from "@/features/feed/components/post-media";
-import { imageCachePolicy } from "@/lib/cache/image-cache";
+import { ConcealedImageCover } from "@/features/feed/components/concealed-media-cover";
 import { haptic } from "@/lib/interaction/haptics";
 import {
   LOGIN_BUTTON_PRESSED_SHADOWS,
@@ -260,10 +259,7 @@ export function LiveCaption({ text }: { text: string }) {
   );
 }
 
-// ExplicitContentGate for a gust: the poster blurred and dimmed under a
-// black/40 veil (fully opaque where blur is unsupported), and the centered
-// apple-panel with web's gust label and the premium Continue pill. Playback
-// stays held until Continue.
+// Match the feed cover and hold playback until Continue.
 export function GustExplicitGate({
   onContinue,
   posterUri,
@@ -275,25 +271,9 @@ export function GustExplicitGate({
   const panel = isDark ? APPLE_PANEL_TOKENS.dark : APPLE_PANEL_TOKENS.light;
   const title = isDark ? "#eeeeee" : "#202020";
   const muted = isDark ? "#b4b4b4" : "#646464";
-  const blurSupported = explicitBlurSupported();
   return (
     <View style={styles.gate}>
-      {posterUri ? (
-        <Image
-          accessibilityLabel=""
-          blurRadius={blurSupported ? 24 : 0}
-          contentFit="cover"
-          cachePolicy={imageCachePolicy(posterUri)}
-          source={{ uri: posterUri }}
-          style={[styles.fill, styles.gatePoster]}
-        />
-      ) : null}
-      <View
-        style={[
-          styles.fill,
-          { backgroundColor: blurSupported ? "rgba(0, 0, 0, 0.4)" : "#000000" },
-        ]}
-      />
+      <ConcealedImageCover uri={posterUri} />
       <View style={styles.gateCenter}>
         <View
           style={[
@@ -450,10 +430,6 @@ const styles = StyleSheet.create({
     gap: 6,
     maxWidth: 320,
     padding: 16,
-  },
-  gatePoster: {
-    opacity: 0.6,
-    transform: [{ scale: 1.05 }],
   },
   gateTitle: {
     fontFamily: "SofiaProBold",

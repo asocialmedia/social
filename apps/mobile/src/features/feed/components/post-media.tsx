@@ -61,7 +61,6 @@ import {
   useAppTheme,
 } from "@/theme";
 
-import { supportsExplicitBlur } from "../lib/explicit-cover";
 import { fetchCaptionsVtt, fetchWavePeaks } from "../lib/feed-api";
 import type { FeedMedia, FeedPost } from "../lib/feed-types";
 import { isMediaActivityVisible } from "../lib/media-activity";
@@ -1703,12 +1702,6 @@ export function isExplicitRevealed(revealKey: string): boolean {
 
 export function markExplicitRevealed(revealKey: string): void {
   revealedExplicitIds.add(revealKey);
-}
-
-// Android's view filter blurs animated covers on API 31 and above.
-// Older devices keep an opaque cover until the viewer chooses Continue.
-export function explicitBlurSupported(): boolean {
-  return supportsExplicitBlur(Platform.OS, Platform.Version);
 }
 
 export function ExplicitGate({
