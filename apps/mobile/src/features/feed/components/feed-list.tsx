@@ -120,6 +120,7 @@ import {
   resetHeaderScroll,
 } from "../lib/header-visibility";
 import type { FeedMotion } from "../lib/header-visibility";
+import { homeArrivals } from "../lib/home-arrivals";
 import {
   rememberHomePreview,
   useHomePreview,
@@ -450,6 +451,26 @@ export const FeedList = memo(
     );
     const rowScope = `${variant}:${userId ?? "guest"}:${network.previewScope ?? network.scope}:${source}:${network.locale}`;
     const { offline, restores } = useConnectivity();
+    const viewer = userId ?? "guest";
+    const [historyReady, setHistoryReady] = useState(false);
+    useEffect(() => {
+      let cancelled = false;
+      void homeArrivals
+        .hydrate()
+        .then(() => !cancelled && setHistoryReady(true));
+      return () => {
+        cancelled = true;
+      };
+    }, []);
+    const arrivalViewer =
+      isActive && enabled && userId === user?.id ? viewer : null;
+    const seenViewer = useRef<string | null>(null);
+    useLayoutEffect(() => {
+      seenViewer.current = arrivalViewer;
+      return () => {
+        seenViewer.current = null;
+      };
+    }, [arrivalViewer]);
     const [saved, setSaved] = useState<{
       scope: string;
       posts: typeof external.posts;
@@ -1150,6 +1171,12 @@ export const FeedList = memo(
         const nativeIds = new Set<string>();
         let autoplayPostId: string | null = null;
         const ordered = orderByIndex(viewableItems);
+        if (seenViewer.current && enabledRef.current) {
+          homeArrivals.record(
+            seenViewer.current,
+            ordered.map(({ item }) => item.id)
+          );
+        }
         if (historyScope.current && enabledRef.current) {
           rememberViewed(
             historyScope.current,
@@ -1203,14 +1230,6 @@ export const FeedList = memo(
     // Keep the probe buffers separate from the list until the reader asks for them.
     // Prepending even with anchoring changes the measured rows during a native fling.
     const acceptExternalHead = external.acceptNew;
-    const acceptFeedHead = useCallback(() => {
-      if (includesNativeSource(source)) {
-        showNewPosts();
-      }
-      if (source !== "asm") {
-        acceptExternalHead();
-      }
-    }, [source, showNewPosts, acceptExternalHead]);
     const strip = useSharedValue(0);
     const limitHeight = useSharedValue(0);
     const cardHeights = useSharedValue<number[]>([]);
@@ -1220,10 +1239,12 @@ export const FeedList = memo(
       serial: number;
     } | null>(null);
     const origin = useSharedValue(0);
+    const carry = useSharedValue(0);
     const dragging = useSharedValue(false);
     const pillOrigin = useSharedValue(-1);
     const edge = useMemo(
       () => ({
+        carry: partialPull ? carry : undefined,
         limit: limitHeight,
         origin,
         shift: strip,
@@ -1244,7 +1265,16 @@ export const FeedList = memo(
             : revealDistance(cardHeights.get(), distance).height;
         },
       }),
-      [cardHeights, limitHeight, origin, strip, dragging, pillOrigin, returnRef]
+      [
+        cardHeights,
+        carry,
+        limitHeight,
+        origin,
+        strip,
+        dragging,
+        pillOrigin,
+        returnRef,
+      ]
     );
     const pull = usePullToRefresh({
       edge,
@@ -1587,7 +1617,7 @@ export const FeedList = memo(
       more: moreWorld,
       hasMore: worldHasMore,
       failed: worldFailed,
-      fresh: worldFresh,
+      fresh: incomingStories,
       accept: acceptWorld,
       reload: reloadWorld,
     } = useWorldHome(
@@ -1605,22 +1635,50 @@ export const FeedList = memo(
     );
     const firstTimestamp =
       variant === "latest" ? rows[0]?.createdAt : undefined;
+    // Recheck held IDs after every tab return. Background tabs never
+    // advertise a batch computed before another feed showed those posts.
+    const pendingViewer = historyReady ? arrivalViewer : null;
     const pendingNative = useMemo(
       () =>
-        includesNativeSource(source)
-          ? postsAbove(newItems, firstTimestamp)
+        pendingViewer && includesNativeSource(source)
+          ? homeArrivals.unseen(
+              pendingViewer,
+              postsAbove(newItems, firstTimestamp),
+              (post) => `asm:${post.id}`
+            )
           : [],
-      [source, newItems, firstTimestamp]
+      [pendingViewer, source, newItems, firstTimestamp]
     );
     const pendingExternal = useMemo(
       () =>
-        includeBluesky
-          ? postsAbove(
-              filterExternalRecommendations(external.newItems, excluded),
-              firstTimestamp
+        pendingViewer && includeBluesky
+          ? homeArrivals.unseen(
+              pendingViewer,
+              postsAbove(
+                filterExternalRecommendations(external.newItems, excluded),
+                firstTimestamp
+              ),
+              (post) => `${post.source}:${post.id}`
             )
           : [],
-      [includeBluesky, external.newItems, excluded, firstTimestamp]
+      [
+        pendingViewer,
+        includeBluesky,
+        external.newItems,
+        excluded,
+        firstTimestamp,
+      ]
+    );
+    const worldFresh = useMemo(
+      () =>
+        pendingViewer
+          ? homeArrivals.unseen(
+              pendingViewer,
+              incomingStories,
+              (story) => `world:${story.key}`
+            )
+          : [],
+      [pendingViewer, incomingStories]
     );
     const nativeNewCount = pendingNative.length;
     const externalNewCount = pendingExternal.length;
@@ -1819,6 +1877,10 @@ export const FeedList = memo(
           if (lead && offset > 0) {
             pendingLanding.current = { id: lead.id, offset, serial };
           }
+          homeArrivals.record(
+            viewer,
+            seen.map((row) => row.id)
+          );
           if (native.length) {
             showNewPosts(new Set(native.map((post) => post.id)));
           }
@@ -1898,8 +1960,22 @@ export const FeedList = memo(
       }
       returnToTop(true, direct);
       haptic();
-      acceptFeedHead();
-      acceptWorld();
+      // Accept exactly what this pill advertised. The raw probe can also
+      // contain filtered rows, old backfill and arrivals from another tab.
+      homeArrivals.record(viewer, [
+        ...pendingNative.map((post) => `asm:${post.id}`),
+        ...pendingExternal.map((post) => `${post.source}:${post.id}`),
+        ...worldFresh.map((story) => `world:${story.key}`),
+      ]);
+      if (pendingNative.length) {
+        showNewPosts(new Set(pendingNative.map((post) => post.id)));
+      }
+      if (pendingExternal.length) {
+        acceptExternalHead(new Set(pendingExternal.map((post) => post.id)));
+      }
+      if (worldFresh.length) {
+        acceptWorld();
+      }
     };
     const renderContent = useCallback(
       ({ item }: { item: HomeRow }) => {
@@ -2173,10 +2249,17 @@ export const FeedList = memo(
         mobileMark("home.queued", {
           native: nativeNewCount,
           external: externalNewCount,
+          externalCandidates: external.newItems.length,
           world: worldFresh.length,
         });
       }
-    }, [isActive, nativeNewCount, externalNewCount, worldFresh.length]);
+    }, [
+      isActive,
+      nativeNewCount,
+      externalNewCount,
+      external.newItems.length,
+      worldFresh.length,
+    ]);
     const openingPending =
       sourcesPending ||
       !network.ready ||

@@ -528,3 +528,56 @@ test("a drag on the pill scrolls the remaining post before handing off to the pr
     await act(() => root.unmount());
   }
 });
+
+test("a second pull catches the gliding Android strip without flashing zero", async () => {
+  const settle = mock(() => {});
+  const edge = {
+    carry: cell(0),
+    limit: cell(720),
+    origin: cell(0),
+    shift: cell(0),
+    dragging: cell(false),
+    snap: (travel: number, velocity: number) => travel + velocity / 10,
+  };
+  const offset = cell(0);
+  function Probe() {
+    usePullToRefresh({
+      edge,
+      scrollOffset: offset,
+      failed: false,
+      refreshing: false,
+      onPullAbove: () => settle,
+      onRefresh: mock(),
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pan = pans.at(-1);
+    pan?.begin?.();
+    pan?.update?.({ translationY: 145 });
+    pan?.finalize?.({ translationY: 145, velocityY: 500 }, true);
+    edge.shift.set(171);
+    pan?.begin?.();
+    completeSnap?.(false);
+    expect(edge.shift.get()).toBe(171);
+    pan?.update?.({ translationY: 40 });
+    expect(edge.shift.get()).toBe(211);
+    pan?.finalize?.({ translationY: 63, velocityY: 0 }, true);
+    expect(settle).not.toHaveBeenCalled();
+    completeSnap?.(true);
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledWith(234, true, true);
+    pan?.begin?.();
+    pan?.finalize?.({ translationY: 0 }, false);
+    expect(edge.shift.get()).toBe(0);
+    expect(settle).toHaveBeenCalledTimes(1);
+    offset.set(120);
+    edge.shift.set(64);
+    pan?.begin?.();
+    expect(edge.shift.get()).toBe(0);
+  } finally {
+    await act(() => root.unmount());
+  }
+});

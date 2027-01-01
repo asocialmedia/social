@@ -375,7 +375,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "sync",
           "purple",
           "Fresh head check",
-          "Hold unseen, freshest first",
+          "Skip seen and accepted IDs",
         ],
         [
           1310,

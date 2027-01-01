@@ -1216,3 +1216,30 @@ test("a fresh held destination survives older backfill and matches the locally a
   ]);
   store.dispose();
 });
+
+test("a repeated probe row is held once and accepting a filtered set cannot prepend hidden rows", async () => {
+  let opening = true;
+  const old = external("seen");
+  const next = external("next");
+  const store = createBlueskyFeed("https://asm.test", "latest", () =>
+    Promise.resolve(
+      Response.json(opening ? page : { ...page, items: [next, next, old] })
+    )
+  );
+  try {
+    store.activate();
+    await Bun.sleep(0);
+    opening = false;
+    await store.probe();
+    await store.probe();
+    expect(store.snapshot().newItems.map((item) => item.id)).toEqual([
+      next.id,
+      old.id,
+    ]);
+    store.acceptNew(new Set([next.id]));
+    expect(store.snapshot().pages[0]?.items).toEqual([next, ...page.items]);
+    expect(store.snapshot().newItems).toEqual([old]);
+  } finally {
+    store.dispose();
+  }
+});

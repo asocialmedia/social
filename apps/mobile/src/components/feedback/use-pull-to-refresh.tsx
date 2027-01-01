@@ -55,6 +55,7 @@ interface EdgePosition<T> {
 }
 
 interface EdgePreview {
+  carry?: EdgePosition<number>;
   snap?: (travel: number, velocity: number) => number;
   moveFromPill?: (travel: number) => void;
   limit: EdgePosition<number>;
@@ -206,10 +207,16 @@ function createPullGestures(refs: {
     .onBegin(() => {
       "worklet";
       if (edge && scrollOffset) {
-        // A new touch owns the strip even if the previous release is
-        // still gliding. Replacing the timing cancels its admission.
-        if (edge.shift.get() !== 0) {
-          edge.shift.set(0);
+        // Stop the old glide at its current pixel. A new downward pan can
+        // take over that exposed distance without first closing the strip.
+        const shown = edge.shift.get();
+        const carry =
+          edge.carry && scrollOffset.get() <= 0 && edge.limit.get() > 0
+            ? Math.min(edge.limit.get(), shown)
+            : 0;
+        edge.carry?.set(carry);
+        if (shown !== 0) {
+          edge.shift.set(carry);
         }
         edge.origin.set(scrollOffset.get() <= 0 ? 0 : -1);
         edge.dragging.set(false);
@@ -235,12 +242,16 @@ function createPullGestures(refs: {
             }
             return;
           }
-          if (edge.origin.get() < 0) {
+          const carried = Math.min(edge.carry?.get() ?? 0, edge.shift.get());
+          if (carried > 0) {
+            edge.origin.set(-carried);
+          } else if (edge.origin.get() < 0) {
             edge.origin.set(event.translationY);
           }
           if (event.translationY - edge.origin.get() <= SHOW_SLIP) {
             return;
           }
+          edge.carry?.set(0);
           edge.dragging.set(true);
           scheduleOnRN(startPreview);
         }
@@ -286,6 +297,12 @@ function createPullGestures(refs: {
           scheduleOnRN(finishPreview, travel, success);
         }
         return;
+      }
+      if (edge?.carry && edge.carry.get() > 0) {
+        edge.carry.set(0);
+        if (edge.shift.get() > 0) {
+          edge.shift.set(withTiming(0, { duration: 120 }));
+        }
       }
       scheduleOnRN(finish, event.translationY, success);
     });

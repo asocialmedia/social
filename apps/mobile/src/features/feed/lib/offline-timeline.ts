@@ -7,6 +7,7 @@ import { historyLimit } from "@/lib/offline/preferences";
 
 import { safeFeedEntries } from "../state/feed-privacy";
 import { receivedAt } from "./bluesky-feed";
+import { homeArrivals } from "./home-arrivals";
 import { clearHomePreview } from "./home-preview";
 
 const day = 86_400_000;
@@ -22,6 +23,7 @@ const histories = new Map<string, Map<string, Seen>>();
 export function clearViewedTimelines() {
   epoch += 1;
   void clearHomePreview();
+  void homeArrivals.clear();
   for (const timer of pending.values()) {
     clearTimeout(timer);
   }

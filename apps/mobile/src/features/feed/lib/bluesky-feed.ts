@@ -460,7 +460,13 @@ export function createBlueskyFeed(
       // A foreground check may repair the continuation, but changing the first
       // page while returning from a post would move the reader's anchor.
       const pending = new Set(state.newItems.map((post) => post.id));
-      const unseen = fresh.filter((item) => !pending.has(item.id));
+      const unseen = fresh.filter((item) => {
+        if (pending.has(item.id)) {
+          return false;
+        }
+        pending.add(item.id);
+        return true;
+      });
       if (unseen.length) {
         const queue = [...unseen, ...state.newItems].slice(0, 100);
         patch.newItems = freshHome
