@@ -54,7 +54,13 @@ interface EdgePosition<T> {
   set: (next: T) => void;
 }
 
+function glideOut(progress: number) {
+  "worklet";
+  return progress * (2 - progress);
+}
+
 interface EdgePreview {
+  distanceToHead?: EdgePosition<number>;
   carry?: EdgePosition<number>;
   snap?: (travel: number, velocity: number) => number;
   moveFromPill?: (travel: number) => void;
@@ -203,7 +209,7 @@ function createPullGestures(refs: {
   // start and release of a measured preview need to cross to React.
   const pull = Gesture.Pan()
     .enabled(refs.enabled)
-    .activeOffsetY(8)
+    .activeOffsetY(edge?.distanceToHead ? 5 : 8)
     .failOffsetX([-16, 16])
     .maxPointers(1)
     .simultaneousWithExternalGesture(nativeScroll)
@@ -221,7 +227,9 @@ function createPullGestures(refs: {
         if (shown !== 0) {
           edge.shift.set(carry);
         }
-        const atHead = scrollOffset.get() <= 0;
+        const remaining = Math.max(0, scrollOffset.get());
+        edge.distanceToHead?.set(remaining);
+        const atHead = remaining === 0;
         edge.origin.set(atHead ? 0 : -1);
         edge.dragging.set(false);
         scheduleOnRN(begin, atHead);
@@ -252,9 +260,17 @@ function createPullGestures(refs: {
           if (carried > 0) {
             edge.origin.set(-carried);
           } else if (edge.origin.get() < 0) {
-            edge.origin.set(event.translationY);
+            // The zero-offset event can arrive a frame after the pan has
+            // already crossed it. Retain the part beyond the old offset.
+            const crossing = edge.distanceToHead?.get() ?? event.translationY;
+            edge.origin.set(Math.min(event.translationY, crossing));
           }
-          if (event.translationY - edge.origin.get() <= SHOW_SLIP) {
+          // The recognizer has already rejected tap jitter. A preview can
+          // move immediately without committing anything until release.
+          if (
+            event.translationY - edge.origin.get() <=
+            (edge.distanceToHead ? 0 : SHOW_SLIP)
+          ) {
             return;
           }
           edge.carry?.set(0);
@@ -297,9 +313,14 @@ function createPullGestures(refs: {
         if (edge.snap) {
           // Finish the visual motion on the gesture thread even when the
           // JS thread is busy mounting images or processing a background read.
-          const target = success ? edge.snap(travel, event.velocityY ?? 0) : 0;
-          const delta = Math.abs(edge.shift.get() - target);
-          if (delta < 1) {
+          const velocity = event.velocityY ?? 0;
+          const target = success ? edge.snap(travel, velocity) : 0;
+          const shown = edge.shift.get();
+          const delta = Math.abs(shown - target);
+          if (
+            delta < 1 ||
+            (edge.distanceToHead && target > shown && velocity <= 100)
+          ) {
             edge.shift.set(target);
             scheduleOnRN(finishPreview, target, success, true);
             return;
@@ -307,7 +328,17 @@ function createPullGestures(refs: {
           edge.shift.set(
             withTiming(
               target,
-              { duration: Math.min(180, 82 + delta * 0.8) },
+              edge.distanceToHead
+                ? {
+                    // With quadratic deceleration the initial speed is 2d/t.
+                    // Avoid stopping and accelerating again at finger-up.
+                    duration:
+                      target > shown && velocity > 100
+                        ? Math.max(32, Math.min(200, (2000 * delta) / velocity))
+                        : Math.min(135, 48 + delta * 0.45),
+                    easing: glideOut,
+                  }
+                : { duration: Math.min(180, 82 + delta * 0.8) },
               (done) => {
                 if (done) {
                   scheduleOnRN(finishPreview, target, success, true);

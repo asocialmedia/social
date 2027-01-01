@@ -82,22 +82,29 @@ test("peek and reverse leave the queue alone, longer pulls cross measured cards"
 test("a gentle release preserves the exact position within a tall card", () => {
   expect(pullLanding([900], 72, 0)).toBe(72);
   expect(pullLanding([900], 380, -550)).toBe(380);
-  expect(pullLanding([900], 55, 4000)).toBe(0);
-  expect(pullLanding([900], 880, 100)).toBe(900);
+  expect(pullLanding([900], 11, 4000)).toBe(0);
+  expect(pullLanding([900], 12, 0)).toBe(12);
+  expect(pullLanding([900], 55, 0)).toBe(55);
+  expect(pullLanding([900], 55, 200)).toBe(59);
+  expect(pullLanding([900], 55, 500)).toBe(80);
+  expect(pullLanding([900], 55, 1000)).toBe(155);
+  expect(pullLanding([900], 55, 4000)).toBe(315);
+  expect(pullLanding([900], 880, 100)).toBe(880);
   expect(pullLanding([900], 1080, 0)).toBe(900);
 });
 
 test("momentum stays in measured rows and cannot admit a neighbour the finger never reached", () => {
   const heights = [240, 810, 190];
   expect(pullLanding(heights, 120, 5000)).toBe(240);
-  expect(pullLanding(heights, 265, 5000)).toBe(240);
-  expect(pullLanding(heights, 365, 5000)).toBe(489);
+  expect(pullLanding(heights, 251, 5000)).toBe(240);
+  expect(pullLanding(heights, 265, 5000)).toBe(525);
+  expect(pullLanding(heights, 365, 5000)).toBe(625);
   expect(pullLanding(heights, 365, 0)).toBe(365);
   expect(pullLanding([240, 0, 190], 850, 2300)).toBe(240);
   for (let travel = 0; travel < 1500; travel += 3) {
-    const target = revealDistance(heights, travel);
+    const target = revealDistance(heights, travel, true);
     const landing = pullLanding(heights, travel, 1600);
-    expect(revealDistance(heights, landing).count).toBe(target.count);
+    expect(revealDistance(heights, landing, true).count).toBe(target.count);
     expect(landing).toBeLessThanOrEqual(target.height);
   }
 });
@@ -134,4 +141,16 @@ test("a nearby tap uses the prepared head and a distant tap leaves placement to 
   expect(canPlaceFeedHead(1100, 1100, 806)).toBe(true);
   expect(canPlaceFeedHead(0, 0, 806)).toBe(false);
   expect(canPlaceFeedHead(342, 0, 0)).toBe(false);
+});
+
+test("slow Android pulls never retreat more than tap slop at any row boundary", () => {
+  const heights = [140, 438, 810];
+  for (let y = 0; y <= 1388; y += 1) {
+    const stop = pullLanding(heights, y, 0);
+    expect(stop).toBeLessThanOrEqual(y);
+    expect(y - stop).toBeLessThan(12);
+  }
+  expect(revealDistance(heights, 23).count).toBe(0);
+  expect(revealDistance(heights, 23, true).count).toBe(1);
+  expect(revealDistance(heights, 153, true).count).toBe(2);
 });

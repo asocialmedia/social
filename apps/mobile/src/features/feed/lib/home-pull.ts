@@ -74,12 +74,19 @@ export function openingDelay(createdAt: string | undefined, now: number) {
 
 // Heights are ordered from the neighbour touching the visible card outward.
 // A reversal can shrink the selection again until the finger is released.
-export function revealDistance(heights: readonly number[], travel: number) {
+export function revealDistance(
+  heights: readonly number[],
+  travel: number,
+  partial = false
+) {
   "worklet";
   let count = 0;
   let height = 0;
   for (const next of heights) {
-    if (!(next > 0) || travel - height < Math.min(64, next * 0.35)) {
+    if (
+      !(next > 0) ||
+      travel - height < Math.min(partial ? 12 : 64, next * 0.35)
+    ) {
       break;
     }
     count += 1;
@@ -96,12 +103,18 @@ export function pullLanding(
   velocity: number
 ) {
   "worklet";
-  const target = revealDistance(heights, travel);
+  const target = revealDistance(heights, travel, true);
   if (!target.count) {
     return 0;
   }
-  const projected = travel + Math.min(124, Math.max(0, velocity) * 0.085);
-  return target.height - projected < 16 ? target.height : projected;
+  // A resting finger keeps its pixel. Only a deliberate fling earns coast,
+  // and it cannot mark the next untouched row seen.
+  // Decelerate at 5000 dp/s² up to 200 ms so a slow drag settles quickly.
+  const coast =
+    velocity > 100
+      ? Math.min(260, velocity * 0.1, (velocity * velocity) / 10_000)
+      : 0;
+  return Math.min(target.height, travel + coast);
 }
 
 // The native ScrollView can consume a few dp during the same gesture.

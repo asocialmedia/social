@@ -217,7 +217,7 @@ The timing markers distinguish a request, the earliest layout and the settled me
 | N | Retry M's ASM row at 119 dp | Matched index 9 at 119 dp in a 28-row timeline. Four position corrections occurred before the settled sample |
 | O | ASM index 9, 55 dp | The first layout reported index 8. The settled sample matched index 9 and 55 dp after three corrections. A screen comparison of the upper and middle regions found the closest match one pixel above the prior position at 330 px width. The lower region changed |
 
-The final Android arm64 Gradle release is installed as ASM Performance, SHA-256 prefix `fa4823ce49f10be1`. The primary app and its storage are separate. The scoped saved position requires the same viewer, preference scope, locale, tab and source. A filtered, expired or missing card can fall back to the eligible live feed. The time between first layout and the final marker includes scheduled verification and JS queueing. A matching last sample does not establish a motionless first frame. Early interaction cancels further corrections.
+The Android arm64 Gradle release used in the cold start check was installed as ASM Performance, SHA-256 prefix `fa4823ce49f10be1`. The primary app and its storage are separate. The scoped saved position requires the same viewer, preference scope, locale, tab and source. A filtered, expired or missing card can fall back to the eligible live feed. The time between first layout and the final marker includes scheduled verification and JS queueing. A matching last sample does not establish a motionless first frame. Early interaction cancels further corrections.
 
 Workspace formatting, lint and all 16 type tasks passed. The mobile test run passed 2,695 tests in 431 files with 13,969 assertions. Web ranking passed 38 tests. Generated architecture files passed the consistency check.
 
@@ -227,3 +227,27 @@ Workspace formatting, lint and all 16 type tasks passed. The mobile test run pas
 - [ ] Measure uninterrupted and interrupted startup with controlled media at multiple depths. Track corrections and time to first usable input.
 - [ ] Repeat matched three-row reveals with the same media, reversals, varied font scales and both pill modes. Check the exact divider and clip seam using high-speed video.
 - [ ] Resolve remaining frame misses in presentation, recycler handoff and full refresh. Verify sustained memory and Android low-memory behavior. Repeat on iOS.
+
+### Pulling through queued posts at the top
+
+With the Android partial renderer, a drag previously waited for the header's dead zone, discarded the first movement beyond zero between scroll events and could give back as much as 64 dp at release. A new background result could also reset the preview while the finger was down. The preview now follows a recognized pan immediately. A resting finger can keep a 12 dp reveal on a tall card. A reversal below the threshold cancels it. A fling can carry the last card the finger reached but cannot clear an untouched card from the count.
+
+These runs used the same signed-in realme, the isolated release app, T3 vertical pans from (735, 1085) and Android gfxinfo reset before each pan. The motion samples used scrcpy at up to 60 fps. D and E used the first revision with a linear projection. A 233 ms gap from native drag end to the reveal marker in both samples prompted a second revision with velocity-dependent braking.
+
+| Run | Pan in pixels / ms | Revealed dp / row dp | Target / measured offset in dp | Drag end to reveal | Reveal to matching first row | Missed frames | Frame p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| B1, earlier release | 430 / 860 | 128 / 128 | 0 / no delayed sample | — | 158 ms | 14/51 | 32 ms |
+| D1, short pull | 145 / 430 | 56 / 311 | 256 / 255 | 233 ms | 96 ms | 8/51 | 27 ms |
+| E1, through the previous card | 850 / 1150 | 98 / 564 | 466 / 466 | 233 ms | 91 ms | 50/99 | 13 ms |
+| F1, revised glide | 850 / 1150 | 114 / 128 | 15 / 14 | 47 ms | 134 ms | 34/84 | 24 ms |
+| F2, two rows | 850 / 1150 | 273 / 344 | 71 / 71 | 54 ms | 168 ms | 26/82 | 20 ms |
+| G1, short crossing | 335 / 825 | 38 / 128 | 90 / 90 | 30 ms | 123 ms | 32/61 | 25 ms |
+| G2, short crossing | 335 / 825 | 19 / 297 | 278 / 278 | 33 ms | 132 ms | 37/54 | 16 ms |
+| H1, recording off | 990 / 1100 | 57 / 393 | 336 / 336 | 67 ms | 110 ms | 47/81 | 17 ms |
+
+The F through H runs use the installed arm64 Gradle release, SHA-256 prefix `44235861bb334a49`. F1 changed the external queue from six to five. A background result brought it back to six. F2 then admitted two rows and left four. H1 changed three to two. H2 continued within the same card from 336 to 200 dp and emitted no reveal. It missed 43/71 frame deadlines with p95 of 14 ms and recording off. At the observed 8.3 ms median frame interval, the ordinary scroll inside the card also exceeded budget.
+
+The markers use the app clock. Drag end to reveal includes travel after release and callback scheduling. Reveal to placement checks that the leading row matches, while the preview is already visible. The offset sample runs on a separate 200 ms verification timer. Heights and offsets are rounded independently. These samples have different live media, velocities and incoming batches. They demonstrate position continuity and shorter settling in the tested gestures. They cannot establish a general frame rate improvement or exclude single-frame artifacts.
+
+- [x] Verify crossing zero, releasing below the previous threshold, reversing, interrupting a glide and limiting momentum to rows reached by hand. The 2,697 mobile tests passed with 16,768 assertions. All 16 type tasks, workspace checks, 38 web ranking tests and the architecture consistency check passed.
+- [ ] Profile draw command submission and list replacement at 120 Hz on repeatable content. F2 still required 168 ms to confirm list placement. Cover rapid re-grabs before placement with different card heights.

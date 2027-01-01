@@ -102,12 +102,14 @@ mock.module("@/features/feed/components/pull-loader", () => ({
 }));
 
 let completeSnap: ((done: boolean) => void) | undefined;
+let snapDuration: number | undefined;
 mock.module("react-native-reanimated", () => ({
   withTiming: (
     target: number,
-    _options: object,
+    options: { duration: number },
     done: (done: boolean) => void
   ) => {
+    snapDuration = options.duration;
     completeSnap = done;
     return target;
   },
@@ -632,6 +634,66 @@ test("returning through a long feed stays off JS until the refresh edge", async 
     pan?.update?.({ translationY: 200 });
     pan?.update?.({ translationY: 215 });
     pan?.finalize?.({ translationY: 215 }, true);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("native queued pulls follow small movements and retain overshoot at a coalesced top crossing", async () => {
+  const offset = cell(0);
+  const edge = {
+    distanceToHead: cell(0),
+    limit: cell(740),
+    origin: cell(0),
+    shift: cell(0),
+    dragging: cell(false),
+    snap: (travel: number, velocity: number) => travel + (velocity > 0 ? 4 : 0),
+  };
+  const settle = mock(() => {});
+  const refresh = mock(() => {});
+  function Probe() {
+    usePullToRefresh({
+      edge,
+      scrollOffset: offset,
+      onPullAbove: () => settle,
+      onRefresh: refresh,
+      failed: false,
+      refreshing: false,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pan = pans.at(-1);
+    pan?.begin?.();
+    pan?.update?.({ translationY: 6 });
+    expect(edge.shift.get()).toBe(6);
+    pan?.update?.({ translationY: 26 });
+    pan?.finalize?.({ translationY: 26, velocityY: 0 }, true);
+    expect(settle).toHaveBeenCalledWith(26, true, true);
+    edge.shift.set(0);
+    offset.set(83);
+    pan?.begin?.();
+    pan?.update?.({ translationY: 68 });
+    expect(edge.shift.get()).toBe(0);
+    offset.set(0);
+    pan?.update?.({ translationY: 111 });
+    expect(edge.shift.get()).toBe(28);
+    pan?.update?.({ translationY: 101 });
+    expect(edge.shift.get()).toBe(18);
+    pan?.finalize?.({ translationY: 101, velocityY: 0 }, true);
+    expect(settle).toHaveBeenCalledTimes(2);
+    expect(settle).toHaveBeenLastCalledWith(18, true, true);
+    edge.shift.set(0);
+    pan?.begin?.();
+    pan?.update?.({ translationY: 30 });
+    pan?.finalize?.({ translationY: 30, velocityY: 200 }, true);
+    expect(snapDuration).toBe(40);
+    expect(settle).toHaveBeenCalledTimes(2);
+    completeSnap?.(true);
+    expect(settle).toHaveBeenLastCalledWith(34, true, true);
     expect(refresh).not.toHaveBeenCalled();
   } finally {
     await act(() => root.unmount());

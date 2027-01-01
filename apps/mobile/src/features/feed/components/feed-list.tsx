@@ -1296,11 +1296,14 @@ export const FeedList = memo(
     } | null>(null);
     const origin = useSharedValue(0);
     const carry = useSharedValue(0);
+    const distanceToHead = useSharedValue(0);
     const dragging = useSharedValue(false);
     const pillOrigin = useSharedValue(-1);
     const edge = useMemo(
       () => ({
         carry: partialPull ? carry : undefined,
+        distanceToHead:
+          partialPull && Platform.OS === "android" ? distanceToHead : undefined,
         limit: limitHeight,
         origin,
         shift: strip,
@@ -1324,6 +1327,7 @@ export const FeedList = memo(
       [
         cardHeights,
         carry,
+        distanceToHead,
         limitHeight,
         origin,
         strip,
@@ -1950,10 +1954,21 @@ export const FeedList = memo(
       secondCandidate,
       thirdCandidate,
     ]);
+    const liveCandidates = useRef(candidates);
     useLayoutEffect(() => {
-      gestureSerial.current += 1;
+      liveCandidates.current = candidates;
+    }, [candidates]);
+    const previousNeighbour = useRef<string | undefined>(undefined);
+    useLayoutEffect(() => {
+      const adjacent = thirdCandidate ?? secondCandidate ?? firstCandidate;
+      // A probe can insert a card at the far end of the strip. Never
+      // cancel the reader's pull when the touching edge is unchanged.
+      if (!partialPull || !adjacent || adjacent !== previousNeighbour.current) {
+        gestureSerial.current += 1;
+        strip.set(0);
+      }
+      previousNeighbour.current = adjacent;
       measureStrip();
-      strip.set(0);
       jump.set(0);
       jumping.set(false);
       const keys = new Set([firstCandidate, secondCandidate, thirdCandidate]);
@@ -1980,19 +1995,16 @@ export const FeedList = memo(
       ) {
         return;
       }
-      const neighbours = Array.from(
-        candidates,
-        (_, index) => candidates[candidates.length - 1 - index]
+      const limit = candidates.reduce(
+        (sum, row) => sum + (measured.current.get(row.id) ?? 0),
+        0
       );
-      const heights = neighbours.map(
-        (item) => measured.current.get(item.id) ?? 0
-      );
-      const limit = heights.reduce((total, height) => total + height, 0);
       gestureSerial.current += 1;
       const serial = gestureSerial.current;
       mobileMark("home.peek", {
         count: pendingCount,
-        measured: heights.filter(Boolean).length,
+        measured: candidates.filter((row) => measured.current.has(row.id))
+          .length,
       });
       return (travel: number, released?: boolean, settled?: boolean) => {
         if (serial !== gestureSerial.current || !enabledRef.current) {
@@ -2002,7 +2014,21 @@ export const FeedList = memo(
           strip.set(Math.min(limit, travel));
           return;
         }
-        const target = revealDistance(heights, travel);
+        // Match the measurements that were live at release. An image or
+        // another row may have finished measuring while the finger moved.
+        const queue = liveCandidates.current;
+        const neighbours = Array.from(
+          queue,
+          (_, index) => queue[queue.length - 1 - index]
+        );
+        const heights = neighbours.map(
+          (row) => measured.current.get(row.id) ?? 0
+        );
+        const target = revealDistance(
+          heights,
+          travel,
+          partialPull && settled === true
+        );
         const commit = () => {
           if (
             serial !== gestureSerial.current ||
