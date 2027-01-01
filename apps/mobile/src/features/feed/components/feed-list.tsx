@@ -125,6 +125,7 @@ import {
   revealDistance,
   pullLanding,
   pullListOffset,
+  withinPulledPost,
   openingDelay,
   postsAbove,
   homePreviewWindow,
@@ -1824,8 +1825,11 @@ export const FeedList = memo(
       const headHeight =
         target && target.id === destination?.id ? target.height : 0;
       const height = destination ? headHeight : limitHeight.get();
+      const current = scrollOffset.get();
+      const insidePull =
+        partialPull && withinPulledPost(current, pinnedHeaderOffset.get());
       const ready =
-        height > 0 && candidates.length > 0 && scrollOffset.get() <= 0;
+        height > 0 && candidates.length > 0 && (current <= 0 || insidePull);
       if (ready) {
         jumping.set(true);
         jump.set(destination ? height : 0);
@@ -1842,7 +1846,18 @@ export const FeedList = memo(
           (Date.now() - visibleLeadTime(destination ?? candidates[0])) / 1000
         ),
       });
-      returnToTop(true);
+      // A partially revealed card is still at the head. Paint the
+      // destination now and commit zero with its row, without shrinking
+      // the recycler or briefly exposing the top of the previous card.
+      const direct = insidePull && ready && revealIntent.current !== null;
+      if (direct && revealIntent.current) {
+        pendingLanding.current = {
+          id: revealIntent.current,
+          offset: 0,
+          serial: gestureSerial.current,
+        };
+      }
+      returnToTop(true, direct);
       haptic();
       acceptFeedHead();
       acceptWorld();

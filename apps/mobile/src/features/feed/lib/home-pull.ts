@@ -109,3 +109,8 @@ export function pullLanding(
 export function pullListOffset(height: number, travel: number, scroll: number) {
   return Math.max(0, height - travel + Math.max(0, scroll));
 }
+
+// Native offsets are rounded to physical pixels during placement.
+export function withinPulledPost(offset: number, pinned: number) {
+  return pinned > 0 && offset > 0 && offset <= pinned + 1;
+}

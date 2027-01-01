@@ -4,6 +4,7 @@ import {
   revealDistance,
   pullLanding,
   pullListOffset,
+  withinPulledPost,
   openingDelay,
   homePullAction,
   postsAbove,
@@ -113,4 +114,14 @@ test("a simultaneous native scroll contributes to the landing without a second r
       );
     }
   }
+});
+
+test("the pill can jump directly within a partial post but not after scrolling into older rows", () => {
+  expect(withinPulledPost(383, 383)).toBe(true);
+  expect(withinPulledPost(383.33, 383)).toBe(true);
+  expect(withinPulledPost(120, 383)).toBe(true);
+  expect(withinPulledPost(0, 0)).toBe(false);
+  expect(withinPulledPost(0, 383)).toBe(false);
+  expect(withinPulledPost(400, 383)).toBe(false);
+  expect(withinPulledPost(3800, 0)).toBe(false);
 });
