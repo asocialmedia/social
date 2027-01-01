@@ -211,14 +211,14 @@ beforeEach(() => {
   }
 });
 
-test("dock hides from touch and accessibility while scrolled away, caches texture only while moving, and honors reduced motion", async () => {
+test("dock hides from touch and accessibility while scrolled away, reuses the visible dock texture, and honors reduced motion", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);
   try {
     await act(() => root.render(<MobileBottomNav />));
     const dock = () => host.querySelector<HTMLElement>("[data-pointer]");
     expect(dock()?.dataset.pointer).toBe("box-none");
-    expect(dock()?.dataset.texture).toBe("false");
+    expect(dock()?.dataset.texture).toBe("true");
     expect(dock()?.dataset.a11yHidden).toBe("false");
     expect(dock()?.dataset.important).toBe("auto");
 
@@ -247,7 +247,7 @@ test("dock hides from touch and accessibility while scrolled away, caches textur
     await act(() => finishAnimation?.());
     expect(dock()?.dataset.texture).toBe("false");
 
-    // Reduced motion jumps with zero duration and skips hardware texture caching.
+    // Reduced motion still reuses the visible surface without animating.
     reduceMotion = true;
     await act(() => root.render(<MobileBottomNav />));
     await act(() => {
@@ -256,7 +256,7 @@ test("dock hides from touch and accessibility while scrolled away, caches textur
       }
     });
     expect(lastTimingDuration).toBe(0);
-    expect(dock()?.dataset.texture).toBe("false");
+    expect(dock()?.dataset.texture).toBe("true");
   } finally {
     await act(() => root.unmount());
   }

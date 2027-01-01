@@ -241,6 +241,7 @@ export default function HomeScreen() {
     >
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
         <Animated.View
+          renderToHardwareTextureAndroid={isFocused}
           style={[styles.controls, { transform: [{ translateY: followUp }] }]}
         >
           <MobileHeader
@@ -289,6 +290,12 @@ export default function HomeScreen() {
               >
                 <Reanimated.View
                   collapsable={false}
+                  renderToHardwareTextureAndroid={
+                    isFocused &&
+                    !editorFocused &&
+                    composerHeight > 0 &&
+                    composerHeight <= 176
+                  }
                   onLayout={(event) =>
                     setComposerHeight(event.nativeEvent.layout.height)
                   }

@@ -6,7 +6,10 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { SidebarMotionContext } from "@/components/surface/sidebar-motion";
+import {
+  SidebarMotionContext,
+  SidebarOpenContext,
+} from "@/components/surface/sidebar-motion";
 import { chip3d } from "@/features/messages/lib/message-recipes";
 import { unreadMessageStore } from "@/features/messages/state/unread-message-store";
 
@@ -53,7 +56,30 @@ const photoRender = mock(
       ? source.cacheKey
       : "missing credentials"
 );
-mock.module("expo-image", () => ({ Image: photoRender }));
+const startAnimating = mock(async () => {});
+const stopAnimating = mock(async () => {});
+const playback: boolean[] = [];
+function TestImage(
+  props: Parameters<typeof photoRender>[0] & {
+    ref?: {
+      current: {
+        startAnimating: typeof startAnimating;
+        stopAnimating: typeof stopAnimating;
+      };
+    };
+    autoplay?: boolean;
+    onLoad?: (event: { source: { isAnimated: boolean } }) => void;
+  }
+) {
+  if (!props.ref) {
+    return photoRender(props);
+  }
+  props.ref.current = { startAnimating, stopAnimating };
+  playback.push(!!props.autoplay);
+  props.onLoad?.({ source: { isAnimated: props.source.uri === "animated" } });
+  return null;
+}
+mock.module("expo-image", () => ({ Image: TestImage }));
 mock.module("expo-router", () => ({
   useIsFocused: () => true,
   useRouter: () => ({}),
@@ -119,7 +145,7 @@ mock.module("@/features/messages/state/use-messages-data", () => ({
     mediaAuth: { userId: "me", cookie: "session_token=test" },
   }),
 }));
-const { RecentChats, JoinedCommunities, MessagesBadge } =
+const { RecentChats, JoinedCommunities, MessagesBadge, ShortcutImage } =
   await import("./profile-shortcuts");
 
 const render = () => renderToStaticMarkup(<RecentChats onClose={mock()} />);
@@ -283,5 +309,31 @@ test("shortcut refreshes keep mounted avatars and settle only the latest rows fo
     viewer = "me";
     joined = undefined;
     rows = [row, otherChat];
+  }
+});
+
+test("mounted shortcuts pause animated avatars when closed and resume on reopen", async () => {
+  const root = createRoot(document.createElement("div"));
+  const draw = (open: boolean, uri: string) =>
+    act(() =>
+      root.render(
+        <SidebarOpenContext.Provider value={open}>
+          <ShortcutImage source={{ uri }} />
+        </SidebarOpenContext.Provider>
+      )
+    );
+  try {
+    await draw(false, "animated");
+    expect(playback.at(-1)).toBe(false);
+    stopAnimating.mockClear();
+    await draw(true, "animated");
+    expect(playback.at(-1)).toBe(true);
+    expect(startAnimating).toHaveBeenCalledTimes(1);
+    await draw(false, "animated");
+    expect(stopAnimating).toHaveBeenCalledTimes(1);
+    await draw(true, "static");
+    expect(startAnimating).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => root.unmount());
   }
 });

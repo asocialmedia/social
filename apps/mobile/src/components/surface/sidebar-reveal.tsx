@@ -315,6 +315,11 @@ export function SidebarReveal({
   const lipStyle = useAnimatedStyle(() => ({
     borderRadius: Math.max(0, PAGE_RADIUS * progress.get() - OUTER_EDGE),
   }));
+  // A warm profile is ready for the first pixel of a pager drag, but
+  // should not paint its banner and shadows behind every feed frame.
+  const preloadStyle = useAnimatedStyle(() => ({
+    opacity: progress.get() > 0 ? 1 : 0,
+  }));
   const drawerStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: (side === "left" ? -18 : 18) * (1 - progress.get()) },
@@ -338,6 +343,7 @@ export function SidebarReveal({
               style={[
                 // The profile cover extends beyond the drawer under the curved
                 // feed edge. Keep it mounted and avoid clipping it to a texture.
+                preload && preloadStyle,
                 !preload && Platform.OS !== "android" && drawerStyle,
                 !active && !preload && { opacity: 0 },
                 {

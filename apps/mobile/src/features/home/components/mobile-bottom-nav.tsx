@@ -500,7 +500,9 @@ export function MobileBottomNav({
         accessibilityElementsHidden={hidden}
         importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
         pointerEvents={hidden ? "none" : "box-none"}
-        renderToHardwareTextureAndroid={animating}
+        renderToHardwareTextureAndroid={
+          animating || (focused && !sidebar && !hidden && !overVideo)
+        }
         onLayout={(event) => {
           setDockHeight(event.nativeEvent.layout.height - 2 * DOCK_BLEED);
         }}

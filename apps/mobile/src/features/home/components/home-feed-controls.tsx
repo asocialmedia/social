@@ -139,7 +139,6 @@ export function HomeFeedControls({
   return (
     // Mirror the Search column on the left to keep the tabs centered.
     <View
-      renderToHardwareTextureAndroid
       style={[
         styles.row,
         {

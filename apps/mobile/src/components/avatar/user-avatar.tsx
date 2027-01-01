@@ -2,6 +2,8 @@
 // the placeholder when the url is missing or fails to load. Relative
 // `/api/...` avatar urls resolve against the API base.
 import { Image } from "expo-image";
+import type { ImageProps } from "expo-image";
+import type { ComponentType } from "react";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -20,6 +22,7 @@ import {
 } from "@/theme";
 
 export function UserAvatar({
+  ImageComponent = Image,
   radius,
   seed,
   size,
@@ -27,6 +30,7 @@ export function UserAvatar({
   userId,
   username,
 }: {
+  ImageComponent?: ComponentType<ImageProps>;
   radius?: number;
   seed?: string | null;
   size: number;
@@ -58,7 +62,7 @@ export function UserAvatar({
         width: size,
       }}
     >
-      <Image
+      <ImageComponent
         accessibilityLabel=""
         cachePolicy={
           displayUrl?.includes("/api/protocols/mastodon/")
