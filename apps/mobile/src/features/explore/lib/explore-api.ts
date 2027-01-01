@@ -393,3 +393,22 @@ export async function mutateExploreFollow(
       typeof body.isFollowedByUser === "boolean" ? body.isFollowedByUser : next,
   };
 }
+
+// Warm reads and screen reads must populate the same fields. Never start a
+// second rail request during search or pagination.
+export async function fetchExploreData(
+  tab: ExploreTab,
+  search: string,
+  cursor: string | null,
+  options: ApiCallOptions
+) {
+  const [page, gusts] = await Promise.all([
+    tab === "people"
+      ? fetchExplorePeople(search, options)
+      : fetchExplorePage(tab, search, cursor, options),
+    !cursor && !search && (tab === "for-you" || tab === "trending")
+      ? fetchExploreTopGusts(options)
+      : Promise.resolve([]),
+  ]);
+  return { ...page, gusts };
+}

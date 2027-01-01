@@ -374,8 +374,8 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           1025,
           "sync",
           "purple",
-          "Fresh head check",
-          "Skip seen and accepted IDs",
+          "Feed events",
+          "Coalesce checks, skip seen IDs",
         ],
         [
           1310,
@@ -648,7 +648,7 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Home resumes by row and filters seen posts and repeat articles. Credit tabs. Seal feedback per login.",
+      "Home resumes by row. Native tabs share warm reads. Signed impressions confirm delivery of prefetched posts.",
     ],
     [
       "orange",

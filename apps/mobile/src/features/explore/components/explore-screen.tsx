@@ -35,6 +35,7 @@ import type { Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
   useWindowDimensions,
+  AppState,
   Animated,
   FlatList,
   Pressable,
@@ -100,6 +101,7 @@ import {
   headerSlide,
   MobileHeader,
 } from "@/features/home/components/mobile-header";
+import { trackNetworkObservation } from "@/features/network/lib/network-learning";
 import {
   EMPTY_EXPOSURES,
   useFeedExposures,
@@ -112,6 +114,7 @@ import { useNetworkSettings } from "@/features/network/state/use-network-setting
 import { useNetworkSearch } from "@/features/search/state/use-network-search";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 import { useStartupPresented } from "@/lib/lifecycle/startup-context";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -125,9 +128,7 @@ import {
   ExploreApiError,
   blueskyAuthorToPeopleAccount,
   fetchExploreHeadPosts,
-  fetchExplorePage,
-  fetchExplorePeople,
-  fetchExploreTopGusts,
+  fetchExploreData,
   mutateExploreFollow,
 } from "../lib/explore-api";
 import type { ExploreUser } from "../lib/explore-api";
@@ -547,12 +548,39 @@ const ExploreTabContent = memo(
     const mediaActive = useRef(isActive);
     const visiblePosts = useRef<FeedPost[]>([]);
     const autoplayPost = useRef<string | null>(null);
+    // Reuse the Explore list's minimum view time. An idle preload, a hidden page
+    // or an offscreen rail must never generate delivery history.
+    const observed = useRef(new WeakSet<FeedPost>());
+    const recordPrepared = useCallback(
+      (items: FeedPost[]) => {
+        if (!viewerId || AppState.currentState !== "active") {
+          return;
+        }
+        const { data } = exploreCache.read(cacheKey);
+        if (!data?.prefetched) {
+          return;
+        }
+        for (const item of items) {
+          if (
+            !item.external &&
+            item.networkRecommendationToken &&
+            !observed.current.has(item) &&
+            data.posts.includes(item)
+          ) {
+            observed.current.add(item);
+            trackNetworkObservation(viewerId, item, "IMPRESSION");
+          }
+        }
+      },
+      [cacheKey, viewerId]
+    );
     useEffect(() => {
       mediaActive.current = isActive;
       setFeedMediaActive(mediaScope, isActive);
       if (!isActive) {
         return;
       }
+      recordPrepared(visiblePosts.current);
       setVisiblePostIds(new Set(visiblePosts.current.map((post) => post.id)));
       setAutoplayPostId(autoplayPost.current);
       return () => {
@@ -561,7 +589,7 @@ const ExploreTabContent = memo(
         setVisiblePostIds(new Set());
         setAutoplayPostId(null);
       };
-    }, [isActive, mediaScope]);
+    }, [isActive, mediaScope, recordPrepared]);
     const handleViewableItemsChanged = useCallback(
       ({ viewableItems }: { viewableItems: ViewToken<ExploreItem>[] }) => {
         const viewablePosts = viewableItems.flatMap(({ item, isViewable }) =>
@@ -573,11 +601,12 @@ const ExploreTabContent = memo(
           autoplayPost.current
         );
         if (mediaActive.current) {
+          recordPrepared(viewablePosts);
           setVisiblePostIds(new Set(viewablePosts.map((post) => post.id)));
           setAutoplayPostId(autoplayPost.current);
         }
       },
-      []
+      [recordPrepared]
     );
     const resource = useSyncExternalStore(exploreCache.subscribe, () =>
       exploreCache.read(cacheKey)
@@ -715,6 +744,7 @@ const ExploreTabContent = memo(
         }
         const replacementMode = refresh ? "refresh" : "initial";
         if (!append && !refresh && exploreCache.isFresh(cacheKey)) {
+          mobileMark("warm.explore.open", { tab: activeTab, hit: true });
           logInfo("explore.cache_hit", { tab: activeTab });
         }
         await exploreCache.load(
@@ -731,18 +761,7 @@ const ExploreTabContent = memo(
               cookie: await authClient.getCookie(),
               network: { ...network.request, surface: "explore" as const },
             };
-            const [page, topGusts] = await Promise.all([
-              activeTab === "people"
-                ? fetchExplorePeople(deferredSearch, options)
-                : fetchExplorePage(activeTab, deferredSearch, cursor, options),
-              // Web hides the rail while searching, so a search skips it.
-              !append &&
-              !deferredSearch &&
-              (activeTab === "for-you" || activeTab === "trending")
-                ? fetchExploreTopGusts(options)
-                : Promise.resolve([]),
-            ]);
-            return { ...page, gusts: topGusts };
+            return fetchExploreData(activeTab, deferredSearch, cursor, options);
           },
           append ? "append" : replacementMode,
           cursor ?? undefined
@@ -851,7 +870,9 @@ const ExploreTabContent = memo(
         viewerId || undefined,
         "asm",
         probe,
-        network.request.locale
+        network.request.locale,
+        undefined,
+        exploreCache.read(key).fetchedAt
       );
       return () => {
         cancelled = true;

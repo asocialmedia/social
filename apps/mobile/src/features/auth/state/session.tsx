@@ -59,6 +59,7 @@ import { viewBatcher } from "@/features/feed/lib/view-batcher";
 import { selectBackgroundFeed } from "@/features/feed/state/background-head";
 import { feedCache } from "@/features/feed/state/feed-store";
 import { useFollowStateStore } from "@/features/feed/state/follow-state-store";
+import { gustHeads } from "@/features/gusts/lib/gust-head";
 import { clearHnCache } from "@/features/hackernews/lib/hn-cache-native";
 import { sleep } from "@/features/media-upload/lib/retry";
 import {
@@ -520,6 +521,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           selectBackgroundFeed(null);
           void saveOfflinePolicy();
           clearExploreCache();
+          gustHeads.clear();
           clearHnCache();
           clearMessageSession();
           await Promise.allSettled([

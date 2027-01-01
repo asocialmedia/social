@@ -8,6 +8,7 @@ import { createLogger } from "@asm/logger";
 import { z } from "zod";
 
 import { getSessionFromApi } from "@/lib/auth/session";
+import { warmImpressionSurface } from "@/lib/recommendations/native-prefetch";
 import {
   networkFeedbackSummary,
   verificationFailure,
@@ -121,8 +122,18 @@ export async function POST(request: Request) {
   const outcomes = await Promise.all(
     events.map((event, index): FeedbackOutcome | Promise<FeedbackOutcome> => {
       const receipt = verified[index];
-      if (!receipt || event.eventType === "IMPRESSION") {
+      if (!receipt) {
         return "ignored";
+      }
+      if (event.eventType === "IMPRESSION") {
+        const surface = warmImpressionSurface(receipt);
+        if (!surface) {
+          return "ignored";
+        }
+        const ids = deliveries.get(surface) ?? new Set<string>();
+        ids.add(receipt.postId);
+        deliveries.set(surface, ids);
+        return "accepted";
       }
       if (event.eventType === "FEED_DELIVERED") {
         if (

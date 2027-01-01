@@ -1,5 +1,6 @@
 export interface NetworkRequestContext {
   scope: string;
+  prefetch?: boolean;
   profile: string;
   locale: string;
   source?: "all" | "asm";
@@ -17,6 +18,9 @@ export function appendNetworkQuery(
   query.set("network", context.scope);
   query.set("profile", context.profile);
   query.set("locale", context.locale);
+  if (context.prefetch && !query.has("cursor") && !query.has("initialId")) {
+    query.set("prefetch", "1");
+  }
   if (context.source) {
     query.set("source", context.source);
   }

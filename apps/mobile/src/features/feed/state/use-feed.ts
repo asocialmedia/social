@@ -59,8 +59,6 @@ import {
   feedFetchStatus,
 } from "./feed-store";
 
-// Head probe interval, mirroring web useNewContentProbe.
-
 export type FeedStatus =
   | "error"
   | "idle"
@@ -171,6 +169,9 @@ export function useFeedTab({
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const firstActivation = useRef<string | null>(null);
   const openingKey = useRef<string | null>(null);
+  // Only a live read by this mounted neighbour may skip the opening fetch.
+  // Restored snapshots must still reconcile with the server on a cold open.
+  const preparedKey = useRef<string | null>(null);
   const openingAtTop = useCallback(
     (key: string) =>
       openingKey.current === key &&
@@ -356,7 +357,13 @@ export function useFeedTab({
         const options = {
           apiBase,
           cookie,
-          network: request,
+          network:
+            mode === "replace" &&
+            !manual &&
+            activeKeyRef.current !== cacheKey &&
+            !before.pages.length
+              ? { ...request, prefetch: true }
+              : request,
           refreshHead:
             manual ||
             (mode === "replace" && openingAtTop(cacheKey)) ||
@@ -422,6 +429,9 @@ export function useFeedTab({
             mode === "append" && (!expired || archive),
             archive
           );
+        }
+        if (mode === "replace" && activeKeyRef.current !== cacheKey) {
+          preparedKey.current = cacheKey;
         }
         // First paint landed: the head probe may start now (it never races
         // the first page on cold start). Only when this replace still owns
@@ -530,18 +540,26 @@ export function useFeedTab({
         }
       }
       const current = feedCache.get(cacheKey);
-      const headExpired =
-        active && feedHeadExpired(current.fetchedAt, Date.now());
+      const now = Date.now();
+      const headExpired = active && feedHeadExpired(current.fetchedAt, now);
+      const recentlyLoaded =
+        current.status === "success" &&
+        current.fetchedAt <= now &&
+        now - current.fetchedAt < 30_000;
+      const prepared = preparedKey.current === cacheKey && recentlyLoaded;
+      if (active) {
+        preparedKey.current = null;
+      }
       if (
         headExpired ||
-        openingAtTop(cacheKey) ||
+        (openingAtTop(cacheKey) && !prepared) ||
         current.status === "idle" ||
         current.stale ||
         (active && current.status === "error" && !current.pages.length)
       ) {
         await runFetch("replace", null);
       } else if (active && current.pages.length > 0) {
-        startProbe(cacheKey);
+        startProbe(cacheKey, !prepared);
       }
       if (!cancelled && active) {
         openingKey.current = null;

@@ -66,6 +66,7 @@ import type { FeedTiming } from "./feed-timing";
 import { reportRecommendationHealth } from "./health";
 import { diversifyExploreCandidates } from "./mix-explore";
 import { nativeCandidateIds } from "./native-candidates";
+import { nativePrefetch } from "./native-prefetch";
 import type { NetworkFeedContext } from "./network-context";
 import { networkFeedContext } from "./network-context";
 import { signNetworkObservation } from "./network-observation";
@@ -345,12 +346,14 @@ async function readNetworkNativeFeed(
           query.get("take"),
           query.get("locale"),
           query.get("source"),
+          nativePrefetch(query),
           servedCounts,
           recentServedPages,
         ])
       )
       .digest("hex")}}`;
     const activity =
+      !nativePrefetch(query) &&
       mode !== "latest" &&
       userId &&
       process.env.ASM_FEED_REFRESH === "1" &&
@@ -1114,6 +1117,7 @@ async function buildNetworkNativeFeed(
   const observedTopics = userId ? await nativeFeatures(posts) : null;
   // Use the consumed snapshot slot even when earlier candidates failed hydration.
   const slots = new Map(ids.map((id, index) => [id, index]));
+  const speculative = nativePrefetch(query);
   const observed = await Promise.all(
     posts.map(async (post) => {
       const position = slots.get(post.id);
@@ -1131,6 +1135,7 @@ async function buildNetworkNativeFeed(
         ...(userId
           ? {
               networkRecommendationToken: await signNetworkObservation(userId, {
+                ...(speculative ? { historySurface: servedFeed } : {}),
                 authorId: post.userId,
                 decision:
                   position === undefined
@@ -1164,11 +1169,13 @@ async function buildNetworkNativeFeed(
   );
   stopFeatures();
   // Remember this page so the next head starts past it instead of replaying it.
-  await recordServedIds(
-    userId,
-    servedFeed,
-    observed.map((post) => post.id)
-  );
+  if (!speculative) {
+    await recordServedIds(
+      userId,
+      servedFeed,
+      observed.map((post) => post.id)
+    );
+  }
   const stopSerialization = timing.start("serialization");
   const authority = await readFeedAuthority();
   const nextCursor =

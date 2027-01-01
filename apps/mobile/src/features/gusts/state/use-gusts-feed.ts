@@ -11,7 +11,7 @@ import { mergeGustPosts } from "@asm/ui/lib/merge-gust-posts";
 // video-only, hidden ids out), and keep loading while a page yields no
 // playable gust but more exist. Transient failures retry with backoff; a
 // failed first load surfaces as an error state (web silently shows the empty
-// panel). The probe checks the Following head every 45s (web probes no
+// panel). The shared stream signals Following head changes (web probes no
 // other tab, and never a deep link), and its finds are prepended when the
 // pill is tapped.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +20,7 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { readExternal } from "@/features/feed/lib/external-interactions";
 import { externalPostView } from "@/features/feed/lib/external-post-view";
 import { FeedApiError } from "@/features/feed/lib/feed-api";
+import { subscribeFeedReads } from "@/features/feed/lib/feed-events";
 import type { FeedPost, PostsPage } from "@/features/feed/lib/feed-types";
 import { findUnseenItems } from "@/features/feed/lib/feed-types";
 import {
@@ -32,10 +33,17 @@ import { HttpError, withRetry } from "@/features/media-upload/lib/retry";
 import type { NetworkRequestContext } from "@/features/network/lib/network-query";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
 import { useProtocolResource } from "@/features/network/state/use-protocol-resource";
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 import { logInfo, logWarn } from "@/lib/lifecycle/telemetry";
+import { useScreenForeground } from "@/lib/lifecycle/use-screen-foreground";
 import { getApiBaseUrl } from "@/lib/network/api-env";
-import { createExpoPoller } from "@/lib/network/expo-poller";
 
+import {
+  cachedGustHead,
+  gustHeadKey,
+  gustHeads,
+  readGustHead,
+} from "../lib/gust-head";
 import { gustPagingState } from "../lib/gust-sources";
 import type { GustRetrySource } from "../lib/gust-sources";
 import {
@@ -45,8 +53,6 @@ import {
   mergeGustPages,
 } from "../lib/gusts-api";
 import type { GustTab, GustsQuery } from "../lib/gusts-api";
-
-const PROBE_INTERVAL_MS = 45_000;
 
 type Status = "error" | "loading" | "ready";
 
@@ -89,17 +95,21 @@ function useAsmGustsFeed(options: {
   // Held until the session resolves, so a signed-in viewer never pays for
   // a guest fetch that is thrown away a moment later.
   enabled: boolean;
+  foreground: boolean;
   initialId: string | null;
   tab: GustTab;
   userId: string | null;
 }) {
-  const { enabled, initialId, tab, userId } = options;
+  const { enabled, foreground, initialId, tab, userId } = options;
   const network = useNetworkSettings();
   const personalized = tab === "personalized" && !initialId;
   const following = tab === "following" && !initialId;
-  const feedKey = `${tab}:${initialId ?? ""}:${userId ?? "guest"}:${network.scope}:${network.locale}`;
-  const [pages, setPages] = useState<PostsPage[]>([]);
-  const [status, setStatus] = useState<Status>("loading");
+  const headKey = gustHeadKey(getApiBaseUrl(), userId, tab, network.request);
+  const feedKey = JSON.stringify([headKey, initialId]);
+  const warm =
+    enabled && network.ready && !initialId ? cachedGustHead(headKey) : null;
+  const [pages, setPages] = useState<PostsPage[]>(() => (warm ? [warm] : []));
+  const [status, setStatus] = useState<Status>(warm ? "ready" : "loading");
   const [fetchingNext, setFetchingNext] = useState(false);
   // A later page failed after its retries. Web's isFetchNextPageError: the
   // reel stops auto-paging this source until the reader retries it.
@@ -131,10 +141,11 @@ function useAsmGustsFeed(options: {
       const key = feedKey;
       const startedAt = Date.now();
       try {
-        const page = await loadPage(
-          { following, initialId, personalized },
-          network.request
-        );
+        const load = () =>
+          loadPage({ following, initialId, personalized }, network.request);
+        const page = initialId
+          ? await load()
+          : await readGustHead(headKey, load, mode === "refresh");
         if (keyRef.current !== key) {
           return;
         }
@@ -158,7 +169,7 @@ function useAsmGustsFeed(options: {
         }
       }
     },
-    [feedKey, following, initialId, personalized, network.request]
+    [feedKey, headKey, following, initialId, personalized, network.request]
   );
 
   // A new tab, deep link or identity starts over from the first page.
@@ -167,22 +178,26 @@ function useAsmGustsFeed(options: {
     if (!enabled || !network.ready) {
       return;
     }
-    keyRef.current = feedKey;
+    const page = initialId ? null : cachedGustHead(headKey);
+    mobileMark("warm.gust.open", { hit: Boolean(page), tab });
     fetchingRef.current = false;
     // oxlint-disable-next-line react/set-state-in-effect -- a new feed key resets the reel before its first page loads
-    setPages([]);
+    setPages(page ? [page] : []);
     // oxlint-disable-next-line react/set-state-in-effect -- same reset as above
-    setStatus("loading");
+    setStatus(page ? "ready" : "loading");
     // oxlint-disable-next-line react/set-state-in-effect -- same reset as above
     setFetchingNext(false);
     // oxlint-disable-next-line react/set-state-in-effect -- same reset as above
     setPageError(false);
-    void loadFirst("initial");
+    if (!page) {
+      void loadFirst("initial");
+    }
+    setNewItems([]);
     setHiddenIds(new Set());
     return () => {
       keyRef.current = "";
     };
-  }, [enabled, feedKey, loadFirst, network.ready]);
+  }, [enabled, feedKey, loadFirst, network.ready, headKey, initialId, tab]);
 
   const fetchNext = useCallback(async () => {
     if (fetchingRef.current || refreshingRef.current || !nextCursor) {
@@ -255,7 +270,7 @@ function useAsmGustsFeed(options: {
     void loadFirst("initial");
   }, [loadFirst]);
 
-  // New-gusts probe: head page every 45s, skipped on deep links.
+  // Follow the shared, foreground-only feed stream. Deep links stay fixed.
   const knownIds = useMemo(
     () => new Set(posts.map((post) => post.id)),
     [posts]
@@ -267,21 +282,23 @@ function useAsmGustsFeed(options: {
   useEffect(() => {
     // Web probes the head only on Following: For you and Latest are ranked
     // or rolling, so a "new" head there is noise and costs a request a turn.
-    if (!enabled || !following || status !== "ready") {
+    if (!enabled || !foreground || !following || status !== "ready") {
       return;
     }
     const key = feedKey;
+    let cancelled = false;
     const probe = async () => {
       try {
-        const head = await fetchGustsPage(
-          { following, personalized },
-          {
-            apiBase: getApiBaseUrl(),
-            cookie: await authClient.getCookie(),
-            network: network.request,
-          }
+        const head = await readGustHead(
+          headKey,
+          () => loadPage({ following, personalized }, network.request),
+          true
         );
-        if (keyRef.current !== key || knownRef.current.size === 0) {
+        if (
+          cancelled ||
+          keyRef.current !== key ||
+          knownRef.current.size === 0
+        ) {
           return;
         }
         const fresh = findUnseenItems(
@@ -293,13 +310,30 @@ function useAsmGustsFeed(options: {
         logWarn("gusts.probe_failed", { reason: reason(error) });
       }
     };
-    const poller = createExpoPoller({
-      intervalMs: PROBE_INTERVAL_MS,
-      onPoll: probe,
-    });
-    poller.start();
-    return () => poller.stop();
-  }, [feedKey, following, personalized, status, enabled, network.request]);
+    const stop = subscribeFeedReads(
+      userId ?? undefined,
+      "asm",
+      probe,
+      network.locale,
+      undefined,
+      gustHeads.read(headKey).fetchedAt
+    );
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [
+    feedKey,
+    headKey,
+    following,
+    personalized,
+    status,
+    enabled,
+    foreground,
+    userId,
+    network.request,
+    network.locale,
+  ]);
 
   const showNewItems = useCallback(() => {
     if (newItems.length === 0) {
@@ -310,9 +344,13 @@ function useAsmGustsFeed(options: {
     setNewItems([]);
   }, [newItems]);
 
-  const hide = useCallback((postId: string) => {
-    setHiddenIds((current) => new Set([...current, postId]));
-  }, []);
+  const hide = useCallback(
+    (postId: string) => {
+      gustHeads.markStale(headKey);
+      setHiddenIds((current) => new Set([...current, postId]));
+    },
+    [headKey]
+  );
 
   const unhide = useCallback((postId: string) => {
     setHiddenIds((current) => {
@@ -346,6 +384,7 @@ export function useGustsFeed(options: {
   userId: string | null;
 }) {
   const network = useNetworkSettings();
+  const foreground = useScreenForeground();
   const selectedSource = useFeedSourceStore((state) => state.source);
   const source = gustFeedSource(selectedSource, options.initialId);
   const exclusions = useExternalExclusions(network.viewer);
@@ -356,12 +395,13 @@ export function useGustsFeed(options: {
       : null;
   const asm = useAsmGustsFeed({
     ...options,
+    foreground,
     enabled: options.enabled && !externalId && includesNativeSource(source),
     initialId: externalId ? null : options.initialId,
   });
   const remote = useBlueskyFeed(
     options.tab === "personalized" ? "personalized" : "latest",
-    options.enabled && !options.initialId && source !== "asm",
+    foreground && options.enabled && !options.initialId && source !== "asm",
     options.userId ?? undefined,
     options.tab === "following",
     {

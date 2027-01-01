@@ -51,6 +51,7 @@ import { HomeFeedControls } from "./home-feed-controls";
 import { HomeRightSidebar, HomeSidebarPlaceholder } from "./home-right-sidebar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { headerSlide, MobileHeader } from "./mobile-header";
+import { useWarmFeeds } from "./use-warm-feeds";
 
 // Moving a ScrollView's parent changes the local touch coordinates on Android.
 // Only the controls and floating notices follow the bar. The pager never moves.
@@ -84,6 +85,10 @@ export default function HomeScreen() {
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   useSidebarBack(sidebarOpen, closeSidebar);
   const memoryReady = useHomeTabMemoryReady();
+  useWarmFeeds(
+    isFocused && presented && warmNeighbors && memoryReady && !isPending,
+    user?.id
+  );
   const storedHome = useTabStore((state) =>
     user?.id ? state.homeByUserId[user.id] : state.home
   );

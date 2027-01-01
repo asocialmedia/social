@@ -251,3 +251,34 @@ The markers use the app clock. Drag end to reveal includes travel after release 
 
 - [x] Verify crossing zero, releasing below the previous threshold, reversing, interrupting a glide and limiting momentum to rows reached by hand. The 2,697 mobile tests passed with 16,768 assertions. All 16 type tasks, workspace checks, 38 web ranking tests and the architecture consistency check passed.
 - [ ] Profile draw command submission and list replacement at 120 Hz on repeatable content. F2 still required 168 ms to confirm list placement. Cover rapid re-grabs before placement with different card heights.
+
+### Seeing the gap before an accurate landing
+
+The January follow-up used the same realme, signed-in For you, density-independent offsets, gfxinfo reset per pan and short scrcpy recordings at 1280 px on the long side. The phone remained in the separate ASM Performance package. A matching offset only checks the final scroll position.
+
+- In run A the first row matched, and the requested and measured offset were both 271 dp. Two captured frames still showed a gray rectangle where a decoded photo had been. C showed a similar gap on a grid of photos. The marker delay from reveal to placement was 140 ms on A and 219 ms on C.
+- With a temporary Android cover in place, E still showed a blank region while the finger was down. After release the app admitted two cards, took 192 ms to report placement and landed at exactly 510 dp. Removing the strip's child rejection alone left another blank region in I, with an exact 611 dp landing. These intermediate builds were rejected.
+- The next version clips in viewport coordinates, places the nearest row against the prior visible post and draws each exposed child into the same canvas. The real list stops translating when it receives the rows. During the first layout callbacks the previously keyed cards cover only their own visible suffix. New touch input releases the cover. A short pair of posts can expand the prepared window without moving the first visible row.
+- Drawing individual child views still produced a blank band on the third consecutive pull O. Runs M and N had accurate landings at 69 and 95 dp. O also landed at the expected 6 dp. The recording showed why offset success was insufficient. Android's ExpoView inherits a horizontal LinearLayout. Both the viewport and its strip now leave child placement to Fabric instead of laying those rows out horizontally a second time.
+
+For the image check, decode every captured frame to a 145 × 320 grayscale raster. In rows 96–239, scan columns 2–141 for the longest vertical stretch whose pixels are all at least 202. A stretch of 35 rows or longer flags a light blank band for visual inspection. White artwork can cause false positives. A narrow gap or a colored placeholder can go undetected. E reached 123 rows across the light page, and O reached 118 rows for a final card with just 14 rows of uninterrupted light background. O had 41 flagged frames out of 104. The test never stores the content or identities in the report.
+
+| Sample | Finger travel in px / duration in ms | Queue before → after | Requested / measured dp | Reveal to matching row | Missed deadlines | Frame p95 | Frames flagged for review |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Q | 1370 / 1020 | 4 → 2 | 196 / 196 | 134 ms | 22/79 | 22 ms | 0/92 |
+| R | 1320 / 1150 | 2 → 0 | 243 / 243 | 159 ms | 38/88 | 21 ms | 0/116 |
+| T | 1370 / 1000 | 4 → 3, then 2 | 166 / 166 | 63 ms | 23/158 | 13 ms | 0/163 |
+| U | 1310 / 1090 | 2 → 1 | 52 / 52 | 93 ms | 21/81 | 16 ms | 0/105 |
+| V | 1390 / 1050 | 1 → 0 | 0 / 0 on drag end | 107 ms | 7/29 | 36 ms | 0/56 |
+
+Q and R used the corrected renderer on APK SHA-256 prefix `79de1b22d66e3397`. T through W used the same renderer with the final request scheduling changes on `99a8f324f5bf4802`, version code 1000827. T followed a process relaunch. Restoration matched the saved row at index zero and its 81 dp inset before the first pull. T revealed one external row. The extra world candidate left the live queue between gestures, so the change from four to two does not represent two posts read. V exhausted a 128 dp row and needed no delayed offset correction. The marker interval measures React placement after release, not how long the user waited to see the preview.
+
+The five pulls produced zero large light-band detections in 532 captured frames. Sampling the recordings also showed the adjacent content moving into view. Recorded frames and Android rendered frames are different populations. The 36 ms p95 on the short last pull and the deadline misses still warrant work on pacing. This is not a claim of sustained 120 Hz. Plain refresh after clearing the queue is separate. S flagged one frame out of 285 during a reload. W on the final build flagged none out of 301, with 8/190 janky frames and 14 ms p95.
+
+### Warm feeds and background activity
+
+- On the signed-in phone the final build logged a cache hit for both Gusts personalized and Explore For you on entry. A prior run logged both destinations becoming ready 815 ms apart. Those markers establish data reuse. They do not measure first video frame or guarantee a hit on an expired page.
+- Give Home and its neighbouring timelines priority. When the app is active and online, schedule one idle read at a time for the remembered destinations. Reuse the Explore cache with its 30 minute freshness window. Limit the in-memory native Gusts cache to three first pages for two minutes with viewer, endpoint, network settings and tab in the key. Skip offscreen players, deep-link substitution, searches and people results.
+- Reuse fresh Home neighbours for 30 seconds. Visible feeds share change events. Coalesce bursts and avoid another immediate read on connection. The federated safety check remains at 120–130 seconds when active. Following in Gusts no longer needs a 45 second timer. Verify disconnect, reconnect and account changes when testing a new provider.
+- The matching web changes keep a speculative native read separate from a served page. A verified impression admits the prefetched post to served history. Local tests covered receipt checking and duplicate handling. These server changes have not been deployed. The phone runs verify client reuse only.
+- Recheck with a cold cache, a different account, and rapid reversal during a large photo reveal. Trace the short final pull separately from ordinary refresh. Keep the light-band scan and the offset checks together. This device run covers Android only.

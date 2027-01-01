@@ -97,6 +97,7 @@ mock.module("@/lib/lifecycle/use-screen-foreground", () => ({
   useScreenForeground: () => true,
 }));
 mock.module("@/theme", () => ({ useAppTheme: () => ({ theme: {} }) }));
+mock.module("./use-warm-feeds", () => ({ useWarmFeeds: () => {} }));
 mock.module("./guest-auth-bar", () => ({ GuestAuthBar: () => null }));
 mock.module("./home-feed-controls", () => ({
   HomeFeedControls: () => <nav />,

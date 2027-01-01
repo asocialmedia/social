@@ -8,6 +8,7 @@ export const EXPLORE_RETENTION_MS = 30 * 60 * 1000;
 const MAX_ENTRIES = 16;
 
 export interface ExploreData extends ExplorePage {
+  prefetched?: boolean;
   gusts: FeedPost[];
 }
 

@@ -23,3 +23,19 @@ test("retains opaque cursor and request parameters while supplying the active pe
     take: "20",
   });
 });
+
+test("prefetch applies to warm heads only and leaves continuation and deep link URLs alone", () => {
+  const network = {
+    locale: "en",
+    profile: "focus",
+    scope: "policy",
+    prefetch: true,
+  };
+  expect(appendNetworkQuery("/api/gusts", network)).toContain("prefetch=1");
+  expect(
+    appendNetworkQuery("/api/gusts?initialId=first", network)
+  ).not.toContain("prefetch=");
+  expect(appendNetworkQuery("/api/posts?cursor=next", network)).not.toContain(
+    "prefetch="
+  );
+});
