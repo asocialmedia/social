@@ -1,5 +1,7 @@
 # Asocialmedia Android performance and UI audit
 
+[Latest Android retest](continuity.md) covers duplicate arrivals, the composer overlap, RSS dividers, live pill blur and placement after a pull.
+
 [Implementation and physical retest](implementation.md) covers the subsequent changes, the revised manual arrival behavior and remaining release checks. The original results and checklist below describe the baseline.
 
 1 January 2027 · physical realme RMX5030 · Android 16 · installed 0.6.91 (1000820) · signed-in · light theme

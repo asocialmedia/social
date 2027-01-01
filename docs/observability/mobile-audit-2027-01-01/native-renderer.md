@@ -1,5 +1,7 @@
 # Native Home rendering follow-up
 
+[Latest Android retest](continuity.md) covers duplicate arrivals, the composer overlap, RSS dividers, live pill blur and placement after a pull.
+
 ## Scope and reproduction
 
 This pass follows the [first physical audit](implementation.md). It covers mixed signed-in For you on the same physical realme RMX5030 running Android 16. Measurements use an ARM64 release build of the isolated ASM Performance package with opt-in timing events. The main installation and its storage were left alone. These are process relaunches with persistent app storage, not fresh installs. No local iOS toolchain was available.

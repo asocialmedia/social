@@ -1,5 +1,7 @@
 # Native performance changes and physical retest
 
+[Latest Android retest](continuity.md) covers duplicate arrivals, the composer overlap, RSS dividers, live pill blur and placement after a pull.
+
 1 January 2027 · Android 16 · realme RMX5030 · signed-in For you unless stated
 
 The [original audit](README.md) covers 141 measurement windows and the route inventory. This addendum separates observed behavior from proposed release targets. The reader subsequently specified that waiting at the first post must leave it fixed. That requirement supersedes the original suggestion to accept a late opening batch automatically.

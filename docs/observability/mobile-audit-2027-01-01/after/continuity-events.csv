@@ -1,0 +1,397 @@
+run,elapsed_ms,event,fields
+AF00,0,js.entry,
+AF00,387,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AF00,391,home.queued,native=0 external=0 world=0
+AF00,391,home.sources,native=success external=loading openingPending=True
+AF00,1205,home.return.end,
+AF00,2538,home.freshness,elapsed=1331 available=True timedOut=False
+AF00,2539,home.freshness.mix,added=0
+AF00,2576,home.sources,native=success external=success openingPending=True
+AF00,2616,home.sources,native=success external=success openingPending=False
+AF00,2736,home.first.layout,ageSeconds=218 preview=False index=0
+AF00,2736,home.stable.layout,duration=2349 index=0 ageSeconds=218
+AF01,0,home.engaged,variant=personalized
+AF01,102,home.peek,count=12 measured=2
+AF01,789,home.drag.end,offset=0 end=5292
+AF01,790,home.coast.start,offset=0 end=5292
+AF01,889,home.reveal,count=1 offset=217 travel=132 consumed=0 height=349
+AF01,889,pull.release,action=reveal
+AF01,1038,home.placed,matched=True offset=0
+AF01,1062,home.queued,native=0 external=11 world=0
+AF01,1249,home.landing,expected=217 offset=217 actual=217
+AF02,0,home.drag.end,offset=280 end=5911
+AF02,1,home.coast.start,offset=280 end=5911
+AF03,0,home.peek,count=11 measured=2
+AF03,346,home.drag.end,offset=0 end=5911
+AF03,346,home.coast.start,offset=0 end=5911
+AF03,453,home.reveal,count=1 offset=160 travel=164 consumed=0 height=325
+AF03,453,pull.release,action=reveal
+AF03,644,home.placed,matched=True offset=0
+AF03,670,home.queued,native=0 external=10 world=0
+AF03,848,home.landing,expected=160 offset=160 actual=160
+AF04,0,home.drag.end,offset=747 end=5414
+AF04,0,home.coast.start,offset=747 end=5414
+AF05,0,home.drag.end,offset=629 end=5414
+AF05,0,home.coast.start,offset=629 end=5414
+AF06,0,drawer.moving,side=right
+AF06,381,drawer.open,side=right
+AF07,0,drawer.moving,side=right
+AF08,0,drawer.moving,side=right
+AF08,519,drawer.open,side=right
+AF09,0,drawer.moving,side=right
+AF10,0,dock.dispatch,target=Explore
+AF10,123,home.return.end,
+AG00,0,js.entry,
+AG01,0,dock.dispatch,target=Home
+AG01,251,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AG01,256,home.queued,native=0 external=0 world=0
+AG01,256,home.sources,native=success external=loading openingPending=True
+AG01,1587,home.freshness,elapsed=1332 available=True timedOut=False
+AG01,1588,home.freshness.mix,added=0
+AG01,1642,home.sources,native=success external=success openingPending=True
+AG01,1694,home.sources,native=success external=success openingPending=False
+AGconfirm,0,home.queued,native=0 external=14 world=0
+AGconfirm,29,home.peek,count=14 measured=2
+AGconfirm,209,home.drag.end,offset=0 end=5368
+AGconfirm,209,home.coast.start,offset=0 end=5368
+AGconfirm,344,pull.release,action=reveal
+AGconfirm,3843,home.drag.end,offset=260 end=5368
+AGconfirm,3843,home.coast.start,offset=260 end=5368
+AGconfirm,7704,home.drag.end,offset=0 end=5368
+AGconfirm,7704,home.coast.start,offset=0 end=5368
+AGcycle,0,home.queued,native=0 external=14 world=0
+AGcycle,433,home.peek,count=14 measured=2
+AGcycle,650,home.drag.end,offset=0 end=5607
+AGcycle,650,home.coast.start,offset=0 end=5607
+AGcycle,740,home.reveal,count=1 offset=0 travel=112 consumed=0 height=112
+AGcycle,741,pull.release,action=reveal
+AGcycle,952,home.placed,matched=True offset=0
+AGcycle,986,home.queued,native=0 external=13 world=0
+AGcycle,3498,home.anchor.rebase,
+AGcycle,4350,home.drag.end,offset=261 end=5564
+AGcycle,4350,home.coast.start,offset=261 end=5564
+AGcycle,7805,home.drag.end,offset=173 end=5564
+AGcycle,7805,home.coast.start,offset=173 end=5564
+AGglass,0,home.drag.end,offset=262 end=5368
+AGglass,1,home.coast.start,offset=262 end=5368
+AGglass,3673,home.drag.end,offset=21 end=5368
+AGglass,3673,home.coast.start,offset=21 end=5368
+AGglass,7281,home.drag.end,offset=260 end=5368
+AGglass,7281,home.coast.start,offset=260 end=5368
+AGglass,10913,home.drag.end,offset=20 end=5368
+AGglass,10913,home.coast.start,offset=20 end=5368
+AGglass,14623,home.drag.end,offset=261 end=5368
+AGglass,14623,home.coast.start,offset=261 end=5368
+AGglass,18220,home.drag.end,offset=20 end=5368
+AGglass,18220,home.coast.start,offset=20 end=5368
+AGpartial,0,home.peek,count=14 measured=2
+AGpartial,317,home.drag.end,offset=0 end=5564
+AGpartial,318,home.coast.start,offset=0 end=5564
+AGpartial,421,home.reveal,count=1 offset=0 travel=128 consumed=0 height=128
+AGpartial,421,pull.release,action=reveal
+AGpartial,633,home.placed,matched=True offset=0
+AGpartial,682,home.queued,native=0 external=13 world=0
+AGpartial,3061,home.anchor.rebase,
+AGpartial,3958,home.drag.end,offset=262 end=5368
+AGpartial,3958,home.coast.start,offset=262 end=5368
+AGpartial,7601,home.drag.end,offset=112 end=5368
+AGpartial,7602,home.coast.start,offset=112 end=5368
+AGtest,0,home.engaged,variant=personalized
+AGtest,106,home.peek,count=14 measured=2
+AGtest,801,home.drag.end,offset=0 end=5124
+AGtest,801,home.coast.start,offset=0 end=5124
+AGtest,902,home.reveal,count=1 offset=351 travel=132 consumed=0 height=482
+AGtest,903,pull.release,action=reveal
+AGtest,1092,home.placed,matched=True offset=0
+AGtest,1122,home.queued,native=0 external=13 world=0
+AGtest,1299,home.landing,expected=351 offset=351 actual=351
+AGtest,3770,home.anchor.rebase,
+AGtest,4364,home.drag.end,offset=413 end=5607
+AGtest,4365,home.coast.start,offset=413 end=5607
+AGtest,8222,home.drag.end,offset=0 end=5607
+AGtest,8222,home.coast.start,offset=0 end=5607
+AGtest,11861,home.drag.end,offset=261 end=5607
+AGtest,11861,home.coast.start,offset=261 end=5607
+AH00,0,js.entry,
+AH00,476,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AH00,484,home.queued,native=0 external=0 world=0
+AH00,484,home.sources,native=success external=loading openingPending=True
+AH00,1533,home.return.end,
+AH00,3780,home.freshness,elapsed=2244 available=True timedOut=False
+AH00,3781,home.freshness.mix,added=0
+AH00,3843,home.sources,native=success external=success openingPending=True
+AH00,3930,home.sources,native=success external=success openingPending=False
+AH00,4082,home.first.layout,ageSeconds=106 preview=False index=0
+AH00,4082,home.stable.layout,duration=3606 index=0 ageSeconds=106
+AH09,0,home.accept,count=18 ready=False ageSeconds=20
+AH09,1,home.return.begin,distance=342 duration=0
+AH09,938,home.accept.commit,
+AH09,1003,home.queued,native=0 external=0 world=0
+AH09,1224,home.return.end,
+AH09,1270,home.placed,matched=True offset=0
+AHglass,0,home.engaged,variant=personalized
+AHglass,1120,home.drag.end,offset=262 end=6103
+AHglass,1121,home.coast.start,offset=262 end=6103
+AHglass,4764,home.drag.end,offset=21 end=6075
+AHglass,4764,home.coast.start,offset=21 end=6075
+AHglass,7389,home.queued,native=0 external=14 world=0
+AHglass,8436,home.drag.end,offset=262 end=6075
+AHglass,8436,home.coast.start,offset=262 end=6075
+AHglass,12098,home.drag.end,offset=21 end=6075
+AHglass,12099,home.coast.start,offset=21 end=6075
+AHglass,15830,home.drag.end,offset=262 end=6075
+AHglass,15830,home.coast.start,offset=262 end=6075
+AHglass,19342,home.drag.end,offset=21 end=6075
+AHglass,19343,home.coast.start,offset=21 end=6075
+AHpull,0,home.peek,count=14 measured=2
+AHpull,712,home.drag.end,offset=0 end=6075
+AHpull,712,home.coast.start,offset=0 end=6075
+AHpull,810,home.reveal,count=1 offset=60 travel=131 consumed=0 height=191
+AHpull,812,pull.release,action=reveal
+AHpull,1035,home.placed,matched=True offset=0
+AHpull,1072,home.queued,native=0 external=13 world=0
+AHpull,1267,home.landing,expected=60 offset=60 actual=60
+AHpull,3491,home.anchor.rebase,
+AHpull,4436,home.drag.end,offset=322 end=6341
+AHpull,4436,home.coast.start,offset=322 end=6341
+AI00,0,js.entry,
+AI00,454,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AI00,457,home.queued,native=0 external=0 world=0
+AI00,457,home.sources,native=success external=loading openingPending=True
+AI00,1118,home.return.end,
+AI00,3035,home.freshness,elapsed=1904 available=True timedOut=False
+AI00,3036,home.freshness.mix,added=3
+AI00,3071,home.sources,native=success external=success openingPending=True
+AI00,3109,home.sources,native=success external=success openingPending=False
+AI00,3233,home.first.layout,ageSeconds=69 preview=False index=0
+AI00,3233,home.stable.layout,duration=2780 index=0 ageSeconds=69
+AI07,0,home.drag.end,offset=388 end=5508
+AI07,0,home.coast.start,offset=388 end=5508
+AIglass,0,home.engaged,variant=personalized
+AIglass,1008,home.drag.end,offset=262 end=5508
+AIglass,1009,home.coast.start,offset=262 end=5508
+AIglass,5279,home.drag.end,offset=21 end=5508
+AIglass,5280,home.coast.start,offset=21 end=5508
+AIglass,10057,home.drag.end,offset=262 end=5508
+AIglass,10058,home.coast.start,offset=262 end=5508
+AIglass,14508,home.drag.end,offset=21 end=5508
+AIglass,14509,home.coast.start,offset=21 end=5508
+AIglass,18709,home.drag.end,offset=263 end=5508
+AIglass,18711,home.coast.start,offset=263 end=5508
+AIglass,22559,home.drag.end,offset=21 end=5508
+AIglass,22560,home.coast.start,offset=21 end=5508
+AJ00,0,js.entry,
+AJ00,388,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AJ00,391,home.queued,native=0 external=0 world=0
+AJ00,391,home.sources,native=success external=loading openingPending=True
+AJ00,1063,home.return.end,
+AJ00,2400,home.freshness,elapsed=1331 available=True timedOut=False
+AJ00,2400,home.freshness.mix,added=0
+AJ00,2464,home.sources,native=success external=success openingPending=False
+AJ00,2621,home.first.layout,ageSeconds=162 preview=False index=0
+AJ00,2621,home.stable.layout,duration=2233 index=0 ageSeconds=162
+AJ07,0,home.drag.end,offset=343 end=5444
+AJ07,0,home.coast.start,offset=343 end=5444
+AJ08,0,home.accept,count=12 distance=373 ready=True ageSeconds=349
+AJ08,645,home.accept.commit,
+AJ08,645,home.placed,matched=True offset=373
+AJ08,715,home.queued,native=0 external=0 world=0
+AJ08,1160,home.landing,expected=0 offset=0 actual=0
+AJglass,0,home.engaged,variant=personalized
+AJglass,974,home.drag.end,offset=262 end=5444
+AJglass,974,home.coast.start,offset=262 end=5444
+AJglass,5089,home.drag.end,offset=22 end=5444
+AJglass,5090,home.coast.start,offset=22 end=5444
+AJglass,9436,home.drag.end,offset=265 end=5444
+AJglass,9437,home.coast.start,offset=265 end=5444
+AJglass,13948,home.drag.end,offset=24 end=5444
+AJglass,13948,home.coast.start,offset=24 end=5444
+AJglass,18874,home.drag.end,offset=265 end=5444
+AJglass,18874,home.coast.start,offset=265 end=5444
+AJglass,23039,home.drag.end,offset=24 end=5444
+AJglass,23039,home.coast.start,offset=24 end=5444
+AL00,0,js.entry,
+AL00,411,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AL00,415,home.queued,native=0 external=0 world=0
+AL00,415,home.sources,native=success external=loading openingPending=True
+AL00,2242,home.return.end,
+AL00,3829,home.freshness,elapsed=1585 available=True timedOut=False
+AL00,3829,home.freshness.mix,added=3
+AL00,3866,home.sources,native=success external=success openingPending=True
+AL00,3957,home.sources,native=success external=success openingPending=False
+AL00,4152,home.first.layout,ageSeconds=49 preview=False index=0
+AL00,4152,home.stable.layout,duration=3741 index=0 ageSeconds=49
+AM00,0,js.entry,
+AM00,503,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AM00,507,home.queued,native=0 external=0 world=0
+AM00,507,home.sources,native=success external=loading openingPending=True
+AM00,1600,home.return.end,
+AM00,3528,home.freshness,elapsed=1918 available=True timedOut=False
+AM00,3528,home.freshness.mix,added=3
+AM00,3571,home.sources,native=success external=success openingPending=True
+AM00,3621,home.sources,native=success external=success openingPending=False
+AM00,3774,home.first.layout,ageSeconds=14 preview=False index=0
+AM00,3774,home.stable.layout,duration=3271 index=0 ageSeconds=14
+AM07,0,home.peek,count=5 measured=2
+AM07,693,home.drag.end,offset=0 end=6656
+AM07,694,home.coast.start,offset=0 end=6656
+AM07,789,home.reveal,count=1 offset=253 travel=127 consumed=0 height=381
+AM07,789,pull.release,action=reveal
+AM07,1007,home.placed,matched=True offset=0
+AM07,1042,home.queued,native=0 external=4 world=0
+AM07,1250,home.landing,expected=253 offset=253 actual=253
+AM08,0,home.accept,count=4 distance=253 ready=True ageSeconds=407
+AM08,414,home.accept.commit,
+AM08,414,home.placed,matched=True offset=253
+AM08,464,home.queued,native=0 external=0 world=0
+AM08,778,home.landing,expected=0 offset=0 actual=0
+AMglass,0,home.engaged,variant=personalized
+AMglass,1079,home.drag.end,offset=262 end=6683
+AMglass,1079,home.coast.start,offset=262 end=6683
+AMglass,4768,home.drag.end,offset=21 end=6656
+AMglass,4768,home.coast.start,offset=21 end=6656
+AMglass,8531,home.drag.end,offset=262 end=6656
+AMglass,8535,home.coast.start,offset=262 end=6656
+AMglass,12247,home.drag.end,offset=21 end=6656
+AMglass,12247,home.coast.start,offset=21 end=6656
+AMglass,16035,home.drag.end,offset=261 end=6656
+AMglass,16035,home.coast.start,offset=261 end=6656
+AMglass,19745,home.drag.end,offset=21 end=6656
+AMglass,19745,home.coast.start,offset=21 end=6656
+AN00,0,js.entry,
+AN00,416,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AN00,420,home.queued,native=0 external=0 externalCandidates=0 world=0
+AN00,420,home.sources,native=success external=loading openingPending=True
+AN00,1573,home.return.end,
+AN00,3196,home.freshness,elapsed=1622 available=True timedOut=False
+AN00,3196,home.freshness.mix,added=3
+AN00,3244,home.sources,native=success external=success openingPending=False
+AN00,3381,home.first.layout,ageSeconds=110 preview=False index=0
+AN00,3381,home.stable.layout,duration=2964 index=0 ageSeconds=110
+ANprobe,0,home.queued,native=0 external=0 externalCandidates=0 world=0
+ANprobe,18613,home.queued,native=0 external=0 externalCandidates=10 world=0
+ANprobe,33485,home.queued,native=0 external=1 externalCandidates=11 world=0
+AO00,0,js.entry,
+AO00,392,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AO00,396,home.queued,native=0 external=0 externalCandidates=0 world=0
+AO00,396,home.sources,native=success external=loading openingPending=True
+AO00,1167,home.return.end,
+AO00,2768,home.freshness,elapsed=1599 available=True timedOut=False
+AO00,2768,home.freshness.mix,added=1
+AO00,2825,home.sources,native=success external=success openingPending=False
+AO00,3014,home.first.layout,ageSeconds=35 preview=False index=0
+AO00,3014,home.stable.layout,duration=2621 index=0 ageSeconds=35
+AO07,0,home.engaged,variant=personalized
+AO07,93,home.peek,count=3 measured=3
+AO07,721,home.drag.end,offset=0 end=5193
+AO07,721,home.coast.start,offset=0 end=5193
+AO07,829,home.reveal,count=1 offset=593 travel=132 consumed=0 height=726
+AO07,829,pull.release,action=reveal
+AO07,981,home.placed,matched=True offset=0
+AO07,1003,home.queued,native=0 external=2 externalCandidates=11 world=0
+AO07,1206,home.landing,expected=593 offset=593 actual=593
+AO09,0,home.peek,count=2 measured=2
+AO09,514,home.drag.end,offset=0 end=5217
+AO09,514,home.coast.start,offset=0 end=5217
+AO09,626,home.reveal,count=1 offset=75 travel=157 consumed=0 height=232
+AO09,627,pull.release,action=reveal
+AO09,811,home.placed,matched=True offset=0
+AO09,837,home.queued,native=0 external=1 externalCandidates=10 world=0
+AO09,1023,home.landing,expected=75 offset=75 actual=75
+AO10,0,home.peek,count=1 measured=1
+AO10,505,home.drag.end,offset=0 end=4870
+AO10,505,home.coast.start,offset=0 end=4870
+AO10,619,home.reveal,count=1 offset=0 travel=128 consumed=0 height=128
+AO10,620,pull.release,action=reveal
+AO10,760,home.placed,matched=True offset=0
+AO10,784,home.queued,native=0 external=0 externalCandidates=9 world=0
+AOprobe,0,home.queued,native=0 external=1 externalCandidates=10 world=0
+AOprobe,16630,home.queued,native=0 external=0 externalCandidates=9 world=0
+AOprobe,21343,home.queued,native=0 external=0 externalCandidates=10 world=0
+AQ00,0,js.entry,
+AQ00,511,home.focus,variant=personalized source=all nativeRenderer=True partialPull=True
+AQ00,530,home.queued,native=0 external=0 externalCandidates=0 world=0
+AQ00,530,home.sources,native=success external=loading openingPending=True
+AQ00,1636,home.return.end,
+AQ00,3512,home.freshness,elapsed=1874 available=True timedOut=False
+AQ00,3512,home.freshness.mix,added=0
+AQ00,3564,home.sources,native=success external=success openingPending=False
+AQ00,3719,home.first.layout,ageSeconds=50 preview=False index=0
+AQ00,3719,home.stable.layout,duration=3208 index=0 ageSeconds=50
+AQ07,0,home.engaged,variant=personalized
+AQ07,87,home.peek,count=1 measured=1
+AQ07,776,home.drag.end,offset=0 end=4079
+AQ07,776,home.coast.start,offset=0 end=4079
+AQ07,876,home.reveal,count=1 offset=286 travel=132 consumed=0 height=418
+AQ07,876,pull.release,action=reveal
+AQ07,965,home.placed,matched=True offset=0
+AQ07,973,home.queued,native=0 external=0 externalCandidates=11 world=0
+AQ07,1169,home.landing,expected=286 offset=286 actual=286
+AQ08,0,home.drag.end,offset=23 end=3669
+AQ08,0,home.coast.start,offset=23 end=3669
+AQ09,0,home.peek,count=1 measured=1
+AQ09,747,home.drag.end,offset=0 end=3669
+AQ09,747,home.coast.start,offset=0 end=3669
+AQ09,846,home.reveal,count=1 offset=312 travel=156 consumed=0 height=469
+AQ09,847,pull.release,action=reveal
+AQ09,936,home.placed,matched=True offset=0
+AQ09,943,home.queued,native=0 external=0 externalCandidates=11 world=0
+AQ09,1142,home.landing,expected=312 offset=313 actual=313
+AQ10,0,home.drag.end,offset=0 end=3939
+AQ10,0,home.coast.start,offset=0 end=3939
+AQ11,0,home.anchor.rebase,
+AQ11,858,home.drag.end,offset=397 end=6222
+AQ11,858,home.coast.start,offset=397 end=6222
+AQ12,0,home.queued,native=0 external=1 externalCandidates=12 world=0
+AQ12,439,home.peek,count=1 measured=1
+AQ12,485,home.drag.end,offset=0 end=6024
+AQ12,485,home.coast.start,offset=0 end=6024
+AQ12,603,pull.release,action=reveal
+AQ13,0,home.peek,count=1 measured=1
+AQ13,730,home.drag.end,offset=0 end=6024
+AQ13,730,home.coast.start,offset=0 end=6024
+AQ13,832,home.reveal,count=1 offset=309 travel=132 consumed=0 height=442
+AQ13,832,pull.release,action=reveal
+AQ13,919,home.placed,matched=True offset=0
+AQ13,927,home.queued,native=0 external=0 externalCandidates=11 world=0
+AQ13,1125,home.landing,expected=309 offset=310 actual=310
+AQ14,0,home.drag.end,offset=0 end=6185
+AQ14,0,home.coast.start,offset=0 end=6185
+AQ15,0,home.focus,variant=latest source=all nativeRenderer=True partialPull=True
+AQ15,4,home.return.end,
+AQ15,7,home.queued,native=0 external=0 externalCandidates=0 world=0
+AQ15,8,home.sources,native=success external=loading openingPending=True
+AQ15,2026,home.sources,native=success external=success openingPending=True
+AQ15,2168,home.sources,native=success external=success openingPending=False
+AQ15,2256,home.first.layout,ageSeconds=113 preview=False index=0
+AQ15,2256,home.stable.layout,duration=2255 index=0 ageSeconds=113
+AQ16,0,home.engaged,variant=latest
+AQ16,86,home.peek,count=1 measured=1
+AQ16,807,home.drag.end,offset=0 end=4603
+AQ16,807,home.coast.start,offset=0 end=4603
+AQ16,914,home.reveal,count=1 offset=428 travel=166 consumed=0 height=595
+AQ16,915,pull.release,action=reveal
+AQ16,994,home.placed,matched=True offset=0
+AQ16,1004,home.queued,native=0 external=0 externalCandidates=0 world=0
+AQ16,1200,home.landing,expected=428 offset=428 actual=428
+AQ18,0,home.queued,native=0 external=2 externalCandidates=2 world=0
+AQ18,616,home.peek,count=2 measured=2
+AQ18,1354,home.drag.end,offset=0 end=4711
+AQ18,1354,home.coast.start,offset=0 end=4711
+AQ18,1462,home.reveal,count=1 offset=103 travel=172 consumed=0 height=275
+AQ18,1463,pull.release,action=reveal
+AQ18,1536,home.placed,matched=True offset=0
+AQ18,1544,home.queued,native=0 external=1 externalCandidates=1 world=0
+AQ18,1748,home.landing,expected=103 offset=103 actual=103
+AQ19,0,home.peek,count=1 measured=1
+AQ19,642,home.drag.end,offset=0 end=4312
+AQ19,642,home.coast.start,offset=0 end=4312
+AQ19,757,home.reveal,count=1 offset=314 travel=189 consumed=0 height=503
+AQ19,757,pull.release,action=reveal
+AQ19,846,home.placed,matched=True offset=0
+AQ19,857,home.queued,native=0 external=0 externalCandidates=1 world=0
+AQ19,1057,home.landing,expected=314 offset=314 actual=314
+AQ20,0,home.drag.end,offset=13 end=4237
+AQ20,1,home.coast.start,offset=13 end=4237
+AQprobe,0,home.queued,native=0 external=1 externalCandidates=12 world=0
+AQprobe,15796,home.queued,native=0 external=0 externalCandidates=11 world=0
