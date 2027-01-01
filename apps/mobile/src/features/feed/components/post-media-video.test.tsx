@@ -80,19 +80,24 @@ mock.module("expo-audio", () => ({
     playing: false,
   }),
 }));
+const still = { isAnimated: false, width: 400, height: 300 };
+const loadPhoto = mock(() => Promise.resolve(still));
 mock.module("expo-image", () => ({
-  Image: ({
-    cachePolicy,
-    onError,
-    source,
-  }: {
-    cachePolicy?: string;
-    onError?: () => void;
-    source: unknown;
-  }) => {
-    renderedImages.push({ cachePolicy, onError, source });
-    return <span data-image={JSON.stringify(source)} />;
-  },
+  Image: Object.assign(
+    ({
+      cachePolicy,
+      onError,
+      source,
+    }: {
+      cachePolicy?: string;
+      onError?: () => void;
+      source: unknown;
+    }) => {
+      renderedImages.push({ cachePolicy, onError, source });
+      return <span data-image={JSON.stringify(source)} />;
+    },
+    { loadAsync: loadPhoto }
+  ),
 }));
 mock.module("expo-linear-gradient", () => ({ LinearGradient: wrap }));
 mock.module("expo-router", () => ({ useIsFocused: () => true }));
@@ -147,7 +152,7 @@ mock.module("react-native", () => ({
   },
   Text: wrap,
   View: wrap,
-  useWindowDimensions: () => ({ height: 840, width: 390 }),
+  useWindowDimensions: () => ({ height: 840, width: 390, scale: 3 }),
 }));
 mock.module("react-native-reanimated", () => ({
   useReducedMotion: () => false,
@@ -325,6 +330,36 @@ test("GridImage retries the original remote URL when a thumbnail fails", async (
         image.source.uri === "https://cdn.example.org/original-1.jpg"
     );
     expect(retried).toBeDefined();
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("a pending still transfers its decoded image only to the matching feed", async () => {
+  const root = createRoot(document.createElement("div"));
+  const media = {
+    id: "https://cdn.example.org/arrival.jpg",
+    type: "IMAGE",
+    width: 400,
+    height: 300,
+  };
+  const show = (scope: string) =>
+    act(async () => {
+      root.render(
+        <FeedMediaScope.Provider key={scope} value={scope}>
+          <MediaGallery apiBase={apiBase} attachments={[media]} postId="new" />
+        </FeedMediaScope.Provider>
+      );
+      await Promise.resolve();
+    });
+  try {
+    await show("pending:home");
+    expect(renderedImages.at(-1)?.source).toBe(still);
+    await show("home");
+    expect(renderedImages.at(-1)?.source).toBe(still);
+    await show("another-account");
+    expect(renderedImages.at(-1)?.source).not.toBe(still);
+    expect(loadPhoto).toHaveBeenCalledTimes(1);
   } finally {
     await act(() => root.unmount());
   }

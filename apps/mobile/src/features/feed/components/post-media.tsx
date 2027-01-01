@@ -7,7 +7,7 @@ import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 // notice. Mirrors web's MediaPreviews + ExplicitContentGate arrangement.
 // The containing card owns preview navigation. Playback pills stay inline.
 import { Image } from "expo-image";
-import type { ImageProps } from "expo-image";
+import type { ImageProps, ImageRef } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -254,6 +254,66 @@ export function ActivityFeedImage({
   );
 }
 
+// The pending strip and the real recycler cell are different native views.
+// Give both the same decoded still across the handoff, without another fetch.
+interface PreparedPhoto {
+  image: ImageRef;
+  scope: string;
+  uri: string;
+}
+const preparedPhotos = new WeakMap<FeedMedia, PreparedPhoto>();
+const photoHeaders = { Accept: "image/avif,image/webp,image/*" };
+
+function useArrivalPhoto(media: FeedMedia, uri: string, pixelWidth: number) {
+  const feed = useContext(FeedMediaScope);
+  const pending = feed?.startsWith("pending:") === true;
+  const scope = pending ? feed.slice("pending:".length) : feed;
+  const prepare =
+    Platform.OS === "android" &&
+    pending &&
+    !!scope &&
+    imageCachePolicy(uri, isGifMedia(media)) === "memory-disk";
+  // Undefined keeps the pending placeholder. Null uses ordinary Expo loading.
+  const [image, setImage] = useRecyclingState<
+    ImageRef | null | undefined
+  >(() => {
+    const photo = preparedPhotos.get(media);
+    if (photo && photo.scope === scope && photo.uri === uri) {return photo.image;}
+    return prepare ? undefined : null;
+  }, [media, uri, feed]);
+  useEffect(() => {
+    if (!prepare || !scope) {return;}
+    if (image) {
+      const photo = { image, scope, uri };
+      preparedPhotos.set(media, photo);
+      return () => {
+        // FlashList can mount the receiving cell in a subsequent layout pass.
+        setTimeout(() => {
+          if (preparedPhotos.get(media) === photo) {preparedPhotos.delete(media);}
+        }, 750);
+      };
+    }
+    if (image === null) {return;}
+    let active = true;
+    const width = Math.min(1280, Math.max(1, Math.round(pixelWidth)));
+    void (async () => {
+      try {
+        const decoded = await Image.loadAsync(
+          { uri, headers: photoHeaders },
+          { maxWidth: width, maxHeight: 1600 }
+        );
+        if (active) {setImage(decoded.isAnimated ? null : decoded, true);}
+      } catch {
+        if (active) {setImage(null, true);}
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [image, media, pixelWidth, prepare, scope, setImage, uri]);
+  return image;
+}
+
 function SingleImage({
   apiBase,
   index = 0,
@@ -273,6 +333,8 @@ function SingleImage({
     media.id,
   ]);
   const imageUri = retryOriginal ? media.id : preview;
+  const photo = useArrivalPhoto(media, imageUri, pixelWidth);
+  const source = photo === null ? { headers: photoHeaders, uri: imageUri } : photo;
   const dimensionsKey = mediaDimensionsKey(apiBase, media.id);
   const ratio = usePreviewRatio(media, dimensionsKey, 4 / 3);
   const [failed, setFailed] = useRecyclingState(false, [imageUri]);
@@ -318,14 +380,7 @@ function SingleImage({
             });
           }
         }}
-        source={
-          failed
-            ? noMediaImage
-            : {
-                headers: { Accept: "image/avif,image/webp,image/*" },
-                uri: imageUri,
-              }
-        }
+        source={failed ? noMediaImage : source}
         style={
           portrait
             ? [styles.singlePortrait, { aspectRatio: ratio }]
