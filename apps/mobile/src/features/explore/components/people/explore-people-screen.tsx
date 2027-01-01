@@ -9,6 +9,7 @@ import type {
   ExplorePersonSource,
 } from "@asm/protocols/discovery";
 import { FlashList } from "@shopify/flash-list";
+import type { FlashListRef } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import type { Href } from "expo-router";
@@ -33,7 +34,10 @@ import { btnGray } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
-import { HEADER_BAR_HEIGHT } from "@/features/feed/lib/header-visibility";
+import {
+  HEADER_BAR_HEIGHT,
+  resetHeaderScroll,
+} from "@/features/feed/lib/header-visibility";
 import { useHeaderDrag } from "@/features/feed/lib/use-header-drag";
 import { useExternalFollowRevision } from "@/features/feed/state/use-external-follow";
 import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
@@ -47,6 +51,8 @@ import {
 } from "../../lib/explore-navigation";
 import {
   applyPendingFollows,
+  explorePeopleFetchMode,
+  nextPeopleCursor,
   reconcilePeoplePage,
   followWriteKey,
   ExplorePeopleApiError,
@@ -153,6 +159,16 @@ export const ExplorePeopleScreen = memo(
 
     const activeControllerRef = useRef<AbortController | null>(null);
     const requestGenerationRef = useRef(0);
+    const listRef = useRef<FlashListRef<ExplorePerson>>(null);
+    const loadedKeyRef = useRef<string | null>(null);
+    const loadedRemoteRef = useRef(remote);
+    const queryKey = JSON.stringify([
+      viewerId ?? "guest",
+      deferredSearch,
+      sourceFilter,
+      newOnly,
+      followingOnly,
+    ]);
 
     useEffect(() => {
       const timer = setTimeout(() => {
@@ -164,9 +180,17 @@ export const ExplorePeopleScreen = memo(
     const fetchPage = useCallback(
       async (cursor: string | null, mode: "initial" | "refresh" | "append") => {
         if (followingOnly && !viewerId) {
+          activeControllerRef.current?.abort();
+          activeControllerRef.current = null;
+          requestGenerationRef.current += 1;
+          setRefreshing(false);
+          setLoadingMore(false);
+          setAppendError(false);
+          setErrorCode(null);
           setRows([]);
           setNextCursor(null);
           setStatus("success");
+          loadedKeyRef.current = queryKey;
           return;
         }
         if (mode === "append" && activeControllerRef.current) {
@@ -239,7 +263,11 @@ export const ExplorePeopleScreen = memo(
           if (mode !== "append") {
             setWarming(mode === "initial" && Boolean(page.mastodonPending));
           }
-          setNextCursor(page.nextCursor);
+          setNextCursor(
+            mode === "append"
+              ? nextPeopleCursor(cursor, page.nextCursor)
+              : page.nextCursor
+          );
           setLastPageEmpty(page.items.length === 0);
           setUnavailableSources((current) =>
             mode === "append"
@@ -248,6 +276,8 @@ export const ExplorePeopleScreen = memo(
           );
           setStatus("success");
           setErrorCode(null);
+          loadedKeyRef.current = queryKey;
+          loadedRemoteRef.current = remote;
           finish();
         } catch (error) {
           if (
@@ -270,21 +300,48 @@ export const ExplorePeopleScreen = memo(
           finish();
         }
       },
-      [deferredSearch, followingOnly, newOnly, sourceFilter, viewerId]
+      [
+        deferredSearch,
+        followingOnly,
+        newOnly,
+        queryKey,
+        remote,
+        sourceFilter,
+        viewerId,
+      ]
     );
+
+    const activeRef = useRef(isActive);
+    useEffect(() => {
+      activeRef.current = isActive;
+    }, [isActive]);
 
     useEffect(() => {
       if (!enabled || (sessionPending && !viewerId)) {
         return;
       }
+      const mode = explorePeopleFetchMode({
+        loadedKey: loadedKeyRef.current,
+        nextKey: queryKey,
+        remoteChanged: remote !== loadedRemoteRef.current,
+      });
+      if (mode === "skip") {
+        return;
+      }
+      if (mode === "initial") {
+        if (activeRef.current) {
+          resetHeaderScroll();
+        }
+        listRef.current?.scrollToOffset({ animated: false, offset: 0 });
+      }
       // oxlint-disable-next-line react/set-state-in-effect -- kicks off the network read for the active filter set.
-      void fetchPage(null, "initial");
+      void fetchPage(null, mode);
       return () => {
         requestGenerationRef.current += 1;
         activeControllerRef.current?.abort();
       };
-      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Remote follows update People results.
-    }, [enabled, fetchPage, sessionPending, viewerId, remote]);
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Remote follows update People results in place.
+    }, [enabled, fetchPage, queryKey, sessionPending, viewerId, remote]);
 
     useEffect(() => {
       if (!enabled || !isActive || !warming) {
@@ -496,7 +553,19 @@ export const ExplorePeopleScreen = memo(
       updatedMessage: "People updated",
     });
 
-    const { nativeScrollGesture, onScrollEndDrag: handleScrollEndDrag } = pull;
+    const {
+      nativeScrollGesture,
+      onScrollEndDrag: handleScrollEndDrag,
+      onScrollOffset: reportPullOffset,
+    } = pull;
+    const scrolledKeyRef = useRef(queryKey);
+    useEffect(() => {
+      if (scrolledKeyRef.current === queryKey) {
+        return;
+      }
+      scrolledKeyRef.current = queryKey;
+      reportPullOffset(0);
+    }, [queryKey, reportPullOffset]);
     const renderScrollComponent = useCallback(
       (props: ScrollViewProps & { ref?: Ref<ScrollViewInstance> }) => (
         <GestureDetector gesture={nativeScrollGesture}>
@@ -692,6 +761,7 @@ export const ExplorePeopleScreen = memo(
         <View style={styles.root}>
           <View style={{ flex: 1 }}>
             <FlashList
+              ref={listRef}
               contentContainerStyle={{
                 paddingBottom: bottomInset,
                 paddingHorizontal: 8,

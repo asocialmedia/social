@@ -162,6 +162,7 @@ export const ExploreUserCard = memo(
           cachePolicy="memory-disk"
           contentFit="cover"
           onError={() => setBannerFailed(true)}
+          recyclingKey={bannerUrl}
           source={{ uri: bannerUrl }}
           style={styles.bannerImage}
         />
@@ -172,6 +173,7 @@ export const ExploreUserCard = memo(
           blurRadius={Platform.OS === "android" ? 14 : 20}
           cachePolicy="memory-disk"
           contentFit="cover"
+          recyclingKey={avatarUrl}
           source={{ uri: avatarUrl }}
           style={[styles.bannerImage, styles.bannerFallbackImage]}
         />

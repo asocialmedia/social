@@ -97,7 +97,12 @@ export function ExplorePostCard({
   const [imageStatus, setImageStatus] = useRecyclingState<
     "loading" | "failed" | "displayed"
   >("loading", [post.id, imageUrl]);
-  const imageFailed = imageStatus === "failed";
+  const missingMediaUrl =
+    Boolean(media) &&
+    media?.type !== "VIDEO" &&
+    !post.explicitContent &&
+    !imageUrl;
+  const imageFailed = imageStatus === "failed" || missingMediaUrl;
   const embedTextRow =
     !media && embed && (!imageUrl || imageFailed) ? embed : null;
   const aspectRatio = previewAspect(post, media, embed);
@@ -208,7 +213,7 @@ export function ExplorePostCard({
                   media?.type !== "VIDEO" ? (
                     <LoadingGustTile overlay label="Loading post image" />
                   ) : null}
-                  {visual}
+                  {missingMediaUrl ? null : visual}
                 </>
               )}
               {post.isGust ? (

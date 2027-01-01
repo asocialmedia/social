@@ -138,6 +138,7 @@ import { hydrateExploreCache } from "../lib/explore-cache-native";
 import {
   canApplyExploreUpdates,
   exploreDisplayStatus,
+  exploreScrollReset,
   peopleDiscoveryStatus,
 } from "../lib/explore-display-status";
 import {
@@ -1005,16 +1006,6 @@ const ExploreTabContent = memo(
       baseline: initialOffset,
       hidden: false,
     });
-    useEffect(() => {
-      if (isActive) {
-        visibility.set({ baseline: scrollOffset.get(), hidden: false });
-      }
-    }, [isActive, scrollOffset, visibility]);
-    const publishHeader = useCallback((hidden: boolean) => {
-      if (mediaActive.current) {
-        setHeaderHidden(hidden);
-      }
-    }, []);
     const reportPullOffset = pull.onScrollOffset;
     const endPull = pull.onScrollEndDrag;
     const saveOffset = useCallback(
@@ -1026,6 +1017,48 @@ const ExploreTabContent = memo(
     // Only edge crossings and the end of a drag/fling need the RN thread.
     const motion = useSharedValue<FeedMotion>("idle");
     const revealed = useSharedValue(false);
+    const applyScrollReset = useCallback(
+      (offset: number) => {
+        const next = exploreScrollReset(offset);
+        scrollOffset.set(next.offset);
+        motion.set(next.motion);
+        revealed.set(next.revealed);
+        visibility.set({ baseline: next.offset, hidden: next.hidden });
+        setAtTop(next.atTop);
+        reportPullOffset(next.offset);
+      },
+      [motion, reportPullOffset, revealed, scrollOffset, visibility]
+    );
+    const trackedScrollKey = useRef(cacheKey);
+    useEffect(() => {
+      if (trackedScrollKey.current === cacheKey) {
+        return;
+      }
+      trackedScrollKey.current = cacheKey;
+      applyScrollReset(initialOffset);
+      if (isActive) {
+        resetHeaderScroll(initialOffset);
+      }
+    }, [applyScrollReset, cacheKey, initialOffset, isActive]);
+    useEffect(() => {
+      if (!isActive) {
+        motion.set("idle");
+        revealed.set(false);
+        return;
+      }
+      motion.set("idle");
+      revealed.set(false);
+      visibility.set({ baseline: scrollOffset.get(), hidden: false });
+      return () => {
+        motion.set("idle");
+        revealed.set(false);
+      };
+    }, [isActive, motion, revealed, scrollOffset, visibility]);
+    const publishHeader = useCallback((hidden: boolean) => {
+      if (mediaActive.current) {
+        setHeaderHidden(hidden);
+      }
+    }, []);
     const handleContentScroll = useAnimatedScrollHandler({
       onBeginDrag: (event) => {
         motion.set("drag");
@@ -1451,6 +1484,7 @@ const ExploreTabContent = memo(
                   restoredKey.current = cacheKey;
                   const offset = initialOffset;
                   if (offset > 0) {
+                    applyScrollReset(offset);
                     scrollViewRef.current?.scrollToOffset({
                       animated: false,
                       offset,

@@ -20,7 +20,7 @@ import type {
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { ArrowUp, LayoutGrid } from "lucide-react-native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import {
   Animated,
   FlatList,
@@ -58,7 +58,10 @@ import {
   resetHeaderScroll,
 } from "@/features/feed/lib/header-visibility";
 import { useHeaderDrag } from "@/features/feed/lib/use-header-drag";
-import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
+import {
+  HnFeedSkeleton,
+  HnFeedSkeletonCard,
+} from "@/features/hackernews/components/hn-feed-skeleton";
 import { HnSearchBar } from "@/features/hackernews/components/hn-search-bar";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import {
@@ -313,12 +316,6 @@ export function WorldScreen() {
   }, [focused]);
   const displayed = useRef(cacheKey);
   useEffect(() => {
-    if (displayed.current !== cacheKey) {
-      displayed.current = cacheKey;
-      list.current?.scrollToOffset({ offset: 0, animated: false });
-    }
-  }, [cacheKey]);
-  useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 200);
     return () => clearTimeout(timer);
   }, [search]);
@@ -381,6 +378,17 @@ export function WorldScreen() {
     refreshing,
     updatedMessage: "World updated",
   });
+  const { onScrollOffset: reportPullOffset } = pull;
+  useEffect(() => {
+    if (displayed.current !== cacheKey) {
+      displayed.current = cacheKey;
+      reportPullOffset(0);
+      if (focused) {
+        resetHeaderScroll();
+      }
+      list.current?.scrollToOffset({ offset: 0, animated: false });
+    }
+  }, [cacheKey, focused, reportPullOffset]);
   const gestures = useMemo(
     // oxlint-disable-next-line react/capitalized-calls -- Gesture.Simultaneous constructs a gesture group.
     () => Gesture.Simultaneous(pull.gesture, swipe),
@@ -393,6 +401,62 @@ export function WorldScreen() {
     ),
     [nativeScrollGesture]
   );
+  let footer: ReactNode = null;
+  if (feed.failed) {
+    footer = (
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          void feed.more();
+        }}
+      >
+        <Text className="text-primary p-4 text-center">
+          {feed.errorRefresh ? "Refresh stories" : "Retry loading more"}
+        </Text>
+      </Pressable>
+    );
+  } else if (feed.loadingMore) {
+    footer = <HnFeedSkeletonCard />;
+  }
+  let empty: ReactNode = null;
+  if (!feed.data && !feed.error) {
+    empty = <HnFeedSkeleton />;
+  } else if (feed.error) {
+    empty = (
+      <View className="items-center gap-3 p-6">
+        <Text
+          style={{
+            color: theme.dividerText,
+            textAlign: "center",
+          }}
+        >
+          {feed.error}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void refresh();
+          }}
+        >
+          <Text className="text-primary font-sofiaProSoftBold text-sm">
+            Retry
+          </Text>
+        </Pressable>
+      </View>
+    );
+  } else {
+    empty = (
+      <Text
+        style={{
+          color: theme.dividerText,
+          textAlign: "center",
+          padding: 24,
+        }}
+      >
+        No matching stories.
+      </Text>
+    );
+  }
   const visit = useCallback(
     async (story: WorldStory) => {
       const response = await fetch(`${apiBase}/api/world?open=${story.key}`, {
@@ -556,17 +620,11 @@ export function WorldScreen() {
                 headerDrag.scroll(event.nativeEvent.contentOffset.y);
               }}
               data={items}
-              onEndReached={feed.failed ? undefined : feed.more}
-              onEndReachedThreshold={1.8}
-              ListFooterComponent={
-                feed.failed ? (
-                  <Pressable onPress={refresh}>
-                    <Text className="text-primary p-4 text-center">
-                      Refresh stories
-                    </Text>
-                  </Pressable>
-                ) : undefined
+              onEndReached={
+                feed.failed || feed.loadingMore ? undefined : feed.more
               }
+              onEndReachedThreshold={1.8}
+              ListFooterComponent={footer ?? undefined}
               keyExtractor={(story) => story.key}
               initialNumToRender={4}
               maxToRenderPerBatch={4}
@@ -585,21 +643,7 @@ export function WorldScreen() {
                 paddingTop: HEADER_BAR_HEIGHT,
                 paddingBottom: height + insets.bottom + 24,
               }}
-              ListEmptyComponent={
-                !feed.data && !feed.error ? (
-                  <HnFeedSkeleton />
-                ) : (
-                  <Text
-                    style={{
-                      color: theme.dividerText,
-                      textAlign: "center",
-                      padding: 24,
-                    }}
-                  >
-                    {feed.error ?? "No matching stories."}
-                  </Text>
-                )
-              }
+              ListEmptyComponent={empty ?? undefined}
               renderItem={({ item, index }) => (
                 <StoryCard
                   story={item}

@@ -67,6 +67,16 @@ export async function warmWorld(viewer: string) {
   );
 }
 
+export function nextWorldCursor(
+  requestedCursor: string,
+  returnedCursor: string | null
+): string | null {
+  if (!returnedCursor || returnedCursor === requestedCursor) {
+    return null;
+  }
+  return returnedCursor;
+}
+
 export function useWorldPages(
   params: string,
   viewer: string,
@@ -185,6 +195,7 @@ export function useWorldPages(
     setCandidate(null);
   }
   const pending = useRef(new Set<string>());
+  const [loadingMoreKey, setLoadingMoreKey] = useState<string | null>(null);
   const [failed, setFailed] = useState<{
     key: string;
     stories: WorldPage["stories"];
@@ -206,6 +217,7 @@ export function useWorldPages(
       return;
     }
     pending.current.add(cacheKey);
+    setLoadingMoreKey(cacheKey);
     try {
       const page = await fetchWorld(await worldOptions(), params, next);
       const current = feedCache.read(cacheKey).data;
@@ -213,7 +225,7 @@ export function useWorldPages(
         feedCache.setData(cacheKey, {
           ...current,
           opens: { ...current.opens, ...page.opens },
-          nextCursor: page.nextCursor,
+          nextCursor: nextWorldCursor(next, page.nextCursor),
           stories: uniqueArticles([...current.stories, ...page.stories]),
         });
       }
@@ -228,6 +240,9 @@ export function useWorldPages(
       });
     }
     pending.current.delete(cacheKey);
+    setLoadingMoreKey((currentKey) =>
+      currentKey === cacheKey ? null : currentKey
+    );
   }, [enabled, next, params, cacheKey]);
   return {
     ...feed,
@@ -238,5 +253,7 @@ export function useWorldPages(
     cacheKey,
     more: failure?.refresh ? reload : more,
     failed: Boolean(failure),
+    errorRefresh: Boolean(failure?.refresh),
+    loadingMore: loadingMoreKey === cacheKey,
   };
 }

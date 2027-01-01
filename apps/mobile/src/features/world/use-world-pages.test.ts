@@ -38,7 +38,7 @@ const fetchWorld = mock(
   (_options: object, _params: string) => response.promise
 );
 mock.module("./world-api", () => ({ fetchWorld }));
-const { feedCache, warmWorld, worldBrowseKey } =
+const { feedCache, nextWorldCursor, warmWorld, worldBrowseKey } =
   await import("./use-world-pages");
 test("native press and remount use the restored outlet preferences and same generation-scoped cache", async () => {
   const scope = `${networkPreferenceScope(settings)}:42`;
@@ -71,4 +71,11 @@ test("native press and remount use the restored outlet preferences and same gene
   ).toBeNull();
   expect(fetchWorld).toHaveBeenCalledTimes(1);
   feedCache.clear();
+});
+
+test("nextWorldCursor stops pagination on repeated or empty cursors", () => {
+  expect(nextWorldCursor("cursor-1", "cursor-1")).toBeNull();
+  expect(nextWorldCursor("cursor-1", null)).toBeNull();
+  expect(nextWorldCursor("cursor-1", "")).toBeNull();
+  expect(nextWorldCursor("cursor-1", "cursor-2")).toBe("cursor-2");
 });

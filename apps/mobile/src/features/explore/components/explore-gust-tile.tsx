@@ -10,13 +10,15 @@ import {
   useWindowDimensions,
 } from "react-native";
 
+import noMediaImage from "@/assets/images/nomedia.png";
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { AiGeneratedBadge } from "@/features/feed/components/ai-generated-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
-import { mediaGridImageUrl } from "@/features/feed/lib/media-url";
+import { videoPosterUrl } from "@/features/feed/lib/media-url";
 import { getAuraFlameStyle } from "@/features/home/components/profile-utils";
 import { UserBadge } from "@/features/home/components/user-badge";
+import { imageCachePolicy } from "@/lib/cache/image-cache";
 import { formatNumber } from "@/lib/format/format-number";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 
@@ -34,18 +36,25 @@ export function ExploreGustTile({
   post: FeedPost;
 }) {
   const { width } = useWindowDimensions();
-  const [posterReady, setPosterReady] = useRecyclingState(false, [
-    post.id,
-    post.external?.revision,
-  ]);
   const media = post.attachments?.find(
     (attachment) => attachment.type === "VIDEO"
   );
+  const imageUrl = media ? videoPosterUrl(getApiBaseUrl(), media) : null;
+  const [posterReady, setPosterReady] = useRecyclingState(false, [
+    post.id,
+    post.external?.revision,
+    imageUrl,
+  ]);
+  const [posterFailed, setPosterFailed] = useRecyclingState(false, [
+    post.id,
+    post.external?.revision,
+    imageUrl,
+  ]);
   // Web's grid and rail both drop a moderated gust entirely.
   if (!media || post.moderated) {
     return null;
   }
-  const imageUrl = mediaGridImageUrl(getApiBaseUrl(), media);
+  const missingPoster = posterFailed || !imageUrl;
   const aura = post.aura ?? 0;
   const { external } = post;
   const flame = getAuraFlameStyle(aura);
@@ -79,15 +88,17 @@ export function ExploreGustTile({
         />
       ) : (
         <>
-          {!posterReady && <LoadingGustTile overlay />}
+          {!posterReady && !missingPoster && <LoadingGustTile overlay />}
           <Image
-            cachePolicy={
-              post.external?.source === "mastodon" ? "none" : "memory-disk"
-            }
-            recyclingKey={imageUrl}
-            contentFit="cover"
-            source={{ uri: imageUrl }}
+            cachePolicy={missingPoster ? "none" : imageCachePolicy(imageUrl)}
+            recyclingKey={imageUrl ?? media.id}
+            contentFit={missingPoster ? "contain" : "cover"}
+            source={missingPoster ? noMediaImage : { uri: imageUrl }}
             style={styles.gustImage}
+            onError={() => {
+              setPosterFailed(true);
+              setPosterReady(true);
+            }}
             onLoadEnd={() => setPosterReady(true)}
           />
         </>
