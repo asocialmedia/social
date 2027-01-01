@@ -362,9 +362,10 @@ test("visible readers revalidate on return, foreground, reconnect and pull, clea
     await act(reconnect);
     expect(host.textContent).toBe("Version 4");
     const props = list.mock.calls.at(-1)?.[0];
-    const moving = host.querySelector('[data-pull-shift="linked"]');
-    expect(moving?.querySelector("[data-reader-list]")).toBeTruthy();
-    expect(moving?.querySelector("button")).toBeNull();
+    const reader = host.querySelector("[data-reader-list]");
+    expect(reader).toBeTruthy();
+    expect(reader?.closest('[data-pull-shift="linked"]')).toBeNull();
+    expect(reader?.querySelector("button")).toBeNull();
     expect(props?.onScroll).toBe(handleScroll);
     expect(props?.onScrollEndDrag).toBe(handleScrollEndDrag);
     expect(props).not.toHaveProperty("onRefresh");

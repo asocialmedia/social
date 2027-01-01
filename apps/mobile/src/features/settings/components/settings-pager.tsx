@@ -66,7 +66,15 @@ function AndroidSettingsPager({
       style={styles.pager}
     >
       {children.map((child, index) => (
-        <View collapsable={false} key={index} style={styles.pager}>
+        <View
+          collapsable={false}
+          key={index}
+          style={styles.pager}
+          accessibilityElementsHidden={activeIndex !== index}
+          importantForAccessibility={
+            activeIndex === index ? "auto" : "no-hide-descendants"
+          }
+        >
           {child}
         </View>
       ))}

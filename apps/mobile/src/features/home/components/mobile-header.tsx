@@ -11,7 +11,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { usePathname, useRouter } from "expo-router";
 import { ArrowLeft, Bell, Search, X } from "lucide-react-native";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Animated,
@@ -22,10 +22,7 @@ import {
   Text,
   View,
 } from "react-native";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import asmLogo from "@/assets/images/asm.png";
 import avatarPlaceholder from "@/assets/images/avatar-placeholder.png";
@@ -69,6 +66,17 @@ import { UserProfilePopup } from "./user-profile-popup";
 // scope: exactly one header instance owns the animation.
 export const headerSlide = new Animated.Value(0);
 
+// Retained routes share one native animation. A newly mounted header must
+// never restart or cancel another route's transition.
+subscribeHeaderVisibility((hidden) => {
+  Animated.timing(headerSlide, {
+    duration: 220,
+    easing: Easing.out(Easing.cubic),
+    toValue: hidden ? 1 : 0,
+    useNativeDriver: Platform.OS !== "web",
+  }).start();
+});
+
 interface MobileHeaderProps {
   children?: ReactNode;
   onBack?: () => void;
@@ -109,36 +117,9 @@ export function MobileHeader({
   // (valid) URL must render normally, which comparing against the failed
   // one guarantees without key-remount tricks.
   const [failedAvatarUri, setFailedAvatarUri] = useState<string | null>(null);
-  // Hide-on-scroll: one shared native-driven value slides the bar away and
-  // the content below follows by the same distance, so the two stay in sync
-  // at 60fps with zero layout work (a single view can only use one driver,
-  // which is why the slide and the follow live on separate nodes sharing
-  // this value). The bar travels its full height plus the status inset so
-  // no sliver stays visible.
-  const [headerHidden, setHeaderHidden] = useState(false);
-  const insets = useSafeAreaInsets();
-
-  useEffect(
-    () => subscribeHeaderVisibility((isHidden) => setHeaderHidden(isHidden)),
-    []
-  );
-
-  useEffect(() => {
-    const slide = Animated.timing(headerSlide, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      toValue: headerHidden ? 1 : 0,
-      useNativeDriver: Platform.OS !== "web",
-    });
-    slide.start();
-    return () => {
-      slide.stop();
-    };
-  }, [headerHidden]);
-
   const translateUp = headerSlide.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, -(HEADER_BAR_HEIGHT + insets.top)],
+    outputRange: [0, -HEADER_BAR_HEIGHT],
   });
   const iconShadows = isDark
     ? ICON_BUTTON_SHADOWS_DARK
@@ -393,7 +374,7 @@ export function MobileHeader({
           {children}
         </HomeHeaderRows>
       ) : (
-        bar
+        <View style={{ overflow: "hidden" }}>{bar}</View>
       )}
       {showSidebar ? null : (
         <UserProfilePopup

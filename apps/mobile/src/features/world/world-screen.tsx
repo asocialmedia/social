@@ -52,11 +52,12 @@ import {
   onBookmarkChange,
 } from "@/features/bookmarks/lib/bookmark-changes";
 import { FeedTabs } from "@/features/feed/components/feed-tabs";
+import { bookmarkFeedback } from "@/features/feed/lib/engagement-feedback";
 import {
   HEADER_BAR_HEIGHT,
-  reportFeedScroll,
   resetHeaderScroll,
 } from "@/features/feed/lib/header-visibility";
+import { useHeaderDrag } from "@/features/feed/lib/use-header-drag";
 import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
 import { HnSearchBar } from "@/features/hackernews/components/hn-search-bar";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
@@ -355,6 +356,7 @@ export function WorldScreen() {
       pending.current.delete(key);
       if (ok) {
         bookmarkChanged(user.id, `world:${key}`, save);
+        toast(bookmarkFeedback(save));
       } else {
         toast({
           title: "Couldn’t update bookmark",
@@ -371,7 +373,9 @@ export function WorldScreen() {
       setRefreshing(false)
     );
   }
+  const headerDrag = useHeaderDrag(focused, 20);
   const pull = usePullToRefresh({
+    offsetTop: HEADER_BAR_HEIGHT,
     failed: Boolean(feed.error),
     onRefresh: refresh,
     refreshing,
@@ -457,7 +461,8 @@ export function WorldScreen() {
         />
         <Animated.View
           style={{
-            flex: 1,
+            zIndex: 4,
+            backgroundColor: theme.containerBg,
             marginBottom: -HEADER_BAR_HEIGHT,
             transform: [{ translateY: followUp }],
           }}
@@ -538,93 +543,99 @@ export function WorldScreen() {
               />
             </View>
           )}
-          <GestureDetector gesture={gestures}>
-            <View className="flex-1 overflow-hidden" collapsable={false}>
-              <FlatList
-                renderScrollComponent={renderScrollComponent}
-                ref={list}
-                scrollEventThrottle={16}
-                onScroll={(event) => {
-                  pull.onScroll(event);
-                  if (focused) {
-                    reportFeedScroll(event.nativeEvent.contentOffset.y, 20);
-                  }
-                }}
-                data={items}
-                onEndReached={feed.failed ? undefined : feed.more}
-                onEndReachedThreshold={1.8}
-                ListFooterComponent={
-                  feed.failed ? (
-                    <Pressable onPress={refresh}>
-                      <Text className="text-primary p-4 text-center">
-                        Refresh stories
-                      </Text>
-                    </Pressable>
-                  ) : undefined
-                }
-                keyExtractor={(story) => story.key}
-                initialNumToRender={4}
-                maxToRenderPerBatch={4}
-                windowSize={5}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-                showsHorizontalScrollIndicator={false}
-                alwaysBounceVertical
-                overScrollMode="never"
-                onScrollEndDrag={() => pull.onScrollEndDrag()}
-                contentContainerStyle={{
-                  paddingBottom: height + insets.bottom + 24,
-                }}
-                ListEmptyComponent={
-                  !feed.data && !feed.error ? (
-                    <HnFeedSkeleton />
-                  ) : (
-                    <Text
-                      style={{
-                        color: theme.dividerText,
-                        textAlign: "center",
-                        padding: 24,
-                      }}
-                    >
-                      {feed.error ?? "No matching stories."}
-                    </Text>
-                  )
-                }
-                renderItem={({ item, index }) => (
-                  <StoryCard
-                    story={item}
-                    priority={index < 2}
-                    now={feed.fetchedAt}
-                    saved={saved.data?.has(savedKey(item))}
-                    onSave={toggle}
-                    onVisit={visit}
-                  />
-                )}
-              />
-              {!refreshing && feed.fresh.length > 0 && (
-                <Animated.View
-                  pointerEvents="box-none"
-                  className="absolute inset-x-0 top-0 z-10 h-16"
-                  style={{ transform: [{ translateY: pull.pullShift }] }}
-                >
-                  <NewStories
-                    stories={feed.fresh}
-                    onPress={() => {
-                      feed.accept();
-                      resetHeaderScroll();
-                      list.current?.scrollToOffset({
-                        offset: 0,
-                        animated: false,
-                      });
-                    }}
-                  />
-                </Animated.View>
-              )}
-              {pull.loader}
-            </View>
-          </GestureDetector>
         </Animated.View>
+        <GestureDetector gesture={gestures}>
+          <View className="flex-1 overflow-hidden" collapsable={false}>
+            <FlatList
+              renderScrollComponent={renderScrollComponent}
+              ref={list}
+              scrollEventThrottle={16}
+              {...headerDrag.events}
+              onScroll={(event) => {
+                pull.onScroll(event);
+                headerDrag.scroll(event.nativeEvent.contentOffset.y);
+              }}
+              data={items}
+              onEndReached={feed.failed ? undefined : feed.more}
+              onEndReachedThreshold={1.8}
+              ListFooterComponent={
+                feed.failed ? (
+                  <Pressable onPress={refresh}>
+                    <Text className="text-primary p-4 text-center">
+                      Refresh stories
+                    </Text>
+                  </Pressable>
+                ) : undefined
+              }
+              keyExtractor={(story) => story.key}
+              initialNumToRender={4}
+              maxToRenderPerBatch={4}
+              windowSize={5}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
+              alwaysBounceVertical
+              overScrollMode="never"
+              onScrollEndDrag={() => {
+                headerDrag.end();
+                pull.onScrollEndDrag();
+              }}
+              contentContainerStyle={{
+                paddingTop: HEADER_BAR_HEIGHT,
+                paddingBottom: height + insets.bottom + 24,
+              }}
+              ListEmptyComponent={
+                !feed.data && !feed.error ? (
+                  <HnFeedSkeleton />
+                ) : (
+                  <Text
+                    style={{
+                      color: theme.dividerText,
+                      textAlign: "center",
+                      padding: 24,
+                    }}
+                  >
+                    {feed.error ?? "No matching stories."}
+                  </Text>
+                )
+              }
+              renderItem={({ item, index }) => (
+                <StoryCard
+                  story={item}
+                  priority={index < 2}
+                  now={feed.fetchedAt}
+                  saved={saved.data?.has(savedKey(item))}
+                  onSave={toggle}
+                  onVisit={visit}
+                />
+              )}
+            />
+            {!refreshing && feed.fresh.length > 0 && (
+              <Animated.View
+                pointerEvents="box-none"
+                className="absolute inset-x-0 top-0 z-10 h-16"
+                style={{
+                  top: HEADER_BAR_HEIGHT,
+                  transform: [{ translateY: pull.pullShift }],
+                }}
+              >
+                <NewStories
+                  stories={feed.fresh}
+                  onPress={() => {
+                    feed.accept();
+                    resetHeaderScroll();
+                    list.current?.scrollToOffset({
+                      offset: 0,
+                      animated: false,
+                    });
+                  }}
+                />
+              </Animated.View>
+            )}
+            {pull.loader}
+          </View>
+        </GestureDetector>
         <MobileBottomNav onHeightChange={setHeight} />
       </View>
     </SidebarReveal>

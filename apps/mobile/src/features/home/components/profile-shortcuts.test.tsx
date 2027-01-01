@@ -55,6 +55,7 @@ const photoRender = mock(
 );
 mock.module("expo-image", () => ({ Image: photoRender }));
 mock.module("expo-router", () => ({
+  useIsFocused: () => true,
   useRouter: () => ({}),
   usePathname: () => "/",
 }));

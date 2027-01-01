@@ -126,9 +126,23 @@ export function SpotlightModal() {
       network.settings.preferences.activeProfileId
     )
   );
-  const recommendations = useDiscoverySuggestions(isOpen && Boolean(user));
+  const [shown, setShown] = useState(false);
+  const suggestionsVisible = isOpen && shown && !query.trim();
+  const recommendations = useDiscoverySuggestions(
+    suggestionsVisible && Boolean(user)
+  );
   const [history, setHistory] = useState<ServerHistoryEntry[]>([]);
-  const [cookie, setCookie] = useState<string | undefined>();
+  const [historyViewer, setHistoryViewer] = useState(viewer);
+  if (historyViewer !== viewer) {
+    setHistoryViewer(viewer);
+    setHistory([]);
+  }
+  const [historyIdentity, setHistoryIdentity] = useState<{
+    viewer: string;
+    cookie?: string;
+  }>();
+  const cookie =
+    historyIdentity?.viewer === viewer ? historyIdentity.cookie : undefined;
 
   // Mirrors last seen open/initialQuery so query is reseeded during render
   // without cascading effect re-renders.
@@ -147,6 +161,9 @@ export function SpotlightModal() {
     // mounted, so the reset is explicit.
     const opening = isOpen && seedInputs?.open !== true;
     setSeedInputs({ initialQuery, open: isOpen });
+    if (!isOpen) {
+      setShown(false);
+    }
     if (isOpen) {
       setQuery(initialQuery ?? "");
       setFiltersOpen(false);
@@ -165,17 +182,20 @@ export function SpotlightModal() {
 
   // Read stored auth cookie for authenticated requests.
   useEffect(() => {
+    if (!isOpen || !user) {
+      return;
+    }
     let active = true;
     void (async () => {
-      const next = user ? await authClient.getCookie() : undefined;
+      const next = await authClient.getCookie();
       if (active) {
-        setCookie(next);
+        setHistoryIdentity({ viewer, cookie: next ?? undefined });
       }
     })();
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [isOpen, user, viewer]);
 
   const options = useMemo(
     () => ({ apiBase: getApiBaseUrl(), cookie }),
@@ -210,10 +230,14 @@ export function SpotlightModal() {
   }, [options, user]);
 
   useEffect(() => {
-    if (isOpen) {
-      void loadHistory();
+    if (!isOpen || !shown || (user && !cookie)) {
+      return;
     }
-  }, [isOpen, loadHistory]);
+    void loadHistory();
+    return () => {
+      historyRequest.current += 1;
+    };
+  }, [isOpen, shown, user, cookie, loadHistory]);
 
   const trimmed = query.trim();
   const blue = source === "bluesky" || source === "mastodon";
@@ -237,7 +261,7 @@ export function SpotlightModal() {
 
   // Results a query surfaced become guest suggestions, as web's collect().
   useEffect(() => {
-    if (trimmed.length < 2 || fetching || results.length === 0) {
+    if (!isOpen || trimmed.length < 2 || fetching || results.length === 0) {
       return;
     }
     const signature = `${trimmed}\n${results.map((item) => item.id).join("\n")}`;
@@ -258,7 +282,7 @@ export function SpotlightModal() {
   // query so a preference revision that re-runs the search cannot loop.
   const hasResults = results.length > 0;
   useEffect(() => {
-    if (!user || trimmed.length < 2 || fetching || !hasResults) {
+    if (!isOpen || !user || trimmed.length < 2 || fetching || !hasResults) {
       return;
     }
     const learnKey = `${viewer}:${trimmed.toLowerCase()}`;
@@ -270,7 +294,7 @@ export function SpotlightModal() {
       void learnNetworkSearch(viewer, trimmed);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [user, viewer, trimmed, fetching, hasResults]);
+  }, [isOpen, user, viewer, trimmed, fetching, hasResults]);
 
   const recentItems = recent.items;
   const recentHistory = useMemo(
@@ -285,12 +309,15 @@ export function SpotlightModal() {
     signedIn: Boolean(user),
     source,
   });
-  const groups = spotlightGroups(trimmed, results, recentHistory, suggested);
+  const groups = shown
+    ? spotlightGroups(trimmed, results, recentHistory, suggested)
+    : [];
   const items = groups.flatMap((group) => group.items);
   const interests = spotlightInterests(network.settings);
 
   const handleClose = useCallback(() => {
     Keyboard.dismiss();
+    setShown(false);
     setFiltersOpen(false);
     close();
   }, [close]);
@@ -795,6 +822,7 @@ export function SpotlightModal() {
       onRequestClose={handleClose}
       statusBarTranslucent
       transparent
+      onShow={() => setShown(true)}
       visible={isOpen}
     >
       <KeyboardAvoidingView

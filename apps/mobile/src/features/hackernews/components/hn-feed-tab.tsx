@@ -10,7 +10,7 @@ import * as Linking from "expo-linking";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
-import { Animated, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import {
   createAnimatedComponent,
@@ -25,12 +25,14 @@ import { toast } from "@/components/feedback/toast";
 import { usePullToRefresh } from "@/components/feedback/use-pull-to-refresh";
 import { themeText } from "@/components/surface/recipes";
 import {
-  advanceHeaderScroll,
+  advanceOwnedHeader,
+  nextFeedMotion,
   FEED_HIDE_AFTER,
   HEADER_BAR_HEIGHT,
   resetHeaderScroll,
   setHeaderHidden,
 } from "@/features/feed/lib/header-visibility";
+import type { FeedMotion } from "@/features/feed/lib/header-visibility";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { useAppTheme } from "@/theme";
 
@@ -51,6 +53,7 @@ interface HnFeedTabProps {
   active: boolean;
   apiBase: string;
   bottomInset: number;
+  topInset?: number;
   enabled: boolean;
   onReshare: (story: HnStory) => void;
   search: string;
@@ -63,6 +66,7 @@ export const HnFeedTab = memo(
     active,
     apiBase,
     bottomInset,
+    topInset = 0,
     enabled,
     onReshare,
     search,
@@ -77,7 +81,8 @@ export const HnFeedTab = memo(
     const memoryKey = hnCacheKey(apiBase, userId, sort, search);
     const scrollOffset = useSharedValue(hnCache.scrollOffset(memoryKey));
     const scrollActive = useSharedValue(false);
-    const userScrolling = useSharedValue(false);
+    const motion = useSharedValue<FeedMotion>("idle");
+    const revealed = useSharedValue(false);
     const scrollVisibility = useSharedValue({ baseline: 0, hidden: false });
     const restoredKey = useRef<string | null>(null);
 
@@ -142,11 +147,18 @@ export const HnFeedTab = memo(
       [memoryKey]
     );
 
-    const publishHidden = useCallback((hidden: boolean) => {
-      setHeaderHidden(hidden);
-    }, []);
+    const publishHidden = useCallback(
+      (hidden: boolean) => {
+        if (scrollActive.get()) {
+          setHeaderHidden(hidden);
+        }
+      },
+      [scrollActive]
+    );
 
     const pull = usePullToRefresh({
+      offsetTop: topInset,
+      scrollOffset,
       failed: status === "error",
       onRefresh: refresh,
       refreshing,
@@ -172,19 +184,26 @@ export const HnFeedTab = memo(
     // never crosses to JS, only the hide flips and the top-edge crossings the pull
     // loader needs.
     const handleScroll = useAnimatedScrollHandler({
-      onBeginDrag: () => {
-        userScrolling.set(true);
+      onBeginDrag: (event) => {
+        motion.set("drag");
+        revealed.set(false);
+        scrollVisibility.set({
+          ...scrollVisibility.get(),
+          baseline: Math.max(0, event.contentOffset.y),
+        });
       },
       onEndDrag: (event) => {
-        userScrolling.set(false);
+        motion.set(nextFeedMotion(motion.get(), "endDrag"));
         scheduleOnRN(saveOffset, event.contentOffset.y);
         scheduleOnRN(endPull);
       },
-      onMomentumBegin: () => {
-        userScrolling.set(true);
-      },
+      onMomentumBegin: () =>
+        motion.set(nextFeedMotion(motion.get(), "beginMomentum")),
       onMomentumEnd: (event) => {
-        userScrolling.set(false);
+        if (motion.get() === "drag") {
+          return;
+        }
+        motion.set("idle");
         scheduleOnRN(saveOffset, event.contentOffset.y);
       },
       onScroll: (event) => {
@@ -194,11 +213,15 @@ export const HnFeedTab = memo(
         if (scrollActive.get()) {
           const state = scrollVisibility.get();
           const next = { ...state };
-          if (userScrolling.get()) {
-            advanceHeaderScroll(next, offset, FEED_HIDE_AFTER);
-          } else {
-            next.baseline = Math.max(0, offset);
-          }
+          revealed.set(
+            advanceOwnedHeader(
+              next,
+              offset,
+              FEED_HIDE_AFTER,
+              motion.get(),
+              revealed.get()
+            )
+          );
           scrollVisibility.set(next);
           if (next.hidden !== state.hidden) {
             scheduleOnRN(publishHidden, next.hidden);
@@ -355,18 +378,14 @@ export const HnFeedTab = memo(
             setViewportHeight(event.nativeEvent.layout.height)
           }
         >
-          <Animated.View
-            style={[
-              styles.listShift,
-              { transform: [{ translateY: pull.pullShift }] },
-            ]}
-          >
+          <View style={{ flex: 1 }}>
             <AnimatedHnList
               showsHorizontalScrollIndicator={false}
               renderScrollComponent={renderScrollComponent}
               contentContainerStyle={{
                 flexGrow: 1,
                 paddingBottom: contentBottom,
+                paddingTop: topInset,
               }}
               data={stories}
               keyExtractor={hnStoryKey}
@@ -381,7 +400,7 @@ export const HnFeedTab = memo(
               showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
               maintainVisibleContentPosition={MAINTAIN_POSITION}
             />
-          </Animated.View>
+          </View>
           {pull.loader}
         </View>
       </GestureDetector>

@@ -1,7 +1,7 @@
 import type { LemmyPost, LemmyReplyNode } from "@asm/protocols/contracts";
 import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref, RefObject } from "react";
-import { Animated, FlatList, ScrollView, View } from "react-native";
+import { FlatList, ScrollView, View } from "react-native";
 import type {
   FlatListProps,
   ScrollViewInstance,
@@ -96,9 +96,7 @@ export function LemmyReaderList({
   return (
     <GestureDetector gesture={pull.gesture}>
       <View collapsable={false} style={{ flex: 1, overflow: "hidden" }}>
-        <Animated.View
-          style={{ flex: 1, transform: [{ translateY: pull.pullShift }] }}
-        >
+        <View style={{ flex: 1 }}>
           <FlatList
             {...LIST_VIRTUALIZATION_PROPS}
             {...listProps}
@@ -130,7 +128,7 @@ export function LemmyReaderList({
             onScroll={stickyHeader ? handleFeedScroll : handleScroll}
             onScrollEndDrag={handleScrollEndDrag}
           />
-        </Animated.View>
+        </View>
         {stickyHeader && mode !== "expanded" ? (
           <View className="absolute inset-x-0 top-0">
             {stickyHeader.identity}

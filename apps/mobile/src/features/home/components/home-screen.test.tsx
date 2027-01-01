@@ -86,7 +86,10 @@ mock.module("./guest-auth-bar", () => ({ GuestAuthBar: () => null }));
 mock.module("./home-feed-controls", () => ({
   HomeFeedControls: () => <nav />,
 }));
-mock.module("./home-right-sidebar", () => ({ HomeRightSidebar: () => null }));
+mock.module("./home-right-sidebar", () => ({
+  HomeRightSidebar: () => null,
+  HomeSidebarPlaceholder: () => null,
+}));
 mock.module("./mobile-bottom-nav", () => ({ MobileBottomNav: () => null }));
 mock.module("./mobile-header", () => ({
   headerSlide: { interpolate: () => 0 },

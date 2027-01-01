@@ -153,7 +153,7 @@ export function HackerNewsScreen() {
       />
       <Animated.View
         style={[
-          styles.content,
+          { zIndex: 4, backgroundColor: theme.containerBg },
           {
             marginBottom: -chromeHeight,
             transform: [{ translateY: followUp }],
@@ -183,41 +183,40 @@ export function HackerNewsScreen() {
         >
           <HnSearchBar onSearchChange={setSearch} search={search} />
         </Animated.View>
-        <View style={styles.pagerWrap}>
-          <FeedPager
-            activeIndex={activeIndex}
-            onIndexChange={handleIndexChange}
-          >
-            {HN_SORT_OPTIONS.map((option, index) => (
-              <HnFeedTab
-                active={isFocused && index === activeIndex}
-                apiBase={apiBase}
-                bottomInset={bottomInset}
-                // Neighbours preload their data so a swipe lands on cached rows.
-                // A search preloads only the visible sort: fetching all three per
-                // debounced query would triple the requests for no benefit.
-                enabled={
-                  isFocused &&
-                  (query
-                    ? index === activeIndex
-                    : Math.abs(index - activeIndex) <= 1)
-                }
-                key={`${option.value}:${user?.id ?? "guest"}`}
-                onReshare={reshare}
-                search={query}
-                sort={option.value}
-                userId={user?.id}
-              />
-            ))}
-          </FeedPager>
-        </View>
       </Animated.View>
+      <View style={styles.pagerWrap}>
+        <FeedPager activeIndex={activeIndex} onIndexChange={handleIndexChange}>
+          {HN_SORT_OPTIONS.map((option, index) => (
+            <HnFeedTab
+              active={isFocused && index === activeIndex}
+              apiBase={apiBase}
+              bottomInset={bottomInset}
+              topInset={chromeHeight}
+              // Neighbours preload their data so a swipe lands on cached rows.
+              // A search preloads only the visible sort: fetching all three per
+              // debounced query would triple the requests for no benefit.
+              enabled={
+                isFocused &&
+                (query
+                  ? index === activeIndex
+                  : Math.abs(index - activeIndex) <= 1)
+              }
+              key={`${option.value}:${user?.id ?? "guest"}`}
+              onReshare={reshare}
+              search={query}
+              sort={option.value}
+              userId={user?.id}
+            />
+          ))}
+        </FeedPager>
+      </View>
       <MobileBottomNav onHeightChange={setDockHeight} />
       <View
         pointerEvents="none"
         style={{
           backgroundColor: theme.containerBg,
           height: insets.top,
+          zIndex: 5,
           left: 0,
           position: "absolute",
           right: 0,

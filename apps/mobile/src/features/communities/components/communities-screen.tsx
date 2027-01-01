@@ -31,10 +31,10 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
   HEADER_BAR_HEIGHT,
-  reportFeedScroll,
   resetHeaderScroll,
   subscribeHeaderVisibility,
 } from "@/features/feed/lib/header-visibility";
+import { useHeaderDrag } from "@/features/feed/lib/use-header-drag";
 import { GuestAuthBar } from "@/features/home/components/guest-auth-bar";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import {
@@ -272,7 +272,9 @@ export function CommunitiesScreen() {
     await refreshAll().finally(() => setRefreshing(false));
   };
 
+  const headerDrag = useHeaderDrag(focused, COMMUNITY_HIDE_AFTER);
   const pull = usePullToRefresh({
+    offsetTop: HEADER_BAR_HEIGHT,
     failed: Boolean(
       (showNative && native.error) || (showLemmy && directory.error)
     ),
@@ -597,7 +599,7 @@ export function CommunitiesScreen() {
       />
       <Animated.View
         style={[
-          styles.chromeFollow,
+          { zIndex: 4, backgroundColor: theme.backgroundAlt },
           {
             marginBottom: -HEADER_BAR_HEIGHT,
             transform: [{ translateY: followUp }],
@@ -672,64 +674,59 @@ export function CommunitiesScreen() {
             </ScrollView>
           </SidebarHorizontalScroll>
         </View>
-        <GestureDetector gesture={pull.gesture}>
-          <View style={styles.listWrap}>
-            <Animated.View
-              style={[
-                styles.listShift,
-                { transform: [{ translateY: pull.pullShift }] },
-              ]}
-            >
-              <GestureDetector gesture={pull.nativeScrollGesture}>
-                <Animated.FlatList
-                  showsHorizontalScrollIndicator={false}
-                  {...LIST_VIRTUALIZATION_PROPS}
-                  ListFooterComponent={
-                    showNative && native.loadingMore ? (
-                      <CommunityLoadingState />
-                    ) : undefined
-                  }
-                  contentContainerStyle={[
-                    styles.content,
-                    {
-                      paddingBottom:
-                        (headerHidden ? 0 : HEADER_BAR_HEIGHT) +
-                        bottomDockPadding({
-                          bottomInset: insets.bottom,
-                          dockHeight: headerHidden ? 0 : dockHeight,
-                          guestBarHeight: showGuestBar
-                            ? guestBarHeight + 12
-                            : 0,
-                        }),
-                    },
-                  ]}
-                  contentInsetAdjustmentBehavior="automatic"
-                  data={rows}
-                  keyExtractor={(row) => row.key}
-                  stickyHeaderIndices={[COMMUNITY_SEARCH_ROW_INDEX]}
-                  removeClippedSubviews={false}
-                  onEndReached={handleEndReached}
-                  onEndReachedThreshold={0.6}
-                  onScroll={(event) => {
-                    pull.onScroll(event);
-                    if (focused) {
-                      reportFeedScroll(
-                        event.nativeEvent.contentOffset.y,
-                        COMMUNITY_HIDE_AFTER
-                      );
-                    }
-                  }}
-                  scrollEventThrottle={16}
-                  onScrollEndDrag={() => pull.onScrollEndDrag()}
-                  renderItem={renderRow}
-                  showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-                />
-              </GestureDetector>
-            </Animated.View>
-            {pull.loader}
-          </View>
-        </GestureDetector>
       </Animated.View>
+      <GestureDetector gesture={pull.gesture}>
+        <View style={styles.listWrap}>
+          <View style={{ flex: 1 }}>
+            <GestureDetector gesture={pull.nativeScrollGesture}>
+              <Animated.FlatList
+                showsHorizontalScrollIndicator={false}
+                {...LIST_VIRTUALIZATION_PROPS}
+                ListFooterComponent={
+                  showNative && native.loadingMore ? (
+                    <CommunityLoadingState />
+                  ) : undefined
+                }
+                contentContainerStyle={[
+                  styles.content,
+                  {
+                    paddingTop: HEADER_BAR_HEIGHT,
+                    paddingBottom:
+                      HEADER_BAR_HEIGHT +
+                      bottomDockPadding({
+                        bottomInset: insets.bottom,
+                        dockHeight: headerHidden ? 0 : dockHeight,
+                        guestBarHeight: showGuestBar ? guestBarHeight + 12 : 0,
+                      }),
+                  },
+                ]}
+                contentInsetAdjustmentBehavior="automatic"
+                data={rows}
+                keyExtractor={(row) => row.key}
+                stickyHeaderIndices={
+                  headerHidden ? [COMMUNITY_SEARCH_ROW_INDEX] : undefined
+                }
+                removeClippedSubviews={false}
+                onEndReached={handleEndReached}
+                onEndReachedThreshold={0.6}
+                {...headerDrag.events}
+                onScroll={(event) => {
+                  pull.onScroll(event);
+                  headerDrag.scroll(event.nativeEvent.contentOffset.y);
+                }}
+                scrollEventThrottle={16}
+                onScrollEndDrag={() => {
+                  headerDrag.end();
+                  pull.onScrollEndDrag();
+                }}
+                renderItem={renderRow}
+                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+              />
+            </GestureDetector>
+          </View>
+          {pull.loader}
+        </View>
+      </GestureDetector>
       {showGuestBar ? (
         <View
           onLayout={(event) =>

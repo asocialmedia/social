@@ -11,6 +11,7 @@ import { useFocusEffect } from "expo-router";
 import type { ReactNode } from "react";
 import { useMemo, useCallback, useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   BackHandler,
   Keyboard,
   Platform,
@@ -31,6 +32,7 @@ import Animated, {
 import { scheduleOnRN } from "react-native-worklets";
 
 import { sidebarRevealLayout } from "@/lib/interaction/sidebar-reveal";
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 import { useAppTheme } from "@/theme";
 
 import { PagerSidebarContext, SwipeContext } from "./horizontal-scroll";
@@ -67,6 +69,7 @@ export function SidebarReveal({
   open,
   side,
   sidebar,
+  placeholder,
   onOpenChange,
   enabled = true,
   preload = false,
@@ -76,6 +79,7 @@ export function SidebarReveal({
   open: boolean;
   side: SidebarSide;
   sidebar: ReactNode;
+  placeholder?: ReactNode;
   onOpenChange: (open: boolean) => void;
   enabled?: boolean;
   preload?: boolean;
@@ -89,8 +93,26 @@ export function SidebarReveal({
   const reduceMotion = useReducedMotion();
   const [phase, setPhase] = useState<"closed" | "moving" | "open">("closed");
   const active = open || phase !== "closed";
-  const cacheFeed = preload && !reduceMotion && phase === "moving";
+  const cacheFeed = !reduceMotion && phase === "moving";
+  // The first slide paints a lightweight shell. Keep populated drawers intact
+  // through the closing gesture, including a reversal or a cancelled swipe.
+  const [populated, setPopulated] = useState(false);
+  if (!preload && phase === "open" && !populated) {
+    setPopulated(true);
+  }
+  useEffect(() => {
+    if (active || !populated || preload) {
+      return;
+    }
+    const timer = setTimeout(() => setPopulated(false), 650);
+    return () => clearTimeout(timer);
+  }, [active, populated, preload]);
   const handleClose = () => onOpenChange(false);
+  useEffect(() => {
+    if (active) {
+      mobileMark(`drawer.${phase}`, { side });
+    }
+  }, [active, phase, side]);
   // Android can draw the two spread shadows as hard bands on a transformed page.
   const shadow = Platform.select({
     android: { elevation: isDark ? 24 : 14, shadowColor: "#000000" },
@@ -227,7 +249,7 @@ export function SidebarReveal({
           className="flex-1 overflow-hidden"
           style={{ backgroundColor: theme.containerBg }}
         >
-          {active || preload ? (
+          {active || preload || populated ? (
             <Animated.View
               accessibilityViewIsModal={active}
               accessibilityElementsHidden={!active}
@@ -239,7 +261,8 @@ export function SidebarReveal({
               style={[
                 // The profile cover extends beyond the drawer under the curved
                 // feed edge. Keep it mounted and avoid clipping it to a texture.
-                !preload && drawerStyle,
+                !preload && Platform.OS !== "android" && drawerStyle,
+                !active && !preload && { opacity: 0 },
                 {
                   position: "absolute",
                   top: 0,
@@ -250,7 +273,26 @@ export function SidebarReveal({
               ]}
             >
               <SidebarMotionContext.Provider value={phase === "moving"}>
-                {sidebar}
+                {preload || populated
+                  ? sidebar
+                  : (placeholder ?? (
+                      <View
+                        style={{ flex: 1, backgroundColor: theme.containerBg }}
+                      >
+                        <Pressable
+                          accessibilityLabel="Close sidebar"
+                          accessibilityRole="button"
+                          onPress={handleClose}
+                          style={{
+                            flex: 1,
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <ActivityIndicator color={theme.dividerText} />
+                        </Pressable>
+                      </View>
+                    ))}
               </SidebarMotionContext.Provider>
             </Animated.View>
           ) : null}
@@ -262,7 +304,7 @@ export function SidebarReveal({
                 flex: 1,
                 backgroundColor: theme.backgroundAlt,
               },
-              preload && { overflow: "hidden" },
+              { overflow: "hidden" },
               active && shadow,
             ]}
           >
@@ -273,7 +315,7 @@ export function SidebarReveal({
                 active ? "no-hide-descendants" : "auto"
               }
               pointerEvents={active ? "none" : "auto"}
-              style={[!preload && rounding, { flex: 1, overflow: "hidden" }]}
+              style={{ flex: 1, overflow: "hidden" }}
             >
               {side === "left" ? (
                 <PagerSidebarContext.Provider

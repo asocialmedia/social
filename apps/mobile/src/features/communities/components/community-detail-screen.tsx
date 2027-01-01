@@ -62,11 +62,13 @@ import type { FeedRow } from "@/features/feed/lib/feed-rows";
 import { groupPostsIntoThreads } from "@/features/feed/lib/feed-types";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import {
-  advanceHeaderScroll,
+  advanceOwnedHeader,
+  nextFeedMotion,
   HEADER_BAR_HEIGHT,
   resetHeaderScroll,
   setHeaderHidden,
 } from "@/features/feed/lib/header-visibility";
+import type { FeedMotion } from "@/features/feed/lib/header-visibility";
 import { viewBatcher } from "@/features/feed/lib/view-batcher";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import {
@@ -474,6 +476,7 @@ export function CommunityDetailScreen() {
     }, [scrollHeader, slug, user?.id])
   );
   const pull = usePullToRefresh({
+    offsetTop: HEADER_BAR_HEIGHT,
     failed: feedError || detailError,
     onRefresh: handleRefresh,
     refreshing,
@@ -525,8 +528,25 @@ export function CommunityDetailScreen() {
     },
     [headerContentHeight]
   );
+  const motion = useSharedValue<FeedMotion>("idle");
+  const revealed = useSharedValue(false);
   const handleScroll = useAnimatedScrollHandler({
-    onEndDrag: () => scheduleOnRN(endPull),
+    onBeginDrag: (event) => {
+      motion.set("drag");
+      revealed.set(false);
+      visibility.set({
+        ...visibility.get(),
+        baseline: Math.max(0, event.contentOffset.y),
+      });
+    },
+    onEndDrag: () => {
+      motion.set(nextFeedMotion(motion.get(), "endDrag"));
+      scheduleOnRN(endPull);
+    },
+    onMomentumBegin: () =>
+      motion.set(nextFeedMotion(motion.get(), "beginMomentum")),
+    onMomentumEnd: () =>
+      motion.set(nextFeedMotion(motion.get(), "endMomentum")),
     onScroll: (event) => {
       const offset = event.contentOffset.y;
       const previous = scrollOffset.get();
@@ -534,7 +554,15 @@ export function CommunityDetailScreen() {
       if (active.get()) {
         const state = visibility.get();
         const next = { ...state };
-        advanceHeaderScroll(next, offset, COMMUNITY_HIDE_AFTER);
+        revealed.set(
+          advanceOwnedHeader(
+            next,
+            offset,
+            COMMUNITY_HIDE_AFTER,
+            motion.get(),
+            revealed.get()
+          )
+        );
         visibility.set(next);
         if (state.hidden !== next.hidden) {
           scheduleOnRN(publishVisibility, next.hidden);
@@ -724,15 +752,7 @@ export function CommunityDetailScreen() {
     return (
       <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
         {header}
-        <Animated.View
-          style={[
-            styles.listWrap,
-            {
-              marginBottom: -HEADER_BAR_HEIGHT,
-              transform: [{ translateY: followUp }],
-            },
-          ]}
-        >
+        <View style={styles.listWrap}>
           <CommunityPrivateLanding
             key={landingScope}
             bottomPadding={bottomDockPadding({
@@ -744,7 +764,7 @@ export function CommunityDetailScreen() {
             onAccessGranted={handleRetry}
             onRequireLogin={handleRequireLogin}
           />
-        </Animated.View>
+        </View>
         <MobileBottomNav onHeightChange={setDockHeight} />
       </View>
     );
@@ -789,19 +809,16 @@ export function CommunityDetailScreen() {
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
       {header}
       <GestureDetector gesture={pull.gesture}>
-        <Animated.View
-          style={[
-            styles.listWrap,
-            {
-              marginBottom: -HEADER_BAR_HEIGHT,
-              transform: [{ translateY: followUp }],
-            },
-          ]}
-        >
+        <View style={[styles.listWrap, { marginTop: -HEADER_BAR_HEIGHT }]}>
           <Animated.View
+            pointerEvents="box-none"
             style={[
-              styles.root,
-              { transform: [{ translateY: pull.pullShift }] },
+              StyleSheet.absoluteFill,
+              {
+                zIndex: 3,
+                top: HEADER_BAR_HEIGHT,
+                transform: [{ translateY: followUp }],
+              },
             ]}
           >
             <GestureDetector gesture={headerPan}>
@@ -1009,57 +1026,58 @@ export function CommunityDetailScreen() {
                 </CommunityToolbar>
               </Reanimated.View>
             </GestureDetector>
-            <GestureDetector gesture={pull.nativeScrollGesture}>
-              <Reanimated.FlatList
-                ref={listRef}
-                {...LIST_VIRTUALIZATION_PROPS}
-                style={{ flex: 1 }}
-                contentContainerStyle={{
-                  flexGrow: posts.length ? 0 : 1,
-                  paddingBottom:
-                    HEADER_BAR_HEIGHT +
-                    bottomDockPadding({
-                      bottomInset: insets.bottom,
-                      dockHeight,
-                    }),
-                }}
-                data={rows}
-                keyExtractor={(row) => row.post.id}
-                ListHeaderComponent={
-                  <>
-                    <Reanimated.View style={headerSpacerStyle} />
-                    <CommunityPostFilterSummary
-                      filters={filters}
-                      onClear={() =>
-                        setFilters(
-                          readCommunityFeedSelection(new URLSearchParams())
-                        )
-                      }
-                    />
-                    {feedError && posts.length > 0 ? (
-                      <Pressable onPress={handleRefresh}>
-                        <Text style={{ color: theme.dividerText, padding: 12 }}>
-                          Couldn't load more posts. Tap to retry.
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </>
-                }
-                ListEmptyComponent={listEmpty ?? undefined}
-                ListFooterComponent={listFooter}
-                onScroll={handleScroll}
-                scrollEventThrottle={16}
-                onEndReached={handleEndReached}
-                onEndReachedThreshold={0.6}
-                viewabilityConfig={COMMUNITY_VIEWABILITY}
-                onViewableItemsChanged={handleViewable}
-                renderItem={renderPost}
-                showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
-              />
-            </GestureDetector>
           </Animated.View>
+          <GestureDetector gesture={pull.nativeScrollGesture}>
+            <Reanimated.FlatList
+              ref={listRef}
+              {...LIST_VIRTUALIZATION_PROPS}
+              style={{ flex: 1 }}
+              contentContainerStyle={{
+                flexGrow: posts.length ? 0 : 1,
+                paddingTop: HEADER_BAR_HEIGHT,
+                paddingBottom:
+                  HEADER_BAR_HEIGHT +
+                  bottomDockPadding({
+                    bottomInset: insets.bottom,
+                    dockHeight,
+                  }),
+              }}
+              data={rows}
+              keyExtractor={(row) => row.post.id}
+              ListHeaderComponent={
+                <>
+                  <Reanimated.View style={headerSpacerStyle} />
+                  <CommunityPostFilterSummary
+                    filters={filters}
+                    onClear={() =>
+                      setFilters(
+                        readCommunityFeedSelection(new URLSearchParams())
+                      )
+                    }
+                  />
+                  {feedError && posts.length > 0 ? (
+                    <Pressable onPress={handleRefresh}>
+                      <Text style={{ color: theme.dividerText, padding: 12 }}>
+                        Couldn't load more posts. Tap to retry.
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </>
+              }
+              ListEmptyComponent={listEmpty ?? undefined}
+              ListFooterComponent={listFooter}
+              onScroll={handleScroll}
+              scrollEventThrottle={16}
+              onEndReached={handleEndReached}
+              onEndReachedThreshold={0.6}
+              viewabilityConfig={COMMUNITY_VIEWABILITY}
+              onViewableItemsChanged={handleViewable}
+              renderItem={renderPost}
+              showsVerticalScrollIndicator={SHOWS_SCROLL_INDICATOR}
+            />
+          </GestureDetector>
           {pull.loader}
-        </Animated.View>
+        </View>
       </GestureDetector>
       <MobileBottomNav onHeightChange={setDockHeight} />
       <MoreMenu

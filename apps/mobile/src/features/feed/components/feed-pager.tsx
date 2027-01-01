@@ -290,6 +290,11 @@ export function FeedPager({
                     collapsable={false}
                     renderToHardwareTextureAndroid={rasterizePages}
                     shouldRasterizeIOS={rasterizePages}
+                    accessibilityElementsHidden={index !== clampedIndex}
+                    importantForAccessibility={
+                      index === clampedIndex ? "auto" : "no-hide-descendants"
+                    }
+                    pointerEvents={index === clampedIndex ? "auto" : "none"}
                     style={[styles.page, { width: pageWidth }]}
                   >
                     {mounted ? child : null}

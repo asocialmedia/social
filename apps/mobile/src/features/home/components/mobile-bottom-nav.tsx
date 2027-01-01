@@ -15,7 +15,7 @@
 // equivalent (navigation is instant), so tabs always show their icon.
 import { LinearGradient } from "expo-linear-gradient";
 import type { Href } from "expo-router";
-import { usePathname, useRouter } from "expo-router";
+import { usePathname, useRouter, useIsFocused } from "expo-router";
 import {
   Clapperboard,
   Compass,
@@ -24,7 +24,7 @@ import {
   Globe,
   Users,
 } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import type { ComponentType } from "react";
 import {
   Animated,
@@ -53,6 +53,7 @@ import { requestFeedTop } from "@/features/feed/state/feed-store";
 import { dockTabState } from "@/features/home/lib/dock-navigation";
 import { useUnreadMessageCount } from "@/features/messages/state/use-unread-message-count";
 import { haptic } from "@/lib/interaction/haptics";
+import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 import {
   APPLE_PANEL_SHADOWS,
   APPLE_PANEL_SHADOWS_DARK,
@@ -171,7 +172,9 @@ function DockTab({
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled ?? false, selected: active }}
       accessibilityHint={
-        badge && badge > 0 ? `${badge} unread messages` : undefined
+        badge && badge > 0
+          ? `${badge} unread message${badge === 1 ? "" : "s"}`
+          : undefined
       }
       disabled={disabled}
       hitSlop={2}
@@ -265,6 +268,13 @@ export function MobileBottomNav({
   const isDark = overVideo || themeDark;
   const router = useRouter();
   const pathname = usePathname();
+  const focused = useIsFocused();
+  const dispatchedAt = useRef(-Infinity);
+  useEffect(() => {
+    if (focused) {
+      dispatchedAt.current = -Infinity;
+    }
+  }, [focused]);
   const insets = useSafeAreaInsets();
   const { user } = useSessionContext();
   const isLoggedIn = Boolean(user);
@@ -273,10 +283,12 @@ export function MobileBottomNav({
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
   const [slide] = useState(() => new Animated.Value(sidebar ? 1 : 0));
 
-  useEffect(
-    () => subscribeHeaderVisibility((isHidden) => setScrollHidden(isHidden)),
-    []
-  );
+  useEffect(() => {
+    if (!focused) {
+      return;
+    }
+    return subscribeHeaderVisibility((isHidden) => setScrollHidden(isHidden));
+  }, [focused]);
 
   const hidden = hiddenOverride ?? scrollHidden;
   const sidebarTravel = reduceMotion ? 0 : 28;
@@ -357,6 +369,17 @@ export function MobileBottomNav({
             : undefined
         }
         onPress={() => {
+          if (!focused) {
+            return;
+          }
+          if (!state.selected) {
+            const now = performance.now();
+            if (now - dispatchedAt.current < 350) {
+              return;
+            }
+            dispatchedAt.current = now;
+            mobileMark("dock.dispatch", { target: item.label });
+          }
           onNavigate?.();
           if (!state.selected) {
             if (item.href === "/") {

@@ -1,8 +1,9 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Text } from "react-native";
+import { Text, View } from "react-native";
 
 import authImage from "@/assets/images/auth.png";
+import { SidebarSkeleton } from "@/components/feedback/sidebar-skeleton";
 import { useSessionContext } from "@/features/auth/state/session";
 import { FeedSourceMenu } from "@/features/feed/components/feed-source-menu";
 import { DiscoverySuggestions } from "@/features/network/components/discovery-suggestions";
@@ -16,6 +17,26 @@ import { HomeSidebarTrends } from "./home-sidebar-trends";
 import { RightSidebarContent } from "./right-sidebar-content";
 import { SidebarFooterLinks } from "./sidebar-footer-links";
 import { SidebarRecents } from "./sidebar-recents";
+
+export function HomeSidebarPlaceholder({ onClose }: { onClose: () => void }) {
+  const { theme } = useAppTheme();
+  return (
+    <RightSidebarContent
+      onClose={onClose}
+      header={
+        <View
+          className="h-10 flex-1 rounded-xl"
+          style={{ backgroundColor: theme.dividerLine }}
+        />
+      }
+    >
+      <SidebarSkeleton section="topics" />
+      <SidebarSkeleton section="leaders" />
+      <SidebarSkeleton section="suggestions" />
+      <SidebarSkeleton section="recents" />
+    </RightSidebarContent>
+  );
+}
 
 export function HomeRightSidebar({
   following,

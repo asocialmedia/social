@@ -69,12 +69,14 @@ import { subscribeFeedReads } from "@/features/feed/lib/feed-events";
 import { findUnseenRankedItems } from "@/features/feed/lib/feed-types";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import {
-  advanceHeaderScroll,
+  advanceOwnedHeader,
+  nextFeedMotion,
   FEED_HIDE_AFTER,
   HEADER_BAR_HEIGHT,
   resetHeaderScroll,
   setHeaderHidden,
 } from "@/features/feed/lib/header-visibility";
+import type { FeedMotion } from "@/features/feed/lib/header-visibility";
 import {
   setAutoplayPostId,
   setFeedMediaActive,
@@ -285,53 +287,68 @@ export function ExploreScreen() {
   );
   return (
     <View style={[styles.root, { backgroundColor: theme.containerBg }]}>
-      <MobileHeader user={mobileHeaderUser} />
       <Animated.View
         style={{
-          flex: 1,
+          zIndex: 4,
+          backgroundColor: theme.containerBg,
           marginBottom: -HEADER_BAR_HEIGHT,
           transform: [{ translateY: followUp }],
         }}
       >
+        <MobileHeader user={mobileHeaderUser} hideOnScroll={false} />
         <ExploreFeedControls
           pages={pages}
           active={activeTab}
           onChange={selectTab}
         />
         {showGuestBar && activeTab !== "people" ? <ExploreGuestSearch /> : null}
-        {memoryReady && pagerReady ? (
-          <FeedPager
-            activeIndex={activeIndex}
-            onIndexChange={changeIndex}
-            publishOnSettle
-          >
-            {pages.map((tab, index) => {
-              if (tab.value === "people") {
-                return (
-                  <ExplorePeopleScreen
-                    key={`people:${user?.id ?? "guest"}`}
-                    isActive={isFocused && index === activeIndex}
-                    enabled={isFocused && Math.abs(index - activeIndex) <= 1}
-                    bottomInset={HEADER_BAR_HEIGHT + (showGuestBar ? 176 : 96)}
-                  />
-                );
-              }
+      </Animated.View>
+      <View
+        pointerEvents="none"
+        style={{
+          backgroundColor: theme.containerBg,
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: insets.top,
+          zIndex: 5,
+        }}
+      />
+      {memoryReady && pagerReady ? (
+        <FeedPager
+          activeIndex={activeIndex}
+          onIndexChange={changeIndex}
+          publishOnSettle
+        >
+          {pages.map((tab, index) => {
+            if (tab.value === "people") {
               return (
-                <ExploreTabContent
-                  key={`${tab.value}:${user?.id ?? "guest"}`}
-                  activeTab={tab.value}
+                <ExplorePeopleScreen
+                  key={`people:${user?.id ?? "guest"}`}
                   isActive={isFocused && index === activeIndex}
                   enabled={isFocused && Math.abs(index - activeIndex) <= 1}
-                  selectTab={selectTab}
                   bottomInset={HEADER_BAR_HEIGHT + (showGuestBar ? 176 : 96)}
                 />
               );
-            })}
-          </FeedPager>
-        ) : (
+            }
+            return (
+              <ExploreTabContent
+                key={`${tab.value}:${user?.id ?? "guest"}`}
+                activeTab={tab.value}
+                isActive={isFocused && index === activeIndex}
+                enabled={isFocused && Math.abs(index - activeIndex) <= 1}
+                selectTab={selectTab}
+                bottomInset={HEADER_BAR_HEIGHT + (showGuestBar ? 176 : 96)}
+              />
+            );
+          })}
+        </FeedPager>
+      ) : (
+        <View style={{ paddingTop: HEADER_BAR_HEIGHT }}>
           <ExploreLoadingSkeleton tab={activeTab} />
-        )}
-      </Animated.View>
+        </View>
+      )}
       {showGuestBar ? (
         <View
           pointerEvents="box-none"
@@ -665,10 +682,7 @@ const ExploreTabContent = memo(
       : exploreDisplayStatus(
           posts.length > 0 ||
             users.length > 0 ||
-            (activeTab === "people" && blueskyPeople.length > 0) ||
-            (activeTab !== "gusts" &&
-              activeTab !== "people" &&
-              gusts.length > 0),
+            (activeTab === "people" && blueskyPeople.length > 0),
           resource,
           blueskyStatus
         );
@@ -683,6 +697,7 @@ const ExploreTabContent = memo(
     const [newItems, setNewItems] = useState<FeedPost[]>([]);
     const scrollViewRef = useRef<FlashListRef<ExploreItem>>(null);
     const restoredKey = useRef<string | null>(null);
+    const [paintedKey, setPaintedKey] = useState<string | null>(null);
     const initialOffset = useMemo(
       () => exploreCache.scrollOffset(cacheKey),
       [cacheKey]
@@ -962,6 +977,7 @@ const ExploreTabContent = memo(
 
     const scrollOffset = useSharedValue(initialOffset);
     const pull = usePullToRefresh({
+      offsetTop: HEADER_BAR_HEIGHT,
       failed: Boolean(resource.error || remote.error || remoteClips.error),
       onRefresh: refresh,
       refreshing,
@@ -1008,12 +1024,29 @@ const ExploreTabContent = memo(
       [cacheKey]
     );
     // Only edge crossings and the end of a drag/fling need the RN thread.
+    const motion = useSharedValue<FeedMotion>("idle");
+    const revealed = useSharedValue(false);
     const handleContentScroll = useAnimatedScrollHandler({
+      onBeginDrag: (event) => {
+        motion.set("drag");
+        revealed.set(false);
+        visibility.set({
+          ...visibility.get(),
+          baseline: Math.max(0, event.contentOffset.y),
+        });
+      },
+      onMomentumBegin: () =>
+        motion.set(nextFeedMotion(motion.get(), "beginMomentum")),
       onEndDrag: (event) => {
+        motion.set(nextFeedMotion(motion.get(), "endDrag"));
         scheduleOnRN(saveOffset, event.contentOffset.y);
         scheduleOnRN(endPull);
       },
       onMomentumEnd: (event) => {
+        if (motion.get() === "drag") {
+          return;
+        }
+        motion.set("idle");
         scheduleOnRN(saveOffset, event.contentOffset.y);
       },
       onScroll: (event) => {
@@ -1023,7 +1056,15 @@ const ExploreTabContent = memo(
         if (isActive) {
           const state = { ...visibility.get() };
           const previousHidden = state.hidden;
-          advanceHeaderScroll(state, offset, FEED_HIDE_AFTER);
+          revealed.set(
+            advanceOwnedHeader(
+              state,
+              offset,
+              FEED_HIDE_AFTER,
+              motion.get(),
+              revealed.get()
+            )
+          );
           visibility.set(state);
           if (state.hidden !== previousHidden) {
             scheduleOnRN(publishHeader, state.hidden);
@@ -1319,8 +1360,16 @@ const ExploreTabContent = memo(
           </Pressable>
         </View>
       );
-    } else if (status === "loading") {
-      empty = <ExploreLoadingSkeleton tab={activeTab} />;
+    } else if (status === "loading" && !items.length) {
+      // FlashList can take a layout pass to mount its empty slot. Paint the
+      // initial grid directly and keep it up until the first cells are ready.
+      return (
+        <View
+          style={{ flex: 1, paddingTop: HEADER_BAR_HEIGHT, overflow: "hidden" }}
+        >
+          {isActive ? <ExploreLoadingSkeleton tab={activeTab} /> : null}
+        </View>
+      );
     } else if (status === "error") {
       const message = errorMessageFor(activeTab);
       empty = (
@@ -1374,12 +1423,7 @@ const ExploreTabContent = memo(
       <FeedMediaScope.Provider value={mediaScope}>
         <GestureDetector gesture={pull.gesture}>
           <View style={styles.listWrap}>
-            <Animated.View
-              style={[
-                styles.listShift,
-                { transform: [{ translateY: pull.pullShift }] },
-              ]}
-            >
+            <View style={{ flex: 1 }}>
               <AnimatedExploreList
                 showsHorizontalScrollIndicator={false}
                 key={cacheKey}
@@ -1395,11 +1439,12 @@ const ExploreTabContent = memo(
                 contentContainerStyle={{
                   paddingBottom: bottomInset,
                   paddingHorizontal: activeTab === "people" ? 16 : 8,
-                  paddingTop: hasGustRail ? 0 : 16,
+                  paddingTop: HEADER_BAR_HEIGHT + (hasGustRail ? 0 : 16),
                 }}
                 keyboardShouldPersistTaps="handled"
                 maintainVisibleContentPosition={MAINTAIN_POSITION}
                 onLoad={() => {
+                  setPaintedKey(cacheKey);
                   if (!items.length || restoredKey.current === cacheKey) {
                     return;
                   }
@@ -1424,7 +1469,25 @@ const ExploreTabContent = memo(
                 ListFooterComponent={footer ?? undefined}
                 renderItem={renderCell}
               />
-            </Animated.View>
+              {isActive &&
+              !empty &&
+              items.length > 0 &&
+              paintedKey !== cacheKey ? (
+                <View
+                  pointerEvents="none"
+                  style={[
+                    StyleSheet.absoluteFill,
+                    {
+                      paddingTop: HEADER_BAR_HEIGHT,
+                      backgroundColor: theme.containerBg,
+                      overflow: "hidden",
+                    },
+                  ]}
+                >
+                  <ExploreLoadingSkeleton tab={activeTab} />
+                </View>
+              ) : null}
+            </View>
             {pull.loader}
           </View>
         </GestureDetector>

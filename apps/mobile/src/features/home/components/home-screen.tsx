@@ -48,7 +48,7 @@ import { useAppTheme } from "@/theme";
 
 import { GuestAuthBar } from "./guest-auth-bar";
 import { HomeFeedControls } from "./home-feed-controls";
-import { HomeRightSidebar } from "./home-right-sidebar";
+import { HomeRightSidebar, HomeSidebarPlaceholder } from "./home-right-sidebar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { headerSlide, MobileHeader } from "./mobile-header";
 
@@ -67,6 +67,14 @@ export default function HomeScreen() {
   const { theme } = useAppTheme();
   const isFocused = useScreenForeground();
   const presented = useStartupPresented();
+  const [warmNeighbors, setWarmNeighbors] = useState(false);
+  useEffect(() => {
+    if (!isFocused || !presented) {
+      return;
+    }
+    const timer = setTimeout(() => setWarmNeighbors(true), 350);
+    return () => clearTimeout(timer);
+  }, [isFocused, presented]);
 
   const { isPending, user } = useSessionContext();
   // A background session refresh keeps the cached account and layout visible.
@@ -121,6 +129,7 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const [dockHeight, setDockHeight] = useState(56);
   const [dockHidden, setDockHidden] = useState(false);
+  const [editorTouched, setEditorTouched] = useState(false);
   const [composerHeight, setComposerHeight] = useState(0);
   const composerScrollOffset = useSharedValue(0);
   const composerStyle = useAnimatedStyle(() => ({
@@ -217,6 +226,7 @@ export default function HomeScreen() {
       open={sidebarOpen}
       enabled={false}
       onOpenChange={setSidebarOpen}
+      placeholder={<HomeSidebarPlaceholder onClose={closeSidebar} />}
       sidebar={
         <HomeRightSidebar
           following={tab === "following"}
@@ -270,7 +280,12 @@ export default function HomeScreen() {
                 onLayout={(event) =>
                   setComposerHeight(event.nativeEvent.layout.height)
                 }
-                style={[styles.composer, composerStyle]}
+                onTouchStart={() => setEditorTouched(true)}
+                style={[
+                  styles.composer,
+                  { backgroundColor: theme.containerBg },
+                  composerStyle,
+                ]}
               >
                 <PostEditor key={user?.id} variant="feed" />
               </Reanimated.View>
@@ -302,7 +317,7 @@ export default function HomeScreen() {
                   ]}
                 >
                   {(isLoggedIn && composerHeight === 0) ||
-                  (!presented &&
+                  (!warmNeighbors &&
                     (index !== activeIndex || variant !== def.value)) ? null : (
                     <FeedList
                       active={
@@ -311,10 +326,15 @@ export default function HomeScreen() {
                         variant === def.value
                       }
                       bottomInset={feedBottomPad}
+                      editorActive={
+                        index === activeIndex && (editorTouched || composerOpen)
+                      }
                       enabled={
                         isFocused &&
                         variant === def.value &&
-                        Math.abs(index - activeIndex) <= 1 &&
+                        (index === activeIndex ||
+                          (warmNeighbors &&
+                            Math.abs(index - activeIndex) <= 1)) &&
                         // For you and Following are account-only; a guest sees the
                         // sign-in prompt in FeedList instead, and nothing is fetched.
                         (variant === "following" || variant === "personalized"

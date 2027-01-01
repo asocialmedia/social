@@ -17,7 +17,6 @@ import type { Ref } from "react";
 import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import {
   useWindowDimensions,
-  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -34,7 +33,8 @@ import { btnGray } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
-import { reportFeedScroll } from "@/features/feed/lib/header-visibility";
+import { HEADER_BAR_HEIGHT } from "@/features/feed/lib/header-visibility";
+import { useHeaderDrag } from "@/features/feed/lib/use-header-drag";
 import { useExternalFollowRevision } from "@/features/feed/state/use-external-follow";
 import { invalidateProtocolResources } from "@/features/network/state/use-protocol-resource";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -487,18 +487,16 @@ export const ExplorePeopleScreen = memo(
       newOnly ||
       followingOnly;
 
+    const headerDrag = useHeaderDrag(isActive);
     const pull = usePullToRefresh({
+      offsetTop: HEADER_BAR_HEIGHT,
       failed: status === "error" || errorCode !== null,
       onRefresh: handleRefresh,
       refreshing,
       updatedMessage: "People updated",
     });
 
-    const {
-      nativeScrollGesture,
-      onScroll: handleScroll,
-      onScrollEndDrag: handleScrollEndDrag,
-    } = pull;
+    const { nativeScrollGesture, onScrollEndDrag: handleScrollEndDrag } = pull;
     const renderScrollComponent = useCallback(
       (props: ScrollViewProps & { ref?: Ref<ScrollViewInstance> }) => (
         <GestureDetector gesture={nativeScrollGesture}>
@@ -692,17 +690,12 @@ export const ExplorePeopleScreen = memo(
     return (
       <GestureDetector gesture={pull.gesture}>
         <View style={styles.root}>
-          <Animated.View
-            style={[
-              styles.shift,
-              { transform: [{ translateY: pull.pullShift }] },
-            ]}
-          >
+          <View style={{ flex: 1 }}>
             <FlashList
               contentContainerStyle={{
                 paddingBottom: bottomInset,
                 paddingHorizontal: 8,
-                paddingTop: 16,
+                paddingTop: HEADER_BAR_HEIGHT + 16,
               }}
               data={empty ? [] : items}
               drawDistance={exploreDrawDistance(height, isActive)}
@@ -721,13 +714,15 @@ export const ExplorePeopleScreen = memo(
               numColumns={columns}
               onEndReached={handleLoadMore}
               onEndReachedThreshold={2}
+              {...headerDrag.events}
               onScroll={(event) => {
-                handleScroll(event);
-                if (isActive) {
-                  reportFeedScroll(event.nativeEvent.contentOffset.y);
-                }
+                pull.onScroll(event);
+                headerDrag.scroll(event.nativeEvent.contentOffset.y);
               }}
-              onScrollEndDrag={handleScrollEndDrag}
+              onScrollEndDrag={() => {
+                headerDrag.end();
+                handleScrollEndDrag();
+              }}
               optimizeItemArrangement={false}
               renderItem={renderItem}
               renderScrollComponent={renderScrollComponent}
@@ -735,7 +730,7 @@ export const ExplorePeopleScreen = memo(
               showsHorizontalScrollIndicator={false}
               showsVerticalScrollIndicator={false}
             />
-          </Animated.View>
+          </View>
           {pull.loader}
           {preview ? (
             <ExplorePersonPreview
