@@ -142,6 +142,15 @@ async function warmWorldTab(viewer: string) {
   await warmWorld(viewer);
 }
 
+// Mirror the latest scroll-hide state so a returning dock resyncs immediately
+// instead of waking up stuck hidden after another route reset the header.
+let latestHeaderHidden = false;
+subscribeHeaderVisibility((isHidden) => {
+  latestHeaderHidden = isHidden;
+});
+
+const DOCK_DISPATCH_COOLDOWN_MS = 350;
+
 function DockTab({
   active,
   overVideo,
@@ -177,7 +186,7 @@ function DockTab({
           : undefined
       }
       disabled={disabled}
-      hitSlop={2}
+      hitSlop={4}
       onPressIn={onPressIn}
       onPress={() => {
         if (!active) {
@@ -215,7 +224,11 @@ function DockTab({
             ) : null}
             <Icon color={iconColor} size={20} />
             {badge !== undefined && badge > 0 ? (
-              <View style={[styles.badge, { borderColor: panel.background }]}>
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.badge, { borderColor: panel.background }]}
+              >
                 <LinearGradient
                   colors={["#ff9500", "#e65500"]}
                   end={{ x: 0.5, y: 1 }}
@@ -278,7 +291,14 @@ export function MobileBottomNav({
   const insets = useSafeAreaInsets();
   const { user } = useSessionContext();
   const isLoggedIn = Boolean(user);
-  const [scrollHidden, setScrollHidden] = useState(false);
+  const [scrollHidden, setScrollHidden] = useState(() => latestHeaderHidden);
+  const [prevFocused, setPrevFocused] = useState(focused);
+  if (prevFocused !== focused) {
+    setPrevFocused(focused);
+    if (focused && scrollHidden !== latestHeaderHidden) {
+      setScrollHidden(latestHeaderHidden);
+    }
+  }
   const [dockHeight, setDockHeight] = useState(56);
   // oxlint-disable-next-line react/hook-use-state -- single stable Animated.Value created once; no setter is ever needed
   const [slide] = useState(() => new Animated.Value(sidebar ? 1 : 0));
@@ -293,6 +313,20 @@ export function MobileBottomNav({
   const hidden = hiddenOverride ?? scrollHidden;
   const sidebarTravel = reduceMotion ? 0 : 28;
   const motionDuration = sidebar ? 240 : 220;
+  const reducedDuration = sidebar ? 100 : 0;
+  const duration = reduceMotion ? reducedDuration : motionDuration;
+  const [prevHidden, setPrevHidden] = useState(hidden);
+  const [animating, setAnimating] = useState(
+    () => sidebar && !hidden && duration > 0
+  );
+  if (prevHidden !== hidden) {
+    setPrevHidden(hidden);
+    if (duration > 0 && !animating) {
+      setAnimating(true);
+    } else if (duration === 0 && animating) {
+      setAnimating(false);
+    }
+  }
   const dockPanel = isDark ? DOCK_PANEL_DARK : DOCK_PANEL_LIGHT;
 
   useEffect(() => {
@@ -308,20 +342,39 @@ export function MobileBottomNav({
     // in HomeScreen / PostDetailScreen), kicked off on the same hide flip,
     // so the bar, the feed follow, the banner and the dock glide as one.
     const travel = Animated.timing(slide, {
-      duration: sidebar && reduceMotion ? 100 : motionDuration,
+      duration,
       easing:
         sidebar && hidden ? Easing.in(Easing.cubic) : Easing.out(Easing.cubic),
       isInteraction: false,
       toValue: hidden ? 1 : 0,
       useNativeDriver: Platform.OS !== "web",
     });
-    travel.start();
+    travel.start(({ finished }) => {
+      if (finished) {
+        setAnimating(false);
+      }
+    });
     return () => {
       travel.stop();
     };
-  }, [hidden, slide, sidebar, reduceMotion, motionDuration]);
+  }, [hidden, slide, sidebar, duration]);
+
+  const canDispatchNavigation = () => {
+    if (!focused) {
+      return false;
+    }
+    const now = performance.now();
+    if (now - dispatchedAt.current < DOCK_DISPATCH_COOLDOWN_MS) {
+      return false;
+    }
+    dispatchedAt.current = now;
+    return true;
+  };
 
   const goToLogin = () => {
+    if (!canDispatchNavigation()) {
+      return;
+    }
     onNavigate?.();
     router.push("/(auth)/login");
   };
@@ -364,6 +417,9 @@ export function MobileBottomNav({
         onPressIn={
           item.href === "/world" && !state.selected
             ? () => {
+                if (!focused) {
+                  return;
+                }
                 void warmWorldTab(user?.id ?? "").catch(() => null);
               }
             : undefined
@@ -373,11 +429,9 @@ export function MobileBottomNav({
             return;
           }
           if (!state.selected) {
-            const now = performance.now();
-            if (now - dispatchedAt.current < 350) {
+            if (!canDispatchNavigation()) {
               return;
             }
-            dispatchedAt.current = now;
             mobileMark("dock.dispatch", { target: item.label });
           }
           onNavigate?.();
@@ -408,21 +462,27 @@ export function MobileBottomNav({
   };
 
   const openCamera = () => {
-    onNavigate?.();
     if (!isLoggedIn) {
       goToLogin();
       return;
     }
+    if (!canDispatchNavigation()) {
+      return;
+    }
+    onNavigate?.();
     // Web: tap always opens the camera; only the hold is community-aware.
     haptic();
     router.navigate("/camera");
   };
   const handleComposeLongPress = () => {
-    onNavigate?.();
     if (!isLoggedIn) {
       goToLogin();
       return;
     }
+    if (!canDispatchNavigation()) {
+      return;
+    }
+    onNavigate?.();
     openPostComposer();
   };
 
@@ -437,7 +497,10 @@ export function MobileBottomNav({
       ]}
     >
       <Animated.View
-        renderToHardwareTextureAndroid
+        accessibilityElementsHidden={hidden}
+        importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
+        pointerEvents={hidden ? "none" : "box-none"}
+        renderToHardwareTextureAndroid={animating}
         onLayout={(event) => {
           setDockHeight(event.nativeEvent.layout.height - 2 * DOCK_BLEED);
         }}

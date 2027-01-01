@@ -9,7 +9,14 @@ import {
 import type { SidebarSide } from "@asm/ui/lib/sidebar-swipe";
 import { useFocusEffect } from "expo-router";
 import type { ReactNode } from "react";
-import { useMemo, useCallback, useEffect, useState } from "react";
+import {
+  useContext,
+  useMemo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   BackHandler,
@@ -39,15 +46,18 @@ import { PagerSidebarContext, SwipeContext } from "./horizontal-scroll";
 import {
   RightSidebarOpenContext,
   SidebarMotionContext,
+  SidebarOpenContext,
 } from "./sidebar-motion";
 
 const PAGE_RADIUS = 40;
 const OUTER_EDGE = StyleSheet.hairlineWidth;
 
 export function useSidebarBack(open: boolean, onBack: () => void) {
+  const hostOpen = useContext(SidebarOpenContext);
+  const active = open && hostOpen;
   useFocusEffect(
     useCallback(() => {
-      if (!open) {
+      if (!active) {
         return;
       }
       const subscription = BackHandler.addEventListener(
@@ -58,7 +68,7 @@ export function useSidebarBack(open: boolean, onBack: () => void) {
         }
       );
       return () => subscription.remove();
-    }, [open, onBack])
+    }, [active, onBack])
   );
 }
 
@@ -92,6 +102,19 @@ export function SidebarReveal({
   const dragging = useSharedValue(false);
   const reduceMotion = useReducedMotion();
   const [phase, setPhase] = useState<"closed" | "moving" | "open">("closed");
+  const openRef = useRef(open);
+  const preloadRef = useRef(preload);
+  const onOpenChangeRef = useRef(onOpenChange);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  useEffect(() => {
+    preloadRef.current = preload;
+  }, [preload]);
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
+  }, [onOpenChange]);
+  const notifyOpenChange = onOpenChange;
   const active = open || phase !== "closed";
   const cacheFeed = !reduceMotion && phase === "moving";
   // The first slide paints a lightweight shell. Keep populated drawers intact
@@ -107,7 +130,11 @@ export function SidebarReveal({
     const timer = setTimeout(() => setPopulated(false), 650);
     return () => clearTimeout(timer);
   }, [active, populated, preload]);
-  const handleClose = () => onOpenChange(false);
+  const handleClose = useCallback(() => {
+    if (openRef.current) {
+      onOpenChangeRef.current(false);
+    }
+  }, []);
   useEffect(() => {
     if (active) {
       mobileMark(`drawer.${phase}`, { side });
@@ -123,18 +150,33 @@ export function SidebarReveal({
     },
   });
 
-  if ((open && phase === "closed") || (!open && phase === "open")) {
+  if (
+    !reduceMotion &&
+    ((open && phase === "closed") || (!open && phase === "open"))
+  ) {
     setPhase("moving");
+  }
+  if (
+    reduceMotion &&
+    ((open && phase !== "open") || (!open && phase !== "closed"))
+  ) {
+    setPhase(open ? "open" : "closed");
   }
 
   const settle = useCallback(
     (target: boolean) => {
       "worklet";
+      if (reduceMotion) {
+        cancelAnimation(progress);
+        progress.set(target ? 1 : 0);
+        scheduleOnRN(setPhase, target ? "open" : "closed");
+        return;
+      }
       progress.set(
         withTiming(
           target ? 1 : 0,
           {
-            duration: reduceMotion ? 0 : 280,
+            duration: 280,
             easing: Easing.bezier(0.22, 1, 0.36, 1),
           },
           (finished) => {
@@ -148,12 +190,41 @@ export function SidebarReveal({
     [progress, reduceMotion]
   );
 
+  const settledOpenRef = useRef(open);
   useEffect(() => {
+    const changed = settledOpenRef.current !== open;
+    settledOpenRef.current = open;
+    if (changed) {
+      // An external open/close (such as Back pressed mid-drag) takes ownership
+      // so the cancelled gesture finalizer cannot reverse it.
+      dragging.set(false);
+    }
     if (open) {
       Keyboard.dismiss();
     }
-    settle(open);
-  }, [open, settle]);
+    if (changed || !dragging.get()) {
+      settle(open);
+    }
+  }, [dragging, open, settle]);
+
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        // Navigating away while a drawer is closing would otherwise keep a
+        // competing slide animation and hardware layer alive behind the push.
+        dragging.set(false);
+        cancelAnimation(progress);
+        if (!openRef.current) {
+          progress.set(0);
+          setPhase("closed");
+          if (!preloadRef.current) {
+            setPopulated(false);
+          }
+        }
+      },
+      [dragging, progress]
+    )
+  );
 
   const drag = useMemo(
     () => ({
@@ -181,13 +252,21 @@ export function SidebarReveal({
           success &&
           shouldCommitSidebarSwipe(distance, velocity, drawerWidth)
         ) {
-          scheduleOnRN(onOpenChange, !open);
+          scheduleOnRN(notifyOpenChange, !open);
         } else {
           settle(open);
         }
       },
     }),
-    [dragging, drawerWidth, onOpenChange, open, progress, reduceMotion, settle]
+    [
+      dragging,
+      drawerWidth,
+      notifyOpenChange,
+      open,
+      progress,
+      reduceMotion,
+      settle,
+    ]
   );
 
   const swipe = useMemo(() => {
@@ -251,12 +330,10 @@ export function SidebarReveal({
         >
           {active || preload || populated ? (
             <Animated.View
-              accessibilityViewIsModal={active}
-              accessibilityElementsHidden={!active}
-              importantForAccessibility={
-                active ? "auto" : "no-hide-descendants"
-              }
-              onAccessibilityEscape={handleClose}
+              accessibilityViewIsModal={open}
+              accessibilityElementsHidden={!open}
+              importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+              onAccessibilityEscape={open ? handleClose : undefined}
               pointerEvents={open ? "auto" : "none"}
               style={[
                 // The profile cover extends beyond the drawer under the curved
@@ -272,28 +349,33 @@ export function SidebarReveal({
                 },
               ]}
             >
-              <SidebarMotionContext.Provider value={phase === "moving"}>
-                {preload || populated
-                  ? sidebar
-                  : (placeholder ?? (
-                      <View
-                        style={{ flex: 1, backgroundColor: theme.containerBg }}
-                      >
-                        <Pressable
-                          accessibilityLabel="Close sidebar"
-                          accessibilityRole="button"
-                          onPress={handleClose}
+              <SidebarOpenContext.Provider value={open}>
+                <SidebarMotionContext.Provider value={phase === "moving"}>
+                  {preload || populated
+                    ? sidebar
+                    : (placeholder ?? (
+                        <View
                           style={{
                             flex: 1,
-                            alignItems: "center",
-                            justifyContent: "center",
+                            backgroundColor: theme.containerBg,
                           }}
                         >
-                          <ActivityIndicator color={theme.dividerText} />
-                        </Pressable>
-                      </View>
-                    ))}
-              </SidebarMotionContext.Provider>
+                          <Pressable
+                            accessibilityLabel="Close sidebar"
+                            accessibilityRole="button"
+                            onPress={handleClose}
+                            style={{
+                              flex: 1,
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <ActivityIndicator color={theme.dividerText} />
+                          </Pressable>
+                        </View>
+                      ))}
+                </SidebarMotionContext.Provider>
+              </SidebarOpenContext.Provider>
             </Animated.View>
           ) : null}
           <Animated.View
@@ -331,6 +413,11 @@ export function SidebarReveal({
             </Animated.View>
             {active ? (
               <Animated.View
+                accessibilityElementsHidden={!open}
+                importantForAccessibility={
+                  open ? "auto" : "no-hide-descendants"
+                }
+                pointerEvents={open ? "auto" : "none"}
                 style={[
                   StyleSheet.absoluteFill,
                   rounding,

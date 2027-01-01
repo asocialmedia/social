@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 
 export const SidebarMotionContext = createContext(false);
 export const RightSidebarOpenContext = createContext(false);
+// Defaults to true so standalone drawers and callers outside SidebarReveal keep their Back handler.
+export const SidebarOpenContext = createContext(true);
 
 function Content({ children }: { children: ReactNode; hold: boolean }) {
   return children;
