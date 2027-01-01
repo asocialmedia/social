@@ -1,6 +1,10 @@
 import { fitPreviewFrame, mediaAspect } from "@asm/ui/lib/post-preview-layout";
 import { useRecyclingState } from "@shopify/flash-list";
-import { useEventListener } from "expo";
+import {
+  requireNativeView,
+  requireOptionalNativeModule,
+  useEventListener,
+} from "expo";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 // Post media gallery: single / 2-grid / 3-5 bento / 6+ overflow layouts,
 // video previews, audio rows, the explicit-content gate and the moderated
@@ -35,7 +39,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import type { ViewStyle } from "react-native";
+import type { ViewProps, ViewStyle } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
 import errorImage from "@/assets/images/error.png";
@@ -256,12 +260,18 @@ export function ActivityFeedImage({
 
 // The pending strip and the real recycler cell are different native views.
 // Give both the same decoded still across the handoff, without another fetch.
-interface PreparedPhoto {
-  image: ImageRef;
-  scope: string;
-  uri: string;
-}
-const preparedPhotos = new WeakMap<FeedMedia, PreparedPhoto>();
+const FeedPhoto =
+  Platform.OS === "android" &&
+  requireOptionalNativeModule<{ directPhoto?: boolean }>("FeedRenderer")
+    ?.directPhoto
+    ? requireNativeView<ViewProps & { photo: ImageRef }>(
+        "FeedRenderer",
+        "FeedPhotoView"
+      )
+    : null;
+// A source adapter may rebuild the attachment while accepting a post.
+// Keep at most one preview window plus the last handoff across all feeds.
+const preparedPhotos = new Map<string, ImageRef>();
 const photoHeaders = { Accept: "image/avif,image/webp,image/*" };
 
 function useArrivalPhoto(media: FeedMedia, uri: string, pixelWidth: number) {
@@ -273,28 +283,33 @@ function useArrivalPhoto(media: FeedMedia, uri: string, pixelWidth: number) {
     pending &&
     !!scope &&
     imageCachePolicy(uri, isGifMedia(media)) === "memory-disk";
+  const key =
+    scope && Platform.OS === "android" && !isGifMedia(media)
+      ? JSON.stringify([scope, media.id, uri])
+      : null;
   // Undefined keeps the pending placeholder. Null uses ordinary Expo loading.
-  const [image, setImage] = useRecyclingState<
-    ImageRef | null | undefined
-  >(() => {
-    const photo = preparedPhotos.get(media);
-    if (photo && photo.scope === scope && photo.uri === uri) {
-      return photo.image;
-    }
-    return prepare ? undefined : null;
-  }, [media, uri, feed]);
+  const [image, setImage] = useRecyclingState<ImageRef | null | undefined>(
+    () => (key && preparedPhotos.get(key)) || (prepare ? undefined : null),
+    [key, feed, prepare]
+  );
   useEffect(() => {
-    if (!prepare || !scope) {
+    if (!prepare || !key) {
       return;
     }
     if (image) {
-      const photo = { image, scope, uri };
-      preparedPhotos.set(media, photo);
+      preparedPhotos.delete(key);
+      preparedPhotos.set(key, image);
+      if (preparedPhotos.size > 4) {
+        const oldest = preparedPhotos.keys().next();
+        if (!oldest.done) {
+          preparedPhotos.delete(oldest.value);
+        }
+      }
       return () => {
         // FlashList can mount the receiving cell in a subsequent layout pass.
         setTimeout(() => {
-          if (preparedPhotos.get(media) === photo) {
-            preparedPhotos.delete(media);
+          if (preparedPhotos.get(key) === image) {
+            preparedPhotos.delete(key);
           }
         }, 750);
       };
@@ -322,7 +337,7 @@ function useArrivalPhoto(media: FeedMedia, uri: string, pixelWidth: number) {
     return () => {
       active = false;
     };
-  }, [image, media, pixelWidth, prepare, scope, setImage, uri]);
+  }, [image, key, pixelWidth, prepare, setImage, uri]);
   return image;
 }
 
@@ -356,6 +371,9 @@ function SingleImage({
   // frame matches the skeleton while a cold image loads.
   const portrait = ratio <= 1;
   const { isDark, theme } = useAppTheme();
+  const photoStyle = portrait
+    ? [styles.singlePortrait, { aspectRatio: ratio }]
+    : [styles.single, { aspectRatio: ratio }];
   const frame = (
     <View
       style={[
@@ -367,39 +385,45 @@ function SingleImage({
         portrait && styles.singleLeft,
       ]}
     >
-      <ActivityFeedImage
-        accessibilityLabel={media.altText ?? "Post image"}
-        cachePolicy={imageCachePolicy(imageUri, isGifMedia(media))}
-        contentFit="contain"
-        placeholder={media.blurDataUrl ?? undefined}
-        placeholderContentFit="contain"
-        recyclingKey={media.id}
-        transition={200}
-        onError={() => {
-          if (
-            !retryOriginal &&
-            preview !== mediaImageUrl(apiBase, media, pixelWidth)
-          ) {
-            setRetryOriginal(true, true);
-          } else {
-            setFailed(true, true);
-          }
-        }}
-        onLoad={(event) => {
-          if (!failed && !(media.width && media.height)) {
-            rememberMediaDimensions(dimensionsKey, {
-              height: event.source.height,
-              width: event.source.width,
-            });
-          }
-        }}
-        source={failed ? noMediaImage : source}
-        style={
-          portrait
-            ? [styles.singlePortrait, { aspectRatio: ratio }]
-            : [styles.single, { aspectRatio: ratio }]
-        }
-      />
+      {FeedPhoto && photo && !failed ? (
+        <FeedPhoto
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={media.altText ?? "Post image"}
+          photo={photo}
+          style={photoStyle}
+        />
+      ) : (
+        <ActivityFeedImage
+          accessibilityLabel={media.altText ?? "Post image"}
+          cachePolicy={imageCachePolicy(imageUri, isGifMedia(media))}
+          contentFit="contain"
+          placeholder={media.blurDataUrl ?? undefined}
+          placeholderContentFit="contain"
+          recyclingKey={media.id}
+          transition={200}
+          onError={() => {
+            if (
+              !retryOriginal &&
+              preview !== mediaImageUrl(apiBase, media, pixelWidth)
+            ) {
+              setRetryOriginal(true, true);
+            } else {
+              setFailed(true, true);
+            }
+          }}
+          onLoad={(event) => {
+            if (!failed && !(media.width && media.height)) {
+              rememberMediaDimensions(dimensionsKey, {
+                height: event.source.height,
+                width: event.source.width,
+              });
+            }
+          }}
+          source={failed ? noMediaImage : source}
+          style={photoStyle}
+        />
+      )}
       <AiGeneratedBadge media={media} />
     </View>
   );

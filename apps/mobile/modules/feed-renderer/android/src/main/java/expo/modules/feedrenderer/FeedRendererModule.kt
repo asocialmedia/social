@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +12,7 @@ import android.view.ViewTreeObserver
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.sharedobjects.SharedRef
 import expo.modules.kotlin.views.ExpoView
 import kotlin.math.abs
 import kotlin.math.min
@@ -29,6 +31,13 @@ class FeedRendererModule : Module() {
         view.inset = value
       }
       OnViewDidUpdateProps { view: FeedRendererView -> view.compose() }
+    }
+    Constant("directPhoto") { true }
+    View(FeedPhotoView::class) {
+      Name("FeedPhotoView")
+      Prop("photo") { view: FeedPhotoView, image: SharedRef<Drawable>? ->
+        view.photo = image?.ref
+      }
     }
     View(FeedGlassView::class) { Name("FeedGlassView") }
   }

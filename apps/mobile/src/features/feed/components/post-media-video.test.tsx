@@ -62,6 +62,13 @@ mock.module("@shopify/flash-list", () => ({
   },
 }));
 mock.module("expo", () => ({
+  requireOptionalNativeModule: () => ({ directPhoto: true }),
+  requireNativeView:
+    () =>
+    ({ photo }: { photo: unknown }) => {
+      renderedImages.push({ source: photo });
+      return <span data-direct="yes" />;
+    },
   useEventListener: () => {},
 }));
 mock.module("expo-audio", () => ({
@@ -336,7 +343,8 @@ test("GridImage retries the original remote URL when a thumbnail fails", async (
 });
 
 test("a pending still transfers its decoded image only to the matching feed", async () => {
-  const root = createRoot(document.createElement("div"));
+  const host = document.createElement("div");
+  const root = createRoot(host);
   const media = {
     id: "https://cdn.example.org/arrival.jpg",
     type: "IMAGE",
@@ -347,7 +355,11 @@ test("a pending still transfers its decoded image only to the matching feed", as
     act(async () => {
       root.render(
         <FeedMediaScope.Provider key={scope} value={scope}>
-          <MediaGallery apiBase={apiBase} attachments={[media]} postId="new" />
+          <MediaGallery
+            apiBase={apiBase}
+            attachments={[{ ...media }]}
+            postId="new"
+          />
         </FeedMediaScope.Provider>
       );
       await Promise.resolve();
@@ -357,7 +369,9 @@ test("a pending still transfers its decoded image only to the matching feed", as
     expect(renderedImages.at(-1)?.source).toBe(still);
     await show("home");
     expect(renderedImages.at(-1)?.source).toBe(still);
+    expect(host.querySelector("[data-direct]")).not.toBeNull();
     await show("another-account");
+    expect(host.querySelector("[data-direct]")).toBeNull();
     expect(renderedImages.at(-1)?.source).not.toBe(still);
     expect(loadPhoto).toHaveBeenCalledTimes(1);
   } finally {
