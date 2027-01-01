@@ -144,3 +144,86 @@ The final run passed 2,686 mobile tests across 429 files and 13,893 assertions. 
 - [ ] Profile release to interactive input during large pill accepts. Separate UI-thread work, drawing, bitmap upload and visible media changes. Repeat with equal media, no recorder and a fixed refresh rate. Keep live blur enabled for the release gate.
 - [ ] Meet the frame, opening, memory and deep-return budgets in the [implementation checklist](implementation.md). Recheck rapid drag interruptions during settling, article changes during a pull, media grids and video. Verify partial holes and line positions at multiple depths.
 - [ ] Complete the [original route matrix](README.md) on lower-memory Android hardware, tablets and iOS. Include accessibility, font scale, dark mode, slow networks, left and right drawers, and controlled private or destructive flows with disposable data.
+
+## Android follow-up on Home scrolling and concealed media
+
+The signed-in realme ran ASM Performance with live Android pill blur enabled. Each six-swipe series alternated between moving into older posts and coming back. The finger traveled 805 physical pixels over 985 ms, starting at (780, 1875) and (780, 1070) respectively. Each gesture had a separate gfxinfo reset and a 750 ms tail. No recorder ran during measurements. The median frame interval during motion was about 8.32 ms. The phone controlled refresh rate. A 15 ms frame can miss a deadline here.
+
+[Per-gesture counters](after/home-scroll.csv) include Android frame totals, Android jank classifications and retained flag-zero frame timings. Jank percentages pool the six frame counts. The timing columns below are medians of the six per-gesture statistics. Draw measures IssueDrawCommandsStart to SwapBuffers. Complete measures IntendedVsync to FrameCompleted. Neither measures the delay until a tap works. The live feed changed across installs. Content, temperature, queue depth and media readiness were uncontrolled. Compare each series as a field observation.
+
+| Series | Change or condition | Janky frames | p95 | Draw | Complete |
+| --- | --- | ---: | ---: | ---: | ---: |
+| BH | Installed baseline | 362 / 627 (57.7%) | 32 ms | 11.49 ms | 30.85 ms |
+| CH | Reuse Home header, short composer and dock textures | 220 / 593 (37.1%) | 23.5 ms | 6.99 ms | 18.91 ms |
+| DH | Trial with extra photo row textures | 263 / 566 (46.5%) | 26.5 ms | 8.31 ms | 21.63 ms |
+| EH | Remove extra row textures and skip painting the closed profile | 130 / 581 (22.4%) | 13 ms | 2.82 ms | 10.89 ms |
+| EJ | Same build with three unseen posts and live blur | 195 / 576 (33.9%) | 15.5 ms | 4.23 ms | 13.70 ms |
+| GH | Pause hidden chat and community animations. Four arrivals appeared during the series | 145 / 579 (25.0%) | 13.5 ms | 3.06 ms | 10.99 ms |
+| HH | Gradle release before strip clipping, no queued posts observed | 125 / 569 (22.0%) | 13.5 ms | 2.65 ms | 10.86 ms |
+| HJ | Same Gradle release with the live pill | 198 / 592 (33.4%) | 17 ms | 4.11 ms | 13.06 ms |
+| IJ | Android strip clipping, after a refresh, no observed queue | 170 / 554 (30.7%) | 13.5 ms | 3.21 ms | 11.52 ms |
+| OH | Final O release at restored ASM row 9, one arrival during the run | 196 / 737 (26.6%) | 18 ms | 3.74 ms | 12.17 ms |
+
+### What changed during the swipes
+
+- The profile stays mounted on Android. Its opacity follows the first pixel of sidebar progress. At rest the closed drawer skips drawing, and animated direct-chat and community icons pause. The short inactive composer, header, dock and foreground of the unseen pill use bounded textures. The blur behind the pill keeps sampling the live viewport. Applying textures more broadly to photo rows was discarded. The graphics memory snapshots went from 171,076 KiB on C to 302,308 KiB on D with different posts. The later G snapshot was 169,460 KiB with total PSS of 619,384 KiB. These are individual observations, not a measure of peak memory.
+- The gesture handler uses the UI thread's initial offset to distinguish a genuine pull from returning through the list. A 120-update reversal in the test sends one dock notification before reaching the head. Leaving the head in the other direction clears the refresh baseline once. A new probe alone cannot pull the reader away from a post.
+- The profile still opened and closed on the phone. On G, opening missed 11 of 35 deadlines with p95 34 ms and closing missed 9 of 38 with p95 28 ms. The profile moving and open markers were 296 ms apart. The open marker measures animation completion, not first response.
+
+### Perfetto and admission timing
+
+Each separate Perfetto capture ran for 8.8 seconds with two gestures. The table restricts RenderThread slices to processes with ASM Performance frame timeline entries. Filtering matters because an unrelated system overlay lowered the unfiltered C drawing average to 6.38 ms. Full draws are the mean of Drawing slices for the whole 1272 × 2800 screen. The last column counts Bitmap#prepareToDraw at 145 × 160 pixels.
+
+| Capture | Full draws | Mean full draw | Mean prepareTree | Repeated bitmap preparations |
+| --- | ---: | ---: | ---: | ---: |
+| BC | 151 | 11.96 ms | 1.71 ms | 66 |
+| CC | 161 | 8.76 ms | 2.27 ms | 67 |
+| DC | 154 | 8.88 ms | 2.75 ms | 66 |
+| EC | 163 | 4.91 ms | 2.72 ms | 66 |
+| GC | 178 | 4.63 ms | 1.79 ms | 0 |
+| GD after opening and closing profile | 172 | 4.70 ms | 1.83 ms | 0 |
+| HC without the pill | 168 | 3.30 ms | 1.18 ms | 0 |
+
+The E partial pull admitted one of three, logged a matching head 128 ms after the reveal marker and landed at 29 dp. G admitted two individual cards over four pulls. The offsets were 308 and 540 dp, with matching heads at 135 and 125 ms. A partial post takes the next downward swipe before a further admission. On H a single pull admitted two, reduced the count from five to three and landed at the intended 331 dp. A matching head took 184 ms. The landing verification runs on a 200 ms timer after layout. That scheduled wait is excluded from the head timings.
+
+In GR, input started at 1,339 ms and ended at 2,542 ms. At 2,440 ms the preview strip recorded all three rows. The total was 27.55 ms, with 9.53, 16.39 and 1.54 ms spent on each row in layout order. Only the last row was adjacent. In HR the preview took 4.54 and 20.51 ms on the two pulls. A separate 25.53 ms display list recording at 3,196 ms, after release at 2,781 ms, included 24.79 ms in the scrolling content. This second cost belongs to the recycler.
+
+The Android FeedStripView skips recording any queued child whose bottom is at or above the revealed suffix. It keeps every child attached for measurement and lets the viewport clip fractional rows. Only crossing a row boundary requires a new child selection. The gesture can reverse across that boundary. Older native builds fall back to the existing wrapper. An isolated Kotlin harness using the actual class with stand-in view bounds exercised 1,951 positions across three rows, including exact boundaries, direction changes and jumps. The mobile component test checks that only adjacent posts enter this view and that press-to-jump retains a separate destination.
+
+One attempt on I had overlapping phone input and was discarded. The retry IR reached the refresh boundary with an empty queue. Its 88.05 ms peak display list recording included 266 SVG views. The next build limited unused Android cells to eight, leaving the active render window intact. IS exercised one available preview on I and matched the requested post. The clip was not measured against an identical three-row sequence. GP, GR, HR and IS still report many missed deadlines on reveal gestures. In GR the app frame timeline tagged four of 172 samples with App Deadline Missed while gfxinfo reported 106 janky frames. They measure different things. The raw counters in the CSV use gfxinfo throughout.
+
+OH finished at the same row, 57 dp into the card after starting at 55 dp. A probe reported one queued external post. The final memory sample was 177,892 KiB graphics and 600,420 KiB total PSS. This mixed run at depth cannot isolate the performance of a manual top reveal. The six-swipe summaries in the table use the series named in its first column. Other CSV rows are individual drawer checks, deeper pans, setup movements, or pulls rather than part of those series.
+
+### Concealed media
+
+The cover uses the attachment's bounded inline raster preview first. If that is absent or fails to decode, the cover tries the image derivative or video poster. The viewer cookie is limited to exact HTTPS media derivative and poster paths on the configured API origin. A third-party URL receives no viewer cookie. The cover disables persistent image caching, starts with an opaque gradient, and uses a new component identity when media or account changes. The player and full gallery stay behind Continue.
+
+On Android 12 and later the filter runs on a quarter-width, quarter-height still. Scaling the filtered image past the edges keeps it concealed under the veil. Android versions without this filter and media without a usable still keep the opaque gradient. A temporary fixture put a bundled app icon into the preview of the warning panel on the realme. The icon appeared as diffused color behind legible text and the Continue button. No protected media was opened. The fixture was removed. Automated cases cover failed images, untrusted hosts, reused tiles, account changes and Android 11 fallback. This validates rendering and error handling separately from an authenticated CDN request.
+
+### Cold start after leaving Home mid-post
+
+The previous warm path used an in-memory scroll offset. Its disk path selected a visible ID without a URI scheme and could skip a Bluesky card in favor of an older native card farther down. Prefetch order could then put the same native cards ahead of the restored reader. The failure also applies outside the test runner. Forced launches make it easier to trigger.
+
+The [position store](../../../apps/mobile/src/features/feed/lib/home-position.ts) saves a scoped row identity and intra-card offset. Home uses current eligible rows for the next five saved identities, preserving native threads as units in For you. A bounded preview can supply up to four non-explicit Bluesky posts outside Following. The normal visibility filters still apply. Reading history deletion, viewer cleanup and explicit returns clear the position. Stored data expires within a day. In-memory offsets continue to take precedence on a warm return.
+
+The timing markers distinguish a request, the earliest layout and the settled measurement. The first layout can report the right index with zero inset while the native list is still measuring. Settled checks compare the actual first row by ID and report offsets in dp. No post ID or text is included in the counters.
+
+| Build | Saved row | Cold result |
+| --- | --- | --- |
+| K | Bluesky index 1, 198 dp | Index 2 matched at first layout, inset 0 dp. No settled check in this build |
+| L | Bluesky index 0, 295 dp | Matched at index 0 and 295 dp after layout |
+| M | Bluesky index 1, 67 dp | Matched at index 0 and 67 dp. A grayscale screen comparison at 330 px wide found no shift in the 134 px regions starting at y 180 and 320. The lower region differed |
+| M | ASM index 4, 119 dp | Requested index 9, then drifted to index 7 at 15 dp after earlier rows were measured |
+| N | Retry M's ASM row at 119 dp | Matched index 9 at 119 dp in a 28-row timeline. Four position corrections occurred before the settled sample |
+| O | ASM index 9, 55 dp | The first layout reported index 8. The settled sample matched index 9 and 55 dp after three corrections. A screen comparison of the upper and middle regions found the closest match one pixel above the prior position at 330 px width. The lower region changed |
+
+The final Android arm64 Gradle release is installed as ASM Performance, SHA-256 prefix `fa4823ce49f10be1`. The primary app and its storage are separate. The scoped saved position requires the same viewer, preference scope, locale, tab and source. A filtered, expired or missing card can fall back to the eligible live feed. The time between first layout and the final marker includes scheduled verification and JS queueing. A matching last sample does not establish a motionless first frame. Early interaction cancels further corrections.
+
+Workspace formatting, lint and all 16 type tasks passed. The mobile test run passed 2,695 tests in 431 files with 13,969 assertions. Web ranking passed 38 tests. Generated architecture files passed the consistency check.
+
+- [x] Keep the Android unseen pill's live background while caching the label.
+- [x] Check the warning panel over a safe on-device sample, including image failure and viewer change in component tests.
+- [x] Restore Bluesky and ASM rows by stable identity and measure the offset after cold start.
+- [ ] Measure uninterrupted and interrupted startup with controlled media at multiple depths. Track corrections and time to first usable input.
+- [ ] Repeat matched three-row reveals with the same media, reversals, varied font scales and both pill modes. Check the exact divider and clip seam using high-speed video.
+- [ ] Resolve remaining frame misses in presentation, recycler handoff and full refresh. Verify sustained memory and Android low-memory behavior. Repeat on iOS.
