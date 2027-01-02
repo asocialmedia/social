@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   Clapperboard,
+  Sticker,
   ImageIcon,
   MessageSquare,
   SendHorizonal,
@@ -24,10 +25,8 @@ import {
   UserAvatar,
   useViewerAvatarUrl,
 } from "@/components/avatar/user-avatar";
-import { GifPicker } from "@/components/media/gif-picker";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
-  APPLE_PANEL_TOKENS,
   ORANGE_BUTTON_SHADOWS,
   ORANGE_GRADIENT,
   PURPLE_GRADIENT,
@@ -58,6 +57,7 @@ import { useEddieComposerStore } from "../state/eddie-composer-store";
 import { ComposerAnchor } from "./composer-anchor";
 import { EddieAttachmentTile } from "./eddie-attachment-tile";
 import { EddieLinkPreviews } from "./eddie-link-previews";
+import { EddieMediaTray } from "./eddie-media-tray";
 import { EddieRichField } from "./eddie-rich-field";
 import {
   MAX_EDDIE_CHARS,
@@ -188,7 +188,7 @@ export function FloatingEddieBar({
     return () => clearTimeout(timer);
   }, [params.eddie]);
   const [focused, setFocused] = useState(false);
-  const [gifOpen, setGifOpen] = useState(false);
+  const [picker, setPicker] = useState<"gif" | "sticker" | null>(null);
   const [keyboardTop, setKeyboardTop] = useState<number | null>(null);
   const restingBottomInset = useRef(insets.bottom);
   useEffect(() => {
@@ -196,7 +196,6 @@ export function FloatingEddieBar({
       restingBottomInset.current = insets.bottom;
     }
   }, [insets.bottom, keyboardTop]);
-  const panel = isDark ? APPLE_PANEL_TOKENS.dark : APPLE_PANEL_TOKENS.light;
 
   useEffect(() => {
     const showEvent =
@@ -267,7 +266,7 @@ export function FloatingEddieBar({
 
   const expanded =
     focused ||
-    gifOpen ||
+    picker !== null ||
     sender.attachments.length > 0 ||
     sender.text.trim().length > 0;
   const busy = sender.isBusy || sender.sending || !sender.canAttach;
@@ -275,7 +274,7 @@ export function FloatingEddieBar({
   const submit = async () => {
     const created = await sender.send();
     if (created && useEddieComposerStore.getState().replyingTo === replyingTo) {
-      setGifOpen(false);
+      setPicker(null);
       setReplyingTo(null);
       fieldRef.current?.blur();
       Keyboard.dismiss();
@@ -406,15 +405,29 @@ export function FloatingEddieBar({
                         icon={ImageIcon}
                         label="Add image or GIF"
                         onPress={() => {
+                          setPicker(null);
                           void sender.pickImage();
                         }}
                       />
                       <RoundIconButton
-                        active={gifOpen}
+                        active={picker === "sticker"}
+                        disabled={busy}
+                        icon={Sticker}
+                        label="Add a Zeph sticker"
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          setPicker(picker === "sticker" ? null : "sticker");
+                        }}
+                      />
+                      <RoundIconButton
+                        active={picker === "gif"}
                         disabled={busy}
                         icon={Clapperboard}
                         label="Search and add a GIF"
-                        onPress={() => setGifOpen((open) => !open)}
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          setPicker(picker === "gif" ? null : "gif");
+                        }}
                       />
                     </View>
                   ) : null}
@@ -443,26 +456,17 @@ export function FloatingEddieBar({
                   sending={sender.sending}
                 />
               </View>
-              {gifOpen ? (
-                <View
-                  style={[
-                    styles.gifPanel,
-                    {
-                      backgroundColor: panel.background,
-                      borderColor: panel.border,
-                      boxShadow: panel.shadows,
-                    },
-                  ]}
-                >
-                  <GifPicker
+
+              {picker &&
+                sender.canAttach &&
+                sender.attachments.length === 0 && (
+                  <EddieMediaTray
+                    picker={picker}
                     disabled={busy}
-                    onSelect={(gif) => {
-                      setGifOpen(false);
-                      void sender.pickGif(gif);
-                    }}
+                    onClose={() => setPicker(null)}
+                    sender={sender}
                   />
-                </View>
-              ) : null}
+                )}
               <EddieLinkPreviews
                 key={`${postId}:${replyingTo?.commentId ?? "root"}`}
                 content={sender.text}
@@ -519,12 +523,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  gifPanel: {
-    borderRadius: 16,
-    borderWidth: 1,
-    marginTop: 8,
-    padding: 8,
-  },
+
   guestPill: {
     alignItems: "center",
     backgroundColor: "rgba(0, 0, 0, 0.45)",

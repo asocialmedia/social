@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 
 import type { SessionRefreshResult } from "../../auth/lib/session-connection";
 import type { MessageStreamOptions } from "../lib/realtime";
+import type { ThreadOpeningReads } from "./thread-opening-reads";
 import { transcriptStore } from "./transcript-store";
 import type { TranscriptBinding } from "./use-messages-data";
 
@@ -74,8 +75,14 @@ async function flush(action: () => void) {
   await act(() => Promise.resolve(action()));
 }
 
-function Probe({ id = "chat" }: { id?: string }) {
-  const result = useTranscript(id);
+function Probe({
+  id = "chat",
+  opening,
+}: {
+  id?: string;
+  opening?: ThreadOpeningReads;
+}) {
+  const result = useTranscript(id, true, opening);
   useEffect(() => {
     binding = result;
   }, [result]);
@@ -124,6 +131,22 @@ afterEach(async () => {
       Reflect.deleteProperty(globalThis, key);
     }
   }
+});
+
+test("an authorized opening uses the staged page once and requests live data on refresh", async () => {
+  const opening = {
+    takePage: mock(() => Promise.resolve(emptyPage)),
+    takeDetail: () => {
+      throw new Error("Only the thread screen reads conversation details");
+    },
+  };
+  await flush(() => root.render(<Probe opening={opening} />));
+  expect(opening.takePage).toHaveBeenCalledTimes(1);
+  expect(history).not.toHaveBeenCalled();
+  expect(binding.snapshot.initialLoaded).toBe(true);
+  await flush(() => binding.refresh());
+  expect(opening.takePage).toHaveBeenCalledTimes(1);
+  expect(history).toHaveBeenCalledTimes(1);
 });
 
 test("a fresh cached mount subscribes then reconciles on every connection and explicit refresh", async () => {

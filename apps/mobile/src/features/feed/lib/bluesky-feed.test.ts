@@ -1243,3 +1243,47 @@ test("a repeated probe row is held once and accepting a filtered set cannot prep
     store.dispose();
   }
 });
+
+test("a restored Home tail continues where reading stopped while fresh rows wait in the pill", async () => {
+  const { continuationAfter } = await import("./bluesky-feed");
+  const old = external("tail");
+  const fresh = external("new");
+  const overlap = external("overlap");
+  const updated = { ...overlap, text: "updated" };
+  const older = external("older");
+  continuationAfter.set(old, { cursor: "saved-tail" });
+  const cursors: (string | null)[] = [];
+  const store = createBlueskyFeed(
+    "https://asm.test",
+    "latest",
+    (url) => {
+      const cursor = new URL(url).searchParams.get("cursor");
+      cursors.push(cursor);
+      return Promise.resolve(
+        Response.json(
+          cursor
+            ? { ...page, items: [older], cursor: null }
+            : { ...page, items: [fresh, updated] }
+        )
+      );
+    },
+    false,
+    { surface: "home" }
+  );
+  try {
+    store.showPreview([overlap, old], () => false);
+    store.activate(0);
+    await Bun.sleep(0);
+    expect(store.snapshot().pages[0].items).toEqual([updated, old]);
+    expect(store.snapshot().newItems).toEqual([fresh]);
+    await store.fetchNext();
+    expect(cursors).toEqual([null, "saved-tail"]);
+    expect(store.snapshot().pages.flatMap((item) => item.items)).toEqual([
+      updated,
+      old,
+      older,
+    ]);
+  } finally {
+    store.dispose();
+  }
+});

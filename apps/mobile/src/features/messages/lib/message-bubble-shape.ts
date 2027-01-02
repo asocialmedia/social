@@ -125,3 +125,19 @@ export function bubbleCorners(
     }
   }
 }
+
+export const BUBBLE_PADDING_X = 14;
+export const CHECK_WIDTH = 24;
+export const CHECK_GAP = 6;
+
+// Yoga can measure the paragraph before flex shrink places the adjacent
+// checkmark. Cap the first text measure too, or the list misses a wrapped line.
+export function bubbleTextWidth(
+  width: number,
+  mine: boolean,
+  besideCheck: boolean
+) {
+  const borders = mine ? 0 : 2;
+  const check = besideCheck ? CHECK_WIDTH + CHECK_GAP : 0;
+  return Math.max(1, width - BUBBLE_PADDING_X * 2 - borders - check);
+}

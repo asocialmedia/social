@@ -1,9 +1,8 @@
-import { and, prisma, redis, scheduleMediaCleanup } from "@asm/db";
-import { CopyObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
-
-import { stickerOriginMediaId } from "@/lib/media/sticker-library";
+import { prisma, redis, scheduleMediaCleanup } from "@asm/db";
+import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 
 import { ASMOB_BUCKET, asmobClient } from "./object-storage";
+import { deliverySource, writeStickerVariant } from "./sticker-delivery-source";
 
 export async function prepareCommunitySticker({
   userId,
@@ -26,6 +25,7 @@ export async function prepareCommunitySticker({
       metadata &&
       typeof metadata === "object" &&
       "communityRoomId" in metadata &&
+      (!("stickerId" in metadata) || metadata.stickerId === stickerId) &&
       metadata.communityRoomId === roomId &&
       previous.status === "READY"
     ) {
@@ -33,34 +33,14 @@ export async function prepareCommunitySticker({
     }
     throw new Error("Sticker operation was already used");
   }
-  const saved = await prisma.orm.public.UserStickers.where({
-    id: stickerId,
-    userId,
-  }).first();
-  if (!saved) {
+  const source = await deliverySource(userId, stickerId);
+  if (!source) {
     throw new Error("Sticker not found");
   }
-  const source = await prisma.orm.public.PostMedia.where({
-    id: saved.mediaId,
-    status: "READY",
-    stickerSource: true,
-    userId,
-  }).first();
-  if (!source) {
-    throw new Error("Sticker is unavailable");
-  }
-  const variants = await prisma.orm.public.PostMediaDerivatives.where((row) =>
-    and(
-      row.mediaId.eq(source.id),
-      row.kind.eq("sticker"),
-      row.variant.in(["full", "thumb"])
-    )
-  ).all();
-  const full = variants.find((variant) => variant.variant === "full");
-  const thumb = variants.find((variant) => variant.variant === "thumb");
-  if (!full?.sizeBytes || !thumb?.sizeBytes) {
+  if (source === "processing") {
     throw new Error("Sticker is still processing");
   }
+  const { full, thumbnail: thumb } = source;
   const size = full.sizeBytes + thumb.sizeBytes;
   const id = crypto.randomUUID();
   const copied: string[] = [];
@@ -68,13 +48,7 @@ export async function prepareCommunitySticker({
     for (const variant of [full, thumb]) {
       const key = `community-stickers/${userId}/${id}/${variant.variant}.webp`;
       // oxlint-disable-next-line no-await-in-loop -- Track partial copies for cleanup.
-      await asmobClient.send(
-        new CopyObjectCommand({
-          Bucket: ASMOB_BUCKET,
-          CopySource: `/${ASMOB_BUCKET}/${variant.key.split("/").map(encodeURIComponent).join("/")}`,
-          Key: key,
-        })
-      );
+      await writeStickerVariant(variant, key);
       copied.push(key);
     }
     await prisma.transaction(async (tx) => {
@@ -90,9 +64,10 @@ export async function prepareCommunitySticker({
         status: "READY",
         stickerOperationId: operationId,
         techMetadata: {
-          animated: saved.animated,
+          animated: source.animated,
+          stickerId,
           communityRoomId: roomId,
-          stickerOriginMediaId: stickerOriginMediaId(source),
+          stickerOriginMediaId: source.origin,
         },
         url: "",
         userId,
@@ -131,6 +106,7 @@ export async function prepareCommunitySticker({
       metadata &&
       typeof metadata === "object" &&
       "communityRoomId" in metadata &&
+      (!("stickerId" in metadata) || metadata.stickerId === stickerId) &&
       metadata.communityRoomId === roomId
     ) {
       return duplicate.id;
@@ -139,7 +115,7 @@ export async function prepareCommunitySticker({
   }
   await redis.incrby(`user:storage:${userId}`, size).catch(() => null);
   await scheduleMediaCleanup(id).catch(() => {
-    /* empty */
+    // The orphan sweep retries missed cleanup jobs.
   });
   return id;
 }

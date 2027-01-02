@@ -38,6 +38,7 @@ export interface TranscriptMessageRowProps {
   deleted: boolean;
   edited: boolean;
   deliveryPending: boolean;
+  sentAt?: number;
   localSendStartedAt?: number;
   mine: boolean;
   onOpenViewOnce: (
@@ -135,6 +136,7 @@ function TranscriptMessageRowInner(props: TranscriptMessageRowProps) {
           }
           showReceipt={props.showReceipt}
           deliveryPending={props.deliveryPending}
+          sentAt={props.sentAt}
           localSendStartedAt={props.localSendStartedAt}
           theme={props.theme}
         />

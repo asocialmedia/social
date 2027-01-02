@@ -33,31 +33,28 @@ interface KlipyResponse {
   result?: boolean;
 }
 
-function pickFormat(
-  file: KlipyGifItem["file"],
-  size: string,
-  format: string
-): KlipyMediaFormat | undefined {
-  return file?.[size]?.[format];
-}
-
-// The picker grid uses the smallest GIF preview for speed; the full-size GIF
-// is what gets attached to the eddie.
+// Serve animated WebP thumbnails where available. Only the selected GIF is downloaded at full size.
 export function normalizeKlipyGifs(payload: KlipyResponse): KlipyGif[] {
   const items = payload?.data?.data ?? [];
   return items
     .map((item): KlipyGif | null => {
       const { file } = item;
-      const preview = pickFormat(file, "sm", "gif");
-      const full =
-        pickFormat(file, "hd", "gif") ?? pickFormat(file, "md", "gif");
-      const url = full?.url ?? preview?.url;
+      const url =
+        file?.hd?.gif?.url ||
+        file?.md?.gif?.url ||
+        file?.sm?.gif?.url ||
+        file?.xs?.gif?.url;
+      const preview =
+        file?.sm?.webp?.url ||
+        file?.xs?.gif?.url ||
+        file?.sm?.gif?.url ||
+        file?.xs?.webp?.url;
       if (!url) {
         return null;
       }
       return {
         id: item.id ?? item.slug ?? url,
-        preview: preview?.url ?? url,
+        preview: preview || url,
         slug: item.slug ?? "",
         title: item.title ?? "",
         url,
@@ -87,6 +84,9 @@ async function fetchKlipy(endpoint: string, search: URLSearchParams) {
   }
 
   const payload = (await response.json()) as KlipyResponse;
+  if (payload.result === false || !Array.isArray(payload.data?.data)) {
+    return Response.json({ error: "GIFs unavailable" }, { status: 502 });
+  }
   return Response.json({
     gifs: normalizeKlipyGifs(payload),
     hasNext: Boolean(payload.data?.data?.length),
@@ -96,7 +96,7 @@ async function fetchKlipy(endpoint: string, search: URLSearchParams) {
 export function searchKlipyGifs(q: string, page = 1) {
   const search = new URLSearchParams({
     content_filter: "medium",
-    format_filter: "gif",
+    format_filter: "gif,webp",
     page: String(page),
     per_page: "24",
     q,
@@ -107,7 +107,7 @@ export function searchKlipyGifs(q: string, page = 1) {
 export function trendingKlipyGifs(page = 1) {
   const search = new URLSearchParams({
     content_filter: "medium",
-    format_filter: "gif",
+    format_filter: "gif,webp",
     page: String(page),
     per_page: "24",
   });

@@ -157,3 +157,12 @@ export function subscribeAutoplayPost(
 ): () => void {
   return subscribeByPost(autoplayListeners, postId, notify);
 }
+
+// FlashList compares indices. A prepend or a refreshed feed can replace
+// the entire visible set without changing a single visible index.
+export function visibleRowsChanged(
+  previous: readonly { index: number; id: string }[],
+  rows: readonly { id: string }[]
+) {
+  return previous.some(({ index, id }) => rows[index]?.id !== id);
+}

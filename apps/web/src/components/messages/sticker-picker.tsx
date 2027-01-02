@@ -5,7 +5,7 @@ import { isStickerSupportedMimeType, maxStickerInputBytes } from "@asm/media";
 import { Button } from "@asm/ui/shadui/button";
 import { Input } from "@asm/ui/shadui/input";
 import addStickerArtwork from "@assets/general/zeph-add-sticker.webp";
-import { Search, Star, X } from "lucide-react";
+import { Star } from "lucide-react";
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -13,7 +13,9 @@ import { z } from "zod";
 
 import KlipyGifPicker from "@/components/comments/composer/klipy-gif-picker";
 import type { KlipyGif } from "@/components/comments/composer/klipy-gif-picker";
+import { ZephGrid } from "@/components/comments/composer/zeph-grid";
 import { ZephLoader } from "@/components/layouts/feedback/zeph-loader";
+import { MessageReactionPicker } from "@/components/messages/message-reaction-picker";
 import { toast } from "@/lib/gooey-toast";
 import { uploadMediaFile } from "@/lib/media/media-upload-client";
 import type { MessagePayload } from "@/lib/messages/crypto";
@@ -62,12 +64,12 @@ async function saveSource(mediaId: string, name: string) {
 }
 type StickerItem = z.infer<typeof stickerItemSchema>;
 const collectionLabels = {
+  zeph: "Zeph",
   mine: "My stickers",
   recent: "Recent",
   favorites: "Favorites",
-  gifs: "GIFs",
 };
-type StickerCollection = "mine" | "recent" | "favorites";
+type StickerCollection = "zeph" | "mine" | "recent" | "favorites";
 
 function errorMessage(value: unknown, fallback: string): string {
   if (typeof value === "object" && value !== null && "error" in value) {
@@ -87,6 +89,7 @@ export function StickerPicker({
   incognitoSessionId,
   onSend,
   onSelectSticker,
+  onEmoji,
   replyTarget,
 }: {
   active?: boolean;
@@ -95,15 +98,15 @@ export function StickerPicker({
   disabled: boolean;
   incognitoSessionId?: string;
   onSend: (payload: MessagePayload) => Promise<boolean>;
+  onEmoji?: (emoji: string) => void;
   onSelectSticker?: (
     stickerId: string,
     operationId: string
   ) => Promise<boolean>;
   replyTarget: { id: string; senderId: string } | null;
 }) {
-  const [showGifs, setShowGifs] = useState(false);
-  const [gifQuery, setGifQuery] = useState("");
-  const [collection, setCollection] = useState<StickerCollection>("mine");
+  const [tool, setTool] = useState<"stickers" | "gifs" | "emoji">("stickers");
+  const [collection, setCollection] = useState<StickerCollection>("zeph");
   const [items, setItems] = useState<StickerItem[]>([]);
   const [loadedCollection, setLoadedCollection] =
     useState<StickerCollection | null>(null);
@@ -140,7 +143,7 @@ export function StickerPicker({
   }, []);
 
   useEffect(() => {
-    if (loadedCollection === collection) {
+    if (collection === "zeph" || loadedCollection === collection) {
       return;
     }
     const cached = pageCache.current.get(collection);
@@ -194,7 +197,14 @@ export function StickerPicker({
   useEffect(() => {
     const root = scrollRef.current;
     const sentinel = sentinelRef.current;
-    if (!active || showGifs || loading || !nextCursor || !root || !sentinel) {
+    if (
+      !active ||
+      tool !== "stickers" ||
+      loading ||
+      !nextCursor ||
+      !root ||
+      !sentinel
+    ) {
       return;
     }
     const controller = new AbortController();
@@ -262,7 +272,7 @@ export function StickerPicker({
       controller.abort();
       observer.disconnect();
     };
-  }, [active, collection, loading, nextCursor, showGifs]);
+  }, [active, collection, loading, nextCursor, tool]);
 
   useEffect(() => {
     if (!loading) {
@@ -358,7 +368,7 @@ export function StickerPicker({
     }
   };
 
-  const sendSticker = async (sticker: StickerItem) => {
+  const sendSticker = async (sticker: Pick<StickerItem, "id">) => {
     if (disabled || sendingStickerId) {
       return;
     }
@@ -589,47 +599,57 @@ export function StickerPicker({
     );
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      <div
-        className={cn(
-          "flex shrink-0 flex-wrap items-center gap-2",
-          showGifs ? "justify-between" : "justify-center"
-        )}
-      >
-        <div
-          className={cn(
-            "segmented-3d flex w-full shrink-0 items-center gap-0.5 rounded-xl! p-1",
-            showGifs ? "sm:w-auto" : "max-w-md"
-          )}
-        >
-          {(["mine", "recent", "favorites", "gifs"] as const).map((value) => {
-            if (value === "gifs" && !(onSelectSticker && canCreate)) {
+    <div className="flex h-full min-h-0 flex-col gap-2">
+      {onSelectSticker && (
+        <div className="segmented-3d flex shrink-0 gap-1 rounded-2xl! p-1">
+          {(
+            [
+              ["emoji", "Emoji"],
+              ["gifs", "GIFs"],
+              ["stickers", "Stickers"],
+            ] as const
+          ).map(([value, label]) => {
+            if (
+              (value === "emoji" && !onEmoji) ||
+              (value === "gifs" && !canCreate)
+            ) {
               return null;
             }
-            const selected = showGifs ? value === "gifs" : collection === value;
             return (
               <button
                 type="button"
                 key={value}
-                aria-pressed={selected}
+                aria-pressed={tool === value}
+                onClick={() => setTool(value)}
                 className={cn(
-                  "h-8 cursor-pointer rounded-lg px-2.5 text-xs whitespace-nowrap transition-all",
-                  showGifs ? "flex-1 sm:flex-none sm:px-3" : "min-w-0 flex-1",
-                  selected
-                    ? "btn-3d-surface text-foreground font-semibold"
-                    : "text-muted-foreground hover:text-foreground font-medium"
+                  "h-9 flex-1 rounded-xl text-sm font-medium",
+                  tool === value ? "btn-3d-surface" : "text-muted-foreground"
                 )}
-                onClick={() => {
-                  setShowGifs(value === "gifs");
-                  if (value !== "gifs") {
-                    setCollection(value);
-                  }
-                }}
               >
-                {collectionLabels[value]}
+                {label}
               </button>
             );
           })}
+        </div>
+      )}
+      {tool === "stickers" && (
+        <div className="hide-native-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto p-1">
+          {(["zeph", "mine", "recent", "favorites"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={collection === value}
+              onClick={() => setCollection(value)}
+              className={cn(
+                "h-9 flex-auto shrink-0 rounded-xl! px-2.5 text-xs whitespace-nowrap sm:text-sm",
+                collection === value
+                  ? "btn-3d-surface text-foreground font-semibold"
+                  : "chip-3d text-muted-foreground hover:text-foreground font-medium"
+              )}
+            >
+              {collectionLabels[value]}
+            </button>
+          ))}
           <input
             accept="image/jpeg,image/png,image/webp,image/gif"
             className="hidden"
@@ -642,41 +662,17 @@ export function StickerPicker({
             type="file"
           />
         </div>
-        {showGifs ? (
-          <div className="relative w-full sm:w-60">
-            <Search
-              aria-hidden="true"
-              className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2"
-            />
-            <Input
-              aria-label="Search KLIPY"
-              className={cn(
-                "premium-input h-10 w-full rounded-xl pl-8 text-xs focus-visible:ring-0 focus-visible:outline-none",
-                gifQuery ? "pr-8" : "pr-3"
-              )}
-              onChange={(event) => setGifQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                }
-              }}
-              placeholder="Search KLIPY"
-              value={gifQuery}
-            />
-            {gifQuery ? (
-              <button
-                aria-label="Clear search"
-                className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full transition-colors"
-                onClick={() => setGifQuery("")}
-                type="button"
-              >
-                <X aria-hidden="true" className="size-3" />
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
+      )}
+      {tool === "emoji" && onEmoji && (
+        <div className="min-h-0 flex-1">
+          <MessageReactionPicker
+            embedded
+            onReact={onEmoji}
+            disabled={disabled}
+            title="Emoji"
+          />
+        </div>
+      )}
       {createStage || pendingSource ? (
         <div className="surface-3d flex flex-wrap items-center gap-2 rounded-xl p-3 text-sm">
           <span className="min-w-0 flex-1">
@@ -710,18 +706,21 @@ export function StickerPicker({
         </div>
       ) : null}
 
-      {showGifs ? (
+      {tool === "gifs" ? (
         <div className="hide-native-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <KlipyGifPicker
             disabled={disabled || creating || !!pendingSource}
-            onQueryChange={setGifQuery}
             onSelect={sendGif}
-            query={gifQuery}
           />
         </div>
-      ) : (
-        stickerContent
+      ) : null}
+      {tool === "stickers" && collection === "zeph" && (
+        <ZephGrid
+          disabled={disabled || creating || sendingStickerId !== null}
+          onSelect={sendSticker}
+        />
       )}
+      {tool === "stickers" && collection !== "zeph" && stickerContent}
       {incognitoSessionId && canCreate ? (
         <p className="text-muted-foreground text-xs">
           Sticker creation is unavailable in incognito chats.

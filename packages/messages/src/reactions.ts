@@ -30,6 +30,7 @@ export interface ReactionEmoji {
 }
 
 export interface ReactionCatalog {
+  artwork?: (emoji: string) => number | string | undefined;
   emojis: readonly ReactionEmoji[];
   allowed: ReadonlySet<string>;
 }
@@ -42,9 +43,34 @@ export function loadReactionCatalog(): Promise<ReactionCatalog> {
   return catalogPromise;
 }
 
+// The server only needs Unicode. The picker resolves local Expo resources or
+// content-hashed Next image URLs on demand, without embedding image bytes in JS.
+export async function loadPickerCatalog(): Promise<ReactionCatalog> {
+  const [catalog, images] = await Promise.all([
+    loadReactionCatalog(),
+    import("@asm/config/emoji-images.generated.js").catch(() => null),
+  ]);
+  if (!images) {
+    return catalog;
+  }
+  return {
+    ...catalog,
+    artwork(emoji) {
+      const asset = images.emojiImage(emoji);
+      if (typeof asset === "number" || !asset) {
+        return asset;
+      }
+      return "default" in asset ? asset.default.src : asset.src;
+    },
+  };
+}
+
 async function readReactionCatalog(): Promise<ReactionCatalog> {
   try {
-    const { default: data } = await import("emojibase-data/en/compact.json");
+    const [{ default: data }, { default: codes }] = await Promise.all([
+      import("emojibase-data/en/compact.json"),
+      import("emojibase-data/en/shortcodes/emojibase.json"),
+    ]);
     const emojis: ReactionEmoji[] = [];
     const allowed = new Set<string>();
     for (const entry of data) {
@@ -59,12 +85,17 @@ async function readReactionCatalog(): Promise<ReactionCatalog> {
       for (const variant of variants) {
         allowed.add(variant.emoji);
       }
+      const aliases = codes[entry.hexcode] ?? [];
       emojis.push({
         emoji: entry.unicode,
         group: entry.group,
         label: entry.label,
         search: normalizeEmojiSearch(
-          [entry.label, ...(entry.tags ?? [])].join(" ")
+          [
+            entry.label,
+            ...(entry.tags ?? []),
+            ...(Array.isArray(aliases) ? aliases : [aliases]),
+          ].join(" ")
         ),
         variants,
       });
@@ -77,7 +108,11 @@ async function readReactionCatalog(): Promise<ReactionCatalog> {
 }
 
 function normalizeEmojiSearch(value: string): string {
-  return value.toLowerCase().replaceAll(/[:_-]/gu, " ").trim();
+  return value
+    .toLowerCase()
+    .replaceAll("\uFE0F", "")
+    .replaceAll(/[:_-]/gu, " ")
+    .trim();
 }
 
 export function searchReactionEmojis(
@@ -87,14 +122,17 @@ export function searchReactionEmojis(
   tone = 0
 ): readonly ReactionEmoji[] {
   const tokens = normalizeEmojiSearch(query).split(/\s+/u).filter(Boolean);
+  const exact = query.trim().replaceAll("\uFE0F", "");
   return catalog.emojis.flatMap((entry) => {
-    const exactVariant = entry.variants.find(
-      (variant) => variant.emoji === query.trim()
-    );
+    const exactVariant = exact
+      ? entry.variants.find(
+          (variant) => variant.emoji.replaceAll("\uFE0F", "") === exact
+        )
+      : undefined;
     if (tokens.length > 0) {
       if (
         !exactVariant &&
-        entry.emoji !== query.trim() &&
+        entry.emoji.replaceAll("\uFE0F", "") !== exact &&
         !tokens.every((token) => entry.search.includes(token))
       ) {
         return [];

@@ -39,9 +39,13 @@ mock.module("react-native", () => ({
   StyleSheet: { create: Object },
   View: surface,
 }));
+let pathname = "/";
+const dismissTo = mock();
+const requestFeedTop = mock();
+mock.module("@/features/feed/state/feed-store", () => ({ requestFeedTop }));
 mock.module("expo-router", () => ({
-  usePathname: () => "/",
-  useRouter: () => ({}),
+  usePathname: () => pathname,
+  useRouter: () => ({ dismissTo }),
 }));
 mock.module("expo-image", () => ({ Image: () => null }));
 mock.module("expo-linear-gradient", () => ({ LinearGradient: surface }));
@@ -99,4 +103,20 @@ test("one profile target travels with the Home header and still opens the drawer
   const other = renderToStaticMarkup(<MobileHeader user={account} />);
   expect(other).toContain("Open profile menu for Alice");
   expect(motion).not.toHaveBeenCalled();
+});
+
+test("the logo returns to Home from another route and reselects an active Home feed", () => {
+  for (const route of ["/communities", "/"]) {
+    pathname = route;
+    button.mockClear();
+    draw(account);
+    const logo = button.mock.calls.find(([props]) =>
+      props.accessibilityLabel?.startsWith("asocialmedia,")
+    );
+    expect(logo).toBeDefined();
+    logo?.[0].onPress();
+  }
+  expect(dismissTo).toHaveBeenCalledTimes(1);
+  expect(dismissTo).toHaveBeenCalledWith("/");
+  expect(requestFeedTop).toHaveBeenCalledWith("home");
 });

@@ -8,6 +8,7 @@ const registerSchema = z.object({
   // server holds no APNs sender, so accepting an iOS token would store a row
   // nothing can deliver to. iOS lands alongside an APNs sender.
   platform: z.literal("android"),
+  localMessagePreview: z.boolean().optional(),
   provider: z.literal("fcm").default("fcm"),
   token: z.string().min(8).max(512),
 });
@@ -27,7 +28,9 @@ export async function POST(req: Request) {
   }
 
   await saveDevicePushToken({
-    platform: parsed.data.platform,
+    platform: parsed.data.localMessagePreview
+      ? "android-local-preview"
+      : parsed.data.platform,
     provider: parsed.data.provider,
     token: parsed.data.token,
     userId: session.user.id,

@@ -248,3 +248,24 @@ test("Home opens with the actual sidebar sections and a working close affordance
   );
   expect(markup).not.toContain("Spinner");
 });
+
+test("community drawers expose skeleton rows and a working close target while opening", async () => {
+  const { CommunitySidebarPlaceholder } =
+    await import("@/features/communities/components/community-sidebar-placeholder");
+  const close = mock();
+  for (const side of ["left", "right"] as const) {
+    actions.clear();
+    const html = renderToStaticMarkup(
+      <CommunitySidebarPlaceholder side={side} onClose={close} />
+    );
+    expect(html).toContain(
+      side === "left" ? "Loading channels" : "Loading trending topics"
+    );
+    expect(html).toContain(
+      side === "left" ? "Loading community members" : "Loading recent posts"
+    );
+    expect(html).not.toContain("Spinner");
+    actions.get("Close sidebar")?.();
+  }
+  expect(close).toHaveBeenCalledTimes(2);
+});

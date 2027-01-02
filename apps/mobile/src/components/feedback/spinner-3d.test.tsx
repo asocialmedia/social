@@ -80,3 +80,36 @@ test("the real spinner starts, stops, respects reduced motion, and cancels on un
   }
   expect(cancel).toHaveBeenCalledTimes(2);
 });
+
+test("the inline ring uses the button color for the track and arc and honors reduced motion", async () => {
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  reducedMotion = true;
+  const animationCount = repeat.mock.calls.length;
+  try {
+    const colors = ["#ffffff", "#1f2430"];
+    await act(() =>
+      root.render(
+        colors.map((color) => (
+          <Spinner3D key={color} variant="inline" color={color} size={18} />
+        ))
+      )
+    );
+    const rings = node.querySelectorAll("svg");
+    expect(rings).toHaveLength(colors.length);
+    for (const [index, ring] of rings.entries()) {
+      expect(ring.getAttribute("width")).toBe("18");
+      expect(ring.querySelector("circle")?.getAttribute("stroke")).toBe(
+        colors[index]
+      );
+      expect(ring.querySelector("path")?.getAttribute("stroke")).toBe(
+        colors[index]
+      );
+      expect(ring.querySelector('[fill="#3a3f4a"]')).toBeNull();
+    }
+    expect(repeat.mock.calls.length).toBe(animationCount);
+  } finally {
+    reducedMotion = false;
+    await act(() => root.unmount());
+  }
+});

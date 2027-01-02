@@ -19,8 +19,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { Animated, Easing, Platform } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
-import { Gesture } from "react-native-gesture-handler";
-import { withTiming } from "react-native-reanimated";
+import { Gesture, State } from "react-native-gesture-handler";
+import { Easing as MotionEasing, withTiming } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
@@ -29,6 +29,13 @@ import {
   PullLoader,
 } from "@/features/feed/components/pull-loader";
 import { SHOW_SLIP } from "@/features/feed/lib/header-visibility";
+import {
+  minimumPullVelocity,
+  pullCoastDistance,
+  remainingPullVelocity,
+  withinPulledPost,
+  pullGlideDuration,
+} from "@/features/feed/lib/home-pull";
 import { mobileMark } from "@/lib/lifecycle/mobile-performance";
 import { REFRESH_TIMING } from "@/lib/lifecycle/refresh-timing";
 
@@ -59,9 +66,27 @@ function glideOut(progress: number) {
   return progress * (2 - progress);
 }
 
+function pullTiming(distance: number, velocity: number) {
+  "worklet";
+  if (distance > 0 && velocity > minimumPullVelocity) {
+    return {
+      duration: pullGlideDuration(distance, velocity),
+      easing: MotionEasing.bezier(0.175, 0.5, 0.35, 1),
+    };
+  }
+  return {
+    duration: Math.min(135, 48 + Math.abs(distance) * 0.45),
+    easing: glideOut,
+  };
+}
+
 interface EdgePreview {
   distanceToHead?: EdgePosition<number>;
   carry?: EdgePosition<number>;
+  continuation?: {
+    velocity: EdgePosition<number>;
+    pinned: EdgePosition<number>;
+  };
   snap?: (travel: number, velocity: number) => number;
   moveFromPill?: (travel: number) => void;
   limit: EdgePosition<number>;
@@ -205,6 +230,29 @@ function createPullGestures(refs: {
       edge?.shift.set(0);
     }
   };
+  const onHeadReached = () => {
+    "worklet";
+    const continuation = edge?.continuation;
+    if (!continuation || !edge?.snap) {
+      return;
+    }
+    const velocity = continuation.velocity.get();
+    if (velocity <= 0) {
+      return;
+    }
+    continuation.velocity.set(0);
+    const distance = edge.snap(pullCoastDistance(velocity), 0);
+    if (distance > 0 && edge.limit.get() > 0 && !edge.dragging.get()) {
+      scheduleOnRN(startPreview);
+      edge.shift.set(
+        withTiming(distance, pullTiming(distance, velocity), (done) => {
+          if (done) {
+            scheduleOnRN(finishPreview, distance, true, true);
+          }
+        })
+      );
+    }
+  };
   // Keep all state transitions on the same gesture event path. Only the
   // start and release of a measured preview need to cross to React.
   const pull = Gesture.Pan()
@@ -218,6 +266,7 @@ function createPullGestures(refs: {
       if (edge && scrollOffset) {
         // Stop the old glide at its current pixel. A new downward pan can
         // take over that exposed distance without first closing the strip.
+        edge.continuation?.velocity.set(0);
         const shown = edge.shift.get();
         const carry =
           edge.carry && scrollOffset.get() <= 0 && edge.limit.get() > 0
@@ -319,7 +368,9 @@ function createPullGestures(refs: {
           const delta = Math.abs(shown - target);
           if (
             delta < 1 ||
-            (edge.distanceToHead && target > shown && velocity <= 100)
+            (edge.distanceToHead &&
+              target > shown &&
+              velocity <= minimumPullVelocity)
           ) {
             edge.shift.set(target);
             scheduleOnRN(finishPreview, target, success, true);
@@ -329,15 +380,7 @@ function createPullGestures(refs: {
             withTiming(
               target,
               edge.distanceToHead
-                ? {
-                    // With quadratic deceleration the initial speed is 2d/t.
-                    // Avoid stopping and accelerating again at finger-up.
-                    duration:
-                      target > shown && velocity > 100
-                        ? Math.max(32, Math.min(200, (2000 * delta) / velocity))
-                        : Math.min(135, 48 + delta * 0.45),
-                    easing: glideOut,
-                  }
+                ? pullTiming(target - shown, velocity)
                 : { duration: Math.min(180, 82 + delta * 0.8) },
               (done) => {
                 if (done) {
@@ -353,13 +396,46 @@ function createPullGestures(refs: {
       }
       if (edge?.carry && edge.carry.get() > 0) {
         edge.carry.set(0);
+        // A stationary touch brakes the previous fling. Settle only the
+        // distance actually on screen, never the cancelled animation target.
+        if (
+          edge.distanceToHead &&
+          edge.snap &&
+          event.state === State.FAILED &&
+          Math.abs(event.translationX) < 16 &&
+          Math.abs(event.translationY) < 5 &&
+          scrollOffset?.get() === 0
+        ) {
+          const stopped = edge.snap(edge.shift.get(), 0);
+          if (stopped > 0) {
+            edge.shift.set(stopped);
+            scheduleOnRN(startPreview);
+            scheduleOnRN(finishPreview, stopped, true, true);
+            return;
+          }
+        }
         if (edge.shift.get() > 0) {
           edge.shift.set(withTiming(0, { duration: 120 }));
         }
       }
+      // Arm a continuation only inside a partially revealed first post.
+      // Native scrolling owns the remaining pixels until it reports zero.
+      if (
+        edge?.continuation &&
+        success &&
+        scrollOffset &&
+        edge.limit.get() > 0
+      ) {
+        const remaining = scrollOffset.get();
+        if (withinPulledPost(remaining, edge.continuation.pinned.get())) {
+          edge.continuation.velocity.set(
+            remainingPullVelocity(event.velocityY, remaining)
+          );
+        }
+      }
       scheduleOnRN(finish, event.translationY, success);
     });
-  return { nativeScroll, pull };
+  return { nativeScroll, pull, onHeadReached };
 }
 
 export interface PullToRefresh {
@@ -367,6 +443,7 @@ export interface PullToRefresh {
   // does: the pan on the outer, the native scroll passthrough on the inner.
   gesture: ReturnType<typeof createPullGestures>["pull"];
   nativeScrollGesture: ReturnType<typeof createPullGestures>["nativeScroll"];
+  onHeadReached: () => void;
   // Hand to the scrollable's onScroll; it also feeds the iOS bounce path.
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   // UI-thread lists forward only top-edge crossings and bounce distances.
@@ -578,6 +655,7 @@ export function usePullToRefresh({
     gesture: gestures.pull,
     loader,
     nativeScrollGesture: gestures.nativeScroll,
+    onHeadReached: gestures.onHeadReached,
     onScroll,
     onScrollEndDrag,
     onScrollOffset,

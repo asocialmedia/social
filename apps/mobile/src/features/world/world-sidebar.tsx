@@ -20,6 +20,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { SidebarSkeleton } from "@/components/feedback/sidebar-skeleton";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
@@ -44,6 +45,7 @@ import { WorldPreferences } from "./world-preferences";
 
 interface WorldSidebarProps {
   page: WorldPage | null;
+  loading: boolean;
   selected: Outlet | "all";
   showAllSources: boolean;
   sort: WorldSort;
@@ -56,6 +58,7 @@ interface WorldSidebarProps {
 
 export function WorldSidebar({
   page,
+  loading,
   selected,
   showAllSources,
   sort,
@@ -155,16 +158,22 @@ export function WorldSidebar({
           gap: 12,
         }}
       >
-        <StatsCard selected={selected} name={name} stats={overview.stats} />
-        {showAllSources ? <AllSources onSelect={onSelectSource} /> : null}
-        <PopularCard
-          selected={selected}
-          name={name}
-          ranked={ranked}
-          stories={overview.popular.slice(0, 10)}
-          opens={page?.opens ?? {}}
-          onVisit={onVisit}
-        />
+        {loading ? (
+          <WorldSidebarSkeleton showAllSources={showAllSources} />
+        ) : (
+          <>
+            <StatsCard selected={selected} name={name} stats={overview.stats} />
+            {showAllSources ? <AllSources onSelect={onSelectSource} /> : null}
+            <PopularCard
+              selected={selected}
+              name={name}
+              ranked={ranked}
+              stories={overview.popular.slice(0, 10)}
+              opens={page?.opens ?? {}}
+              onVisit={onVisit}
+            />
+          </>
+        )}
         {user ? (
           <SidebarRecents
             onClose={onClose}
@@ -173,6 +182,28 @@ export function WorldSidebar({
         ) : null}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+export function WorldSidebarSkeleton({
+  showAllSources,
+}: {
+  showAllSources: boolean;
+}) {
+  return (
+    <>
+      <SettingsCard style={cardStyle}>
+        <SidebarSkeleton section="worldStats" />
+      </SettingsCard>
+      {showAllSources ? (
+        <SettingsCard style={cardStyle}>
+          <SidebarSkeleton section="worldSources" />
+        </SettingsCard>
+      ) : null}
+      <SettingsCard style={cardStyle}>
+        <SidebarSkeleton section="worldStories" />
+      </SettingsCard>
+    </>
   );
 }
 

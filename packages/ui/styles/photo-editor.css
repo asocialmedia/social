@@ -1,9 +1,30 @@
 @layer components {
+  .photo-editor-workspace,
+  .native-crop-dialog {
+    --photo-face: linear-gradient(#fff, #eef0f4);
+    --photo-panel: #f1f3f6;
+    --photo-lip:
+      inset 0 0 0 1px rgb(255 255 255 / 85%),
+      inset 0 1.5px 2px rgb(255 255 255 / 95%), 0 0 0 1px rgb(0 0 0 / 12%),
+      0 1px 2px rgb(0 0 0 / 7%);
+    --photo-active: linear-gradient(#ff9500, #e65500);
+    --photo-active-lip:
+      inset 0 0 0 1px rgb(255 255 255 / 30%),
+      inset 0 1.5px 2px rgb(255 255 255 / 55%), 0 0 0 1px rgb(170 60 0 / 90%),
+      0 2px 4px rgb(170 60 0 / 20%);
+  }
+  .dark .photo-editor-workspace,
+  .dark.native-crop-dialog {
+    --photo-face: linear-gradient(#343434, #262626);
+    --photo-panel: #171717;
+    --photo-lip:
+      inset 0 0 0 1px rgb(255 255 255 / 10%),
+      inset 0 1.5px 2px rgb(255 255 255 / 14%),
+      0 0 0 1px rgb(255 255 255 / 12%), 0 1px 2px rgb(0 0 0 / 28%);
+  }
   .photo-editor-workspace {
     --photo-ink: hsl(var(--foreground, 0 0% 10%));
     --photo-muted: hsl(var(--muted-foreground, 0 0% 45%));
-    --photo-surface: hsl(var(--card, 0 0% 98%));
-    --photo-edge: hsl(var(--border, 0 0% 86%));
     container-type: inline-size;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -19,8 +40,6 @@
   .dark .photo-editor-workspace {
     --photo-ink: hsl(var(--foreground, 0 0% 98%));
     --photo-muted: hsl(var(--muted-foreground, 0 0% 65%));
-    --photo-surface: hsl(var(--card, 0 0% 13%));
-    --photo-edge: hsl(var(--border, 0 0% 25%));
   }
   .photo-editor-stage {
     position: relative;
@@ -29,9 +48,11 @@
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    border: 1px solid var(--photo-edge);
-    border-radius: 14px;
-    background: hsl(var(--background, 0 0% 96%));
+    isolation: isolate;
+    border: 3px solid var(--photo-panel);
+    border-radius: 16px;
+    background: var(--photo-panel);
+    box-shadow: var(--photo-lip);
   }
   .photo-editor-crop {
     position: absolute;
@@ -64,11 +85,12 @@
     font-size: 12px;
     line-height: 1.25;
     font-weight: 500;
-    color: var(--photo-muted);
+    color: var(--photo-ink);
     cursor: pointer;
     border: 0;
     padding: 0;
-    background: transparent;
+    background: var(--photo-face);
+    box-shadow: var(--photo-lip);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -86,9 +108,10 @@
   .photo-editor-workspace button svg {
     flex-shrink: 0;
   }
-  .photo-editor-workspace button:hover {
-    color: var(--photo-ink);
-    background: color-mix(in srgb, var(--photo-ink) 5%, transparent);
+  @media (hover: hover) {
+    .photo-editor-workspace button:enabled:hover {
+      filter: brightness(1.05);
+    }
   }
   .photo-editor-workspace button:active {
     transform: scale(0.97);
@@ -104,8 +127,15 @@
     cursor: default;
   }
   .photo-editor-workspace button[aria-pressed="true"] {
-    color: var(--photo-ink);
-    background: color-mix(in srgb, #ff9500 12%, transparent);
+    color: white;
+    background: var(--photo-active);
+    box-shadow: var(--photo-active-lip);
+  }
+  .photo-editor-stage .photo-editor-compare:not([aria-pressed="true"]) {
+    background: rgb(20 20 20 / 85%);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 30%),
+      0 0 0 1px rgb(0 0 0 / 32%);
   }
   .photo-editor-stage .photo-editor-compare {
     position: absolute;
@@ -113,8 +143,6 @@
     right: 10px;
     padding: 0 12px;
     color: white;
-    background: rgb(20 20 20 / 75%);
-    border: 1px solid rgb(255 255 255 / 18%);
     border-radius: 999px;
   }
   .photo-editor-controls {
@@ -126,12 +154,20 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
-    padding: 4px;
-    border: 1px solid var(--photo-edge);
-    border-radius: 14px;
-    background: var(--photo-surface);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
     min-width: 0;
+  }
+  .photo-editor-tool-bar,
+  .photo-editor-edit-modes {
+    padding: 6px;
+    border-radius: 16px;
+    background: var(--photo-panel);
+    box-shadow: var(--photo-lip);
+  }
+  .photo-editor-tool-bar button[aria-pressed="false"],
+  .photo-editor-edit-modes button[aria-pressed="false"] {
+    color: var(--photo-muted);
+    background: transparent;
+    box-shadow: none;
   }
   .photo-editor-tool-bar button {
     min-width: 0;
@@ -158,10 +194,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr)) 44px;
     gap: 4px;
     width: 100%;
-    padding: 4px;
-    border: 1px solid var(--photo-edge);
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--photo-ink) 4%, transparent);
     min-width: 0;
   }
   .photo-editor-edit-modes button {
@@ -172,20 +204,8 @@
   }
   .photo-editor-edit-modes button[aria-pressed="true"] {
     color: var(--photo-ink);
-    background: var(--photo-surface);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
-  }
-  .photo-editor-mode-reset {
-    position: relative;
-  }
-  .photo-editor-mode-reset::before {
-    content: "";
-    position: absolute;
-    left: -3px;
-    top: 10px;
-    bottom: 10px;
-    width: 1px;
-    background: var(--photo-edge);
+    background: var(--photo-face);
+    box-shadow: var(--photo-lip);
   }
   .photo-editor-workspace .photo-editor-text-button {
     gap: 6px;
@@ -211,10 +231,6 @@
   .photo-editor-crop-actions button,
   .photo-editor-ratios button {
     min-width: 0;
-    border: 1px solid var(--photo-edge);
-  }
-  .photo-editor-ratios button[aria-pressed="true"] {
-    border-color: color-mix(in srgb, #f68a1e 65%, var(--photo-edge));
   }
   .photo-editor-looks {
     display: grid;
@@ -318,9 +334,6 @@
     display: flex;
     gap: 4px;
   }
-  .photo-editor-history button {
-    border: 1px solid var(--photo-edge);
-  }
   .photo-editor-brush-size {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) 2ch;
@@ -358,7 +371,8 @@
     border: 1px solid rgb(128 128 128 / 35%);
   }
   .photo-editor-colors button[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--photo-ink) 4%, transparent);
+    background: var(--photo-face);
+    box-shadow: var(--photo-lip);
   }
   .photo-editor-colors button[aria-pressed="true"] > span {
     outline: 2px solid #ef790c;

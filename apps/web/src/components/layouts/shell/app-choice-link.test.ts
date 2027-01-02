@@ -2,6 +2,17 @@ import { expect, test } from "bun:test";
 
 import { appChoiceLink } from "./app-choice-link";
 
+test("Home targets only the release app and falls back to its Play Store listing", () => {
+  const link = appChoiceLink(
+    new URL("https://asocialmedia.cc/?token=private#secret")
+  );
+  const listing =
+    "https://play.google.com/store/apps/details?id=cc.asocialmedia.mobile";
+  expect(link).toBe(
+    `intent:///#Intent;scheme=asocialmedia;package=cc.asocialmedia.mobile;S.browser_fallback_url=${encodeURIComponent(listing)};end`
+  );
+});
+
 test("app choice preserves media and profile destinations without forwarding credentials", () => {
   const link = appChoiceLink(
     new URL(
@@ -9,12 +20,12 @@ test("app choice preserves media and profile destinations without forwarding cre
     )
   );
   expect(link).toStartWith(
-    "intent://asocialmedia.cc/open-app/network/bluesky?uri=at%3A%2F%2Fexample&media=2#Intent;scheme=https;package=cc.asocialmedia.mobile;"
+    "intent:///network/bluesky?uri=at%3A%2F%2Fexample&media=2#Intent;scheme=asocialmedia;package=cc.asocialmedia.mobile;"
   );
   expect(link).not.toContain("private");
   expect(link).not.toContain("secret");
   expect(appChoiceLink(new URL("https://asocialmedia.cc/astro"))).toContain(
-    "/open-app/users/astro#"
+    "intent:///users/astro#"
   );
 });
 test("no app prompt on auth links, unsupported origins or injected intents", () => {
@@ -40,7 +51,7 @@ test("Android handoff preserves notification targets without copying session tok
     const link = appChoiceLink(
       new URL(`https://asocialmedia.cc${path}&token=secret`)
     );
-    expect(link).toContain(`/open-app${path}#Intent`);
+    expect(link).toContain(`intent://${path}#Intent`);
     expect(link).not.toContain("secret");
   }
 });
@@ -51,7 +62,7 @@ test("Android handoff sends a single opaque Lemmy target without unrelated query
     const link = appChoiceLink(
       new URL(`${base}${key}=A_1-3&id=extra&token=secret`)
     );
-    expect(link).toContain(`/open-app/communities/lemmy?${key}=A_1-3#Intent`);
+    expect(link).toContain(`intent:///communities/lemmy?${key}=A_1-3#Intent`);
     expect(link).not.toMatch(/extra|secret/u);
   }
   for (const query of [

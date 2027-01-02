@@ -12,6 +12,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import noMediaImage from "@/assets/images/nomedia.png";
 import { useSkeletonPulse } from "@/components/feedback/use-skeleton-pulse";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { BUBBLE_PADDING_X } from "@/features/messages/lib/message-bubble-shape";
 import type { BubbleCorners } from "@/features/messages/lib/message-bubble-shape";
 import {
   MESSAGE_IMAGE_CACHE_POLICY,
@@ -29,7 +30,7 @@ import {
 import { useMessagesIdentity } from "@/features/messages/state/message-identity";
 import { haptic } from "@/lib/interaction/haptics";
 import { getApiBaseUrl } from "@/lib/network/api-env";
-import { BRAND_COLORS, useAppTheme } from "@/theme";
+import { useAppTheme } from "@/theme";
 
 // The destructive ink, or undefined for a default button.
 function dangerInk(
@@ -184,6 +185,7 @@ export function StatusChip({
 }
 
 export function ReceiptLine({
+  inline = false,
   label,
   at,
   compact,
@@ -192,13 +194,16 @@ export function ReceiptLine({
 }: {
   at: string;
   label: MessageReceipt;
+  inline?: boolean;
   compact: boolean;
   pending?: boolean;
   renderIcon?: (color: string) => React.ReactNode;
 }) {
   const { theme, isDark } = useAppTheme();
-  const accent = isDark ? BRAND_COLORS.accent : BRAND_COLORS.accentDark;
-  const color = label === "read" ? accent : theme.dividerText;
+  const accent = isDark ? "#6ecaff" : "#0875c2";
+  const muted = inline ? "#ffffff" : theme.dividerText;
+  const read = inline ? "#0867b5" : accent;
+  const color = label === "read" ? read : muted;
   const Icon = label === "sent" ? Check : CheckCheck;
   const status = pending ? "Sending message" : receiptLabel(label);
   const description = at ? `${status} ${at}` : status;
@@ -207,16 +212,33 @@ export function ReceiptLine({
       accessible
       accessibilityLabel={description}
       pointerEvents="none"
-      style={compact ? styles.receiptCompact : styles.receipt}
+      style={[
+        styles.receipt,
+        inline && {
+          paddingRight: 0,
+          paddingTop: compact ? 0 : 3,
+          alignSelf: "flex-end",
+        },
+      ]}
     >
-      {renderIcon?.(color) ?? (
-        <Icon color={color} size={14} strokeWidth={2.5} />
-      )}
-      {compact ? null : (
-        <Text style={[styles.receiptText, { color: theme.dividerText }]}>
-          {renderIcon ? at : description}
-        </Text>
-      )}
+      {at && !compact ? (
+        <Text style={[styles.receiptText, { color: muted }]}>{at}</Text>
+      ) : null}
+      <View
+        style={
+          inline && label === "read"
+            ? {
+                backgroundColor: "rgba(255,255,255,0.94)",
+                borderRadius: 10,
+                paddingHorizontal: 3,
+              }
+            : undefined
+        }
+      >
+        {renderIcon?.(color) ?? (
+          <Icon color={color} size={17} strokeWidth={2.4} />
+        )}
+      </View>
     </View>
   );
 }
@@ -337,7 +359,7 @@ interface MessageImageProps {
   source: string;
   style: object;
   contentFit?: "cover" | "contain";
-  cachePolicy?: "none";
+  cachePolicy?: "none" | "memory";
 }
 
 export function MessageImage(props: MessageImageProps) {
@@ -497,7 +519,7 @@ const styles = StyleSheet.create({
   bubbleSurface: {
     borderWidth: 1,
     overflow: "hidden",
-    paddingHorizontal: 14,
+    paddingHorizontal: BUBBLE_PADDING_X,
     paddingVertical: 8,
   },
   chip: {
@@ -516,7 +538,7 @@ const styles = StyleSheet.create({
   deleted: {
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
+    paddingHorizontal: BUBBLE_PADDING_X,
     paddingVertical: 8,
   },
   deletedMine: {
@@ -573,15 +595,10 @@ const styles = StyleSheet.create({
     paddingRight: 3,
     paddingTop: 2,
   },
-  // The existing 16-point outer gutter keeps consecutive bubbles interlocked.
-  receiptCompact: {
-    bottom: 3,
-    position: "absolute",
-    right: 1,
-  },
   receiptText: {
-    fontFamily: "SofiaProReg",
-    fontSize: 10,
+    fontFamily: "SofiaProMed",
+    fontSize: 11,
+    fontVariant: ["tabular-nums"],
   },
   row: {
     borderRadius: 16,

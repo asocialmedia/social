@@ -345,17 +345,13 @@ export function WorldCard({
                 tone="surface"
               />
             ) : (
-              <Pressable accessibilityRole="link" onPress={visit}>
-                <Gradient3D
-                  colors={ORANGE_GRADIENT}
-                  radius={12}
-                  shadows={orangeSurfaceShadows(isDark)}
-                  style={styles.orangeButton}
-                >
-                  <Text style={styles.orangeButtonText}>Read article</Text>
-                  <ArrowUpRight color="#ffffff" size={14} />
-                </Gradient3D>
-              </Pressable>
+              <SettingsButton
+                label="Read article"
+                trailingIcon={ArrowUpRight}
+                onPress={visit}
+                size="sm"
+                tone="gray"
+              />
             )}
             {story.viewCount === undefined ? null : (
               <ViewCount label="Publisher views" count={story.viewCount} />

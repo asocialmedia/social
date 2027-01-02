@@ -112,6 +112,12 @@ export function SavableSticker({
   return (
     <>
       <Pressable
+        className="max-w-full rounded-2xl border p-1 active:opacity-80"
+        style={{
+          backgroundColor: panel.background,
+          borderColor: panel.border,
+          boxShadow: panel.shadows,
+        }}
         accessibilityLabel="View sticker"
         accessibilityRole="button"
         onPress={() => {

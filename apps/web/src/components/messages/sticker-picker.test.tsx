@@ -39,7 +39,7 @@ mock.module("@/components/comments/composer/klipy-gif-picker", () => ({
   ),
 }));
 const { StickerPicker } = await import("./sticker-picker");
-test("Dens sends a picked GIF using the processed sticker ID and restores the collection", async () => {
+test("Community chat sends packaged artwork directly and saves converted GIFs", async () => {
   const dom = new Window();
   const globals = new Map<string, PropertyDescriptor | undefined>();
   const send = mock(() => Promise.resolve(true));
@@ -107,8 +107,18 @@ test("Dens sends a picked GIF using the processed sticker ID and restores the co
         />
       )
     );
+    expect(host.querySelectorAll('[aria-label^="Zeph "]')).toHaveLength(24);
+    await act(async () => {
+      host.querySelector("button[aria-label='Zeph wave']")?.click();
+      await Promise.resolve();
+    });
+    expect(send).toHaveBeenCalledWith("zeph:01-wave", expect.any(String));
+    expect(upload).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
+    await click("My stickers");
     await click("GIFs");
     await click("Wave");
+    await click("Stickers");
     expect(requests).toContain("https://example.org/wave.gif");
     expect(upload).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith("saved", expect.any(String));

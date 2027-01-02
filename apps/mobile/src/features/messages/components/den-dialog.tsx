@@ -1,10 +1,11 @@
 import { Image } from "expo-image";
+import { Camera, Users, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { StatusActionButton } from "@/components/feedback/status-action-button";
-import { premiumInput } from "@/components/surface/recipes";
+import { Gradient3D } from "@/components/surface/gradient-3d";
+import { btnSurface, premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import { uploadMedia } from "@/features/media-upload/lib/upload-client";
@@ -42,11 +43,16 @@ import {
   pickProfileImage,
   stabilizePickedImage,
 } from "@/features/profile/lib/profile-media";
+import {
+  SettingsButton,
+  SettingsCard,
+  SettingsCardHeading,
+} from "@/features/settings/components/settings-ui";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { DenPopup } from "./den-popup";
 import { MemberPicker, MemberPickerSearch } from "./member-picker";
-import { MessageSheet } from "./message-sheet";
 
 export function DenDialog({
   mode,
@@ -71,7 +77,7 @@ export function DenDialog({
   // create-mode failures; join-mode failures render the failure screen copy.
   const [joinFailure, setJoinFailure] = useState<DenJoinFailure | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState(Boolean(initialCode.trim()));
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -105,16 +111,13 @@ export function DenDialog({
     pending.current = false;
     setBusy(false);
   };
-  const field = premiumInput(isDark, false);
-  const fieldStyle = {
-    backgroundColor: field.background,
-    borderRadius: 12,
-    boxShadow: field.shadows,
-    color: field.text,
-    fontFamily: "SofiaProReg",
-    fontSize: 14,
-    minHeight: 40,
-    paddingHorizontal: 12,
+  const tile = btnSurface(isDark).resting;
+  const updateInvite = (value: string) => {
+    setQuery(value);
+    setChecking(Boolean(value.trim()));
+    setPreview(null);
+    setJoinFailure(null);
+    setError(null);
   };
   useEffect(() => {
     // Create mode fetching lives in MemberPicker; this effect only resolves
@@ -308,6 +311,7 @@ export function DenDialog({
   const canSubmit =
     status === "ready" &&
     !busy &&
+    !checking &&
     (mode === "create"
       ? validateDenName(name) === null &&
         selected.length > 0 &&
@@ -322,165 +326,190 @@ export function DenDialog({
   if (busy) {
     submitLabel = "Please wait…";
   }
+  const frozen = busy || Boolean(createdId);
   return (
-    <MessageSheet
-      title={mode === "create" ? "New den" : "Join a den"}
-      open
+    <DenPopup
+      mode={mode}
       onClose={onClose}
       busy={busy}
+      footer={
+        <View className="flex-row gap-3">
+          <View className="flex-1">
+            <SettingsButton
+              block
+              radius={14}
+              tone="gray"
+              label="Cancel"
+              disabled={busy}
+              onPress={onClose}
+            />
+          </View>
+          <View className="flex-1">
+            <SettingsButton
+              block
+              radius={14}
+              label={submitLabel}
+              disabled={!canSubmit}
+              onPress={handleSubmit}
+            />
+          </View>
+        </View>
+      }
     >
-      <Text
-        style={{
-          color: theme.dividerText,
-          fontFamily: "SofiaProReg",
-          fontSize: 14,
-        }}
-      >
-        {mode === "create"
-          ? "A den is a group conversation. Pick a name and the people you want in it."
-          : "Enter an invite code to find your den."}
-      </Text>
       {mode === "create" ? (
         <>
-          <Pressable
-            onPress={handleAvatar}
-            disabled={busy || Boolean(createdId)}
-            accessibilityLabel="Choose den photo"
-            style={{ alignItems: "center", gap: 8 }}
-          >
-            {avatarUri ? (
-              <Image
-                source={avatarUri}
-                style={{ borderRadius: 18, height: 72, width: 72 }}
-              />
-            ) : (
-              <UserAvatar size={72} url={null} userId="new-den" />
-            )}
-            <Text style={{ color: theme.inputText }}>Choose photo</Text>
-          </Pressable>
-          <TextInput
-            editable={!busy && !createdId}
-            accessibilityLabel="Den name"
-            placeholder="Name your den"
-            maxLength={DEN_LIMITS.nameMax}
-            value={name}
-            onChangeText={setName}
-            placeholderTextColor={field.placeholder}
-            style={fieldStyle}
-          />
-          {nameError ? (
-            <Text
-              accessibilityRole="alert"
-              style={{ color: theme.errorBannerText }}
+          <View className="flex-row items-end gap-3">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Choose den photo"
+              disabled={frozen}
+              onPress={handleAvatar}
+              className="active:opacity-75"
             >
-              {nameError}
-            </Text>
-          ) : (
-            <Text style={{ color: theme.dividerText, fontSize: 12 }}>
-              {name.trim().length}/{DEN_LIMITS.nameMax}
-            </Text>
-          )}
-          <TextInput
-            editable={!busy && !createdId}
-            accessibilityLabel="Den description"
-            placeholder="Description (optional)"
-            maxLength={DEN_LIMITS.descriptionMax}
+              <Gradient3D
+                colors={tile.colors}
+                shadows={tile.shadows}
+                radius={16}
+                style={{ height: 52, width: 52 }}
+              >
+                {avatarUri ? (
+                  <Image
+                    source={avatarUri}
+                    style={{ height: 46, width: 46, borderRadius: 13 }}
+                  />
+                ) : (
+                  <Camera size={25} color={tile.text} />
+                )}
+              </Gradient3D>
+            </Pressable>
+            <View className="min-w-0 flex-1">
+              <DenField
+                label="Den name"
+                placeholder="Name your den"
+                value={name}
+                onChange={setName}
+                limit={DEN_LIMITS.nameMax}
+                error={nameError}
+                disabled={frozen}
+              />
+            </View>
+          </View>
+          <DenField
+            label="Description"
+            placeholder="What’s this den about? (optional)"
             value={description}
-            onChangeText={setDescription}
-            placeholderTextColor={field.placeholder}
-            style={[fieldStyle, { minHeight: 72 }]}
+            onChange={setDescription}
+            limit={DEN_LIMITS.descriptionMax}
+            error={descriptionError}
+            disabled={frozen}
             multiline
           />
-          {descriptionError ? (
-            <Text
-              accessibilityRole="alert"
-              style={{ color: theme.errorBannerText }}
-            >
-              {descriptionError}
-            </Text>
-          ) : (
-            <Text style={{ color: theme.dividerText, fontSize: 12 }}>
-              {description.trim().length}/{DEN_LIMITS.descriptionMax}
-            </Text>
-          )}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {selected.map((person) => (
-              <Pressable
-                key={person.id}
-                disabled={busy || Boolean(createdId)}
-                accessibilityLabel={`Remove ${person.displayName}`}
-                onPress={() =>
-                  setSelected((current) =>
-                    current.filter((entry) => entry.id !== person.id)
-                  )
-                }
-                style={{
-                  backgroundColor: theme.containerBg,
-                  borderRadius: 999,
-                  padding: 8,
-                }}
-              >
-                <Text
-                  style={{ color: theme.inputText, fontFamily: "SofiaProMed" }}
-                >
-                  {person.displayName} ×
-                </Text>
-              </Pressable>
-            ))}
+          <View
+            className="gap-3 border-t pt-4"
+            style={{ borderColor: theme.dividerLine }}
+          >
+            <SettingsCardHeading
+              icon={Users}
+              title="Members"
+              description={
+                selected.length
+                  ? `${selected.length + 1} of ${denCreateRoom() + 1} members, including you`
+                  : "Add at least one other person."
+              }
+            />
+            {selected.length ? (
+              <View className="flex-row flex-wrap gap-2">
+                {selected.map((person) => (
+                  <Pressable
+                    key={person.id}
+                    disabled={frozen}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${person.displayName}`}
+                    onPress={() =>
+                      setSelected((current) =>
+                        current.filter((entry) => entry.id !== person.id)
+                      )
+                    }
+                    className="max-w-full active:opacity-70"
+                  >
+                    <Gradient3D
+                      colors={tile.colors}
+                      shadows={tile.shadows}
+                      style={{
+                        flexDirection: "row",
+                        gap: 6,
+                        padding: 5,
+                        paddingRight: 10,
+                      }}
+                    >
+                      <UserAvatar
+                        size={24}
+                        url={person.avatarUrl}
+                        userId={person.id}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        className="font-sofiaProSoftMed shrink text-sm"
+                        style={{ color: tile.text }}
+                      >
+                        {person.displayName}
+                      </Text>
+                      <X color={tile.text} size={14} />
+                    </Gradient3D>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+            <MemberPickerSearch
+              onChange={setQuery}
+              placeholder="Search people…"
+              value={query}
+            />
+            <MemberPicker
+              disabled={busy || Boolean(createdId)}
+              excludeIds={selected.map((person) => person.id)}
+              maxSelected={denCreateRoom()}
+              onToggle={(person) =>
+                setSelected((current) => {
+                  if (current.some((entry) => entry.id === person.id)) {
+                    return current.filter((entry) => entry.id !== person.id);
+                  }
+                  return current.length < denCreateRoom()
+                    ? [...current, person]
+                    : current;
+                })
+              }
+              query={query}
+              selectedIds={selected.map((person) => person.id)}
+              userId={user?.id ?? null}
+            />
           </View>
         </>
-      ) : null}
-      {mode === "create" ? (
-        <MemberPickerSearch
-          onChange={setQuery}
-          placeholder="Search people…"
-          value={query}
-        />
       ) : (
-        <TextInput
-          accessibilityLabel="Den invite code"
-          placeholder="Enter invite code"
-          value={query}
-          onChangeText={setQuery}
-          autoCapitalize="characters"
-          placeholderTextColor={field.placeholder}
-          style={fieldStyle}
-        />
+        <>
+          <DenField
+            label="Invite code"
+            value={query}
+            onChange={updateInvite}
+            placeholder="Code or invite link"
+            disabled={busy}
+            invite
+          />
+          {query.trim() ? (
+            <SettingsCard style={{ gap: 12 }}>
+              <JoinState
+                checking={checking}
+                error={error}
+                failure={joinFailure}
+                onAction={onClose}
+                onAskOwner={handleAskOwner}
+                outcome={outcome}
+                query={query}
+              />
+            </SettingsCard>
+          ) : null}
+        </>
       )}
-      {checking ? (
-        <Text style={{ color: theme.dividerText }}>Checking…</Text>
-      ) : null}
-      {mode === "create" ? (
-        <MemberPicker
-          disabled={busy || Boolean(createdId)}
-          excludeIds={selected.map((person) => person.id)}
-          maxSelected={denCreateRoom()}
-          onToggle={(person) =>
-            setSelected((current) => {
-              if (current.some((entry) => entry.id === person.id)) {
-                return current.filter((entry) => entry.id !== person.id);
-              }
-              return current.length < denCreateRoom()
-                ? [...current, person]
-                : current;
-            })
-          }
-          query={query}
-          selectedIds={selected.map((person) => person.id)}
-          userId={user?.id ?? null}
-        />
-      ) : null}
-      {mode === "join" ? (
-        <JoinState
-          checking={checking}
-          error={error}
-          failure={joinFailure}
-          onAction={onClose}
-          onAskOwner={handleAskOwner}
-          outcome={outcome}
-          query={query}
-        />
-      ) : null}
       {mode === "create" && error ? (
         <Text
           accessibilityRole="alert"
@@ -492,12 +521,7 @@ export function DenDialog({
           {error}
         </Text>
       ) : null}
-      <StatusActionButton
-        disabled={!canSubmit}
-        label={submitLabel}
-        onPress={handleSubmit}
-      />
-    </MessageSheet>
+    </DenPopup>
   );
 }
 
@@ -525,7 +549,22 @@ function JoinState({
   const { theme } = useAppTheme();
   const muted = { color: theme.dividerText };
   if (checking) {
-    return <Text style={muted}>Checking…</Text>;
+    return (
+      <View
+        accessibilityLabel="Checking invitation"
+        accessibilityState={{ busy: true }}
+        className="gap-2 py-1"
+      >
+        <View
+          className="h-4 w-2/3 rounded-md"
+          style={{ backgroundColor: theme.dividerLine }}
+        />
+        <View
+          className="h-3 w-1/2 rounded-md"
+          style={{ backgroundColor: theme.dividerLine }}
+        />
+      </View>
+    );
   }
   if (failure) {
     const copy = denJoinFailureCopy(failure);
@@ -631,5 +670,82 @@ function JoinTitle({ text }: { text: string }) {
     >
       {text}
     </Text>
+  );
+}
+
+function DenField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  limit,
+  multiline = false,
+  error,
+  disabled,
+  invite = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  limit?: number;
+  multiline?: boolean;
+  disabled: boolean;
+  error?: string | null;
+  invite?: boolean;
+}) {
+  const { theme, isDark } = useAppTheme();
+  const [focused, setFocused] = useState(false);
+  const field = premiumInput(isDark, focused);
+  return (
+    <View className="gap-2">
+      <View className="flex-row items-center justify-between gap-2">
+        <Text
+          className="font-sofiaProSoftMed text-sm"
+          style={{ color: theme.inputText }}
+        >
+          {label}
+        </Text>
+        {limit ? (
+          <Text
+            style={{ color: theme.dividerText }}
+            className="font-sofiaProSoft text-xs tabular-nums"
+          >
+            {value.length}/{limit}
+          </Text>
+        ) : null}
+      </View>
+      <TextInput
+        accessibilityLabel={invite ? "Den invite code" : label}
+        editable={!disabled}
+        maxLength={limit}
+        autoCapitalize={invite ? "none" : "sentences"}
+        autoCorrect={!invite}
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={field.placeholder}
+        multiline={multiline}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        className="font-sofiaProSoft min-h-12 rounded-xl px-3 py-3 text-base"
+        style={{
+          backgroundColor: field.background,
+          color: field.text,
+          boxShadow: field.shadows,
+          minHeight: multiline ? 68 : 46,
+          textAlignVertical: multiline ? "top" : "center",
+        }}
+      />
+      {error ? (
+        <Text
+          accessibilityRole="alert"
+          className="font-sofiaProSoft text-xs"
+          style={{ color: theme.errorBannerText }}
+        >
+          {error}
+        </Text>
+      ) : null}
+    </View>
   );
 }

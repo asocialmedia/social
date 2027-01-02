@@ -353,6 +353,10 @@ test("Latest advances the limiting cursor and releases buffered posts in time or
     "asm:10",
     "bluesky:second",
   ]);
+  const restored = latestWindow(mixed, true, true, ["asm:01"]);
+  expect(restored.rows).toBe(mixed);
+  expect(restored.pageExternal).toBe(true);
+  expect(restored.pageNative).toBe(false);
   expect(latestWindow(mixed, true, false).rows).toBe(mixed);
   expect(latestWindow(mixed, false, false).rows.at(-1)?.id).toBe("asm:01");
   const reverse = latestWindow(
@@ -538,6 +542,14 @@ test("the opening lead moves as a whole thread, ignores future dates and keeps t
       "removed",
     ])
   ).toEqual([remote[0], ...rows, remote[1]]);
+  expect(
+    resumeReadingWindow(
+      shuffled,
+      remote[0].id,
+      [],
+      [remote[1].id, "removed", remote[0].id, "asm:reply", "asm:root"]
+    )
+  ).toEqual([remote[1], remote[0], ...rows]);
   expect(resumeReadingWindow(shuffled, "missing", ["asm:reply"])).toBe(
     shuffled
   );

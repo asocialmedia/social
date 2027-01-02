@@ -31,6 +31,7 @@ import {
   fetchCommunityJoinRequests,
   mergeCommunityRequestPages,
 } from "../lib/community-requests-api";
+import { JoinRequestsSkeleton } from "./community-directory-skeleton";
 
 const OPEN_REFRESH_MS = 30_000;
 
@@ -235,9 +236,7 @@ export function CommunityJoinRequests({
           title={total ? `Join requests · ${total}` : "Join requests"}
         >
           {state === "loading" && !pages.length ? (
-            <Text style={[styles.note, { color: theme.inputText }]}>
-              Loading requests…
-            </Text>
+            <JoinRequestsSkeleton />
           ) : null}
           {state === "error" ? (
             <View accessibilityRole="alert" style={styles.errorRow}>
@@ -257,7 +256,7 @@ export function CommunityJoinRequests({
               </Pressable>
             </View>
           ) : null}
-          {total === 0 && state !== "error" && (
+          {total === 0 && state === "ready" && (
             <View
               accessibilityLiveRegion="polite"
               style={{ alignItems: "center", paddingVertical: 24, gap: 6 }}
@@ -383,17 +382,17 @@ export function CommunityJoinRequests({
               </View>
             ) : null
           )}
-          {hasNextPage ? (
+          {loadingMore ? <JoinRequestsSkeleton count={1} /> : null}
+          {hasNextPage && !loadingMore ? (
             <Pressable
               accessibilityRole="button"
-              disabled={loadingMore}
               onPress={() => {
                 void loadMore();
               }}
               style={[styles.ghost, styles.loadMore]}
             >
               <Text style={[styles.ghostText, { color: theme.inputText }]}>
-                {loadingMore ? "Loading…" : "Load more requests"}
+                Load more requests
               </Text>
             </Pressable>
           ) : null}
@@ -448,7 +447,6 @@ const styles = StyleSheet.create({
   identityText: { flexShrink: 1, minWidth: 0 },
   loadMore: { alignSelf: "stretch", marginVertical: 12 },
   name: { fontFamily: "SofiaProMed", fontSize: 14 },
-  note: { fontFamily: "SofiaProReg", fontSize: 14, paddingVertical: 24 },
   requestRow: {
     alignItems: "center",
     flexDirection: "row",

@@ -35,7 +35,7 @@ test("Mastodon app handoff keeps the exact post and attachment index", () => {
   const path = getPostMediaPath({ id, external: { id } }, 1);
   const link = appChoiceLink(new URL(`${path}&token=private`, origin));
   expect(link).toStartWith(
-    `intent://asocialmedia.cc/open-app/network/mastodon?uri=${encodeURIComponent(id)}&media=1#Intent;`
+    `intent:///network/mastodon?uri=${encodeURIComponent(id)}&media=1#Intent;`
   );
   expect(link).not.toContain("private");
 });

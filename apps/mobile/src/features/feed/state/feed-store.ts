@@ -2,14 +2,15 @@ import { feedHeadFreshMs } from "@asm/protocols/discovery";
 
 import { pageLimit } from "@/lib/offline/preferences";
 
+import { cacheablePost } from "../lib/cacheable-post";
+import type { FeedFilter, FeedPost } from "../lib/feed-types";
+import { filterFeedPosts, normalizePostsData } from "../lib/feed-types";
 // Per-tab feed page cache, mirroring web's React Query feed behavior
 // (feed-cache.ts) without the dependency: entries live 30 minutes
 // (FEED_CACHE_RETENTION_MS, survives a detail detour), never go stale on
 // their own (web staleTime: Infinity - only explicit invalidation refetches),
 // and refresh-on-mount picks up invalidations. Pure and unit-testable.
-import { cacheablePost } from "../lib/cacheable-post";
-import type { FeedFilter, FeedPost } from "../lib/feed-types";
-import { filterFeedPosts, normalizePostsData } from "../lib/feed-types";
+import { homeWindowAge, homeWindowStart } from "../lib/home-window";
 
 // Matches web FEED_CACHE_RETENTION_MS (feed gcTime).
 export const FEED_CACHE_RETENTION_MS = 30 * 60 * 1000;
@@ -24,6 +25,8 @@ export function feedHeadExpired(fetchedAt: number, now: number) {
 
 export interface TabFeed {
   anchorId?: string;
+  windowStartedAt?: number;
+  restoredWindow?: boolean;
   offlineTail?: FeedPost[];
   archiveStart?: number;
   cursor: string | null;
@@ -364,6 +367,8 @@ export class FeedCache {
       : [cursor];
     return this.patch(key, {
       anchorId: append ? current.anchorId : undefined,
+      windowStartedAt: append ? current.windowStartedAt : undefined,
+      restoredWindow: append && current.restoredWindow,
       offlineTail: undefined,
       archiveStart: archive
         ? (current.archiveStart ?? current.pages.length)
@@ -476,7 +481,12 @@ export const feedCache = new FeedCache();
 // Only the data and its freshness survive; transient loading/error UI does not.
 export type FeedPersistEntry = Pick<
   TabFeed,
-  "cursor" | "fetchedAt" | "hasMore" | "pages" | "pageCursors"
+  | "cursor"
+  | "fetchedAt"
+  | "hasMore"
+  | "pages"
+  | "pageCursors"
+  | "windowStartedAt"
 > &
   Partial<Pick<TabFeed, "stale" | "anchorId" | "offlineTail">>;
 // Disk previews survive a normal next-day launch; their original age still
@@ -495,8 +505,19 @@ export function persistFeedEntry(
   const primary = entry.pages
     .slice(0, entry.archiveStart)
     .map((page) => page.filter(cacheablePost));
-  const pages = entry.pageCursors ? primary.slice(0, limit) : primary;
-  const pageCursors = entry.pageCursors?.slice(0, pages.length);
+  const anchorPage = entry.anchorId
+    ? primary.findIndex((page) =>
+        page.some((post) => post.id === entry.anchorId)
+      )
+    : -1;
+  const start = entry.pageCursors
+    ? homeWindowStart(primary.length, limit, anchorPage)
+    : 0;
+  const pages = entry.pageCursors
+    ? primary.slice(start, start + limit)
+    : primary;
+  const end = start + pages.length;
+  const pageCursors = entry.pageCursors?.slice(start, end);
   const cursor = pageCursors
     ? (pageCursors[pages.length - 1] ?? null)
     : entry.cursor;
@@ -505,14 +526,16 @@ export function persistFeedEntry(
     pages.some((page) => page.some((post) => post.id === entry.anchorId))
       ? entry.anchorId
       : undefined;
-  const truncated = pages.length < primary.length;
+  const truncated = end < primary.length;
   // Keep recent deep pages separate. Reusing their cursor would skip the gap online.
   const tail = truncated
-    ? primary.slice(Math.max(pages.length, primary.length - 2)).flat()
+    ? primary.slice(Math.max(end, primary.length - 2)).flat()
     : entry.offlineTail;
   const offlineTail = tail?.filter(cacheablePost).slice(-limit * 12);
   return {
     ...(anchorId ? { anchorId } : {}),
+    windowStartedAt:
+      entry.windowStartedAt ?? (start > 0 ? Date.now() : undefined),
     ...(offlineTail?.length ? { offlineTail } : {}),
     cursor,
     fetchedAt: entry.fetchedAt,
@@ -561,7 +584,11 @@ export function restoreFeedCache(
     if (
       !Number.isFinite(entry.fetchedAt) ||
       entry.fetchedAt > now ||
-      now - entry.fetchedAt > FEED_PERSIST_RETENTION_MS
+      now - entry.fetchedAt > FEED_PERSIST_RETENTION_MS ||
+      (entry.windowStartedAt !== undefined &&
+        (!Number.isFinite(entry.windowStartedAt) ||
+          entry.windowStartedAt > now ||
+          now - entry.windowStartedAt > homeWindowAge))
     ) {
       continue;
     }
@@ -578,7 +605,15 @@ export function restoreFeedCache(
       offlineTail: Array.isArray(entry.offlineTail)
         ? entry.offlineTail.filter(cacheablePost)
         : undefined,
-      anchorId: typeof entry.anchorId === "string" ? entry.anchorId : undefined,
+      anchorId:
+        now - entry.fetchedAt <= homeWindowAge &&
+        typeof entry.anchorId === "string"
+          ? entry.anchorId
+          : undefined,
+      windowStartedAt: entry.windowStartedAt,
+      restoredWindow:
+        now - entry.fetchedAt <= homeWindowAge &&
+        Boolean(entry.pageCursors?.length),
       cursor: typeof entry.cursor === "string" ? entry.cursor : null,
       error: null,
       fetchedAt: entry.fetchedAt,

@@ -1,11 +1,11 @@
 "use client";
 
-import { Search, X } from "lucide-react";
+import { Input } from "@asm/ui/shadui/input";
+import { Search, X, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { useToast } from "@/lib/gooey-toast";
 import kyInstance from "@/lib/ky";
 
 interface KlipyGif {
@@ -17,24 +17,23 @@ interface KlipyGif {
 }
 
 interface KlipyGifPickerProps {
+  onClose?: () => void;
   disabled?: boolean;
   onQueryChange?: (query: string) => void;
   onSelect: (gif: KlipyGif) => void;
   query?: string;
 }
 
-const PLACEHOLDER = "Search KLIPY";
-
 // GIF picker for the eddie composer. Shows trending GIFs first; typing in the
 // search box switches to KLIPY search. The app key stays server-side - this
 // component only talks to our own /api/gifs proxy.
 export default function KlipyGifPicker({
   disabled = false,
+  onClose,
   onQueryChange,
   onSelect,
   query: controlledQuery,
 }: KlipyGifPickerProps) {
-  const { toast } = useToast();
   const [internalQuery, setInternalQuery] = useState("");
   const isControlled = controlledQuery !== undefined;
   const query = controlledQuery ?? internalQuery;
@@ -46,94 +45,70 @@ export default function KlipyGifPicker({
       setInternalQuery(next);
     }
   };
-  const [gifs, setGifs] = useState<KlipyGif[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Fetch either trending (empty query) or search results. isLoading is only
-  // toggled inside async callbacks, never synchronously in an effect body.
-  // The loading flag lives here (instead of the effect below) so the fetch
-  // always clears it once settled.
-  const runFetch = useCallback(async () => {
-    const trimmed = query.trim();
-    const isSearch = trimmed.length > 0;
-    setIsLoading(true);
-    try {
-      const data = isSearch
-        ? await kyInstance
-            .get("/api/gifs/search", { searchParams: { q: trimmed } })
-            .json<{ gifs: KlipyGif[] }>()
-        : await kyInstance
-            .get("/api/gifs/trending")
-            .json<{ gifs: KlipyGif[] }>();
-      setGifs(data.gifs);
-    } catch {
-      setGifs([]);
-      if (isSearch) {
-        toast({
-          description: "Couldn't search GIFs right now, try again?",
-          title: "GIFs Unavailable",
-          variant: "destructive",
-        });
-      }
-    }
-    // The catch above never rethrows, so resetting here matches the previous
-    // `finally` semantics.
-    setIsLoading(false);
-  }, [query, toast]);
-
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{
+    key: string;
+    gifs?: KlipyGif[];
+  } | null>(null);
+  const trimmed = query.trim();
+  const key = JSON.stringify([trimmed, revision]);
   useEffect(() => {
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current);
-    }
-    // Debounce the search; trending loads immediately when the query is empty.
+    const controller = new AbortController();
     const timer = setTimeout(
       () => {
-        void runFetch();
+        const path = trimmed
+          ? `/api/gifs/search?q=${encodeURIComponent(trimmed)}`
+          : "/api/gifs/trending";
+        void kyInstance
+          .get(path, { signal: controller.signal })
+          .json<{ gifs: KlipyGif[] }>()
+          .then((data) => {
+            if (!controller.signal.aborted) {
+              setResult({ key, gifs: data.gifs });
+            }
+            return data;
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) {
+              setResult({ key });
+            }
+          });
       },
-      query.trim() ? 350 : 0
+      trimmed ? 300 : 0
     );
-    searchTimeoutRef.current = timer;
     return () => {
-      if (searchTimeoutRef.current) {
-        clearTimeout(searchTimeoutRef.current);
-      }
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, [query, runFetch]);
+  }, [key, trimmed]);
 
   let gridContent: React.ReactNode;
-  if (isLoading) {
+  if (result?.key !== key) {
     gridContent = Array.from({ length: 8 }, (_, i) => (
       <div
-        className="bg-muted/60 aspect-square w-[calc((100%-24px)/4)] shrink-0 animate-pulse rounded-lg"
+        className="bg-muted/60 aspect-square w-full animate-pulse rounded-lg"
         key={`gif-skeleton-${i}`}
       />
     ));
-  } else if (gifs.length === 0) {
+  } else if (!result.gifs) {
     gridContent = (
-      <p className="text-muted-foreground w-full py-12 text-center text-sm">
-        No GIFs found for &ldquo;{query}&rdquo;
+      <button
+        className="text-muted-foreground col-span-full flex items-center justify-center gap-2 py-8 text-sm"
+        type="button"
+        onClick={() => setRevision(revision + 1)}
+      >
+        <RefreshCw className="size-4" /> GIFs unavailable · Retry
+      </button>
+    );
+  } else if (result.gifs.length === 0) {
+    gridContent = (
+      <p className="text-muted-foreground col-span-full w-full py-12 text-center text-sm">
+        {trimmed ? "No matching GIFs" : "No trending GIFs available"}
       </p>
     );
   } else {
-    gridContent = gifs.map((gif) => (
-      <button
-        aria-label={`Select GIF: ${gif.title || "untitled"}`}
-        className="group bg-muted/40 focus-visible:ring-primary relative aspect-square w-[calc((100%-24px)/4)] shrink-0 cursor-pointer overflow-hidden rounded-lg transition-all duration-200 hover:scale-[1.03] hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.35),inset_0_1px_2px_rgba(255,255,255,0.3),0_0_0_1px_rgba(170,60,0,0.55),0_2px_6px_rgba(0,0,0,0.3)] focus-visible:ring-2 focus-visible:outline-none"
-        disabled={disabled}
-        key={String(gif.id)}
-        onClick={() => onSelect(gif)}
-        type="button"
-      >
-        <Image
-          alt={gif.title || "GIF"}
-          className="h-full w-full object-cover"
-          fill
-          sizes="(max-width: 640px) 25vw, 120px"
-          src={gif.preview}
-          unoptimized
-        />
-      </button>
+    gridContent = result.gifs.map((gif) => (
+      <GifTile key={gif.id} disabled={disabled} gif={gif} onSelect={onSelect} />
     ));
   }
 
@@ -141,26 +116,27 @@ export default function KlipyGifPicker({
     <div className="flex w-full flex-col gap-2">
       {/* Search bar (hidden when hosted externally, e.g. StickerPicker header) */}
       {isControlled ? null : (
-        <div className="flex items-center gap-2">
-          <div className="reels-input flex h-9 min-w-0 flex-1 items-center gap-2 px-3">
-            <Search className="text-muted-foreground size-4 shrink-0" />
-            <input
+        <div className="flex items-center gap-2 p-1">
+          <div className="relative min-w-0 flex-1">
+            <Search className="text-muted-foreground pointer-events-none absolute top-3 left-3 size-4" />
+            <Input
               aria-label="Search KLIPY"
+              maxLength={100}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
                 }
               }}
-              className="placeholder:text-muted-foreground/70 w-full min-w-0 bg-transparent text-sm outline-none"
+              className="h-10 rounded-xl! px-9 text-base sm:text-sm"
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={PLACEHOLDER}
+              placeholder="Search GIFs"
               type="text"
               value={query}
             />
             {query ? (
               <button
                 aria-label="Clear search"
-                className="text-muted-foreground hover:text-foreground shrink-0 rounded-full p-0.5"
+                className="text-muted-foreground hover:text-foreground absolute top-1 right-1 grid size-8 place-items-center rounded-full"
                 onClick={() => setQuery("")}
                 type="button"
               >
@@ -168,11 +144,28 @@ export default function KlipyGifPicker({
               </button>
             ) : null}
           </div>
+          {onClose ? (
+            <button
+              aria-label="Close GIF picker"
+              type="button"
+              onClick={onClose}
+              className="icon-btn-3d grid size-10 shrink-0 place-items-center rounded-full"
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
         </div>
       )}
-
-      {/* Grid */}
-      <div className="hide-native-scrollbar flex max-h-64 flex-wrap gap-2 overflow-y-auto">
+      <div className="text-muted-foreground flex items-center justify-between px-1 text-xs">
+        <span className="text-foreground font-medium">
+          {trimmed ? "Results" : "Trending"}
+        </span>
+        <span>Powered by KLIPY</span>
+      </div>
+      <div
+        key={key}
+        className="hide-native-scrollbar grid max-h-[min(34dvh,16rem)] grid-cols-3 gap-1.5 overflow-y-auto overscroll-contain p-1 sm:grid-cols-4"
+      >
         {gridContent}
       </div>
     </div>
@@ -180,3 +173,41 @@ export default function KlipyGifPicker({
 }
 
 export type { KlipyGif };
+
+function GifTile({
+  gif,
+  disabled,
+  onSelect,
+}: {
+  gif: KlipyGif;
+  disabled: boolean;
+  onSelect: (gif: KlipyGif) => void;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const failed = attempt > 1;
+  return (
+    <button
+      type="button"
+      aria-label={
+        failed ? "Retry GIF preview" : `Select GIF: ${gif.title || "untitled"}`
+      }
+      className="bg-muted/60 focus-visible:ring-primary relative grid aspect-square w-full cursor-pointer place-items-center overflow-hidden rounded-xl transition-transform hover:scale-[1.02] focus-visible:ring-2"
+      disabled={disabled}
+      onClick={() => (failed ? setAttempt(0) : onSelect(gif))}
+    >
+      {failed ? (
+        <RefreshCw className="text-muted-foreground size-5" />
+      ) : (
+        <Image
+          key={attempt}
+          alt={gif.title || "GIF"}
+          className="object-cover"
+          fill
+          src={attempt === 0 ? gif.preview : gif.url}
+          onError={() => setAttempt(attempt + 1)}
+          unoptimized
+        />
+      )}
+    </button>
+  );
+}

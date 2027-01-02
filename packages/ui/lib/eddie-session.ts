@@ -4,16 +4,22 @@ import { useLayoutEffect } from "react";
 // can reliably distinguish navigation from an account switch in that case.
 let active: { viewerId: string; controller: AbortController } | undefined;
 
+// Keep the swap outside React compilation. The optimized native effect
+// re-read the module binding after assignment and aborted the new session.
+function changeEddieViewer(viewerId: string | undefined) {
+  if (active?.viewerId === viewerId) {
+    return;
+  }
+  const previousController = active?.controller;
+  active = viewerId
+    ? { viewerId, controller: new AbortController() }
+    : undefined;
+  previousController?.abort();
+}
+
 export function useEddieSession(viewerId: string | undefined) {
   useLayoutEffect(() => {
-    if (active?.viewerId === viewerId) {
-      return;
-    }
-    const previous = active;
-    active = viewerId
-      ? { viewerId, controller: new AbortController() }
-      : undefined;
-    previous?.controller.abort();
+    changeEddieViewer(viewerId);
   }, [viewerId]);
 }
 

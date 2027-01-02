@@ -385,6 +385,34 @@ export function buildFcmMessage(
   };
 }
 
+// Older clients need an OS-rendered alert. Only an enrolled Android task
+// can turn an opaque message id into a local preview while backgrounded.
+export function messageForDevice(
+  notification: PushDelivery,
+  target: FcmTarget
+) {
+  if (
+    target.platform === "android-local-preview" &&
+    "payload" in notification &&
+    notification.payload.path === "/messages" &&
+    notification.payload.tag === "messages"
+  ) {
+    const { focus } = notification.payload;
+    return {
+      android: { priority: "HIGH", ttl: "86400s" },
+      data: {
+        localMessage: "1",
+        notificationId: notification.id,
+        channelId: pushChannel(pushChannelForDelivery(notification)).id,
+        path: "/messages",
+        ...(focus ? { focus } : {}),
+      },
+      token: target.token,
+    };
+  }
+  return buildFcmMessage(notification, target.token);
+}
+
 // FCM returns 404 (or UNREGISTERED) for a token it no longer knows: the app was
 // uninstalled or the token rotated. Only that is a safe prune signal.
 //
@@ -424,7 +452,7 @@ async function sendFcmMessage(
   endpoint: string,
   accessToken: string,
   notification: PushDelivery,
-  token: string,
+  target: FcmTarget,
   fetchImpl: typeof fetch
 ): Promise<FcmSendOutcome> {
   try {
@@ -432,7 +460,9 @@ async function sendFcmMessage(
       fetchImpl,
       endpoint,
       {
-        body: JSON.stringify({ message: buildFcmMessage(notification, token) }),
+        body: JSON.stringify({
+          message: messageForDevice(notification, target),
+        }),
         headers: {
           authorization: `Bearer ${accessToken}`,
           "content-type": "application/json",
@@ -475,7 +505,7 @@ async function sendFcmMessageWithRetry(
   endpoint: string,
   accessToken: string,
   notification: PushDelivery,
-  token: string,
+  target: FcmTarget,
   fetchImpl: typeof fetch,
   attempt = 1
 ): Promise<FcmSendOutcome> {
@@ -483,7 +513,7 @@ async function sendFcmMessageWithRetry(
     endpoint,
     accessToken,
     notification,
-    token,
+    target,
     fetchImpl
   );
   if (
@@ -498,7 +528,7 @@ async function sendFcmMessageWithRetry(
     endpoint,
     accessToken,
     notification,
-    token,
+    target,
     fetchImpl,
     attempt + 1
   );
@@ -567,7 +597,7 @@ export async function sendFcmPush(
       endpoint,
       auth.token,
       notification,
-      target.token,
+      target,
       fetchImpl
     );
     if (outcome.kind === "sent") {

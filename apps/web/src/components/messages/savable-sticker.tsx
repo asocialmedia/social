@@ -126,7 +126,7 @@ export function SavableSticker({
       <DialogTrigger asChild>
         <button
           aria-label="View sticker"
-          className="focus-visible:outline-primary flex h-48 w-48 max-w-[80vw] items-center justify-center rounded-xl focus-visible:outline-2"
+          className="surface-3d focus-visible:outline-primary flex h-48 w-48 max-w-full items-center justify-center rounded-2xl! p-1 focus-visible:outline-2"
           type="button"
         >
           <Image

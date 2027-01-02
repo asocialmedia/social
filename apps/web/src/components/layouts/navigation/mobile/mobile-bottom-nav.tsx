@@ -13,7 +13,7 @@ import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type React from "react";
-import { useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import { LinkStatusHint } from "@/components/layouts/feedback/link-status-hint";
@@ -109,8 +109,22 @@ const MobileBottomNav: React.FC<{
   const reduceMotion = useReducedMotion();
   const hiddenY = sidebar ? 28 : "calc(100% + 1rem)";
 
+  const clearComposeHold = useCallback(() => {
+    if (holdTimer.current !== null) {
+      window.clearTimeout(holdTimer.current);
+      holdTimer.current = null;
+    }
+  }, []);
+  useEffect(() => clearComposeHold, [clearComposeHold]);
+
   const isInsideActiveChat =
     pathname.startsWith("/messages") && Boolean(searchParams?.get("c"));
+
+  useEffect(() => {
+    if (isInsideActiveChat || hidden) {
+      clearComposeHold();
+    }
+  }, [clearComposeHold, hidden, isInsideActiveChat]);
 
   if (isInsideActiveChat) {
     return null;
@@ -153,6 +167,7 @@ const MobileBottomNav: React.FC<{
           className={className}
           key={href}
           onClick={() => {
+            navigator.vibrate?.(8);
             onNavigate?.();
             goToLogin();
           }}
@@ -178,46 +193,41 @@ const MobileBottomNav: React.FC<{
         }
         key={href}
         onClick={onNavigate}
-        onNavigate={(event) =>
-          reselectFeedNavigation(href, pathname, event, searchParams)
-        }
+        onNavigate={(event) => {
+          if (!isActive) {
+            navigator.vibrate?.(8);
+          }
+          reselectFeedNavigation(href, pathname, event, searchParams);
+        }}
       >
         {inner}
       </Link>
     );
   };
 
-  const handleCompose = () => {
+  const handleCompose = (action: "post" | "camera") => {
+    navigator.vibrate?.(action === "post" ? 8 : 20);
     onNavigate?.();
     if (!isLoggedIn) {
       goToLogin();
+    } else if (action === "camera") {
+      router.push("/camera");
+    } else {
+      openComposer();
+    }
+  };
+
+  const handleComposeDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!event.isPrimary || event.button !== 0) {
       return;
     }
-    // Tap opens the camera, hold opens the text composer directly.
-    router.push("/camera");
-  };
-
-  const handleComposeDown = () => {
     holdFired.current = false;
-    if (holdTimer.current !== null) {
-      window.clearTimeout(holdTimer.current);
-    }
+    clearComposeHold();
     holdTimer.current = window.setTimeout(() => {
-      holdFired.current = true;
-      onNavigate?.();
-      if (!isLoggedIn) {
-        goToLogin();
-        return;
-      }
-      openComposer();
-    }, 450);
-  };
-
-  const clearComposeHold = () => {
-    if (holdTimer.current !== null) {
-      window.clearTimeout(holdTimer.current);
       holdTimer.current = null;
-    }
+      holdFired.current = true;
+      handleCompose("camera");
+    }, 450);
   };
 
   return (
@@ -279,19 +289,20 @@ const MobileBottomNav: React.FC<{
           <button
             aria-label="Create Post"
             className="follow-btn-3d -my-1.5 flex size-13 shrink-0 items-center justify-center"
-            onClick={() => {
-              // Suppress the click that follows a hold-to-compose gesture.
-              if (holdFired.current) {
+            onClick={(event) => {
+              // A pointer hold can still dispatch a click on release. Keyboard clicks have no detail.
+              if (holdFired.current && event.detail > 0) {
                 holdFired.current = false;
                 return;
               }
-              handleCompose();
+              handleCompose("post");
             }}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={handleComposeDown}
+            onPointerCancel={clearComposeHold}
             onPointerLeave={clearComposeHold}
             onPointerUp={clearComposeHold}
-            title="Tap for camera, hold for text post"
+            title="Tap to write a post, hold to open the camera"
             type="button"
           >
             <FilledPlus className="size-6" />

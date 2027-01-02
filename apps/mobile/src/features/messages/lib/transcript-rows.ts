@@ -5,6 +5,7 @@ import type { IncognitoSession } from "@asm/messages";
 import { reversedCopy } from "@/lib/format/ordered-copy";
 
 import type { MessagePayload } from "./crypto";
+import type { DecryptEntry } from "./decryptor";
 import { formatTimeDivider, getMessageGroupMeta } from "./message-grouping";
 import type { MessageReceiptInfo } from "./message-receipts";
 import type { MessageData } from "./types";
@@ -28,6 +29,29 @@ export type TranscriptItem =
     }
   | { key: string; kind: "divider"; label: string }
   | { key: string; kind: "unread" };
+
+// Rows are newest first. Once the newest visible message is readable, older
+// rows can finish in place without holding the composer behind the opening screen.
+export function hasPendingOpeningRows(
+  rows: readonly TranscriptItem[],
+  decrypted: ReadonlyMap<string, DecryptEntry>,
+  outgoing: ReadonlyMap<string, OutgoingMessage>,
+  initialCount: number
+): boolean {
+  for (const row of rows.slice(0, initialCount)) {
+    if (row.kind === "outgoing" || outgoing.has(row.key)) {
+      return false;
+    }
+    if (row.kind !== "message") {
+      continue;
+    }
+    const entry = decrypted.get(row.key);
+    return (
+      !row.message.deletedAt && (entry === undefined || entry === "pending")
+    );
+  }
+  return false;
+}
 
 export function startOutgoingMessage(
   current: OutgoingMessage[],

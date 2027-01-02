@@ -43,7 +43,9 @@ import { metaChip } from "@/components/surface/recipes";
 import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { CommunitySidebarPlaceholder } from "@/features/communities/components/community-sidebar-placeholder";
 import { openPostComposer } from "@/features/composer/state/open-post-composer";
+import { EddieScroll } from "@/features/eddies/components/eddie-scroll";
 import {
   FeedSkeleton,
   FeedSkeletonCard,
@@ -679,22 +681,24 @@ export function CommunityDetailScreen() {
   // hook order stays stable across loading/error/ready states.
   const renderPost = useCallback(
     ({ item }: { item: FeedRow }) => (
-      <PostCard
-        active={
-          visiblePostIds.has(item.post.id) &&
-          (!detail?.community.mature || matureAccepted)
-        }
-        hasThreadChild={item.hasThreadChild}
-        hasThreadParent={item.hasThreadParent}
-        showCommunity={false}
-        post={item.post}
-        viewerId={user?.id}
-        onMore={(post, anchor) => {
-          setMenuPost(post);
-          setMenuAnchor(anchor);
-        }}
-        onShare={setSharePost}
-      />
+      <EddieScroll value={listRef}>
+        <PostCard
+          active={
+            visiblePostIds.has(item.post.id) &&
+            (!detail?.community.mature || matureAccepted)
+          }
+          hasThreadChild={item.hasThreadChild}
+          hasThreadParent={item.hasThreadParent}
+          showCommunity={false}
+          post={item.post}
+          viewerId={user?.id}
+          onMore={(post, anchor) => {
+            setMenuPost(post);
+            setMenuAnchor(anchor);
+          }}
+          onShare={setSharePost}
+        />
+      </EddieScroll>
     ),
     [detail?.community.mature, matureAccepted, user?.id, visiblePostIds]
   );
@@ -1083,6 +1087,7 @@ export function CommunityDetailScreen() {
           </Animated.View>
           <GestureDetector gesture={pull.nativeScrollGesture}>
             <Reanimated.FlatList
+              keyboardShouldPersistTaps="handled"
               ref={listRef}
               {...LIST_VIRTUALIZATION_PROPS}
               style={{ flex: 1 }}
@@ -1248,6 +1253,12 @@ export function CommunityDetailScreen() {
   ) : null;
   return (
     <SidebarReveal
+      placeholder={
+        <CommunitySidebarPlaceholder
+          side="left"
+          onClose={() => setNavigationOpen(false)}
+        />
+      }
       side="left"
       open={navigationOpen && Boolean(detail)}
       onOpenChange={setNavigationOpen}

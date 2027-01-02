@@ -538,3 +538,29 @@ function isValidMediaDimension(value: unknown): boolean {
       value <= MAX_MEDIA_DIMENSION)
   );
 }
+
+// Only ordinary originals get a download action. Never infer a URL from a
+// view-once grant, a sticker, an external image, or an incognito session.
+export function originalChatMedia(path: string, ephemeral: boolean) {
+  const id =
+    !ephemeral &&
+    /^\/api\/media\/(?<id>[A-Za-z0-9_-]+)$/u.exec(path)?.groups?.id;
+  return id ? `/api/media/download/${id}` : null;
+}
+
+export function isHdMedia({
+  width,
+  height,
+}: {
+  width?: number;
+  height?: number;
+}) {
+  return Math.min(width ?? 0, height ?? 0) >= 720;
+}
+
+export function videoPoster(path: string, posterUrl?: string) {
+  if (posterUrl) {
+    return posterUrl;
+  }
+  return originalChatMedia(path, false) ? `${path}?thumb=1` : null;
+}

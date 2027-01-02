@@ -85,10 +85,11 @@ export function freshestOpening(rows: TimelineRow[], now = Date.now()) {
 export function resumeReadingWindow(
   rows: TimelineRow[],
   id: string,
-  following: string[]
+  following: string[],
+  order?: string[]
 ) {
   const index = rows.findIndex((row) => row.id === id);
-  if (index === -1 || !following.length) {
+  if (index === -1 || (!following.length && !order?.length)) {
     return rows;
   }
   const groups: TimelineRow[][] = [];
@@ -105,6 +106,22 @@ export function resumeReadingWindow(
   const anchor = byId.get(id);
   if (!anchor) {
     return rows;
+  }
+  if (order?.includes(id)) {
+    // Replay only groups still present after current policy and thread filters.
+    const ordered = new Set<TimelineRow[]>();
+    for (const key of order) {
+      const group = byId.get(key);
+      if (group) {
+        ordered.add(group);
+      }
+    }
+    const first = groups.findIndex((group) => ordered.has(group));
+    return [
+      ...groups.slice(0, first),
+      ...ordered,
+      ...groups.slice(first).filter((group) => !ordered.has(group)),
+    ].flat();
   }
   const after = new Set<TimelineRow[]>();
   for (const key of following) {
@@ -240,7 +257,8 @@ export function stableTimelineRows(
 export function latestWindow(
   rows: TimelineRow[],
   nativeMore: boolean,
-  externalMore: boolean
+  externalMore: boolean,
+  restored?: readonly string[]
 ) {
   if (!nativeMore && !externalMore) {
     return { rows, pageNative: true, pageExternal: true };
@@ -269,8 +287,20 @@ export function latestWindow(
   if (externalEnd >= 0) {
     end = Math.min(end, externalEnd);
   }
+  // The second live cursor can narrow the shared range after first paint.
+  // Retain rows the reader already saw, but still page the limiting source.
+  let visibleEnd = end;
+  if (restored?.length && end < rows.length - 1) {
+    const visible = new Set(restored);
+    for (let i = rows.length - 1; i > end; i -= 1) {
+      if (visible.has(rows[i].id)) {
+        visibleEnd = i;
+        break;
+      }
+    }
+  }
   return {
-    rows: end === rows.length - 1 ? rows : rows.slice(0, end + 1),
+    rows: visibleEnd === rows.length - 1 ? rows : rows.slice(0, visibleEnd + 1),
     pageNative: nativeEnd < 0 || nativeEnd === end,
     pageExternal: externalEnd < 0 || externalEnd === end,
   };

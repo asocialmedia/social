@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { premiumInput } from "@/components/surface/recipes";
+import { btnSurface, premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import {
   fetchRecentDenPeople,
@@ -28,6 +28,8 @@ import type { PickerPerson } from "@/features/messages/lib/member-picker-rules";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { ConversationListSkeleton } from "./messages-skeleton";
+
 export function MemberPickerSearch({
   onChange,
   placeholder,
@@ -38,7 +40,8 @@ export function MemberPickerSearch({
   value: string;
 }) {
   const { isDark } = useAppTheme();
-  const field = premiumInput(isDark, false);
+  const [focused, setFocused] = useState(false);
+  const field = premiumInput(isDark, focused);
   return (
     <View
       style={[
@@ -54,6 +57,8 @@ export function MemberPickerSearch({
         accessibilityLabel={placeholder}
         autoCapitalize="none"
         autoCorrect={false}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onChangeText={onChange}
         placeholder={placeholder}
         placeholderTextColor={field.placeholder}
@@ -88,9 +93,10 @@ export function MemberPicker({
   selectedIds: readonly string[];
   userId: string | null;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const tile = btnSurface(isDark).resting;
   const [people, setPeople] = useState<PickerPerson[]>([]);
-  const [searching, setSearching] = useState(false);
+  const [resolvedQuery, setResolvedQuery] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const excluded = useMemo(() => {
@@ -105,46 +111,42 @@ export function MemberPicker({
 
   useEffect(() => {
     let active = true;
-    const timer = setTimeout(async () => {
-      // While the request is out, the previous query's people stay in state,
-      // so they are withheld until it lands rather than painted as results.
-      // Set inside the timeout (not the effect body) so the effect itself
-      // stays free of synchronous state writes.
-      if (active && query.trim()) {
-        setSearching(true);
-      }
-      try {
-        const options = {
-          apiBase: getApiBaseUrl(),
-          cookie: await authClient.getCookie(),
-        };
-        let found: PickerPerson[];
-        if (query.trim()) {
-          const results = await searchMessageUsers(
-            query.trim(),
-            options,
-            "den"
-          );
-          found = results.map(toPickerPerson);
-        } else {
-          const recents = await fetchRecentDenPeople(userId ?? "", options);
-          found = recents.map(toPickerPerson);
+    const timer = setTimeout(
+      async () => {
+        try {
+          const options = {
+            apiBase: getApiBaseUrl(),
+            cookie: await authClient.getCookie(),
+          };
+          let found: PickerPerson[];
+          if (query.trim()) {
+            const results = await searchMessageUsers(
+              query.trim(),
+              options,
+              "den"
+            );
+            found = results.map(toPickerPerson);
+          } else {
+            const recents = await fetchRecentDenPeople(userId ?? "", options);
+            found = recents.map(toPickerPerson);
+          }
+          // Raw rows; exclusion and dedupe happen at render so picking somebody
+          // (which changes `excludeIds`) filters immediately without refetching.
+          if (active) {
+            setPeople(found);
+            setError(null);
+          }
+        } catch {
+          if (active) {
+            setError("Couldn't find people. Try again.");
+          }
         }
-        // Raw rows; exclusion and dedupe happen at render so picking somebody
-        // (which changes `excludeIds`) filters immediately without refetching.
         if (active) {
-          setPeople(found);
-          setError(null);
+          setResolvedQuery(query);
         }
-      } catch {
-        if (active) {
-          setError("Couldn't find people. Try again.");
-        }
-      }
-      if (active) {
-        setSearching(false);
-      }
-    }, 300);
+      },
+      query.trim() ? 300 : 0
+    );
     return () => {
       active = false;
       clearTimeout(timer);
@@ -183,7 +185,11 @@ export function MemberPicker({
         disabled={rowDisabled}
         key={person.id}
         onPress={() => onToggle(person)}
-        style={[styles.row, rowDisabled && styles.rowDisabled]}
+        style={[
+          styles.row,
+          { backgroundColor: tile.colors[1], boxShadow: tile.shadows },
+          rowDisabled && styles.rowDisabled,
+        ]}
       >
         <UserAvatar size={34} url={person.avatarUrl} userId={person.id} />
         <View style={styles.rowText}>
@@ -211,12 +217,8 @@ export function MemberPicker({
     );
   };
 
-  if (isSearchMode && searching) {
-    return (
-      <Text style={[styles.hint, { color: theme.dividerText }]}>
-        Searching…
-      </Text>
-    );
+  if (resolvedQuery !== query) {
+    return <ConversationListSkeleton rows={2} label="Loading people" />;
   }
   if (error) {
     return (
@@ -268,7 +270,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   list: {
-    gap: 2,
+    gap: 8,
   },
   row: {
     alignItems: "center",
@@ -297,7 +299,6 @@ const styles = StyleSheet.create({
   search: {
     alignItems: "center",
     borderRadius: 12,
-    borderWidth: 1,
     flexDirection: "row",
     gap: 8,
     minHeight: 44,

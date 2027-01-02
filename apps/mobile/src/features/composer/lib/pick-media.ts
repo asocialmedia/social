@@ -1,3 +1,4 @@
+import type { ZephSticker } from "@asm/media";
 import { messageAttachmentMimeType } from "@asm/media";
 import * as DocumentPicker from "expo-document-picker";
 // Native equivalents of the web composer's file inputs:
@@ -13,6 +14,7 @@ import { Alert } from "react-native";
 
 import type { PickedMedia } from "@/features/media-upload/state/attachment-store";
 import { logWarn } from "@/lib/lifecycle/telemetry";
+import { getApiBaseUrl } from "@/lib/network/api-env";
 
 function extensionMime(name: string): string | null {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
@@ -60,6 +62,7 @@ function pickerTypes(options: {
 }
 
 export async function pickPhotosAndVideos(options: {
+  camera?: boolean;
   chooseQuality?: boolean;
   imagesOnly?: boolean;
   remaining: number;
@@ -68,14 +71,28 @@ export async function pickPhotosAndVideos(options: {
   if (options.remaining <= 0) {
     return [];
   }
-  const result = await ImagePicker.launchImageLibraryAsync({
-    allowsMultipleSelection: options.remaining > 1,
-    mediaTypes: pickerTypes(options),
-    // Originals: the server strips metadata and builds every derivative.
-    quality: 1,
-    selectionLimit: options.remaining,
-    videoMaxDuration: 0,
-  });
+  if (options.camera) {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Camera access needed",
+        "Allow camera access in your device settings to capture media."
+      );
+      return [];
+    }
+  }
+  const result = options.camera
+    ? await ImagePicker.launchCameraAsync({
+        mediaTypes: options.videoOnly ? ["videos"] : ["images"],
+        quality: 1,
+      })
+    : await ImagePicker.launchImageLibraryAsync({
+        allowsMultipleSelection: options.remaining > 1,
+        mediaTypes: pickerTypes(options),
+        quality: 1,
+        selectionLimit: options.remaining,
+        videoMaxDuration: 0,
+      });
   if (result.canceled) {
     return [];
   }
@@ -186,6 +203,33 @@ export interface KlipyGif {
   slug: string;
   title: string;
   url: string;
+}
+
+export function zephAsset(sticker: ZephSticker) {
+  const url = getApiBaseUrl() + sticker.path;
+  return {
+    url,
+    preview: url,
+    name: sticker.path.slice(sticker.path.lastIndexOf("/") + 1),
+    sticker,
+  };
+}
+
+export async function downloadSticker(
+  asset: ReturnType<typeof zephAsset>
+): Promise<PickedMedia> {
+  const directory = new Directory(Paths.cache, "asm-zeph");
+  directory.create({ idempotent: true, intermediates: true });
+  const file = await File.downloadFileAsync(
+    asset.url,
+    new File(directory, `${Date.now()}-${asset.name}`)
+  );
+  return {
+    uri: file.uri,
+    size: file.size,
+    name: asset.name,
+    mimeType: "image/webp",
+  };
 }
 
 // Web fetches the GIF bytes and feeds them to the uploader as a file; native

@@ -161,8 +161,8 @@ function JoinDenDialogSession({
               </DialogDescription>
             </DialogHeader>
             <div className="surface-3d flex items-center gap-4 rounded-2xl! p-4">
-              <span className="chip-3d flex size-12 shrink-0 items-center justify-center rounded-2xl!">
-                <Users aria-hidden className="text-primary size-5" />
+              <span className="btn-3d flex size-12 shrink-0 items-center justify-center rounded-2xl!">
+                <Users aria-hidden className="size-5 text-white" />
               </span>
               <div className="min-w-0">
                 <p className="truncate text-base font-semibold">
@@ -178,7 +178,7 @@ function JoinDenDialogSession({
                 {joinError.message}
               </p>
             ) : null}
-            <DialogFooter>
+            <DialogFooter className="grid grid-cols-2 gap-3 sm:grid [&>:only-child]:col-span-2">
               <Button
                 className="min-h-11 rounded-2xl! px-4 text-sm"
                 disabled={joining}
@@ -187,7 +187,7 @@ function JoinDenDialogSession({
                   void controllerRef.current?.change("");
                 }}
                 type="button"
-                variant="outline"
+                variant="premium-neutral"
               >
                 <ArrowLeft aria-hidden className="size-3.5" />
                 Use another code
@@ -238,12 +238,9 @@ function JoinDenDialogSession({
                 void controllerRef.current?.check();
               }}
             >
-              <div className="flex flex-col items-center gap-4 py-3">
-                <span className="chip-3d flex size-11 items-center justify-center rounded-2xl!">
-                  <KeyRound
-                    aria-hidden
-                    className="text-muted-foreground size-4"
-                  />
+              <div className="surface-3d flex min-w-0 flex-col items-center gap-4 rounded-2xl! px-2 py-5">
+                <span className="btn-3d flex size-12 items-center justify-center rounded-2xl!">
+                  <KeyRound aria-hidden className="size-5 text-white" />
                 </span>
                 <InputOTP
                   aria-describedby={feedbackId}
@@ -262,7 +259,7 @@ function JoinDenDialogSession({
                 >
                   <InputOTPGroup
                     className={cn(
-                      "gap-2",
+                      "gap-1.5 sm:gap-2",
                       invalid &&
                         "animate-[den-code-shake_240ms_ease-in-out] motion-reduce:animate-none"
                     )}
@@ -272,7 +269,7 @@ function JoinDenDialogSession({
                       (_, index) => (
                         <InputOTPSlot
                           className={cn(
-                            "h-11 w-8 rounded-xl! font-mono text-lg uppercase min-[375px]:w-9 sm:h-14 sm:w-12 sm:text-2xl",
+                            "h-11 w-[clamp(1.625rem,8vw,2.25rem)] rounded-xl! text-lg font-bold uppercase sm:h-14 sm:w-11 sm:text-2xl",
                             invalid &&
                               "border-destructive/70 text-destructive ring-destructive/15 border shadow-[inset_0_2px_4px_rgba(0,0,0,0.25)] ring-2"
                           )}
@@ -309,12 +306,12 @@ function JoinDenDialogSession({
                   )}
                 </div>
               </div>
-              <DialogFooter>
+              <DialogFooter className="grid grid-cols-2 gap-3 sm:grid [&>:only-child]:col-span-2">
                 <Button
                   className="min-h-11 rounded-2xl! px-4 text-sm"
                   onClick={() => handleOpenChange(false)}
                   type="button"
-                  variant="outline"
+                  variant="premium-neutral"
                 >
                   Cancel
                 </Button>

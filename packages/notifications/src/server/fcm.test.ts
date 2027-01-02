@@ -8,6 +8,7 @@ import type { NotificationRecord } from "../shared/types";
 import { sendDevicePush } from "./device-push";
 import {
   buildFcmMessage,
+  messageForDevice,
   FCM_OAUTH_ENDPOINT,
   getFcmAccessToken,
   isFcmToken,
@@ -639,4 +640,39 @@ test("Android shows the matching status glyph and a public video poster with a p
       process.env.APP_URL = previous;
     }
   }
+});
+
+test("only enrolled Android DM clients receive opaque data without an OS alert", () => {
+  const target = {
+    platform: "android-local-preview",
+    token: "token-1",
+    provider: "fcm",
+  };
+  const alert = {
+    id: "dm-1",
+    recipientId: "reader",
+    payload: {
+      title: "Private sender",
+      body: "Private text",
+      path: "/messages",
+      tag: "messages",
+      focus: "nonce.digest",
+    },
+  };
+  const next = messageForDevice(alert, target);
+  expect(next).not.toHaveProperty("notification");
+  expect(next.android).toEqual({ priority: "HIGH", ttl: "86400s" });
+  expect(next.data).toEqual({
+    notificationId: "dm-1",
+    path: "/messages",
+    focus: "nonce.digest",
+    localMessage: "1",
+    channelId: expect.any(String),
+  });
+  expect(messageForDevice(alert, { ...target, platform: "android" })).toEqual(
+    buildFcmMessage(alert, target.token)
+  );
+  expect(messageForDevice(base(), target)).toEqual(
+    buildFcmMessage(base(), target.token)
+  );
 });

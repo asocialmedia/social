@@ -367,7 +367,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "merge",
           "blue",
           "Home timeline",
-          "Open with a fresh ranked mix",
+          "Resume or open a fresh mix",
         ],
         [
           1075,
@@ -383,7 +383,7 @@ function flow(name, title, subtitle, rows, forks, lines, labels, legend) {
           "Notification worker",
           "orange",
           "New posts pill",
-          "Scroll into posts or tap",
+          "Count down as posts appear",
         ],
       ];
   const shifted = lines.map(([p, c, d]) => [
@@ -648,12 +648,12 @@ flow(
     [
       "blue",
       "Active feeds",
-      "Home resumes by row. Visible posts and rail tiles confirm warm delivery for 46 min. Learning lasts 15 min.",
+      "Home restores a 12-hour reading window. Posts and tiles confirm warm delivery for 46 min. Learning lasts 15 min.",
     ],
     [
       "orange",
       "Local checks",
-      "Recheck V2 consent. Web paints two rows early. Check RSS expiry and withdrawals. Native pulls keep RSS slots.",
+      "Check V2 consent, RSS expiry and withdrawals. Web paints two rows early. Android glides over measured posts and keeps RSS slots.",
     ],
   ]
 );
@@ -838,7 +838,7 @@ draw(
       "Redis TLS proxy",
       "blue",
       "Unwrap the root",
-      "Use the member’s private key",
+      "Use the member wrap from the inbox",
     ],
     [
       942,
@@ -854,7 +854,7 @@ draw(
       "chat",
       "blue",
       "Verify and decrypt",
-      "Render only after tag verification",
+      "Verified chat and Android previews",
     ],
   ],
   [
@@ -893,7 +893,7 @@ draw(
     [
       "green",
       "Access",
-      "Redis fans out receipts. Web checks early events against active peers and keeps read positions across reopens.",
+      "Web and native can fetch history during the access check. Only authorized history enters the local cache.",
     ],
     [
       "purple",

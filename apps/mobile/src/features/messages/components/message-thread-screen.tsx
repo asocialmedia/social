@@ -18,6 +18,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -104,6 +105,7 @@ import { messageReadRetryDelay } from "@/features/messages/lib/read-retry";
 import { senderRatchet } from "@/features/messages/lib/sender-ratchet";
 import {
   buildTranscriptRows,
+  hasPendingOpeningRows,
   settleOutgoingMessage,
   startOutgoingMessage,
   withPendingOutgoing,
@@ -134,6 +136,7 @@ import { useMessageSearch } from "@/features/messages/state/use-message-search";
 import { useTranscript } from "@/features/messages/state/use-messages-data";
 import { useMessagesForeground } from "@/features/messages/state/use-messages-foreground";
 import { SafetyDialog } from "@/features/settings/components/safety-dialog";
+import { reversedCopy } from "@/lib/format/ordered-copy";
 import { haptic } from "@/lib/interaction/haptics";
 import {
   keyboardOverlap,
@@ -201,6 +204,9 @@ import { useTranscriptGestures } from "./use-transcript-gestures";
 
 // A row that is no longer in the loaded window (a stale index during a trim)
 // renders as a self-contained group rather than throwing.
+// A phone viewport fits more chat lines than full-size feed cards.
+const INITIAL_THREAD_ROWS = 12;
+
 const AnimatedTranscriptList = createAnimatedComponent(
   FlatList<TranscriptItem>
 );
@@ -223,16 +229,18 @@ export function MessageThreadScreen(props: {
       conversationId={props.conversationId}
       onBack={props.onBack}
     >
-      <NormalMessageThreadScreen {...props} />
+      {(onReady) => <NormalMessageThreadScreen {...props} onReady={onReady} />}
     </NativeChatLifecycleBoundary>
   );
 }
 
 function NormalMessageThreadScreen({
+  onReady,
   conversationId,
   onBack,
   requestedMessageId,
 }: {
+  onReady?: () => void;
   conversationId: string;
   onBack: () => void;
   requestedMessageId?: string;
@@ -240,6 +248,7 @@ function NormalMessageThreadScreen({
   const {
     snapshot: lifecycle,
     options: lifecycleOptions,
+    openingReads,
     fresh: incognitoFresh,
     fetchedAt,
     revision: lifecycleRevision,
@@ -313,7 +322,11 @@ function NormalMessageThreadScreen({
   const pendingCount = usePending((state) =>
     state.owner === userId ? (state.threads[conversationId] ?? 0) : 0
   );
-  const transcript = useTranscript(conversationId, !activeIncognito);
+  const transcript = useTranscript(
+    conversationId,
+    !activeIncognito,
+    openingReads
+  );
   const presence = useMessagePresence();
 
   const [peer, setPeer] = useState<
@@ -418,7 +431,8 @@ function NormalMessageThreadScreen({
     void (async () => {
       try {
         const options = await apiOptions();
-        const detail = await fetchConversationDetail(conversationId, options);
+        const detail = await (openingReads?.takeDetail(options) ??
+          fetchConversationDetail(conversationId, options));
         if (cancelled) {
           return;
         }
@@ -521,6 +535,7 @@ function NormalMessageThreadScreen({
     conversationId,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- detailRevision explicitly retries a failed detail request
     detailRevision,
+    openingReads,
     transcript.detailRevision,
     getBaseKeys,
     foreground,
@@ -565,7 +580,7 @@ function NormalMessageThreadScreen({
 
   const decryptItems = useMemo<DecryptItem[]>(
     () =>
-      messages.map((message) => ({
+      reversedCopy(messages).map((message) => ({
         conversationId,
         message: {
           ciphertext: message.ciphertext,
@@ -1539,6 +1554,7 @@ function NormalMessageThreadScreen({
           deleted={Boolean(message?.deletedAt)}
           edited={Boolean(message?.editedAt)}
           deliveryPending={!message && !local?.acknowledged}
+          sentAt={message ? Date.parse(message.createdAt) : local?.startedAt}
           localSendStartedAt={local?.startedAt}
           mine={mine}
           onOpenViewOnce={openViewOnce}
@@ -1604,9 +1620,33 @@ function NormalMessageThreadScreen({
     ]
   );
 
+  // Keep the same opening surface until there is something to read, including
+  // the first decrypt batch on a cold start. A refresh never covers an open chat.
+  const failed =
+    status === "error" || detailError || Boolean(transcript.snapshot.error);
+  const loadingHistory =
+    !failed &&
+    (status === "loading" || transcript.snapshot.loading) &&
+    !messages.length &&
+    !outgoing.length;
+  const waitingForRows =
+    onReady &&
+    hasPendingOpeningRows(items, decrypted, outgoingById, INITIAL_THREAD_ROWS);
+  const canPresent =
+    status === "locked" ||
+    (!activeIncognito && (failed || (!loadingHistory && !waitingForRows)));
+  useLayoutEffect(() => {
+    if (canPresent) {
+      onReady?.();
+    }
+  }, [canPresent, onReady]);
+
   // Checked here rather than before the hooks above: an early return above them
   // would make the hook count depend on the identity status, which is a real
   // crash the moment a thread re-locks while it is open.
+  if (onReady && !activeIncognito && !canPresent) {
+    return null;
+  }
   if (status === "locked") {
     return (
       <MessageIdentityLocked message={identityError} onReset={handleReset} />
@@ -1743,6 +1783,7 @@ function NormalMessageThreadScreen({
           activeIncognito && lifecycleOptions ? (
             <AppThemeOverride value="dark">
               <NativeIncognitoThread
+                onReady={onReady}
                 conversationId={conversationId}
                 session={activeIncognito}
                 options={lifecycleOptions}
@@ -1780,7 +1821,7 @@ function NormalMessageThreadScreen({
             page={search.page}
           />
         ) : null}
-        {status === "error" || detailError || transcript.snapshot.error ? (
+        {failed ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Retry loading Messages"
@@ -1830,8 +1871,7 @@ function NormalMessageThreadScreen({
               />
             </View>
           ) : null}
-          {(status === "loading" || transcript.snapshot.loading) &&
-          items.length === 0 ? (
+          {loadingHistory && !activeIncognito ? (
             <ThreadSkeleton />
           ) : (
             <GestureDetector gesture={gesture}>
@@ -1863,6 +1903,7 @@ function NormalMessageThreadScreen({
                     ref={threadListRef}
                     data={items}
                     {...LIST_VIRTUALIZATION_PROPS}
+                    initialNumToRender={INITIAL_THREAD_ROWS}
                     onScrollToIndexFailed={search.handleScrollToIndexFailed}
                     style={{ flex: 1 }}
                     inverted

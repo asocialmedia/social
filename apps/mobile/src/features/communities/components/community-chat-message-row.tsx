@@ -11,10 +11,10 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
 import { Gradient3D } from "@/components/surface/gradient-3d";
-import { navigationPill } from "@/components/surface/navigation-pill";
-import { btnSurface, themeText } from "@/components/surface/recipes";
+import { themeText } from "@/components/surface/recipes";
 import { UserBadge } from "@/features/home/components/user-badge";
 import { ChatMessageBody } from "@/features/messages/components/message-link-embed";
+import { ReactionChip } from "@/features/messages/components/reaction-chip";
 import { SavableSticker } from "@/features/messages/components/savable-sticker";
 import { chip3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
@@ -60,8 +60,6 @@ function CommunityChatMessageRow({
   const { isDark } = useAppTheme();
   const chip = chip3d(isDark);
   const { foreground, muted } = themeText(isDark);
-  const selected = navigationPill(isDark);
-  const neutral = btnSurface(isDark).resting;
 
   const time = new Date(message.createdAt).toLocaleTimeString([], {
     hour: "numeric",
@@ -193,7 +191,12 @@ function CommunityChatMessageRow({
           )}
           {message.replyTo ? (
             <Pressable
-              className="mb-[6px] max-w-full flex-row items-center gap-[6px] active:opacity-70"
+              className="mb-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-xl border px-2.5 py-2 active:opacity-70"
+              style={{
+                backgroundColor: chip.background,
+                borderColor: chip.border,
+                boxShadow: chip.shadows,
+              }}
               accessibilityRole="link"
               accessibilityLabel={`Jump to message from ${message.replyTo.senderName}`}
               hitSlop={4}
@@ -247,41 +250,14 @@ function CommunityChatMessageRow({
           {message.reactions?.length ? (
             <View className="mt-[6px] max-w-full flex-row flex-wrap gap-[6px]">
               {message.reactions.map((reaction) => (
-                <Pressable
+                <ReactionChip
                   key={reaction.emoji}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${reaction.emoji}, ${reaction.count} ${reaction.count === 1 ? "reaction" : "reactions"}`}
-                  accessibilityState={{
-                    selected: reaction.reacted,
-                    disabled: !canReact,
-                  }}
+                  emoji={reaction.emoji}
+                  count={reaction.count}
+                  selected={reaction.reacted}
                   disabled={!canReact}
-                  hitSlop={4}
                   onPress={() => onReact(message, reaction.emoji)}
-                  className="active:scale-95"
-                >
-                  <Gradient3D
-                    colors={reaction.reacted ? selected.tint : neutral.colors}
-                    shadows={
-                      reaction.reacted ? selected.shadows : neutral.shadows
-                    }
-                    style={styles.reaction}
-                  >
-                    <Text style={{ fontSize: 14 }}>{reaction.emoji}</Text>
-                    <Text
-                      className={
-                        reaction.reacted
-                          ? "font-sofiaProSoftBold text-[12px] tabular-nums"
-                          : "font-sofiaProSoftMed text-[12px] tabular-nums"
-                      }
-                      style={{
-                        color: reaction.reacted ? selected.color : muted,
-                      }}
-                    >
-                      {reaction.count}
-                    </Text>
-                  </Gradient3D>
-                </Pressable>
+                />
               ))}
             </View>
           ) : null}
@@ -331,12 +307,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 24,
     opacity: 0.9,
-  },
-  reaction: {
-    flexDirection: "row",
-    gap: 6,
-    minHeight: 28,
-    paddingHorizontal: 10,
   },
 });
 

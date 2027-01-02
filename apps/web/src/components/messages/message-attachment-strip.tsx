@@ -31,8 +31,9 @@ function AttachmentTile({
   return (
     <li
       className={cn(
-        "surface-3d group relative shrink-0 overflow-hidden rounded-xl",
-        isImage || isVideo ? "size-16" : "h-16 w-52",
+        "surface-3d group relative shrink-0 overflow-hidden rounded-2xl! after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-white/35 after:ring-inset",
+        isImage ? "size-18" : "h-18 w-52",
+        isVideo && "w-28",
         errored && "ring-1 ring-red-500/60"
       )}
     >
@@ -55,8 +56,9 @@ function AttachmentTile({
             aria-hidden="true"
             className="absolute inset-0 size-full object-cover"
             muted
+            playsInline
             preload="metadata"
-            src={attachment.objectUrl}
+            src={`${attachment.objectUrl}#t=0.1`}
           />
           <span className="absolute inset-0 flex items-center justify-center bg-black/20 text-white">
             <Play className="size-5 fill-current" />
@@ -97,7 +99,7 @@ function AttachmentTile({
             />
           </span>
           {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
-          <span className="sr-only">Uploading image {percent}%</span>
+          <span className="sr-only">Uploading attachment {percent}%</span>
         </>
       ) : null}
 
@@ -138,7 +140,7 @@ function AttachmentTile({
 
       <button
         aria-label={`Remove ${attachment.filename}`}
-        className="icon-btn-3d absolute top-0.5 right-0.5 z-30 flex size-5 items-center justify-center rounded-full"
+        className="icon-btn-3d absolute top-1 right-1 z-30 flex size-6 items-center justify-center rounded-full"
         onClick={onRemove}
         type="button"
       >
@@ -166,7 +168,7 @@ export function MessageAttachmentStrip({
   return (
     <ul
       aria-label="Attached files"
-      className="mb-2 flex [scrollbar-width:none] list-none gap-2 overflow-x-auto overscroll-x-contain p-0 pb-0.5 [&::-webkit-scrollbar]:hidden"
+      className="mb-2 flex [scrollbar-width:none] list-none gap-2 overflow-x-auto overscroll-x-contain p-1 [&::-webkit-scrollbar]:hidden"
     >
       {attachments.map((attachment) => (
         <AttachmentTile

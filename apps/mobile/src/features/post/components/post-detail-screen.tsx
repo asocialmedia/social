@@ -64,8 +64,8 @@ import { fetchCommentsPage } from "@/features/feed/lib/feed-api";
 import type { CommentsPage } from "@/features/feed/lib/feed-api";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { normalizePostData } from "@/features/feed/lib/feed-types";
-import { viewBatcher } from "@/features/feed/lib/view-batcher";
 import { findCachedFeedPost } from "@/features/feed/state/feed-store";
+import { useVisiblePosts } from "@/features/feed/state/use-visible-posts";
 import { GuestAuthBar } from "@/features/home/components/guest-auth-bar";
 import { resolveProfileImageUrl } from "@/features/home/components/profile-utils";
 import { SettingsButton } from "@/features/settings/components/settings-ui";
@@ -124,6 +124,11 @@ export function PostDetailScreen({
   const [post, setPost] = useState<FeedPost | null>(
     () => postDetailCache.read(cacheKey)?.post ?? null
   );
+  const reportPosts = useVisiblePosts(viewerId);
+  const shownId = status === "ready" && post?.id === postId ? post.id : null;
+  useEffect(() => {
+    reportPosts(shownId ? [shownId] : []);
+  }, [reportPosts, shownId]);
   const [ancestors, setAncestors] = useState<FeedPost[]>(
     () => postDetailCache.read(cacheKey)?.ancestors ?? []
   );
@@ -305,11 +310,6 @@ export function PostDetailScreen({
         setAncestors(detail.ancestors.map(normalizePostData));
         setStatus("ready");
         if (viewerId) {
-          viewBatcher.mark(detail.post.id, {
-            apiBase,
-            getCookie: authClient.getCookie,
-            viewerId,
-          });
           recordNativeCommunityPost(viewerId, detail.post);
           void recordPostVisit(detail.post.id, { apiBase, cookie });
         }

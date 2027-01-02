@@ -37,8 +37,6 @@ import asmLogo from "@/assets/images/asm.png";
 import loginBgImage from "@/assets/images/login-image.jpg";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
-import { GoogleIcon } from "@/components/icons/google-icon";
-import { RedditIcon } from "@/components/icons/reddit-icon";
 import { AuthPrimaryButton } from "@/features/auth/components/auth-primary-button";
 import { OtpInput } from "@/features/auth/components/otp-input";
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -63,10 +61,11 @@ import {
   INPUT_ERROR_SHADOWS,
   INPUT_FOCUS_SHADOWS,
   INPUT_SHADOWS,
-  SOCIAL_PRESSED_SHADOWS,
   SOCIAL_SHADOWS,
   useAppTheme,
 } from "@/theme";
+
+import { AuthSocialButtons } from "./auth-social-buttons";
 
 function getPressedBg(
   pressed: boolean,
@@ -465,93 +464,11 @@ export default function LoginScreen() {
                 />
 
                 {/* Social Login Buttons */}
-                <View className="w-full gap-2">
-                  {/* Google Button */}
-                  <Pressable
-                    disabled={activeSocial !== null || isLoading}
-                    onPress={() => {
-                      void handleSocialClick("google");
-                    }}
-                    style={styles.btnFullWidth}
-                  >
-                    {({ pressed }) => (
-                      <View
-                        style={[
-                          styles.socialBtn3d,
-                          {
-                            backgroundColor: getPressedBg(
-                              pressed,
-                              theme.socialBtnBg,
-                              theme.socialBtnPressedBg
-                            ),
-                            boxShadow: pressed
-                              ? SOCIAL_PRESSED_SHADOWS
-                              : SOCIAL_SHADOWS,
-                          },
-                          pressed && styles.pressedShift,
-                        ]}
-                      >
-                        {activeSocial === "google" ? (
-                          <Spinner3D color={theme.socialBtnText} size={24} />
-                        ) : (
-                          <GoogleIcon size={16} />
-                        )}
-                        <Text
-                          className="text-sm"
-                          style={[
-                            styles.fontMedium,
-                            { color: theme.socialBtnText },
-                          ]}
-                        >
-                          Continue with Google
-                        </Text>
-                      </View>
-                    )}
-                  </Pressable>
-
-                  {/* Reddit Button */}
-                  <Pressable
-                    disabled={activeSocial !== null || isLoading}
-                    onPress={() => {
-                      void handleSocialClick("reddit");
-                    }}
-                    style={styles.btnFullWidth}
-                  >
-                    {({ pressed }) => (
-                      <View
-                        style={[
-                          styles.socialBtn3d,
-                          {
-                            backgroundColor: getPressedBg(
-                              pressed,
-                              theme.socialBtnBg,
-                              theme.socialBtnPressedBg
-                            ),
-                            boxShadow: pressed
-                              ? SOCIAL_PRESSED_SHADOWS
-                              : SOCIAL_SHADOWS,
-                          },
-                          pressed && styles.pressedShift,
-                        ]}
-                      >
-                        {activeSocial === "reddit" ? (
-                          <Spinner3D color={theme.socialBtnText} size={24} />
-                        ) : (
-                          <RedditIcon size={16} />
-                        )}
-                        <Text
-                          className="text-sm"
-                          style={[
-                            styles.fontMedium,
-                            { color: theme.socialBtnText },
-                          ]}
-                        >
-                          Continue with Reddit
-                        </Text>
-                      </View>
-                    )}
-                  </Pressable>
-                </View>
+                <AuthSocialButtons
+                  active={activeSocial}
+                  disabled={isLoading}
+                  onSelect={handleSocialClick}
+                />
 
                 {/* "OR" Divider */}
                 <View className="my-3.5 flex-row items-center">
@@ -990,6 +907,10 @@ export default function LoginScreen() {
                       {/* 3D Passkey Button (icon-btn-3d) */}
                       <Pressable
                         accessibilityLabel="Sign in with a passkey"
+                        accessibilityState={{
+                          busy: activeSocial === "passkey",
+                          disabled: activeSocial !== null || isLoading,
+                        }}
                         accessibilityRole="button"
                         disabled={activeSocial !== null || isLoading}
                         onPress={() => {
@@ -1014,7 +935,11 @@ export default function LoginScreen() {
                             ]}
                           >
                             {activeSocial === "passkey" ? (
-                              <Spinner3D color="#ff9500" size={24} />
+                              <Spinner3D
+                                variant="inline"
+                                color={theme.passkeyIcon}
+                                size={20}
+                              />
                             ) : (
                               <Fingerprint
                                 color={theme.passkeyIcon}
@@ -1076,9 +1001,6 @@ const styles = StyleSheet.create({
   brandLogo: {
     height: 32,
     width: 44,
-  },
-  btnFullWidth: {
-    width: "100%",
   },
   card3d: {
     borderRadius: 16,
@@ -1147,15 +1069,6 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     paddingHorizontal: 16,
     paddingTop: 16,
-  },
-  socialBtn3d: {
-    alignItems: "center",
-    borderRadius: 12,
-    flexDirection: "row",
-    gap: 8,
-    height: 40,
-    justifyContent: "center",
-    width: "100%",
   },
   trustBox: {
     alignItems: "center",

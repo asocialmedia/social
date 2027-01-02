@@ -1,5 +1,6 @@
 import {
   Maximize,
+  Minimize,
   Pause,
   Play,
   Speech,
@@ -103,6 +104,7 @@ function Timeline({
 }
 
 export function MediaPlaybackDock({
+  fullscreen = false,
   captionsEnabled,
   isMuted,
   showTextControls,
@@ -112,12 +114,13 @@ export function MediaPlaybackDock({
   snapshot,
   video,
 }: {
-  captionsEnabled: boolean;
+  fullscreen?: boolean;
+  captionsEnabled?: boolean;
   isMuted: boolean;
   showTextControls: boolean;
-  onToggleCaptions: () => void;
-  onToggleTranscript: () => void;
-  showTranscript: boolean;
+  onToggleCaptions?: () => void;
+  onToggleTranscript?: () => void;
+  showTranscript?: boolean;
   snapshot: VideoSnapshot;
   video: VideoHandle | null;
 }) {
@@ -162,7 +165,7 @@ export function MediaPlaybackDock({
             text={`${snapshot.rate}×`}
             onPress={() => video?.cycleSpeed()}
           />
-          {showTextControls ? (
+          {showTextControls && onToggleCaptions && onToggleTranscript ? (
             <>
               <DockButton
                 active={captionsEnabled}
@@ -179,8 +182,8 @@ export function MediaPlaybackDock({
             </>
           ) : null}
           <DockButton
-            label="Fullscreen"
-            icon={Maximize}
+            label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
+            icon={fullscreen ? Minimize : Maximize}
             onPress={() => video?.enterFullscreen()}
           />
         </View>

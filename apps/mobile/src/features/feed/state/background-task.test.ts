@@ -16,10 +16,17 @@ const write = mock((_key: string, value: unknown) => {
   return Promise.resolve();
 });
 const fetchPage = mock(() => ({ posts: [{ id: "post" }] }));
+const registeredTasks: string[] = [];
+mock.module("expo", () => ({
+  requireOptionalNativeModule: (name: string) =>
+    name === "MessageNotifications" ? {} : null,
+}));
 mock.module("expo-task-manager", () => ({
   defineTask(name: string, executor: () => Promise<number>) {
-    expect(name).toBe("asm.home.refresh.v1");
-    execute = executor;
+    registeredTasks.push(name);
+    if (name === "asm.home.refresh.v1") {
+      execute = executor;
+    }
   },
 }));
 mock.module("expo-background-task", () => ({
@@ -58,7 +65,15 @@ mock.module("./background-head", () => ({
 }));
 mock.module("expo-router/entry", () => ({}));
 
-test("cold entry registers without mounting the router and reads without a mutation token only for the active account", async () => {
+test("cold entry registers feed and message tasks without mounting the router", async () => {
+  await import("../../../../index");
+  expect(registeredTasks.toSorted()).toEqual([
+    "asm.home.refresh.v1",
+    "asm.message.preview.v1",
+  ]);
+});
+
+test("background refresh reads without a mutation token only for the active account", async () => {
   await import("../../../../index");
   expect(await execute?.()).toBe(1);
   expect(fetchPage).toHaveBeenCalledTimes(1);

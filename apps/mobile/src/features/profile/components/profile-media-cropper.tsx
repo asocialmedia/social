@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View, useWindowDimensions } from "react-native";
 
 import { toast } from "@/components/feedback/toast";
-// oxlint-disable promise/avoid-new -- The crop UI resolves a promise when the user applies or cancels.
 import { MotionModal } from "@/components/surface/motion-modal";
+// oxlint-disable promise/avoid-new -- The crop UI resolves a promise when the user applies or cancels.
+import { panel3d } from "@/components/surface/recipes";
 import {
   SettingsCard,
   SettingsSwitch,
@@ -105,12 +106,14 @@ function ProfileMediaCropper({
     request.messagePhoto?.viewOnce ?? false
   );
   const window = useWindowDimensions();
-  const height = Math.min(
-    window.height * 0.75,
-    request.kind === "post" ? 620 : 580
-  );
+  const panel = panel3d(isDark);
   const { source } = request.picked;
   const animated = isAnimatedImage(source.mimeType, source.name);
+  const showViewOnce = Boolean(request.messagePhoto && !animated);
+  const height = Math.min(
+    window.height - (showViewOnce ? 136 : 68),
+    request.kind === "post" ? 620 : 580
+  );
   const complete = async (result: {
     dataUrl: string;
     width: number;
@@ -167,7 +170,12 @@ function ProfileMediaCropper({
           padded={false}
           style={{
             alignSelf: "center",
-            borderRadius: 16,
+            backgroundColor: panel.background,
+            boxShadow: panel.shadows,
+            borderColor: panel.border,
+            borderWidth: 1,
+            padding: 2,
+            borderRadius: 20,
             maxWidth: 480,
             overflow: "hidden",
             width: "100%",
@@ -194,7 +202,9 @@ function ProfileMediaCropper({
             }}
             dom={{
               containerStyle: {
-                backgroundColor: "transparent",
+                backgroundColor: panel.background,
+                borderRadius: 16,
+                overflow: "hidden",
                 flex: 0,
                 height,
               },
@@ -205,9 +215,11 @@ function ProfileMediaCropper({
                 });
                 onFinish(null);
               },
-              scrollEnabled: false,
+              scrollEnabled: true,
               style: {
-                backgroundColor: "transparent",
+                backgroundColor: panel.background,
+                borderRadius: 16,
+                overflow: "hidden",
                 flex: 0,
                 height,
                 width: "100%",
@@ -219,11 +231,16 @@ function ProfileMediaCropper({
             <View
               style={{
                 alignItems: "center",
-                borderTopColor: theme.dividerLine,
-                borderTopWidth: 1,
+                backgroundColor: theme.cardBg,
+                borderColor: panel.border,
+                borderWidth: 1,
+                borderRadius: 14,
+                boxShadow: panel.shadows,
+                marginHorizontal: 10,
+                marginBottom: 10,
                 flexDirection: "row",
                 justifyContent: "space-between",
-                minHeight: 56,
+                minHeight: 52,
                 paddingHorizontal: 20,
               }}
             >

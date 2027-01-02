@@ -16,6 +16,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Cropper } from "react-cropper";
 import type { ReactCropperElement } from "react-cropper";
 
+import sofiaBold from "../../../../assets/fonts/SofiaProSoftBold.ttf";
+import sofiaMedium from "../../../../assets/fonts/SofiaProSoftMed.ttf";
 import sofiaFont from "../../../../assets/fonts/SofiaProSoftReg.ttf";
 import avatarPlaceholder from "../../../../assets/images/avatar-placeholder.png";
 
@@ -208,7 +210,9 @@ export default function ProfileCropEngine({
   return (
     <div className={isDark ? "native-crop-dialog dark" : "native-crop-dialog"}>
       <style>
-        {`@font-face { font-family: SofiaPro; src: url("${Asset.fromModule(sofiaFont).uri}"); }`}
+        {`@font-face { font-family: SofiaPro; src: url("${Asset.fromModule(sofiaFont).uri}"); }
+        @font-face { font-family: SofiaPro; font-weight: 500; src: url("${Asset.fromModule(sofiaMedium).uri}"); }
+        @font-face { font-family: SofiaPro; font-weight: 600 700; src: url("${Asset.fromModule(sofiaBold).uri}"); }`}
         {CROPPER_ACCENT}
       </style>
       <header className="native-crop-header">
@@ -300,27 +304,27 @@ export default function ProfileCropEngine({
             {cropError}
           </p>
         ) : null}
-        <footer className="native-crop-footer">
-          <button
-            type="button"
-            onClick={() => {
-              void onCancel();
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="native-crop-save"
-            disabled={saving || !ready}
-            onClick={() => {
-              void save();
-            }}
-          >
-            {saving ? "Processing…" : saveLabel}
-          </button>
-        </footer>
       </div>
+      <footer className="native-crop-footer">
+        <button
+          type="button"
+          onClick={() => {
+            void onCancel();
+          }}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="native-crop-save"
+          disabled={saving || !ready}
+          onClick={() => {
+            void save();
+          }}
+        >
+          {saving ? "Processing…" : saveLabel}
+        </button>
+      </footer>
     </div>
   );
 }

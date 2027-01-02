@@ -560,6 +560,7 @@ export function IncognitoThread({
                           </p>
                         ) : null}
                         <MessageBubble
+                          ephemeral
                           entrances={entrances}
                           content={payload}
                           isDecrypting={false}

@@ -11,6 +11,8 @@ import { scheduleOnRN } from "react-native-worklets";
 
 // Only mounted while open or folding away. The inner view measures its natural
 // height even when the outer clip is still closed or replies replace a skeleton.
+// Reserve the widest focus ring inside the animated clip without moving the content.
+const FOCUS_RING = 4;
 export function InlineEddies({
   children,
   open,
@@ -44,6 +46,7 @@ export function InlineEddies({
     height: height.get() * progress.get(),
     opacity: Math.min(1, progress.get() * 2),
     overflow: "hidden",
+    marginHorizontal: -FOCUS_RING,
   }));
   return (
     <Animated.View
@@ -53,7 +56,12 @@ export function InlineEddies({
       importantForAccessibility={open ? "auto" : "no-hide-descendants"}
     >
       <View
-        style={{ position: "absolute", left: 0, right: 0, top: 0 }}
+        style={{
+          position: "absolute",
+          left: FOCUS_RING,
+          right: FOCUS_RING,
+          top: 0,
+        }}
         onLayout={({ nativeEvent }) => {
           const next = nativeEvent.layout.height;
           height.set(

@@ -2,14 +2,7 @@ import { observeChatTask, runChatTask, incognitoIsActive } from "@asm/messages";
 import type { ChatLifecycleSnapshot, IncognitoSession } from "@asm/messages";
 import { fetch as streamingFetch } from "expo/fetch";
 // oxlint-disable react/exhaustive-effect-dependencies -- Account, clear and retry revisions intentionally invalidate scoped effects even when they are not request payload fields.
-import {
-  useMemo,
-  Fragment,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useMemo, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -30,8 +23,10 @@ import { useAppTheme } from "@/theme";
 
 import { acknowledgeNativeIncognitoIntroduction } from "../lib/incognito-introduction";
 import { boundedChatRead, chatPoller } from "../lib/lifecycle-recovery";
+import { stageThreadReads } from "../state/thread-opening-reads";
+import type { ThreadOpeningReads } from "../state/thread-opening-reads";
 import { ChatLifecycleContext } from "./chat-lifecycle-state";
-import { ThreadSkeleton } from "./messages-skeleton";
+import { ThreadOpening } from "./thread-opening";
 
 export function NativeChatLifecycleBoundary({
   conversationId,
@@ -40,12 +35,14 @@ export function NativeChatLifecycleBoundary({
 }: {
   conversationId: string;
   onBack: () => void;
-  children: ReactNode;
+  children: (onReady: (() => void) | undefined) => ReactNode;
 }) {
   const { user } = useSessionContext();
   const userId = user?.id;
   const { theme } = useAppTheme();
   const foreground = useMessagesForeground();
+  const [openingReads, setOpeningReads] = useState<ThreadOpeningReads>(null);
+  const [openedHistory, setOpenedHistory] = useState<string | null>(null);
   const [options, setOptions] = useState<ApiCallOptions | null>(null);
   const [snapshot, setSnapshot] = useState<ChatLifecycleSnapshot | null>(null);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
@@ -92,6 +89,7 @@ export function NativeChatLifecycleBoundary({
           });
           setOptions(null);
           snapshotRef.current = null;
+          setOpenedHistory(null);
           setSnapshot(null);
           setLifecycleError("Couldn't load your session. Retry.");
         }
@@ -113,23 +111,42 @@ export function NativeChatLifecycleBoundary({
       return;
     }
     const controller = new AbortController();
+    let staged: ReturnType<typeof stageThreadReads> | undefined;
     const loader = chatPoller(
       async () => {
         const previous = snapshotRef.current;
         const start = Date.now();
         let step = "lifecycle";
         try {
-          const next = await nativeLifecycle(
+          const access = nativeLifecycle(
             conversationId,
             options,
             controller.signal
           );
+          // The lifecycle result alone decides whether ordinary history can mount.
+          // Never place speculative responses in the transcript or identity stores.
+          if (!previous) {
+            staged?.discard();
+            staged = stageThreadReads(conversationId, options);
+          }
+          const next = await access;
           if (controller.signal.aborted || previous !== snapshotRef.current) {
+            staged?.discard();
             return;
+          }
+          if (!previous) {
+            setOpeningReads(staged?.authorize(next) ?? null);
+          } else if (
+            next.activeSession ||
+            next.privateDeliveryVersion ||
+            next.clearedAt !== previous.clearedAt
+          ) {
+            staged?.discard();
           }
           if (next.clearedAt && next.clearedAt !== clearAt.current) {
             step = "purge";
             noticeHistory.current = null;
+            setOpenedHistory(null);
             setSnapshot(null);
             await boundedChatRead(
               () => purgeCachedConversation(conversationId),
@@ -160,6 +177,9 @@ export function NativeChatLifecycleBoundary({
             setOffset(Date.parse(next.serverNow) - Date.now());
           }
         } catch (error) {
+          if (!previous) {
+            staged?.discard();
+          }
           if (!controller.signal.aborted && previous === snapshotRef.current) {
             const status =
               error instanceof NativeChatControlError ? error.status : 0;
@@ -176,6 +196,7 @@ export function NativeChatLifecycleBoundary({
             ) {
               snapshotRef.current = null;
               noticeHistory.current = null;
+              setOpenedHistory(null);
               setSnapshot(null);
             }
             if (status === 401) {
@@ -197,6 +218,7 @@ export function NativeChatLifecycleBoundary({
     return () => {
       poll.current = null;
       loader.stop();
+      staged?.discard();
       controller.abort();
     };
   }, [conversationId, options, foreground]);
@@ -271,6 +293,7 @@ export function NativeChatLifecycleBoundary({
             if (next.clearedAt && next.clearedAt !== clearAt.current) {
               snapshotRef.current = null;
               noticeHistory.current = null;
+              setOpenedHistory(null);
               setSnapshot(null);
               await boundedChatRead(() =>
                 purgeCachedConversation(conversationId)
@@ -372,6 +395,7 @@ export function NativeChatLifecycleBoundary({
       loadEarlierNotices,
       mutate,
       options,
+      openingReads,
       refresh,
       requestIncognito,
       revision,
@@ -388,49 +412,38 @@ export function NativeChatLifecycleBoundary({
       loadEarlierNotices,
       mutate,
       options,
+      openingReads,
       refresh,
       revision,
       snapshot,
       requestIncognito,
     ]
   );
+  const history = snapshot?.clearedAt ?? "normal-history";
+  const markReady = useCallback(() => setOpenedHistory(history), [history]);
+  const authorized = Boolean(snapshot && options);
+  const opening = authorized ? openedHistory !== history : !lifecycleError;
+
   return (
     <ChatLifecycleContext.Provider value={lifecycleContextValue}>
-      <View style={{ flex: 1 }}>
-        {(() => {
-          if (!snapshot || !options) {
-            return (
-              <View
-                style={{
-                  alignItems: lifecycleError ? "center" : "stretch",
-                  backgroundColor: theme.containerBg,
-                  flex: 1,
-                  gap: 12,
-                  justifyContent: "center",
-                  padding: lifecycleError ? 24 : 0,
-                }}
-              >
-                {lifecycleError ? (
-                  <>
-                    <Text style={{ color: theme.inputText }}>
-                      {lifecycleError}
-                    </Text>
-                    <Pressable accessibilityRole="button" onPress={refresh}>
-                      <Text style={{ color: theme.inputText }}>Retry</Text>
-                    </Pressable>
-                  </>
-                ) : (
-                  <ThreadSkeleton label="Opening conversation" />
-                )}
-              </View>
-            );
-          }
-          return (
-            <Fragment key={snapshot.clearedAt ?? "normal-history"}>
-              {children}
-            </Fragment>
-          );
-        })()}
+      <View style={{ flex: 1, backgroundColor: theme.containerBg }}>
+        {opening ? <ThreadOpening onBack={onBack} /> : null}
+        {authorized ? (
+          <View
+            key={history}
+            style={{ flex: 1, display: opening ? "none" : "flex" }}
+          >
+            {children(opening ? markReady : undefined)}
+          </View>
+        ) : null}
+        {!authorized && lifecycleError ? (
+          <View className="flex-1 items-center justify-center gap-3 p-6">
+            <Text style={{ color: theme.inputText }}>{lifecycleError}</Text>
+            <Pressable accessibilityRole="button" onPress={refresh}>
+              <Text style={{ color: theme.inputText }}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
     </ChatLifecycleContext.Provider>
   );

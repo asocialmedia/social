@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  visibleRowsChanged,
   isAutoplayPost,
   isPostVisible,
   setAutoplayPostId,
@@ -96,4 +97,26 @@ test("recycled rows release subscriptions without detaching their replacements",
   stop();
   setVisiblePostIds(new Set());
   expect(events).toEqual([true, false]);
+});
+
+test("a changed post in a stationary viewport needs a fresh viewability pass", () => {
+  const visible = [
+    { index: 0, id: "top" },
+    { index: 1, id: "second" },
+  ];
+  expect(
+    visibleRowsChanged(visible, [
+      { id: "top" },
+      { id: "second" },
+      { id: "tail" },
+    ])
+  ).toBe(false);
+  expect(
+    visibleRowsChanged(visible, [
+      { id: "new" },
+      { id: "top" },
+      { id: "second" },
+    ])
+  ).toBe(true);
+  expect(visibleRowsChanged(visible, [{ id: "top" }])).toBe(true);
 });

@@ -10,14 +10,16 @@ import {
 } from "react-native";
 import type { ViewInstance } from "react-native";
 
-// The skin-tone control in the full emoji picker.
-//
-// Ported from apps/web/src/components/messages/emoji-skin-tone-picker.tsx: a
-// `chip-3d` trigger showing the current tone, opening a popover with all six
-// tones in a grid. The tone is not persisted, matching web, which starts each
-// picker at Default.
+import { reelsInput } from "@/components/media/gif-picker";
+import { Gradient3D } from "@/components/surface/gradient-3d";
 import { MotionModal } from "@/components/surface/motion-modal";
-import { chip3d, panel3d } from "@/features/messages/lib/message-recipes";
+import {
+  btnSurface,
+  orangeSurfaceShadows,
+  ORANGE_GRADIENT,
+  ORANGE_PRESSED_GRADIENT,
+} from "@/components/surface/recipes";
+import { panel3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
 
 export const TONE_PREVIEWS = ["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"] as const;
@@ -34,21 +36,27 @@ export function EmojiSkinTonePicker({
   tone: number;
 }) {
   const { isDark, theme } = useAppTheme();
-  const { width } = useWindowDimensions();
-  const chip = chip3d(isDark);
+  const { width, height: screenHeight } = useWindowDimensions();
+  const button = btnSurface(isDark);
+  const field = reelsInput(isDark);
   const panel = panel3d(isDark);
   const triggerRef = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<{ right: number; top: number } | null>(
     null
   );
-  // `w-76 max-w-[calc(100vw-1rem)]`.
-  const panelWidth = Math.min(304, width - 16);
+  const panelWidth = Math.min(320, width - 16);
   const open = () => {
     triggerRef.current?.measureInWindow((x, y, triggerWidth, height) => {
       // align="end" sideOffset={8}.
       setAnchor({
-        right: Math.max(8, width - (x + triggerWidth)),
-        top: y + height + 8,
+        right: Math.max(
+          8,
+          Math.min(width - panelWidth - 8, width - (x + triggerWidth))
+        ),
+        top:
+          y + height + 116 <= screenHeight
+            ? y + height + 8
+            : Math.max(8, y - 112),
       });
     });
   };
@@ -63,21 +71,33 @@ export function EmojiSkinTonePicker({
         disabled={disabled}
         onPress={open}
         ref={triggerRef}
+        hitSlop={4}
         style={[
-          styles.trigger,
-          {
-            backgroundColor: chip.background,
-            boxShadow: chip.shadows,
-            opacity: disabled ? 0.4 : 1,
-          },
+          styles.triggerFrame,
+          { borderColor: anchor ? PRIMARY : field.border },
+          disabled && { opacity: 0.4 },
         ]}
       >
-        <Text style={styles.triggerEmoji}>{TONE_PREVIEWS[tone]}</Text>
-        <View
-          style={anchor ? { transform: [{ rotate: "180deg" }] } : undefined}
-        >
-          <ChevronDown color={theme.dividerText} size={12} />
-        </View>
+        {({ pressed }) => {
+          const surface = pressed || anchor ? button.pressed : button.resting;
+          return (
+            <Gradient3D
+              colors={surface.colors}
+              shadows={surface.shadows}
+              radius={13}
+              style={styles.trigger}
+            >
+              <Text style={styles.triggerEmoji}>{TONE_PREVIEWS[tone]}</Text>
+              <View
+                style={
+                  anchor ? { transform: [{ rotate: "180deg" }] } : undefined
+                }
+              >
+                <ChevronDown color={surface.text} size={12} />
+              </View>
+            </Gradient3D>
+          );
+        }}
       </Pressable>
       <MotionModal
         animationType="fade"
@@ -127,25 +147,39 @@ export function EmojiSkinTonePicker({
                       onChange(index);
                       setAnchor(null);
                     }}
-                    style={({ pressed }) => [
-                      styles.choice,
-                      selected && styles.choiceSelected,
-                      !selected &&
-                        pressed && {
-                          backgroundColor: isDark
-                            ? "rgba(38, 38, 38, 0.7)"
-                            : "rgba(229, 229, 229, 0.7)",
-                        },
-                    ]}
+                    style={styles.choice}
                   >
-                    <Text style={styles.choiceEmoji}>
-                      {TONE_PREVIEWS[index]}
-                    </Text>
-                    {selected ? (
-                      <View style={styles.check}>
-                        <Check color="#ffffff" size={10} strokeWidth={3} />
-                      </View>
-                    ) : null}
+                    {({ pressed }) => {
+                      const surface = pressed ? button.pressed : button.resting;
+                      const orange = pressed
+                        ? ORANGE_PRESSED_GRADIENT
+                        : ORANGE_GRADIENT;
+                      return (
+                        <Gradient3D
+                          colors={selected ? orange : surface.colors}
+                          shadows={
+                            selected
+                              ? orangeSurfaceShadows(isDark)
+                              : surface.shadows
+                          }
+                          radius={12}
+                          style={styles.choiceSurface}
+                        >
+                          <Text style={styles.choiceEmoji}>
+                            {TONE_PREVIEWS[index]}
+                          </Text>
+                          {selected ? (
+                            <View style={styles.check}>
+                              <Check
+                                color="#ffffff"
+                                size={10}
+                                strokeWidth={3}
+                              />
+                            </View>
+                          ) : null}
+                        </Gradient3D>
+                      );
+                    }}
                   </Pressable>
                 );
               })}
@@ -170,22 +204,10 @@ const styles = StyleSheet.create({
     right: 2,
     width: 14,
   },
-  // `h-12 rounded-xl text-2xl`.
-  choice: {
-    alignItems: "center",
-    borderRadius: 12,
-    flex: 1,
-    height: 48,
-    justifyContent: "center",
-    minWidth: 0,
-  },
-  choiceEmoji: { fontSize: 24 },
-  // `bg-primary/10 ring-1 ring-inset ring-primary/50`.
-  choiceSelected: {
-    backgroundColor: "rgba(246, 107, 21, 0.1)",
-    boxShadow: "inset 0 0 0 1px rgba(246, 107, 21, 0.5)",
-  },
-  grid: { flexDirection: "row", gap: 4 },
+  choice: { flex: 1, minWidth: 0 },
+  choiceSurface: { alignItems: "center", height: 46, justifyContent: "center" },
+  choiceEmoji: { fontSize: 22 },
+  grid: { flexDirection: "row", gap: 6 },
   heading: {
     alignItems: "center",
     flexDirection: "row",
@@ -202,14 +224,13 @@ const styles = StyleSheet.create({
     padding: 8,
     position: "absolute",
   },
-  // `chip-3d h-11 (coarse pointer) rounded-full px-3 gap-2`.
+  triggerFrame: { borderRadius: 14, borderWidth: 1, margin: 2 },
   trigger: {
     alignItems: "center",
-    borderRadius: 999,
     flexDirection: "row",
-    gap: 8,
-    height: 44,
-    paddingHorizontal: 12,
+    gap: 5,
+    height: 38,
+    paddingHorizontal: 9,
   },
-  triggerEmoji: { fontSize: 20 },
+  triggerEmoji: { fontSize: 18, lineHeight: 24, includeFontPadding: false },
 });

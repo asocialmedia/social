@@ -10,7 +10,15 @@ import type { IncognitoMessage, IncognitoSession } from "@asm/messages";
 // oxlint-disable no-await-in-loop -- Sequential cryptography, database mutations and bounded streams preserve ordering and memory limits.
 import { randomUUID } from "expo-crypto";
 import { Shield } from "lucide-react-native";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   FlatList,
   Pressable,
@@ -156,6 +164,7 @@ const MemoIncognitoRow = memo(
 );
 MemoIncognitoRow.displayName = "MemoIncognitoRow";
 export function NativeIncognitoThread({
+  onReady,
   conversationId,
   session,
   options,
@@ -166,6 +175,7 @@ export function NativeIncognitoThread({
   busy,
   error: lifecycleError,
 }: {
+  onReady?: () => void;
   conversationId: string;
   session: IncognitoSession;
   options: ApiCallOptions;
@@ -615,6 +625,12 @@ export function NativeIncognitoThread({
       width,
     ]
   );
+  const opening = canView && loading && rows.length === 0;
+  useLayoutEffect(() => {
+    if (!opening) {
+      onReady?.();
+    }
+  }, [onReady, opening]);
   const viewed =
     canView && viewer
       ? visibleRows.find(({ message }) => message.id === viewer.messageId)
@@ -627,8 +643,10 @@ export function NativeIncognitoThread({
     <View style={{ flex: 1 }}>
       {(() => {
         if (canView) {
-          if (loading && !rows.length) {
-            return <ThreadSkeleton label="Opening incognito messages" />;
+          if (opening) {
+            return onReady ? null : (
+              <ThreadSkeleton label="Opening incognito messages" />
+            );
           }
           return (
             <FlatList

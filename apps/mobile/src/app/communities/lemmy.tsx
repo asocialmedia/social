@@ -19,6 +19,7 @@ import {
   useSidebarBack,
 } from "@/components/surface/sidebar-reveal";
 import { CommunityFeedSkeleton } from "@/features/communities/components/community-feed-skeleton";
+import { CommunitySidebarPlaceholder } from "@/features/communities/components/community-sidebar-placeholder";
 import {
   LemmyCommunityHeader,
   LemmyCompactHeader,
@@ -451,6 +452,12 @@ function LemmyReader({
       header={header}
     >
       <SidebarReveal
+        placeholder={
+          <CommunitySidebarPlaceholder
+            side="right"
+            onClose={() => handleCloseSidebar()}
+          />
+        }
         enabled={!wide}
         side="right"
         open={!wide && sidebarOpen}

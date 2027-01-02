@@ -6,6 +6,7 @@
 // - limits: 2000 words / 10000 chars, counter from 80%
 // - send posts through POST /api/posts/:id/comments, merges the returned
 //   eddie into the thread, clears the draft, toasts like web
+import type { ZephSticker } from "@asm/media";
 import {
   eddieScope,
   firstEddieChange,
@@ -22,6 +23,8 @@ import { toast } from "@/components/feedback/toast";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
   downloadGif,
+  downloadSticker,
+  zephAsset,
   pickPhotosAndVideos,
 } from "@/features/composer/lib/pick-media";
 import type { KlipyGif } from "@/features/composer/lib/pick-media";
@@ -53,7 +56,7 @@ function wordCount(text: string): number {
 }
 
 interface Download {
-  gif: KlipyGif;
+  asset: KlipyGif | ReturnType<typeof zephAsset>;
   result: Promise<string | null>;
   failed?: boolean;
 }
@@ -129,13 +132,13 @@ export function useEddieSender(postId: string, parentId?: string | null) {
     }
   };
 
-  const pickGif = (gif: KlipyGif) => {
+  const pickAsset = (asset: Download["asset"]) => {
     const signal = eddieSessionSignal(destination.viewerId);
     if (signal.aborted) {
       return;
     }
     const result: Download["result"] = waitForEddieTask(
-      downloadGif(gif),
+      "sticker" in asset ? downloadSticker(asset) : downloadGif(asset),
       signal
     )
       .then((picked) => {
@@ -151,29 +154,39 @@ export function useEddieSender(postId: string, parentId?: string | null) {
           useDownloads.setState({ [scope]: undefined });
           return tile.localId;
         }
-        useDownloads.setState({ [scope]: { gif, result, failed: true } });
+        useDownloads.setState({ [scope]: { asset, result, failed: true } });
         return null;
       })
       .catch(() => {
         if (useDownloads.getState()[scope]?.result === result) {
-          useDownloads.setState({ [scope]: { gif, result, failed: true } });
+          useDownloads.setState({ [scope]: { asset, result, failed: true } });
           if (!signal.aborted) {
             haptic("error");
           }
         }
         return null;
       });
-    useDownloads.setState({ [scope]: { gif, result } });
+    useDownloads.setState({ [scope]: { asset, result } });
   };
 
   const [selected] = attachments;
   const send = async (): Promise<FeedComment | null> => {
     const signal = eddieSessionSignal(destination.viewerId);
-    if (!canSubmit || !user || signal.aborted) {
+    if (!canSubmit || !user) {
+      return null;
+    }
+    if (signal.aborted) {
+      toast({
+        description:
+          "Your session changed. Reopen this post to send your draft.",
+        title: "Eddie not sent",
+        variant: "destructive",
+      });
       return null;
     }
     const preview =
-      selected?.uri ?? (download && (download.gif.preview || download.gif.url));
+      selected?.uri ??
+      (download && (download.asset.preview || download.asset.url));
     const content = text.trim();
     haptic();
     try {
@@ -241,8 +254,9 @@ export function useEddieSender(postId: string, parentId?: string | null) {
       }
       haptic("error");
       toast({
-        description:
-          "Couldn't post your eddie. Check the attachment and try again.",
+        description: preview
+          ? "Couldn't post your eddie. Check the attachment and try again."
+          : "Couldn't post your eddie. Your draft is still here. Try again.",
         title: "Eddie Failed",
         variant: "destructive",
       });
@@ -254,13 +268,13 @@ export function useEddieSender(postId: string, parentId?: string | null) {
     download && !selected
       ? [
           {
-            uri: download.gif.preview || download.gif.url,
-            localId: "gif-download",
+            uri: download.asset.preview || download.asset.url,
+            localId: "attachment-download",
             status: download.failed
               ? ("error" as const)
               : ("uploading" as const),
-            isGif: true,
-            error: download.failed ? "GIF download failed. Retry" : null,
+            isGif: !("sticker" in download.asset),
+            error: download.failed ? "Download failed. Retry" : null,
           },
         ]
       : attachments;
@@ -272,18 +286,19 @@ export function useEddieSender(postId: string, parentId?: string | null) {
     exceeded,
     isBusy,
     nearLimit,
-    pickGif,
+    pickGif: pickAsset,
+    pickSticker: (sticker: ZephSticker) => pickAsset(zephAsset(sticker)),
     pickImage,
     removeAttachment: (localId: string) => {
-      if (localId === "gif-download") {
+      if (localId === "attachment-download") {
         useDownloads.setState({ [scope]: undefined });
       } else {
         attachmentActions.remove(localId);
       }
     },
     retryAttachment: (localId: string) => {
-      if (localId === "gif-download" && download) {
-        pickGif(download.gif);
+      if (localId === "attachment-download" && download) {
+        pickAsset(download.asset);
       } else {
         attachmentActions.retry(localId);
       }

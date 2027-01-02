@@ -43,7 +43,10 @@ import { resetHeaderScroll } from "@/features/feed/lib/header-visibility";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import { MobileHeader } from "@/features/home/components/mobile-header";
 import { UserBadge } from "@/features/home/components/user-badge";
-import { createConversation } from "@/features/messages/lib/client";
+import {
+  createConversation,
+  toWrappedKeyPayloads,
+} from "@/features/messages/lib/client";
 import type {
   PresenceUser,
   SearchUserResult,
@@ -854,7 +857,21 @@ function useDecryptPreviews(items: DecryptItem[]) {
       conversationListStore.applyPreview(payloads);
     };
     const unsubscribe = messageDecryptor.subscribe(apply);
-    messageDecryptor.request(items, { getBaseKeys });
+    messageDecryptor.request(items, {
+      getBaseKeys(id) {
+        const row = conversationListStore
+          .getSnapshot()
+          .rows.find((item) => item.conversation.id === id);
+        const keys = row?.conversation.keys;
+        if (!row || !keys?.some((key) => key.ownerUserId === row.mineUserId)) {
+          return getBaseKeys(id);
+        }
+        return getBaseKeys(id, {
+          conversation: row.conversation,
+          keys: toWrappedKeyPayloads(keys),
+        });
+      },
+    });
     apply();
     return unsubscribe;
   }, [getBaseKeys, items, status]);

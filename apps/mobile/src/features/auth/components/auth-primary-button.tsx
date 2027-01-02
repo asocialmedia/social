@@ -69,12 +69,15 @@ export function AuthPrimaryButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ busy: Boolean(loading), disabled: isDisabled }}
       disabled={isDisabled}
       onPress={onPress}
       style={styles.fullWidth}
     >
       {({ pressed }) => {
-        const tone = btn3dTone(isDark, isDisabled, pressed);
+        const muted = isDisabled && !loading;
+        const tone = btn3dTone(isDark, muted, pressed && !isDisabled);
         return (
           <Gradient3D
             colors={tone.colors}
@@ -85,10 +88,12 @@ export function AuthPrimaryButton({
             {Icon && !loading ? (
               <Icon accessible={false} color="#ffffff" size={18} />
             ) : null}
-            {loading ? <Spinner3D color="#ffffff" size={24} /> : null}
+            {loading ? (
+              <Spinner3D variant="inline" color="#ffffff" size={18} />
+            ) : null}
             <Text
               className="text-base tracking-tight text-white"
-              style={[styles.label, isDisabled && styles.labelDisabled]}
+              style={[styles.label, muted && styles.labelDisabled]}
             >
               {label}
             </Text>

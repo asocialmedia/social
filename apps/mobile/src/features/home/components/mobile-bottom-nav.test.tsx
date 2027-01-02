@@ -35,6 +35,7 @@ let reduceMotion = false;
 let lastTimingDuration = -1;
 let finishAnimation: (() => void) | null = null;
 const headerListeners = new Set<(hidden: boolean) => void>();
+const haptic = mock();
 const push = mock();
 const navigate = mock();
 const dismissTo = mock();
@@ -48,6 +49,7 @@ interface MockProps {
   accessibilityLabel?: string;
   children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
   importantForAccessibility?: string;
+  onLongPress?: () => void;
   onPress?: () => void;
   onPressIn?: () => void;
   pointerEvents?: string;
@@ -60,6 +62,7 @@ function MockView({
   accessibilityLabel,
   children,
   importantForAccessibility,
+  onLongPress,
   onPress,
   onPressIn,
   pointerEvents,
@@ -73,6 +76,7 @@ function MockView({
         data-a11y-hint={accessibilityHint}
         data-label={accessibilityLabel}
         onClick={onPress}
+        onContextMenu={onLongPress}
         onMouseEnter={onPressIn}
         type="button"
       >
@@ -176,7 +180,7 @@ mock.module("@/features/messages/state/use-unread-message-count", () => ({
   useUnreadMessageCount: () => 3,
 }));
 mock.module("@/features/world/use-world-pages", () => ({ warmWorld }));
-mock.module("@/lib/interaction/haptics", () => ({ haptic: mock() }));
+mock.module("@/lib/interaction/haptics", () => ({ haptic }));
 mock.module("@/lib/lifecycle/mobile-performance", () => ({
   mobileMark: mock(),
 }));
@@ -200,6 +204,7 @@ beforeEach(() => {
   reduceMotion = false;
   lastTimingDuration = -1;
   finishAnimation = null;
+  haptic.mockClear();
   push.mockClear();
   navigate.mockClear();
   dismissTo.mockClear();
@@ -274,8 +279,8 @@ test("dock guards duplicate Create Post / login presses and ignores unfocused in
       compose?.click();
       compose?.click();
     });
-    expect(navigate).toHaveBeenCalledTimes(1);
-    expect(navigate).toHaveBeenCalledWith("/camera");
+    expect(openPostComposer).toHaveBeenCalledTimes(1);
+    expect(haptic.mock.calls).toEqual([["navigation"]]);
 
     // Unfocused dock ignores taps and press-in warming.
     focused = false;
@@ -293,7 +298,7 @@ test("dock guards duplicate Create Post / login presses and ignores unfocused in
       world?.click();
     });
     expect(warmWorld).not.toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
 
     // Refocusing resyncs to the latest global header visibility.
     for (const listener of headerListeners) {
@@ -308,3 +313,39 @@ test("dock guards duplicate Create Post / login presses and ignores unfocused in
     await act(() => root.unmount());
   }
 });
+
+for (const [label, href] of [
+  ["Explore", "/discover"],
+  ["Communities", "/communities"],
+  ["Create Post", "/camera"],
+] as const) {
+  test(`${label} navigates once with the matching haptic`, async () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(() => root.render(<MobileBottomNav />));
+      const button = host.querySelector<HTMLButtonElement>(
+        `button[data-label="${label}"]`
+      );
+      await act(() => {
+        if (href === "/camera") {
+          const view = button?.ownerDocument.defaultView;
+          if (view) {
+            button?.dispatchEvent(
+              new view.MouseEvent("contextmenu", { bubbles: true })
+            );
+          }
+        }
+        button?.click();
+        button?.click();
+      });
+      expect(navigate.mock.calls).toEqual([[href]]);
+      expect(haptic.mock.calls).toEqual([
+        [href === "/camera" ? "camera" : "navigation"],
+      ]);
+      expect(openPostComposer).not.toHaveBeenCalled();
+    } finally {
+      await act(() => root.unmount());
+    }
+  });
+}

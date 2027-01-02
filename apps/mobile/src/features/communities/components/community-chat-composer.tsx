@@ -126,9 +126,13 @@ export const CommunityChatComposer = memo(
               alignItems: "center",
               gap: 8,
               paddingHorizontal: 8,
-              paddingBottom: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: theme.cardBorder,
+              paddingVertical: 8,
+              marginBottom: 8,
+              borderWidth: 1,
+              borderRadius: 14,
+              backgroundColor: surface.background,
+              borderColor: surface.border,
+              boxShadow: surface.shadows,
             }}
           >
             <Reply color={accent} size={14} />

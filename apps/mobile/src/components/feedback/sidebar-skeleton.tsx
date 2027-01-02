@@ -6,6 +6,26 @@ import { useAppTheme } from "@/theme";
 import { useSkeletonPulse } from "./use-skeleton-pulse";
 
 const sections = {
+  worldStats: {
+    label: "Loading World statistics",
+    rows: 3,
+    mark: "size-7 rounded-lg",
+  },
+  worldSources: {
+    label: "Loading news sources",
+    rows: 4,
+    mark: "size-8 rounded-xl",
+  },
+  worldStories: {
+    label: "Loading popular stories",
+    rows: 4,
+    mark: "size-6 rounded-lg",
+  },
+  members: {
+    label: "Loading community members",
+    rows: 4,
+    mark: "size-8 rounded-xl",
+  },
   channels: { label: "Loading channels", rows: 3, mark: "size-6 rounded-lg" },
   profile: { label: "Loading profile", rows: 1, mark: "size-10 rounded-xl" },
   topics: {

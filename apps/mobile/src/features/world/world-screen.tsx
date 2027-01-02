@@ -84,7 +84,7 @@ import { feedCache, useWorldPages } from "./use-world-pages";
 import { fetchSavedKeys, savedKey, setWorldBookmark } from "./world-api";
 import { WorldCard } from "./world-card";
 import { WorldOutletMark } from "./world-outlet-mark";
-import { WorldSidebar } from "./world-sidebar";
+import { WorldSidebar, WorldSidebarSkeleton } from "./world-sidebar";
 
 const savedCache = new ResourceCache<Set<string>>({
   maxEntries: 3,
@@ -488,14 +488,16 @@ export function WorldScreen() {
     }
     setSearchOpen((value) => !value);
   };
+  const showAllSources = selected === "all" && activeCategory === "All";
   const sidebar = (
     <WorldSidebar
       page={feed.data}
+      loading={!feed.data && !feed.error}
       updated={feed.fetchedAt}
       selected={selected}
       sort={sort}
       onSort={setSort}
-      showAllSources={selected === "all" && activeCategory === "All"}
+      showAllSources={showAllSources}
       onVisit={visit}
       onClose={() => setSidebarOpen(false)}
       onSelectSource={(outlet) => {
@@ -514,6 +516,18 @@ export function WorldScreen() {
       open={sidebarOpen}
       onOpenChange={setSidebarOpen}
       sidebar={sidebar}
+      placeholder={
+        <View
+          className="flex-1 gap-3 overflow-hidden pr-3 pl-5"
+          style={{ paddingTop: insets.top + 12 }}
+        >
+          <View
+            className="h-10 rounded-2xl"
+            style={{ backgroundColor: theme.dividerLine }}
+          />
+          <WorldSidebarSkeleton showAllSources={showAllSources} />
+        </View>
+      }
     >
       <View style={{ flex: 1, backgroundColor: theme.containerBg }}>
         <MobileHeader

@@ -7,14 +7,17 @@ import {
   toPrismaDateTime,
 } from "@asm/db";
 import { STICKER_MAX_CANVAS_DIMENSION } from "@asm/media";
-import { CopyObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { readViewer } from "@/lib/auth/read-viewer";
 import { MEDIA_LIMITS } from "@/lib/media/media-pipeline";
 import { ASMOB_BUCKET, asmobClient } from "@/lib/media/object-storage";
-import { stickerOriginMediaId } from "@/lib/media/sticker-library";
+import {
+  deliverySource,
+  writeStickerVariant,
+} from "@/lib/media/sticker-delivery-source";
 import { areBlocked } from "@/lib/messages/server";
 
 const deliverySchema = z.object({
@@ -22,10 +25,6 @@ const deliverySchema = z.object({
   operationId: z.uuid(),
   stickerId: z.string().min(1).max(128),
 });
-
-function copySource(key: string): string {
-  return `/${ASMOB_BUCKET}/${key.split("/").map(encodeURIComponent).join("/")}`;
-}
 
 function deliveryResponse(
   mediaId: string,
@@ -151,6 +150,9 @@ export async function POST(
   const previousOperation = await prisma.orm.public.PostMedia.select(
     "id",
     "incognitoSessionId",
+    "techMetadata",
+    "height",
+    "width",
     "messageConversationId",
     "status"
   )
@@ -167,84 +169,38 @@ export async function POST(
         { status: 409 }
       );
     }
-    const saved = await prisma.orm.public.UserStickers.where({
-      id: parsed.data.stickerId,
-      userId: user.id,
-    }).first();
-    if (!saved) {
-      return NextResponse.json({ error: "Sticker not found" }, { status: 404 });
+    const metadata = previousOperation.techMetadata;
+    if (
+      metadata &&
+      typeof metadata === "object" &&
+      "stickerId" in metadata &&
+      metadata.stickerId !== parsed.data.stickerId
+    ) {
+      return NextResponse.json(
+        { error: "Sticker send operation was already used" },
+        { status: 409 }
+      );
     }
-    await prisma.orm.public.UserStickers.where({ id: saved.id }).updateFirst({
-      lastUsedAt: toPrismaDateTime(new Date()),
-    });
-    const delivery = await prisma.orm.public.PostMedia.select("height", "width")
-      .where({ id: previousOperation.id })
-      .first();
-    return NextResponse.json(
-      deliveryResponse(
-        previousOperation.id,
-        saved.animated,
-        delivery?.width ?? STICKER_MAX_CANVAS_DIMENSION,
-        delivery?.height ?? STICKER_MAX_CANVAS_DIMENSION
-      )
-    );
   }
-
-  const saved = await prisma.orm.public.UserStickers.where({
-    id: parsed.data.stickerId,
-    userId: user.id,
-  }).first();
-  if (!saved) {
+  const artwork = await deliverySource(user.id, parsed.data.stickerId);
+  if (!artwork) {
     return NextResponse.json({ error: "Sticker not found" }, { status: 404 });
   }
-  const canonical = await prisma.orm.public.PostMedia.select(
-    "id",
-    "messageConversationId",
-    "publishedKey",
-    "size",
-    "status",
-    "stickerSource",
-    "techMetadata",
-    "userId"
-  )
-    .where({ id: saved.mediaId })
-    .first();
-  if (
-    !canonical ||
-    canonical.userId !== user.id ||
-    !canonical.stickerSource ||
-    canonical.messageConversationId ||
-    canonical.status !== "READY"
-  ) {
-    return NextResponse.json(
-      { error: "Sticker is no longer available" },
-      { status: 404 }
-    );
-  }
-  const canonicalDerivatives =
-    await prisma.orm.public.PostMediaDerivatives.where((derivative) =>
-      and(
-        derivative.mediaId.eq(canonical.id),
-        derivative.kind.eq("sticker"),
-        derivative.variant.in(["full", "thumb"])
-      )
-    ).all();
-  const full = canonicalDerivatives.find(
-    (derivative) => derivative.variant === "full"
-  );
-  const thumbnail = canonicalDerivatives.find(
-    (derivative) => derivative.variant === "thumb"
-  );
-  if (
-    !canonical.publishedKey ||
-    !full ||
-    !thumbnail ||
-    !full.sizeBytes ||
-    !thumbnail.sizeBytes
-  ) {
+  if (artwork === "processing") {
     return NextResponse.json(
       { error: "Sticker is still processing" },
       { status: 409 }
+    );
+  }
+  const { full, thumbnail, animated, savedId } = artwork;
+  if (previousOperation) {
+    return NextResponse.json(
+      deliveryResponse(
+        previousOperation.id,
+        animated,
+        previousOperation.width ?? STICKER_MAX_CANVAS_DIMENSION,
+        previousOperation.height ?? STICKER_MAX_CANVAS_DIMENSION
+      )
     );
   }
   const fullSizeBytes = full.sizeBytes;
@@ -271,18 +227,12 @@ export async function POST(
   const thumbnailKey = `sticker-deliveries/${user.id}/${deliveryMediaId}/thumb.webp`;
   const copiedKeys: string[] = [];
   try {
-    for (const [source, target] of [
-      [full.key, fullKey],
-      [thumbnail.key, thumbnailKey],
-    ]) {
+    for (const [variant, target] of [
+      [full, fullKey],
+      [thumbnail, thumbnailKey],
+    ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- Track each successful copy before attempting the next so partial failure cleanup knows which keys exist.
-      await asmobClient.send(
-        new CopyObjectCommand({
-          Bucket: ASMOB_BUCKET,
-          CopySource: copySource(source),
-          Key: target,
-        })
-      );
+      await writeStickerVariant(variant, target);
       copiedKeys.push(target);
     }
     await prisma.transaction(async (tx) => {
@@ -303,7 +253,10 @@ export async function POST(
         status: "READY",
         stickerOperationId: parsed.data.operationId,
         stickerSource: false,
-        techMetadata: { stickerOriginMediaId: stickerOriginMediaId(canonical) },
+        techMetadata: {
+          stickerOriginMediaId: artwork.origin,
+          stickerId: parsed.data.stickerId,
+        },
         url: "",
         userId: user.id,
         visibility: "PRIVATE",
@@ -327,14 +280,14 @@ export async function POST(
           width: source.width,
         });
       }
-      if (!activeSession) {
-        await tx.orm.public.UserStickers.where({ id: saved.id }).updateFirst({
+      if (!activeSession && savedId) {
+        await tx.orm.public.UserStickers.where({ id: savedId }).updateFirst({
           lastUsedAt: toPrismaDateTime(new Date()),
         });
       }
     });
   } catch {
-    await Promise.all(
+    await Promise.allSettled(
       copiedKeys.map((key) =>
         asmobClient.send(
           new DeleteObjectCommand({ Bucket: ASMOB_BUCKET, Key: key })
@@ -344,6 +297,7 @@ export async function POST(
     const duplicate = await prisma.orm.public.PostMedia.select(
       "id",
       "incognitoSessionId",
+      "techMetadata",
       "messageConversationId",
       "status"
     )
@@ -351,13 +305,17 @@ export async function POST(
       .first();
     if (
       duplicate?.status === "READY" &&
+      duplicate.techMetadata &&
+      typeof duplicate.techMetadata === "object" &&
+      "stickerId" in duplicate.techMetadata &&
+      duplicate.techMetadata.stickerId === parsed.data.stickerId &&
       duplicate.messageConversationId === conversationId &&
       duplicate.incognitoSessionId === (activeSession?.id ?? null)
     ) {
       return NextResponse.json(
         deliveryResponse(
           duplicate.id,
-          saved.animated,
+          animated,
           full.width ?? STICKER_MAX_CANVAS_DIMENSION,
           full.height ?? STICKER_MAX_CANVAS_DIMENSION
         )
@@ -385,7 +343,7 @@ export async function POST(
   return NextResponse.json(
     deliveryResponse(
       deliveryMediaId,
-      saved.animated,
+      animated,
       full.width ?? STICKER_MAX_CANVAS_DIMENSION,
       full.height ?? STICKER_MAX_CANVAS_DIMENSION
     ),
