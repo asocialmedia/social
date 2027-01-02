@@ -270,6 +270,7 @@ async function request<T>(
     (init?.method ?? "GET") === "GET"
       ? await getWithTimeout(url, requestInit, {
           baseFetch,
+          timeoutMs: options.timeoutMs,
           readBody: true,
           fresh: fresh || !!init?.signal,
         })
@@ -359,7 +360,7 @@ export async function postConversationKeys(
 }
 
 export function fetchConversationList(
-  options: ApiCallOptions,
+  options: ApiCallOptions & { fresh?: boolean },
   cursor?: string,
   share = false
 ): Promise<ConversationListResponse> {
@@ -371,7 +372,12 @@ export function fetchConversationList(
     params.set("share", "1");
   }
   const query = params.toString() ? `?${params}` : "";
-  return request(`/api/messages/conversations${query}`, options);
+  return request(
+    `/api/messages/conversations${query}`,
+    options,
+    undefined,
+    options.fresh
+  );
 }
 
 export function fetchConversationDetail(

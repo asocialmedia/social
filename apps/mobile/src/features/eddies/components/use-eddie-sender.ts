@@ -169,7 +169,16 @@ export function useEddieSender(postId: string, parentId?: string | null) {
   const [selected] = attachments;
   const send = async (): Promise<FeedComment | null> => {
     const signal = eddieSessionSignal(destination.viewerId);
-    if (!canSubmit || !user || signal.aborted) {
+    if (!canSubmit || !user) {
+      return null;
+    }
+    if (signal.aborted) {
+      toast({
+        description:
+          "Your session changed. Reopen this post to send your draft.",
+        title: "Eddie not sent",
+        variant: "destructive",
+      });
       return null;
     }
     const preview =
@@ -241,8 +250,9 @@ export function useEddieSender(postId: string, parentId?: string | null) {
       }
       haptic("error");
       toast({
-        description:
-          "Couldn't post your eddie. Check the attachment and try again.",
+        description: preview
+          ? "Couldn't post your eddie. Check the attachment and try again."
+          : "Couldn't post your eddie. Your draft is still here. Try again.",
         title: "Eddie Failed",
         variant: "destructive",
       });

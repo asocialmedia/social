@@ -63,6 +63,7 @@ import { iconButton } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useInstall } from "@/features/auth/state/install";
 import { useSessionContext } from "@/features/auth/state/session";
+import { EddieScroll } from "@/features/eddies/components/eddie-scroll";
 import { FeedPager } from "@/features/feed/components/feed-pager";
 import { FeedMediaScope } from "@/features/feed/components/post-media";
 import { getExternalPostView } from "@/features/feed/lib/external-post-view";
@@ -95,6 +96,7 @@ import {
   useTabStore,
 } from "@/features/feed/state/tab-store-native";
 import { useBlueskyFeed } from "@/features/feed/state/use-bluesky-feed";
+import { useVisiblePosts } from "@/features/feed/state/use-visible-posts";
 import { GuestAuthBar } from "@/features/home/components/guest-auth-bar";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
 import {
@@ -548,6 +550,7 @@ const ExploreTabContent = memo(
     );
     const mediaScope = `explore:${cacheKey}`;
     const mediaActive = useRef(isActive);
+    const reportPosts = useVisiblePosts(viewerId, isActive);
     const visiblePosts = useRef<FeedPost[]>([]);
     const autoplayPost = useRef<string | null>(null);
     // Reuse the Explore list's minimum view time. An idle preload, a hidden page
@@ -604,6 +607,11 @@ const ExploreTabContent = memo(
         const viewablePosts = viewableItems.flatMap(({ item, isViewable }) =>
           isViewable && item.kind === "post" ? [item.post] : []
         );
+        reportPosts(
+          viewablePosts.flatMap((post) =>
+            post.external || post.isGust ? [] : [post.id]
+          )
+        );
         visiblePosts.current = viewablePosts;
         autoplayPost.current = selectExploreAutoplayPost(
           viewablePosts,
@@ -615,7 +623,7 @@ const ExploreTabContent = memo(
           setAutoplayPostId(autoplayPost.current);
         }
       },
-      [recordPrepared]
+      [recordPrepared, reportPosts]
     );
     const resource = useSyncExternalStore(exploreCache.subscribe, () =>
       exploreCache.read(cacheKey)
@@ -1172,7 +1180,9 @@ const ExploreTabContent = memo(
           return activeTab === "gusts" ? (
             <GustCard grid post={item.post} />
           ) : (
-            <PostCard post={item.post} viewerId={viewerId} />
+            <EddieScroll value={scrollViewRef}>
+              <PostCard post={item.post} viewerId={viewerId} />
+            </EddieScroll>
           );
         }
         return (

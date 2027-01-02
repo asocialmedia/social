@@ -38,6 +38,11 @@ import {
   GALLERY_NOTICE_ID,
   presentationForNotice,
 } from "./gallery-notice";
+import {
+  clearMessageNotices,
+  registerMessageTask,
+  trackNotificationPath,
+} from "./message-task";
 import { createPushNavigation } from "./push-navigation";
 import { pathToNativeRoute } from "./push-path";
 import {
@@ -53,6 +58,7 @@ export { pathToNativeRoute } from "./push-path";
 let activePath = "";
 export function setPushScreen(path: string) {
   activePath = path;
+  trackNotificationPath(path);
 }
 type NotificationsModule = typeof Notifications;
 let notificationsPromise: Promise<NotificationsModule> | null = null;
@@ -68,11 +74,12 @@ function loadNotifications(): Promise<NotificationsModule> | null {
         Promise.resolve(
           presentationForNotice(
             notification.request.identifier,
-            isVisibleChatPush(
-              notification.request.content.data,
-              activePath,
-              AppState.currentState === "active"
-            )
+            notification.request.content.data?.localMessage === "1" ||
+              isVisibleChatPush(
+                notification.request.content.data,
+                activePath,
+                AppState.currentState === "active"
+              )
           )
         ),
     });
@@ -162,7 +169,12 @@ async function postToken(
 ): Promise<DeviceTokenRegistration> {
   try {
     const response = await fetch(`${getApiBaseUrl()}/api/push/device`, {
-      body: JSON.stringify({ platform, provider: "fcm", token }),
+      body: JSON.stringify({
+        platform,
+        provider: "fcm",
+        token,
+        localMessagePreview: await registerMessageTask(),
+      }),
       headers: await sessionHeaders(),
       method: "POST",
     });
@@ -357,6 +369,7 @@ async function currentDeviceToken(): Promise<string | null> {
 // the token is read back from the device when memory has none.
 export async function unregisterPushNotifications(): Promise<void> {
   registrationGeneration += 1;
+  await clearMessageNotices();
   publishPushSetupStatus(null);
   const token = lastRegisteredToken ?? (await currentDeviceToken());
   lastRegisteredToken = null;

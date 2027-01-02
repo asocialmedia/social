@@ -5,6 +5,7 @@ import { messageDecryptor } from "../lib/decryptor";
 import { forgetCachedPrivateKey } from "../lib/secure-key-store";
 import { senderRatchet } from "../lib/sender-ratchet";
 import { conversationListStore } from "./conversation-list-store";
+import { invalidateInboxRead } from "./inbox-read";
 import { clearMessageCacheSession } from "./message-cache";
 import {
   messageSubmissions,
@@ -40,6 +41,7 @@ export function clearMessageSession(): void {
   messageSubmissions.setState({ entries: new Map() });
   useMessageTextDraft.setState({ drafts: {} });
   useSharedPostDraft.setState({ drafts: {} });
+  invalidateInboxRead();
   clearMessageCacheSession();
   messageDecryptor.configureScope("signed-out");
   forgetCachedPrivateKey();

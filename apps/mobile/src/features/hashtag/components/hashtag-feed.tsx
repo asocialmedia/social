@@ -1,12 +1,9 @@
-// The merged hashtag list, a port of web's `components/posts/views/hashtag-feed.tsx`:
-// asocialmedia and Bluesky posts interleaved newest-first, with web's
-// Network-settings error, loading skeleton, empty copy, partial-failure footer
-// and infinite scroll that pages both sources.
 import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { EddieScroll } from "@/features/eddies/components/eddie-scroll";
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import {
   FeedSkeleton,
@@ -33,6 +30,11 @@ import {
   setFeedMediaActive,
   setVisiblePostIds,
 } from "@/features/feed/lib/visible-posts";
+// The merged hashtag list, a port of web's `components/posts/views/hashtag-feed.tsx`:
+// asocialmedia and Bluesky posts interleaved newest-first, with web's
+// Network-settings error, loading skeleton, empty copy, partial-failure footer
+// and infinite scroll that pages both sources.
+import { useVisiblePosts } from "@/features/feed/state/use-visible-posts";
 import { useVideoCaptionsStore } from "@/features/feed/state/video-captions-store";
 import type { ViewToken } from "@/lib/layout/list-virtualization";
 import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
@@ -187,8 +189,11 @@ export function HashtagFeed({ tag }: { tag: string }) {
       setAutoplayPostId(null);
     };
   }, [isFocused, mediaScope]);
+  const listRef = useRef<FlatList<TimelineRow>>(null);
+  const reportPosts = useVisiblePosts(viewerId);
   const handleViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken<TimelineRow>[] }) => {
+      const nativeIds: string[] = [];
       const ids = new Set<string>();
       let autoplay: string | null = null;
       for (const token of orderByIndex(viewableItems)) {
@@ -197,12 +202,16 @@ export function HashtagFeed({ tag }: { tag: string }) {
             ? nativePostForRow(token.item)
             : externalPostView(token.item.value);
         if (post) {
+          if (token.item.kind === "asm") {
+            nativeIds.push(post.id);
+          }
           ids.add(post.id);
           if (!autoplay && hasVideoAttachment(post)) {
             autoplay = post.id;
           }
         }
       }
+      reportPosts(nativeIds);
       visibleIds.current = ids;
       autoplayId.current = autoplay;
       if (mediaActive.current) {
@@ -210,7 +219,7 @@ export function HashtagFeed({ tag }: { tag: string }) {
         setAutoplayPostId(autoplay);
       }
     },
-    []
+    [reportPosts]
   );
 
   // Sources can page past windows the filters empty out; keep going after a
@@ -243,16 +252,18 @@ export function HashtagFeed({ tag }: { tag: string }) {
             borderBottomWidth: row.hasThreadChild ? 0 : 1,
           }}
         >
-          <PostCard
-            active
-            hasThreadChild={row.hasThreadChild}
-            hasThreadParent={row.hasThreadParent}
-            onMore={handleOpenMore}
-            onShare={handleShare}
-            post={patch ? { ...row.post, ...patch } : row.post}
-            showAlt={altVisibleIds.has(row.post.id)}
-            viewerId={viewerId}
-          />
+          <EddieScroll value={listRef}>
+            <PostCard
+              active
+              hasThreadChild={row.hasThreadChild}
+              hasThreadParent={row.hasThreadParent}
+              onMore={handleOpenMore}
+              onShare={handleShare}
+              post={patch ? { ...row.post, ...patch } : row.post}
+              showAlt={altVisibleIds.has(row.post.id)}
+              viewerId={viewerId}
+            />
+          </EddieScroll>
         </View>
       );
     },
@@ -343,6 +354,8 @@ export function HashtagFeed({ tag }: { tag: string }) {
     <FeedMediaScope.Provider value={mediaScope}>
       <View style={styles.root}>
         <FlatList
+          ref={listRef}
+          keyboardShouldPersistTaps="handled"
           showsHorizontalScrollIndicator={false}
           {...LIST_VIRTUALIZATION_PROPS}
           contentContainerStyle={styles.content}

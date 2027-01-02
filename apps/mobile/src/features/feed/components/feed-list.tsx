@@ -76,6 +76,7 @@ import {
 } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { EddieScroll } from "@/features/eddies/components/eddie-scroll";
 import { FeedErrorState } from "@/features/feed/components/feed-error-state";
 import { useFeedExposures } from "@/features/network/state/feed-exposures";
 import { useNetworkSettings } from "@/features/network/state/use-network-settings";
@@ -166,6 +167,7 @@ import { pillAuthors } from "../lib/pill-authors";
 import { viewBatcher } from "../lib/view-batcher";
 import {
   isSameVisibilityPublish,
+  visibleRowsChanged,
   setAutoplayPostId,
   setVisiblePostIds,
   setFeedMediaActive,
@@ -770,8 +772,12 @@ export const FeedList = memo(
     // read through a ref.
     const enabledRef = useRef(isActive);
     const latestVisibleRef = useRef<ReadonlySet<string>>(new Set());
+    const visibleRows = useRef<{ index: number; id: string }[]>([]);
     const latestNativeRef = useRef<ReadonlySet<string>>(new Set());
     const markNativeViews = useCallback(() => {
+      if (!userId) {
+        return;
+      }
       viewBatcher.markVisible(latestNativeRef.current, userId, {
         apiBase: getApiBaseUrl(),
         getCookie: () => authClient.getCookie(),
@@ -1300,6 +1306,9 @@ export const FeedList = memo(
         const ids = new Set<string>();
         const nativeIds = new Set<string>();
         let autoplayPostId: string | null = null;
+        visibleRows.current = viewableItems.flatMap(({ index, item }) =>
+          typeof index !== "number" || !item ? [] : [{ index, id: item.id }]
+        );
         const ordered = orderByIndex(viewableItems);
         if (seenViewer.current && enabledRef.current) {
           homeArrivals.record(
@@ -2432,7 +2441,7 @@ export const FeedList = memo(
     const renderRow = useCallback(
       ({ item }: { item: HomeRow }) => (
         <MountedRow mounted={mounted} id={item.id}>
-          {renderContent({ item })}
+          <EddieScroll value={listRef}>{renderContent({ item })}</EddieScroll>
         </MountedRow>
       ),
       [renderContent]
@@ -2881,6 +2890,13 @@ export const FeedList = memo(
         })),
       ];
     }, [rows, userId, worldTail, feedComplete]);
+    useEffect(() => {
+      if (isActive && visibleRowsChanged(visibleRows.current, listRows)) {
+        visibleRows.current = [];
+        latestNativeRef.current = new Set();
+        listRef.current?.recomputeViewableItems();
+      }
+    }, [isActive, listRows]);
     const initialIndex = useMemo(
       () => (resume ? listRows.findIndex((row) => row.id === resume.id) : -1),
       [listRows, resume]
@@ -3486,6 +3502,7 @@ export const FeedList = memo(
               }
             >
               <AnimatedFeedList
+                keyboardShouldPersistTaps="handled"
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{
                   paddingBottom: bottomInset,

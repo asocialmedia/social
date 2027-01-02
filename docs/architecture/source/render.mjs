@@ -838,7 +838,7 @@ draw(
       "Redis TLS proxy",
       "blue",
       "Unwrap the root",
-      "Use the member’s private key",
+      "Use the member wrap from the inbox",
     ],
     [
       942,
@@ -854,7 +854,7 @@ draw(
       "chat",
       "blue",
       "Verify and decrypt",
-      "Render only after tag verification",
+      "Verified chat and Android previews",
     ],
   ],
   [

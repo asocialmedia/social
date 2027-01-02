@@ -31,6 +31,7 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { deleteEddie } from "@/features/composer/lib/publish-api";
 import { DeleteEddieDialog } from "@/features/eddies/components/delete-eddie-dialog";
 import { EddieBody } from "@/features/eddies/components/eddie-body";
+import { EddieScroll } from "@/features/eddies/components/eddie-scroll";
 import { ExploreBadge } from "@/features/explore/components/explore-badge";
 import { ConcealedMediaCover } from "@/features/feed/components/concealed-media-cover";
 import {
@@ -62,6 +63,10 @@ import {
 } from "@/features/feed/lib/media-url";
 import { useLinkPreviews } from "@/features/feed/lib/use-link-previews";
 import { useMediaPreviewStore } from "@/features/feed/state/media-preview-store";
+import {
+  POST_VIEWABILITY,
+  useVisiblePosts,
+} from "@/features/feed/state/use-visible-posts";
 import { GustRowCard } from "@/features/gusts/components/gust-row-card";
 import { BioContent } from "@/features/home/components/bio-content";
 import { getAuraFlameStyle } from "@/features/home/components/profile-utils";
@@ -871,6 +876,29 @@ export function ProfileFeed({
   // rebuilt it (banner, avatar, bio) on every 1-column <-> 2-column switch.
   // Switching tabs now only swaps the rows; the header stays mounted and
   // still, and the tab area shows its own spinner while the tab loads.
+  const reportPosts = useVisiblePosts(viewerId);
+  const onVisibleRows = useCallback(
+    ({
+      viewableItems,
+    }: {
+      viewableItems: { item: ProfileFeedRow; isViewable: boolean }[];
+    }) => {
+      reportPosts(
+        viewableItems.flatMap(({ item, isViewable }) =>
+          isViewable && !item.grid
+            ? item.cells.flatMap((cell) =>
+                cell.kind === "post" &&
+                !cell.value.external &&
+                !cell.value.isGust
+                  ? [cell.value.id]
+                  : []
+              )
+            : []
+        )
+      );
+    },
+    [reportPosts]
+  );
   const listRef = useRef<FlashListRef<ProfileFeedRow>>(null);
   const previousTabRef = useRef(tab);
 
@@ -1055,15 +1083,17 @@ export function ProfileFeed({
         return <GustRowCard onOpen={openGust} post={item.value} />;
       }
       return (
-        <PostCard
-          hasThreadChild={false}
-          hasThreadParent={false}
-          onMore={onMore}
-          onOpenDetail={openPost}
-          onShare={onShare}
-          post={item.value}
-          viewerId={viewerId ?? undefined}
-        />
+        <EddieScroll value={listRef}>
+          <PostCard
+            hasThreadChild={false}
+            hasThreadParent={false}
+            onMore={onMore}
+            onOpenDetail={openPost}
+            onShare={onShare}
+            post={item.value}
+            viewerId={viewerId ?? undefined}
+          />
+        </EddieScroll>
       );
     },
     [
@@ -1362,6 +1392,9 @@ export function ProfileFeed({
     <GestureDetector gesture={outerGestures}>
       <View style={styles.rootContainer}>
         <FlashList
+          keyboardShouldPersistTaps="handled"
+          viewabilityConfig={POST_VIEWABILITY}
+          onViewableItemsChanged={onVisibleRows}
           showsHorizontalScrollIndicator={false}
           ItemSeparatorComponent={renderSeparator}
           ListEmptyComponent={

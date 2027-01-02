@@ -129,6 +129,7 @@ export function hydrateMessageCache(
       }
       if (
         conversationListStore.getUpdatedAt() === 0 &&
+        conversationListStore.getSnapshot().rows.length === 0 &&
         Array.isArray(data.list?.items) &&
         data.list.items.every((item) =>
           Array.isArray(item.conversation?.members)
@@ -185,6 +186,9 @@ export function hydrateMessageCache(
       conversationListStore.subscribe(schedulePersist),
       transcriptStore.subscribe(schedulePersist),
     ];
+    if (conversationListStore.getUpdatedAt() > 0) {
+      schedulePersist();
+    }
   })();
   return hydration;
 }

@@ -64,6 +64,7 @@ import type { TranscriptSnapshot } from "@/features/messages/state/transcript-st
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useConnectivity } from "@/lib/network/connectivity";
 
+import { readInbox } from "./inbox-read";
 import { hydrateMessageCache } from "./message-cache";
 import { useMessagesIdentity } from "./message-identity";
 import { unreadMessageStore } from "./unread-message-store";
@@ -172,6 +173,12 @@ export function useConversationList(): ConversationListSnapshot & {
 
   const userId = user?.id ?? null;
 
+  useEffect(() => {
+    if (identityKey && userId && foreground) {
+      void hydrateMessageCache(apiBase, userId, identityKey);
+    }
+  }, [apiBase, userId, foreground, identityKey]);
+
   // oxlint-disable-next-line react/set-state-in-effect -- the list is an external system; a poll that lands mid-render has to be written to state
   useEffect(() => {
     if (!userId || !cookie || !foreground) {
@@ -182,9 +189,6 @@ export function useConversationList(): ConversationListSnapshot & {
 
     const load = async () => {
       try {
-        if (identityKey) {
-          await hydrateMessageCache(apiBase, userId, identityKey);
-        }
         if (cancelled || offline) {
           return;
         }
@@ -196,19 +200,7 @@ export function useConversationList(): ConversationListSnapshot & {
           return;
         }
         loadedNonce.current = nonce;
-        const response = await fetchConversationList(options);
-        if (!cancelled) {
-          const previous = conversationListStore
-            .getSnapshot()
-            .rows.flatMap((row) => (row.lastMessage ? [row.lastMessage] : []));
-          const incoming = response.items.flatMap((row) =>
-            row.lastMessage ? [row.lastMessage] : []
-          );
-          for (const id of changedMessageIds(previous, incoming)) {
-            messageDecryptor.invalidate(id);
-          }
-          conversationListStore.replaceAll(response, userId, Date.now(), true);
-        }
+        await readInbox(userId, options, () => !cancelled);
       } catch (error) {
         if (cancelled) {
           return;
@@ -232,16 +224,7 @@ export function useConversationList(): ConversationListSnapshot & {
       clearInterval(timer);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `nonce` IS the reload channel; bumping it re-runs this poll, which is why it is a dependency
-  }, [
-    offline,
-    apiBase,
-    cookie,
-    foreground,
-    nonce,
-    userId,
-    refresh,
-    identityKey,
-  ]);
+  }, [offline, apiBase, cookie, foreground, nonce, userId, refresh]);
 
   useEffect(() => {
     if (!foreground) {

@@ -47,6 +47,7 @@ import { useAppTheme } from "@/theme";
 
 import { EddieAttachmentTile } from "./eddie-attachment-tile";
 import { EddieLinkPreviews } from "./eddie-link-previews";
+import { useEddieKeyboard } from "./eddie-scroll";
 import {
   MAX_EDDIE_CHARS,
   MAX_EDDIE_WORDS,
@@ -184,6 +185,7 @@ export function EddieComposer({
   const viewerAvatar = useViewerAvatarUrl();
   const sender = useEddieSender(postId, parentId);
   const [focused, setFocused] = useState(false);
+  const box = useEddieKeyboard(focused);
   const [gifOpen, setGifOpen] = useState(false);
   // Caret tracking for the @/# suggestion trigger, mirroring the fleet
   // composer's focused + selection gate. The pick writes the caret back
@@ -322,6 +324,8 @@ export function EddieComposer({
             </View>
           ) : null}
           <View
+            ref={box}
+            collapsable={false}
             style={[
               styles.box,
               boxSurface,

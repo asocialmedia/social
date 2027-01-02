@@ -37,6 +37,7 @@ import { LemmyBookmarkButton } from "@/features/communities/components/lemmy-boo
 import { LemmyMatureNotice } from "@/features/communities/components/lemmy-content";
 import { LemmyPostCard } from "@/features/communities/components/lemmy-post";
 import { useLemmyViewer } from "@/features/communities/state/use-lemmy";
+import { EddieScroll } from "@/features/eddies/components/eddie-scroll";
 import { BlueskyPostCard } from "@/features/feed/components/bluesky-post-card";
 import {
   FeedSkeleton,
@@ -50,6 +51,10 @@ import { ShareSheet } from "@/features/feed/components/share-sheet";
 import { usePostOverflow } from "@/features/feed/components/use-post-overflow";
 import type { FeedPost } from "@/features/feed/lib/feed-types";
 import { useExternalFollowRevision } from "@/features/feed/state/use-external-follow";
+import {
+  POST_VIEWABILITY,
+  useVisiblePosts,
+} from "@/features/feed/state/use-visible-posts";
 import { GustRowCard } from "@/features/gusts/components/gust-row-card";
 import { HnFeedSkeleton } from "@/features/hackernews/components/hn-feed-skeleton";
 import { MobileBottomNav } from "@/features/home/components/mobile-bottom-nav";
@@ -164,6 +169,27 @@ export function BookmarksScreen() {
     post: FeedPost;
   } | null>(null);
   const [sharePost, setSharePost] = useState<FeedPost | null>(null);
+  const reportPosts = useVisiblePosts(user?.id);
+  const onVisibleBookmarks = useCallback(
+    ({
+      viewableItems,
+    }: {
+      viewableItems: { item: BookmarkItem; isViewable: boolean }[];
+    }) => {
+      reportPosts(
+        viewableItems.flatMap(({ item, isViewable }) =>
+          isViewable &&
+          !("matureCommunity" in item) &&
+          !isWorldStory(item) &&
+          !item.external &&
+          !item.isGust
+            ? [item.id]
+            : []
+        )
+      );
+    },
+    [reportPosts]
+  );
   const listRef = useRef<FlatList<BookmarkItem>>(null);
   const scrollOffsets = useRef(new Map<BookmarkTab, number>());
   const pendingPages = useRef(new Set<string>());
@@ -463,14 +489,16 @@ export function BookmarksScreen() {
       content = <GustRowCard post={item} />;
     } else {
       content = (
-        <PostCard
-          post={item}
-          viewerId={user?.id}
-          hasThreadChild={false}
-          hasThreadParent={false}
-          onMore={more}
-          onShare={setSharePost}
-        />
+        <EddieScroll value={listRef}>
+          <PostCard
+            post={item}
+            viewerId={user?.id}
+            hasThreadChild={false}
+            hasThreadParent={false}
+            onMore={more}
+            onShare={setSharePost}
+          />
+        </EddieScroll>
       );
     }
     return (
@@ -612,6 +640,9 @@ export function BookmarksScreen() {
         <GestureDetector gesture={swipe}>
           <View style={styles.root}>
             <FlatList
+              keyboardShouldPersistTaps="handled"
+              viewabilityConfig={POST_VIEWABILITY}
+              onViewableItemsChanged={onVisibleBookmarks}
               showsHorizontalScrollIndicator={false}
               ref={listRef}
               onScroll={(event) =>

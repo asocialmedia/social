@@ -6,7 +6,6 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
 import {
   ackMessageDelivered,
-  fetchConversationList,
   fetchUnreadMessageCount,
 } from "@/features/messages/lib/client";
 import { DeliveryAcknowledger } from "@/features/messages/lib/delivery-acknowledger";
@@ -18,6 +17,7 @@ import {
   conversationListStore,
   startPresenceHeartbeat,
 } from "./conversation-list-store";
+import { invalidateInboxRead, readInbox } from "./inbox-read";
 import { unreadMessageStore } from "./unread-message-store";
 
 // Mounted once above navigation, so every screen shares one stream and poller.
@@ -29,9 +29,10 @@ export function UnreadMessageObserver() {
     let stop = () => {
       // Cleanup is installed once the credential is ready.
     };
-    const unsubscribe = unreadMessageStore.subscribeActivity(
-      conversationListStore.markStale
-    );
+    const unsubscribe = unreadMessageStore.subscribeActivity(() => {
+      invalidateInboxRead();
+      conversationListStore.markStale();
+    });
     unreadMessageStore.configure(userId);
     if (userId) {
       void (async () => {
@@ -46,34 +47,38 @@ export function UnreadMessageObserver() {
             (conversationId, messageId) =>
               ackMessageDelivered(conversationId, messageId, options)
           );
-          unreadMessageStore.configure(userId, async () => {
-            const [count] = await Promise.all([
-              fetchUnreadMessageCount(options),
-              fetchConversationList(options)
-                .then((list) => {
-                  for (const row of list.items) {
-                    const last = row.lastMessage;
-                    if (!last || last.senderId === userId) {
-                      continue;
-                    }
-                    const mine = row.conversation.members.find(
-                      (member) => member.userId === userId
-                    );
-                    const deliveredAt = Date.parse(
-                      mine?.lastDeliveredAt ?? mine?.lastReadAt ?? ""
-                    );
-                    if (deliveredAt >= Date.parse(last.createdAt)) {
-                      continue;
-                    }
-                    void delivery.receive(row.conversation.id, last, userId);
+          unreadMessageStore.configure(userId, () => {
+            void readInbox(
+              userId,
+              options,
+              () => !cancelled && unreadMessageStore.getScope() === userId
+            )
+              .then((list) => {
+                if (!list || cancelled) {
+                  return null;
+                }
+                for (const row of list.items) {
+                  const last = row.lastMessage;
+                  if (!last || last.senderId === userId) {
+                    continue;
                   }
-                  return list;
-                })
-                .catch(() => {
-                  // A failed list read must not discard an authoritative badge response.
-                }),
-            ]);
-            return count;
+                  const mine = row.conversation.members.find(
+                    (member) => member.userId === userId
+                  );
+                  const deliveredAt = Date.parse(
+                    mine?.lastDeliveredAt ?? mine?.lastReadAt ?? ""
+                  );
+                  if (deliveredAt >= Date.parse(last.createdAt)) {
+                    continue;
+                  }
+                  void delivery.receive(row.conversation.id, last, userId);
+                }
+                return list;
+              })
+              .catch(() => {
+                // A failed list read must not discard an authoritative badge response.
+              });
+            return fetchUnreadMessageCount(options);
           });
           const poller = createExpoPoller({
             intervalMs: 60_000,
