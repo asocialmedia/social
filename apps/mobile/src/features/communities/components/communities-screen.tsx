@@ -29,6 +29,7 @@ import {
 } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { CommunitySidebarPlaceholder } from "@/features/communities/components/community-sidebar-placeholder";
 import {
   HEADER_BAR_HEIGHT,
   resetHeaderScroll,
@@ -809,6 +810,12 @@ export function CommunitiesScreen() {
   );
   return (
     <SidebarReveal
+      placeholder={
+        <CommunitySidebarPlaceholder
+          side="right"
+          onClose={() => stats.handleOpenChange(false)}
+        />
+      }
       side="right"
       open={stats.open}
       onOpenChange={stats.handleOpenChange}

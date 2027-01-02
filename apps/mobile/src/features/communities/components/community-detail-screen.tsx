@@ -43,6 +43,7 @@ import { metaChip } from "@/components/surface/recipes";
 import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { CommunitySidebarPlaceholder } from "@/features/communities/components/community-sidebar-placeholder";
 import { openPostComposer } from "@/features/composer/state/open-post-composer";
 import { EddieScroll } from "@/features/eddies/components/eddie-scroll";
 import {
@@ -1252,6 +1253,12 @@ export function CommunityDetailScreen() {
   ) : null;
   return (
     <SidebarReveal
+      placeholder={
+        <CommunitySidebarPlaceholder
+          side="left"
+          onClose={() => setNavigationOpen(false)}
+        />
+      }
       side="left"
       open={navigationOpen && Boolean(detail)}
       onOpenChange={setNavigationOpen}

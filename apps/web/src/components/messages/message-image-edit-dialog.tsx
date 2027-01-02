@@ -38,9 +38,6 @@ import { cropHasTransparency } from "@/lib/media/crop-canvas";
 import { croppedImageFile } from "@/lib/media/cropped-image-file";
 import { cn } from "@/lib/utils";
 
-const ORANGE_GRADIENT_CLASS =
-  "orange-3d-surface bg-linear-to-b from-[#ff9500] to-[#e65500] text-white";
-
 // Derives a stable base filename for the re-encoded crop so the pipeline sees a
 // sensible object name.
 function baseNameFor(fileName: string): string {
@@ -203,7 +200,7 @@ export default function MessageImageEditDialog({
           <DialogClose
             aria-label="Close"
             disabled={saving}
-            className="icon-btn-3d flex size-11 shrink-0 items-center justify-center rounded-full border-0"
+            className="icon-btn-3d flex size-11 shrink-0 items-center justify-center rounded-full"
           >
             <X className="size-4" />
           </DialogClose>
@@ -254,7 +251,7 @@ export default function MessageImageEditDialog({
                 className="rounded-xl"
                 onClick={() => rotate(-90)}
                 type="button"
-                variant="outline"
+                variant="surface"
                 disabled={saving || !ready}
               >
                 <RotateCcw className="h-4 w-4" />
@@ -264,7 +261,7 @@ export default function MessageImageEditDialog({
                 className="rounded-xl"
                 onClick={() => rotate(90)}
                 type="button"
-                variant="outline"
+                variant="surface"
                 disabled={saving || !ready}
               >
                 <RotateCw className="h-4 w-4" />
@@ -311,19 +308,16 @@ export default function MessageImageEditDialog({
           ) : null}
           <div className="grid w-full min-w-0 grid-cols-2 gap-2">
             <Button
-              className="pill-3d-hover text-muted-foreground h-11 w-full rounded-xl"
+              className="h-11 w-full rounded-xl!"
               onClick={onClose}
-              variant="outline"
+              variant="surface"
               disabled={saving}
             >
               Cancel
             </Button>
             <Button
-              className={cn(
-                "h-11 w-full rounded-xl",
-                ORANGE_GRADIENT_CLASS,
-                "hover:from-[#ffa629] hover:to-[#f56a14] active:translate-y-px"
-              )}
+              className="h-11 w-full rounded-xl!"
+              variant="premium"
               disabled={saving || !ready}
               onClick={() => {
                 void handleSave();

@@ -52,6 +52,7 @@ import { premiumInput } from "@/components/surface/recipes";
 import { SidebarReveal } from "@/components/surface/sidebar-reveal";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { useSessionContext } from "@/features/auth/state/session";
+import { CommunitySidebarPlaceholder } from "@/features/communities/components/community-sidebar-placeholder";
 import { resolveCommunityAccentColor } from "@/features/communities/lib/community-accents";
 import { PrivateThreadDevices } from "@/features/messages/components/private-devices";
 import { boundedChatRead } from "@/features/messages/lib/lifecycle-recovery";
@@ -2293,6 +2294,12 @@ function CommunityChatTimelineScreen() {
   );
   return (
     <SidebarReveal
+      placeholder={
+        <CommunitySidebarPlaceholder
+          side="left"
+          onClose={() => setChannelsOpen(false)}
+        />
+      }
       side="left"
       open={channelsOpen}
       onOpenChange={setChannelsOpen}

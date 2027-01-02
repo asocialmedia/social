@@ -444,6 +444,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                 <div className="border-border/60 mt-2 w-full border-t pt-2">
                   {gifPickerOpen ? (
                     <KlipyGifPicker
+                      onClose={() => setPicker(null)}
                       disabled={isUploading}
                       onSelect={handleGifSelect}
                     />

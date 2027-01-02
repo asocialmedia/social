@@ -17,6 +17,7 @@ interface KlipyGif {
 }
 
 interface KlipyGifPickerProps {
+  onClose?: () => void;
   disabled?: boolean;
   onQueryChange?: (query: string) => void;
   onSelect: (gif: KlipyGif) => void;
@@ -28,6 +29,7 @@ interface KlipyGifPickerProps {
 // component only talks to our own /api/gifs proxy.
 export default function KlipyGifPicker({
   disabled = false,
+  onClose,
   onQueryChange,
   onSelect,
   query: controlledQuery,
@@ -114,30 +116,42 @@ export default function KlipyGifPicker({
     <div className="flex w-full flex-col gap-2">
       {/* Search bar (hidden when hosted externally, e.g. StickerPicker header) */}
       {isControlled ? null : (
-        <div className="relative m-1">
-          <Search className="text-muted-foreground pointer-events-none absolute top-3 left-3 size-4" />
-          <Input
-            aria-label="Search KLIPY"
-            maxLength={100}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-              }
-            }}
-            className="h-10 rounded-xl! px-9 text-base sm:text-sm"
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search GIFs"
-            type="text"
-            value={query}
-          />
-          {query ? (
+        <div className="flex items-center gap-2 p-1">
+          <div className="relative min-w-0 flex-1">
+            <Search className="text-muted-foreground pointer-events-none absolute top-3 left-3 size-4" />
+            <Input
+              aria-label="Search KLIPY"
+              maxLength={100}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                }
+              }}
+              className="h-10 rounded-xl! px-9 text-base sm:text-sm"
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search GIFs"
+              type="text"
+              value={query}
+            />
+            {query ? (
+              <button
+                aria-label="Clear search"
+                className="text-muted-foreground hover:text-foreground absolute top-1 right-1 grid size-8 place-items-center rounded-full"
+                onClick={() => setQuery("")}
+                type="button"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+          {onClose ? (
             <button
-              aria-label="Clear search"
-              className="text-muted-foreground hover:text-foreground absolute top-1 right-1 grid size-8 place-items-center rounded-full"
-              onClick={() => setQuery("")}
+              aria-label="Close GIF picker"
               type="button"
+              onClick={onClose}
+              className="icon-btn-3d grid size-10 shrink-0 place-items-center rounded-full"
             >
-              <X className="size-3.5" />
+              <X className="size-4" />
             </button>
           ) : null}
         </div>

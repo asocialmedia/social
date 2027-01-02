@@ -5,12 +5,14 @@ import {
 import { lemmyShareContent } from "@asm/ui/lib/lemmy-share";
 import { useRouter } from "expo-router";
 import {
+  Camera,
   Clapperboard,
   FileAudio,
   GripVertical,
   ImageIcon,
   MoreHorizontal,
   Video,
+  X,
 } from "lucide-react-native";
 import type { ComponentType } from "react";
 import { useMemo, useRef, useState } from "react";
@@ -37,6 +39,7 @@ import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
   APPLE_PANEL_TOKENS,
+  btnSurface,
   ORANGE_GRADIENT,
   ORANGE_PRESSED_GRADIENT,
   orangeSurfaceShadows,
@@ -132,6 +135,82 @@ const MORE_EDGE_MARGIN = 8;
 
 function wordCount(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+const mediaChoices = [
+  { source: "camera", label: "Camera", icon: Camera },
+  { source: "image", label: "Image", icon: ImageIcon },
+  { source: "video", label: "Video", icon: Video },
+] as const;
+
+function PostMediaChoices({
+  videoOnly,
+  onSelect,
+  onClose,
+}: {
+  videoOnly: boolean;
+  onSelect: (source: (typeof mediaChoices)[number]["source"]) => void;
+  onClose: () => void;
+}) {
+  const { isDark } = useAppTheme();
+  const panel = isDark ? APPLE_PANEL_TOKENS.dark : APPLE_PANEL_TOKENS.light;
+  const button = btnSurface(isDark);
+  return (
+    <View
+      className="my-2 flex-row items-center gap-2 rounded-2xl border p-2"
+      style={{
+        backgroundColor: panel.background,
+        borderColor: panel.border,
+        boxShadow: panel.shadows,
+      }}
+    >
+      {mediaChoices.map(({ source, label, icon: Icon }) =>
+        videoOnly && source === "image" ? null : (
+          <Pressable
+            key={source}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            className="min-w-0 flex-1"
+            onPress={() => onSelect(source)}
+          >
+            {({ pressed }) => {
+              const recipe = pressed ? button.pressed : button.resting;
+              return (
+                <Gradient3D
+                  radius={12}
+                  colors={recipe.colors}
+                  shadows={recipe.shadows}
+                  style={{
+                    alignItems: "center",
+                    justifyContent: "center",
+                    minHeight: 60,
+                    gap: 4,
+                  }}
+                >
+                  <Icon size={18} color={recipe.text} />
+                  <Text
+                    style={{
+                      fontFamily: "SofiaProMed",
+                      fontSize: 12,
+                      color: recipe.text,
+                    }}
+                  >
+                    {label}
+                  </Text>
+                </Gradient3D>
+              );
+            }}
+          </Pressable>
+        )
+      )}
+      <IconButton3D
+        icon={X}
+        accessibilityLabel="Close media options"
+        size={32}
+        onPress={onClose}
+      />
+    </View>
+  );
 }
 
 // Toolbar pill (`pill-3d-hover`): icon-only on phones, like web below md.
@@ -381,7 +460,7 @@ export function PostEditor({
     end: number;
     start: number;
   } | null>(null);
-  const [gifOpen, setGifOpen] = useState(false);
+  const [tray, setTray] = useState<"gif" | "media" | null>(null);
   const [moreAnchor, setMoreAnchor] = useState<{
     height: number;
     width: number;
@@ -564,26 +643,31 @@ export function PostEditor({
     }
   };
 
-  const openPhotos = async () => {
+  const openPhotos = async (source: "camera" | "image" | "video") => {
+    setTray(null);
     try {
       const remaining = isGust ? 1 : MAX_POST_ATTACHMENTS - attachments.length;
       addPicked(
         await pickPhotosAndVideos({
           chooseQuality: true,
           remaining,
-          videoOnly: isGust,
+          camera: source === "camera",
+          imagesOnly: source === "image",
+          videoOnly: isGust || source === "video",
         })
       );
     } catch {
       toast({
-        description: "Couldn't open your photos, check app permissions?",
-        title: "Photos Unavailable",
+        description: "Check your device permissions and try again.",
+        title:
+          source === "camera" ? "Camera unavailable" : "Photos unavailable",
         variant: "destructive",
       });
     }
   };
 
   const openAudio = async () => {
+    setTray(null);
     setMoreAnchor(null);
     try {
       addPicked(await pickAudioFile());
@@ -597,7 +681,7 @@ export function PostEditor({
   };
 
   const pickGif = async (gif: KlipyGif) => {
-    setGifOpen(false);
+    setTray(null);
     try {
       addPicked([await downloadGif(gif)]);
     } catch {
@@ -693,7 +777,7 @@ export function PostEditor({
       // runs on the same success path so a later composer opens clean.
       clearStoredHnShare();
       setAltTarget(null);
-      setGifOpen(false);
+      setTray(null);
       setDismissedEmbedUrls([]);
       // Reveal fleets in Home; Gusts open their own feed after closing the composer.
       if (result.kind === "created" && !isResponse && !isGust) {
@@ -846,11 +930,15 @@ export function PostEditor({
             useExpoDOMWebView: true,
           }}
         />
-        {gifOpen && !isGust && (
+        {tray === "gif" && !isGust && !gifLock && (
           <View
             style={[styles.gifPanel, { borderTopColor: theme.dividerLine }]}
           >
-            <GifPicker disabled={isBusy} onSelect={pickGif} />
+            <GifPicker
+              disabled={isBusy}
+              onSelect={pickGif}
+              onClose={() => setTray(null)}
+            />
           </View>
         )}
       </View>
@@ -886,6 +974,7 @@ export function PostEditor({
         isGust={isGust}
         onChange={(gust) => {
           setMoreAnchor(null);
+          setTray(null);
           setMode(gust ? "gust" : "post");
         }}
       />
@@ -1104,6 +1193,15 @@ export function PostEditor({
               }
             />
           ) : null}
+          {tray === "media" && !photosLock && !(isGust && hasVideo) ? (
+            <PostMediaChoices
+              videoOnly={isGust}
+              onSelect={(source) => {
+                void openPhotos(source);
+              }}
+              onClose={() => setTray(null)}
+            />
+          ) : null}
           <View style={styles.toolbar}>
             <View style={styles.toolbarLeft}>
               <ToolbarButton
@@ -1111,9 +1209,10 @@ export function PostEditor({
                 lockReason={photosLock}
                 icon={isGust ? Video : ImageIcon}
                 label={isGust ? "Upload video" : "Photos & Videos"}
-                onPress={() => {
-                  void openPhotos();
-                }}
+                active={tray === "media"}
+                onPress={() =>
+                  setTray((current) => (current === "media" ? null : "media"))
+                }
               />
               {isGust ? null : (
                 <>
@@ -1167,7 +1266,7 @@ export function PostEditor({
                               return;
                             }
                             setMoreAnchor(null);
-                            setGifOpen((open) => !open);
+                            setTray((open) => (open === "gif" ? null : "gif"));
                           }}
                           style={({ pressed }) => [
                             styles.moreItem,

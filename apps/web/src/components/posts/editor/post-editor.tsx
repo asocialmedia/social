@@ -84,7 +84,7 @@ import { AttachmentPreview } from "./attachment-preview";
 import { useComposerAttachmentStore } from "./attachment-store";
 import { BlueskyCrosspost } from "./bluesky-crosspost";
 import type { FileButtonType } from "./file-input";
-import { FileInput } from "./file-input";
+import { FileInput, MobileMediaInput } from "./file-input";
 import { GustMentionPicker, GustTagPicker } from "./gust-meta-pickers";
 import { HNStoryPreview } from "./hn-story-preview";
 import {
@@ -1574,6 +1574,7 @@ export default function PostEditor({
                 >
                   <div className="border-border/60 w-full border-t pt-2">
                     <KlipyGifPicker
+                      onClose={() => setGifPickerOpen(false)}
                       disabled={isUploading}
                       onSelect={handleGifSelect}
                     />
@@ -1680,15 +1681,15 @@ export default function PostEditor({
                         whileHover={{ scale: 1.02 }}
                         whileTap={{ scale: 0.98 }}
                       >
-                        <FileInput
-                          disabled={attachmentOptionsDisabled}
-                          disabledTypes={lockedFileButtons}
-                          explanations={{
-                            audio: audioLockReason,
-                            image: mediaLockReason,
+                        <MobileMediaInput
+                          disabled={
+                            attachmentOptionsDisabled || mediaButtonsLocked
+                          }
+                          explanation={mediaLockReason}
+                          onFilesSelected={(files) => {
+                            setGifPickerOpen(false);
+                            guardMediaType(files);
                           }}
-                          onFilesSelected={guardMediaType}
-                          types={["image"]}
                           videoOnly={isGust}
                         />
                       </motion.div>

@@ -37,6 +37,7 @@ import {
   HEADER_BAR_HEIGHT,
   subscribeHeaderVisibility,
 } from "@/features/feed/lib/header-visibility";
+import { requestFeedTop } from "@/features/feed/state/feed-store";
 import {
   HEADER_ACTION_SIZE,
   HEADER_HORIZONTAL_PADDING,
@@ -293,6 +294,7 @@ export function MobileHeader({
             pass through everywhere except the logo itself. */}
         <View style={[styles.centerOverlay, { pointerEvents: "box-none" }]}>
           <Pressable
+            style={styles.homeLink}
             accessibilityLabel={
               pathname === "/"
                 ? "asocialmedia, Home"
@@ -301,7 +303,9 @@ export function MobileHeader({
             accessibilityRole="link"
             hitSlop={6}
             onPress={() => {
-              if (pathname !== "/" && allowDispatch()) {
+              if (pathname === "/") {
+                requestFeedTop("home");
+              } else if (allowDispatch()) {
                 router.dismissTo("/");
               }
             }}
@@ -624,6 +628,12 @@ const styles = StyleSheet.create({
     fontFamily: "SofiaProBold",
     fontSize: 12,
     fontWeight: "normal",
+  },
+  homeLink: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: 56,
+    height: 44,
   },
   logo: {
     height: 36,

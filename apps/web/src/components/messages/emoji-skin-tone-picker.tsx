@@ -30,7 +30,7 @@ export function EmojiSkinTonePicker({
       <PopoverTrigger asChild>
         <button
           aria-label={`Emoji skin tone: ${REACTION_SKIN_TONES[tone]}`}
-          className="chip-3d text-muted-foreground hover:text-foreground focus-visible:ring-primary flex h-9 shrink-0 items-center gap-2 rounded-full px-3 transition-colors focus-visible:ring-2 disabled:opacity-40 pointer-coarse:h-11"
+          className="btn-3d-surface focus-visible:ring-primary flex h-9 shrink-0 items-center gap-2 rounded-xl! px-3 transition-colors focus-visible:ring-2 disabled:opacity-40 pointer-coarse:h-11"
           disabled={disabled}
           title="Change emoji skin tone"
           type="button"
@@ -50,7 +50,7 @@ export function EmojiSkinTonePicker({
       <PopoverContent
         align="end"
         aria-label="Emoji skin tone"
-        className="w-76 max-w-[calc(100vw-1rem)] p-2"
+        className="w-80 max-w-[calc(100vw-1rem)] p-2"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           selectedRef.current?.focus();
@@ -63,17 +63,15 @@ export function EmojiSkinTonePicker({
             {REACTION_SKIN_TONES[tone]}
           </span>
         </div>
-        <fieldset className="grid min-w-0 grid-cols-6 gap-1">
+        <fieldset className="grid min-w-0 grid-cols-6 gap-1.5">
           <legend className="sr-only">Skin tone choices</legend>
           {REACTION_SKIN_TONES.map((label, index) => (
             <button
               aria-label={`${label} skin tone`}
               aria-pressed={tone === index}
               className={cn(
-                "focus-visible:ring-primary relative flex h-12 min-w-0 items-center justify-center rounded-xl text-2xl transition-colors focus-visible:ring-2 focus-visible:ring-inset",
-                tone === index
-                  ? "bg-primary/10 ring-primary/50 ring-1 ring-inset"
-                  : "hover:bg-muted/70"
+                "focus-visible:ring-primary relative flex h-12 min-w-0 items-center justify-center rounded-xl! text-2xl transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+                tone === index ? "btn-3d" : "btn-3d-surface"
               )}
               key={label}
               onClick={() => {

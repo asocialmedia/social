@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 
+import { IconButton3D } from "@/components/surface/icon-button-3d";
 import { themeText } from "@/components/surface/recipes";
 import type { KlipyGif } from "@/features/composer/lib/pick-media";
 import { apiJson } from "@/features/media-upload/lib/upload-api";
@@ -154,9 +155,11 @@ function GifTile({
 
 export function GifPicker({
   disabled = false,
+  onClose,
   onSelect,
 }: {
   disabled?: boolean;
+  onClose?: () => void;
   onSelect: (gif: KlipyGif) => void;
 }) {
   const { isDark } = useAppTheme();
@@ -203,12 +206,25 @@ export function GifPicker({
   const loaded = result?.key === key;
   return (
     <View style={styles.wrap}>
-      <ExpressionSearch
-        label="Search KLIPY"
-        placeholder={PLACEHOLDER}
-        value={query}
-        onChange={setQuery}
-      />
+      <View className="flex-row items-center gap-2">
+        <View className="min-w-0 flex-1">
+          <ExpressionSearch
+            label="Search KLIPY"
+            placeholder={PLACEHOLDER}
+            value={query}
+            onChange={setQuery}
+          />
+        </View>
+        {onClose ? (
+          <IconButton3D
+            accessibilityLabel="Close GIF picker"
+            icon={X}
+            onPress={onClose}
+            size={40}
+            iconSize={18}
+          />
+        ) : null}
+      </View>
       <View className="flex-row items-center justify-between px-1">
         <Text
           style={{

@@ -1,4 +1,10 @@
-import { FileAudioIcon, ImageIcon, Video } from "lucide-react";
+import { Button } from "@asm/ui/shadui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@asm/ui/shadui/popover";
+import { Camera, FileAudioIcon, ImageIcon, Video } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 
@@ -157,7 +163,6 @@ const FILE_BUTTONS: Omit<
   {
     accept: "image/*,video/*,.png,.jpg,.jpeg,.gif,.mp4,.mov,.avi",
     buttonType: "image",
-    capture: "environment",
     icon: ImageIcon,
     label: "Photos & Videos",
     type: "image",
@@ -232,3 +237,88 @@ export const FileInput = ({
     </div>
   );
 };
+
+const sources = [
+  { id: "camera", label: "Camera", icon: Camera },
+  { id: "image", label: "Image", icon: ImageIcon },
+  { id: "video", label: "Video", icon: Video },
+] as const;
+
+export function MobileMediaInput({
+  disabled,
+  explanation,
+  videoOnly,
+  onFilesSelected,
+}: {
+  disabled: boolean;
+  explanation?: string;
+  videoOnly: boolean;
+  onFilesSelected: (files: File[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const inputs = useRef<Record<string, HTMLInputElement | null>>({});
+  const choices = sources.filter(({ id }) => !videoOnly || id !== "image");
+  return (
+    <>
+      <Popover open={open && !disabled} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={videoOnly ? "Upload video" : "Photos & Videos"}
+            disabled={disabled}
+            title={disabled ? explanation : undefined}
+            className="icon-btn-3d grid size-10 place-items-center rounded-full disabled:opacity-50"
+          >
+            {videoOnly ? <Video size={18} /> : <ImageIcon size={18} />}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          side="top"
+          align="start"
+          sideOffset={8}
+          aria-label="Add media"
+          className="flex w-fit max-w-[calc(100vw-1rem)] gap-2 rounded-2xl! p-2"
+        >
+          {choices.map(({ id, label, icon: Icon }) => (
+            <Button
+              key={id}
+              type="button"
+              disabled={disabled}
+              variant="surface"
+              className="h-16 w-20 flex-col gap-1 rounded-xl! px-1 text-xs"
+              onClick={() => {
+                inputs.current[id]?.click();
+                setOpen(false);
+              }}
+            >
+              <Icon size={18} />
+              {label}
+            </Button>
+          ))}
+        </PopoverContent>
+      </Popover>
+      {choices.map(({ id, label }) => (
+        <input
+          key={id}
+          type="file"
+          hidden
+          aria-label={label}
+          disabled={disabled}
+          accept={videoOnly || id === "video" ? "video/*" : "image/*"}
+          capture={id === "camera" ? "environment" : undefined}
+          multiple={!videoOnly && id !== "camera"}
+          ref={(node) => {
+            inputs.current[id] = node;
+          }}
+          onChange={(event) => {
+            const files = [...(event.currentTarget.files ?? [])];
+            event.currentTarget.value = "";
+            if (files.length) {
+              onFilesSelected(files);
+            }
+          }}
+        />
+      ))}
+    </>
+  );
+}

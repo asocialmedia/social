@@ -13,6 +13,7 @@ import UserAvatar from "@/components/layouts/user/user-avatar";
 import { useSpotlight } from "@/components/search/spotlight-provider";
 import { useUnreadNotificationCount } from "@/hooks/notifications/use-unread-notification-count";
 import { useIsHydrated } from "@/hooks/use-is-hydrated";
+import { reselectFeedNavigation } from "@/lib/posts/feed-navigation";
 import { profilePath } from "@/lib/users/profile-path";
 import { cn } from "@/lib/utils";
 
@@ -85,7 +86,12 @@ const MobileTopBar: React.FC<{
       {/* Out of flow and pinned to the bar's own centerline: the side columns
           have different widths, so centering within the leftover space would
           keep the logo off-center relative to the full-width bar. */}
-      <Link className="absolute left-1/2 shrink-0 -translate-x-1/2" href="/">
+      <Link
+        aria-label="asocialmedia, Home"
+        className="absolute left-1/2 grid h-11 w-14 shrink-0 -translate-x-1/2 place-items-center"
+        href="/"
+        onNavigate={(event) => reselectFeedNavigation("/", pathname, event)}
+      >
         <div className="relative h-9 w-12">
           <Image
             alt="asocialmedia"

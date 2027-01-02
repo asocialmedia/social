@@ -58,6 +58,17 @@ test("late trending results cannot replace a newer GIF search or its selected fi
       document.querySelector<HTMLButtonElement>("button")?.click()
     );
     expect(select).toHaveBeenCalledWith(gif);
+    const close = mock();
+    await act(() =>
+      root.render(<KlipyGifPicker onSelect={select} onClose={close} />)
+    );
+    await act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Close GIF picker"]')
+        ?.click()
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(select).toHaveBeenCalledTimes(1);
   } finally {
     await act(() => root.unmount());
     await dom.happyDOM.close();

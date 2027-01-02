@@ -62,6 +62,7 @@ function pickerTypes(options: {
 }
 
 export async function pickPhotosAndVideos(options: {
+  camera?: boolean;
   chooseQuality?: boolean;
   imagesOnly?: boolean;
   remaining: number;
@@ -70,14 +71,28 @@ export async function pickPhotosAndVideos(options: {
   if (options.remaining <= 0) {
     return [];
   }
-  const result = await ImagePicker.launchImageLibraryAsync({
-    allowsMultipleSelection: options.remaining > 1,
-    mediaTypes: pickerTypes(options),
-    // Originals: the server strips metadata and builds every derivative.
-    quality: 1,
-    selectionLimit: options.remaining,
-    videoMaxDuration: 0,
-  });
+  if (options.camera) {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Camera access needed",
+        "Allow camera access in your device settings to capture media."
+      );
+      return [];
+    }
+  }
+  const result = options.camera
+    ? await ImagePicker.launchCameraAsync({
+        mediaTypes: options.videoOnly ? ["videos"] : ["images"],
+        quality: 1,
+      })
+    : await ImagePicker.launchImageLibraryAsync({
+        allowsMultipleSelection: options.remaining > 1,
+        mediaTypes: pickerTypes(options),
+        quality: 1,
+        selectionLimit: options.remaining,
+        videoMaxDuration: 0,
+      });
   if (result.canceled) {
     return [];
   }
