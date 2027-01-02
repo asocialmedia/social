@@ -22,6 +22,8 @@ Auth warms the state Redis connection at startup. The shared counter remains aut
 
 The native inbox shares its first page with the unread observer. The badge can finish independently. A screen can show the authenticated list while the device reads the identity-scoped ciphertext cache. Preview decryption uses the member wraps supplied with each row and falls back to conversation details when a wrap is missing. Account and stream changes invalidate pending reads.
 
+Opening a native chat keeps one placeholder visible through the access check, any required cache purge and the first readable messages. A locked identity, an empty transcript or a failed request can resolve the opening screen directly. Later refreshes leave the conversation visible.
+
 Native [message retries](private-delivery.md#ordinary-message-history) survive leaving the chat. Before sign-out revokes the session, the app requests cleanup of abandoned uploads from failed sends.
 
 In ordinary DMs and Dens the sender sees a single check for a sent message, two checks for delivery and two accented checks for read. [Receipt tracking](private-delivery.md#ordinary-message-receipts) uses existing per-member positions, including on reopened conversations.

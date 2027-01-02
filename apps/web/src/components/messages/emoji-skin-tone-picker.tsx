@@ -30,7 +30,7 @@ export function EmojiSkinTonePicker({
       <PopoverTrigger asChild>
         <button
           aria-label={`Emoji skin tone: ${REACTION_SKIN_TONES[tone]}`}
-          className="btn-3d-surface focus-visible:ring-primary flex h-9 shrink-0 items-center gap-2 rounded-xl! px-3 transition-colors focus-visible:ring-2 disabled:opacity-40 pointer-coarse:h-11"
+          className="btn-3d-surface focus-visible:ring-primary flex h-10 shrink-0 items-center gap-1.5 rounded-xl! px-2.5 transition-colors focus-visible:ring-2 disabled:opacity-40"
           disabled={disabled}
           title="Change emoji skin tone"
           type="button"

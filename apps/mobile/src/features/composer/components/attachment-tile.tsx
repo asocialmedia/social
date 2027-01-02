@@ -25,9 +25,16 @@ import {
   VolumeX,
   X,
 } from "lucide-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ViewStyle } from "react-native";
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
 import noMediaImage from "@/assets/images/nomedia.png";
 import { Gradient3D } from "@/components/surface/gradient-3d";
@@ -49,6 +56,7 @@ import type { DraftAttachment } from "@/features/media-upload/state/attachment-s
 import { useAppTheme } from "@/theme";
 
 import { attachmentFrame } from "../lib/attachment-frame";
+import { reveal, dismiss } from "./composer-motion";
 
 const PROGRESS_TRACK_SHADOWS =
   "inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 0 1.5px 2px rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(170, 60, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.25)";
@@ -253,6 +261,31 @@ function AudioPreview({ attachment }: { attachment: DraftAttachment }) {
   );
 }
 
+function UploadProgress({ percent }: { percent: number }) {
+  const progress = useSharedValue(0);
+  useEffect(() => {
+    progress.set(
+      withTiming(percent, { duration: 165, reduceMotion: ReduceMotion.System })
+    );
+  }, [percent, progress]);
+  const fill = useAnimatedStyle(() => ({
+    width: `${progress.get()}%` as const,
+  }));
+  return (
+    <Animated.View
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: percent }}
+      style={[styles.progressFill, fill]}
+    >
+      <Gradient3D
+        colors={ORANGE_GRADIENT}
+        shadows=""
+        style={styles.progressFill}
+      />
+    </Animated.View>
+  );
+}
+
 function ImagePreview({
   attachment,
   onError,
@@ -260,6 +293,7 @@ function ImagePreview({
   attachment: DraftAttachment;
   onError: () => void;
 }) {
+  const reduced = useReducedMotion();
   const { isDark } = useAppTheme();
   const panel = isDark ? APPLE_PANEL_TOKENS.dark : APPLE_PANEL_TOKENS.light;
   return (
@@ -278,6 +312,7 @@ function ImagePreview({
       <Image
         accessibilityLabel={attachment.altText || attachment.name}
         contentFit={attachment.isGif ? "contain" : "cover"}
+        transition={reduced ? 0 : 120}
         onError={onError}
         source={{ uri: attachment.uri }}
         style={StyleSheet.absoluteFill}
@@ -357,11 +392,7 @@ export function AttachmentTile({
             },
           ]}
         >
-          <Gradient3D
-            colors={ORANGE_GRADIENT}
-            shadows=""
-            style={[styles.progressFill, { width: `${percent}%` }]}
-          />
+          <UploadProgress percent={percent} />
         </View>
         <Text style={[styles.progressLabel, { color: text.muted }]}>
           {label}
@@ -523,7 +554,15 @@ export function AttachmentTile({
           />
         </View>
       </View>
-      {actionBar}
+      {actionBar ? (
+        <Animated.View
+          entering={reveal}
+          exiting={dismiss}
+          key={attachment.status}
+        >
+          {actionBar}
+        </Animated.View>
+      ) : null}
     </View>
   );
 }

@@ -188,12 +188,7 @@ function DockTab({
       disabled={disabled}
       hitSlop={4}
       onPressIn={onPressIn}
-      onPress={() => {
-        if (!active) {
-          haptic();
-        }
-        onPress?.();
-      }}
+      onPress={onPress}
       style={styles.tab}
     >
       {({ pressed }) => {
@@ -376,6 +371,7 @@ export function MobileBottomNav({
       return;
     }
     onNavigate?.();
+    haptic("navigation");
     router.push("/(auth)/login");
   };
 
@@ -432,6 +428,7 @@ export function MobileBottomNav({
             if (!canDispatchNavigation()) {
               return;
             }
+            haptic("navigation");
             mobileMark("dock.dispatch", { target: item.label });
           }
           onNavigate?.();
@@ -461,7 +458,7 @@ export function MobileBottomNav({
     );
   };
 
-  const openCamera = () => {
+  const create = (action: "post" | "camera") => {
     if (!isLoggedIn) {
       goToLogin();
       return;
@@ -469,21 +466,13 @@ export function MobileBottomNav({
     if (!canDispatchNavigation()) {
       return;
     }
+    haptic(action === "camera" ? "camera" : "navigation");
     onNavigate?.();
-    // Web: tap always opens the camera; only the hold is community-aware.
-    haptic();
-    router.navigate("/camera");
-  };
-  const handleComposeLongPress = () => {
-    if (!isLoggedIn) {
-      goToLogin();
-      return;
+    if (action === "camera") {
+      router.navigate("/camera");
+    } else {
+      openPostComposer();
     }
-    if (!canDispatchNavigation()) {
-      return;
-    }
-    onNavigate?.();
-    openPostComposer();
   };
 
   return (
@@ -546,13 +535,13 @@ export function MobileBottomNav({
             {LEFT_ITEMS.map(renderTab)}
           </View>
           <Pressable
-            accessibilityHint="Tap for camera, hold for text post"
+            accessibilityHint="Tap to write a post, hold to open the camera"
             accessibilityLabel="Create Post"
             accessibilityRole="button"
             delayLongPress={450}
             hitSlop={6}
-            onLongPress={handleComposeLongPress}
-            onPress={openCamera}
+            onLongPress={() => create("camera")}
+            onPress={() => create("post")}
           >
             {({ pressed }) => (
               // Gradient3D keeps follow-btn-3d's dual border: the white inner

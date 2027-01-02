@@ -26,6 +26,8 @@ async function performFeedback(feedback: HapticFeedback): Promise<void> {
       if (platform === "android") {
         const effects = {
           // Some Android devices silently drop the frequent tick used for selections.
+          navigation: haptics.AndroidHaptics.Virtual_Key,
+          camera: haptics.AndroidHaptics.Long_Press,
           drawer: haptics.AndroidHaptics.Virtual_Key,
           error: haptics.AndroidHaptics.Context_Click,
           hold: haptics.AndroidHaptics.Segment_Frequent_Tick,
@@ -36,7 +38,16 @@ async function performFeedback(feedback: HapticFeedback): Promise<void> {
       } else if (tick === "selection") {
         await haptics.selectionAsync();
       } else {
-        await haptics.impactAsync(haptics.ImpactFeedbackStyle.Soft);
+        const { Light, Medium, Soft } = haptics.ImpactFeedbackStyle;
+        const effects = {
+          camera: Medium,
+          navigation: Light,
+          drawer: Soft,
+          hold: Soft,
+          success: Soft,
+          error: Soft,
+        };
+        await haptics.impactAsync(effects[tick]);
       }
     });
   } catch {

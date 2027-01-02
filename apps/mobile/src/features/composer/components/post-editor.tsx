@@ -18,13 +18,13 @@ import type { ComponentType } from "react";
 import { useMemo, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
 import {
-  Modal,
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -37,6 +37,7 @@ import { toast } from "@/components/feedback/toast";
 import { GifPicker } from "@/components/media/gif-picker";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
+import { MotionModal } from "@/components/surface/motion-modal";
 import {
   APPLE_PANEL_TOKENS,
   btnSurface,
@@ -119,6 +120,7 @@ import { AttachmentTile } from "./attachment-tile";
 import { BlueskyCrosspost } from "./bluesky-crosspost";
 import { CommunityContextPreview } from "./community-context-preview";
 import { ComposerLinkPreviews } from "./composer-link-previews";
+import { ComposerTray, dismiss, reflow, reveal } from "./composer-motion";
 import { GustEditor } from "./gust-editor";
 import { InlineSuggestions } from "./inline-suggestions";
 import { PostCaptionInput } from "./post-caption-input";
@@ -930,17 +932,19 @@ export function PostEditor({
             useExpoDOMWebView: true,
           }}
         />
-        {tray === "gif" && !isGust && !gifLock && (
-          <View
-            style={[styles.gifPanel, { borderTopColor: theme.dividerLine }]}
-          >
-            <GifPicker
-              disabled={isBusy}
-              onSelect={pickGif}
-              onClose={() => setTray(null)}
-            />
-          </View>
-        )}
+        <ComposerTray>
+          {tray === "gif" && !isGust && !gifLock && (
+            <View
+              style={[styles.gifPanel, { borderTopColor: theme.dividerLine }]}
+            >
+              <GifPicker
+                disabled={isBusy}
+                onSelect={pickGif}
+                onClose={() => setTray(null)}
+              />
+            </View>
+          )}
+        </ComposerTray>
       </View>
       <InlineSuggestions
         active={trigger}
@@ -1108,7 +1112,11 @@ export function PostEditor({
           ) : null}
 
           {!isGust && attachments.length > 0 ? (
-            <View style={styles.capacityRow}>
+            <Animated.View
+              entering={reveal}
+              exiting={dismiss}
+              style={styles.capacityRow}
+            >
               <Text
                 style={[
                   styles.capacity,
@@ -1121,13 +1129,19 @@ export function PostEditor({
                 {attachments.length}/{MAX_POST_ATTACHMENTS}
               </Text>
               {capacityHint}
-            </View>
+            </Animated.View>
           ) : null}
 
           {attachments.length > 0 ? (
-            <View style={[styles.tiles, allImages && styles.tilesGrid]}>
+            <View
+              collapsable={false}
+              style={[styles.tiles, allImages && styles.tilesGrid]}
+            >
               {attachments.map((item, index) => (
-                <View
+                <Animated.View
+                  entering={reveal}
+                  exiting={dismiss}
+                  layout={reflow}
                   key={item.localId}
                   style={allImages ? styles.gridCell : styles.listCell}
                 >
@@ -1165,22 +1179,23 @@ export function PostEditor({
                       />
                     </View>
                   ) : null}
-                </View>
+                </Animated.View>
               ))}
             </View>
           ) : null}
 
-          {altAttachment && !isGust ? (
-            <AltTextPanel
-              attachment={altAttachment}
-              key={altAttachment.localId}
-              onClose={() => setAltTarget(null)}
-              onSave={(alt) => {
-                void saveAlt(altAttachment.localId, alt);
-              }}
-            />
-          ) : null}
-
+          <ComposerTray>
+            {altAttachment && !isGust ? (
+              <AltTextPanel
+                attachment={altAttachment}
+                key={altAttachment.localId}
+                onClose={() => setAltTarget(null)}
+                onSave={(alt) => {
+                  void saveAlt(altAttachment.localId, alt);
+                }}
+              />
+            ) : null}
+          </ComposerTray>
           {destination ? (
             <BlueskyCrosspost
               key={destination}
@@ -1193,16 +1208,18 @@ export function PostEditor({
               }
             />
           ) : null}
-          {tray === "media" && !photosLock && !(isGust && hasVideo) ? (
-            <PostMediaChoices
-              videoOnly={isGust}
-              onSelect={(source) => {
-                void openPhotos(source);
-              }}
-              onClose={() => setTray(null)}
-            />
-          ) : null}
-          <View style={styles.toolbar}>
+          <ComposerTray>
+            {tray === "media" && !photosLock && !(isGust && hasVideo) ? (
+              <PostMediaChoices
+                videoOnly={isGust}
+                onSelect={(source) => {
+                  void openPhotos(source);
+                }}
+                onClose={() => setTray(null)}
+              />
+            ) : null}
+          </ComposerTray>
+          <Animated.View layout={reflow} style={styles.toolbar}>
             <View style={styles.toolbarLeft}>
               <ToolbarButton
                 disabled={isGust && hasVideo}
@@ -1226,8 +1243,8 @@ export function PostEditor({
                     />
                   </View>
                   {moreAnchor ? (
-                    <Modal
-                      animationType="none"
+                    <MotionModal
+                      animationType="fade"
                       navigationBarTranslucent
                       onRequestClose={() => setMoreAnchor(null)}
                       statusBarTranslucent
@@ -1239,7 +1256,8 @@ export function PostEditor({
                         onPress={() => setMoreAnchor(null)}
                         style={StyleSheet.absoluteFill}
                       />
-                      <View
+                      <Animated.View
+                        entering={reveal}
                         onStartShouldSetResponder={() => true}
                         style={[
                           styles.moreMenu,
@@ -1320,14 +1338,14 @@ export function PostEditor({
                             Audio Files
                           </Text>
                         </Pressable>
-                      </View>
-                    </Modal>
+                      </Animated.View>
+                    </MotionModal>
                   ) : null}
                 </>
               )}
             </View>
             <View style={styles.toolbarRight}>{publishControls}</View>
-          </View>
+          </Animated.View>
         </View>
       </View>
     </View>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { Window } from "happy-dom";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import type { PropsWithChildren } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -44,8 +44,8 @@ mock.module("@/theme", () => ({ useAppTheme: () => ({ theme: {} }) }));
 mock.module("../lib/incognito-introduction", () => ({
   acknowledgeNativeIncognitoIntroduction: mock(),
 }));
-mock.module("./messages-skeleton", () => ({
-  ThreadSkeleton: () => <div>Opening</div>,
+mock.module("./thread-opening", () => ({
+  ThreadOpening: () => <div>Opening</div>,
 }));
 mock.module("expo/fetch", () => ({ fetch: mock() }));
 mock.module("../lib/realtime", () => ({
@@ -95,11 +95,16 @@ afterEach(async () => {
   }
 });
 
+function History({ onReady }: { onReady?: () => void }) {
+  useLayoutEffect(() => onReady?.(), [onReady]);
+  return <div>History</div>;
+}
+
 async function openChat() {
   await act(() =>
     root.render(
       <NativeChatLifecycleBoundary conversationId="thread" onBack={mock()}>
-        <div>History</div>
+        {(onReady) => <History onReady={onReady} />}
       </NativeChatLifecycleBoundary>
     )
   );
@@ -139,4 +144,28 @@ test("a non-JSON membership rejection closes an already visible thread", async (
   );
   expect(container.textContent).not.toContain("History");
   expect(container.textContent).toContain("Retry");
+});
+
+test("one opening placeholder survives authorization until the transcript is ready", async () => {
+  const authorization = Promise.withResolvers<Response>();
+  transport.mockReturnValueOnce(authorization.promise);
+  let ready: (() => void) | undefined;
+  await act(() =>
+    root.render(
+      <NativeChatLifecycleBoundary conversationId="thread" onBack={mock()}>
+        {(onReady) => {
+          ready = onReady;
+          return onReady ? null : <div>History</div>;
+        }}
+      </NativeChatLifecycleBoundary>
+    )
+  );
+  const placeholder = container.firstElementChild?.firstElementChild;
+  expect(placeholder?.textContent).toBe("Opening");
+  expect(ready).toBeUndefined();
+  await act(() => authorization.resolve(Response.json(snapshot)));
+  expect(container.firstElementChild?.firstElementChild).toBe(placeholder);
+  expect(ready).toBeDefined();
+  await act(() => ready?.());
+  expect(container.textContent).toBe("History");
 });

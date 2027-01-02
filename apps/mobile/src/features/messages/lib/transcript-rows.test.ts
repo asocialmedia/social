@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  hasPendingOpeningRows,
   settleOutgoingMessage,
   startOutgoingMessage,
   withPendingOutgoing,
@@ -98,4 +99,59 @@ test("the first history load retains every acknowledged echo until its server ro
   expect(awaitingHistory).toHaveLength(18);
   expect(awaitingHistory.at(-1)?.key).toBe("send-0");
   expect(startOutgoingMessage(current, outgoing)).toHaveLength(17);
+});
+
+test("opening waits for visible bubbles but never blocks on older history or terminal errors", () => {
+  const rows: TranscriptItem[] = [
+    { kind: "message", key: acknowledged.id, message: acknowledged },
+    { kind: "unread", key: "unread" },
+    {
+      kind: "message",
+      key: "older",
+      message: { ...acknowledged, id: "older" },
+    },
+  ];
+  expect(hasPendingOpeningRows(rows, new Map(), new Map(), 2)).toBe(true);
+  expect(
+    hasPendingOpeningRows(
+      rows,
+      new Map([[acknowledged.id, "pending"]]),
+      new Map(),
+      2
+    )
+  ).toBe(true);
+  expect(
+    hasPendingOpeningRows(
+      rows,
+      new Map([[acknowledged.id, outgoing.payload]]),
+      new Map(),
+      2
+    )
+  ).toBe(false);
+  expect(
+    hasPendingOpeningRows(
+      rows,
+      new Map([[acknowledged.id, "error"]]),
+      new Map(),
+      2
+    )
+  ).toBe(false);
+  expect(
+    hasPendingOpeningRows(
+      rows,
+      new Map(),
+      new Map([[outgoing.id, outgoing]]),
+      2
+    )
+  ).toBe(false);
+});
+
+test("empty conversations and deleted bubbles can open without decrypted content", () => {
+  const deleted: TranscriptItem = {
+    kind: "message",
+    key: acknowledged.id,
+    message: { ...acknowledged, deletedAt: acknowledged.createdAt },
+  };
+  expect(hasPendingOpeningRows([], new Map(), new Map(), 4)).toBe(false);
+  expect(hasPendingOpeningRows([deleted], new Map(), new Map(), 4)).toBe(false);
 });

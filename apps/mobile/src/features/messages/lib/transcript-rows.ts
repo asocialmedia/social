@@ -5,6 +5,7 @@ import type { IncognitoSession } from "@asm/messages";
 import { reversedCopy } from "@/lib/format/ordered-copy";
 
 import type { MessagePayload } from "./crypto";
+import type { DecryptEntry } from "./decryptor";
 import { formatTimeDivider, getMessageGroupMeta } from "./message-grouping";
 import type { MessageReceiptInfo } from "./message-receipts";
 import type { MessageData } from "./types";
@@ -28,6 +29,26 @@ export type TranscriptItem =
     }
   | { key: string; kind: "divider"; label: string }
   | { key: string; kind: "unread" };
+
+// Rows are already in display order. Only wait for bubbles the list will mount.
+export function hasPendingOpeningRows(
+  rows: readonly TranscriptItem[],
+  decrypted: ReadonlyMap<string, DecryptEntry>,
+  outgoing: ReadonlyMap<string, OutgoingMessage>,
+  initialCount: number
+): boolean {
+  return rows.slice(0, initialCount).some((row) => {
+    if (
+      row.kind !== "message" ||
+      row.message.deletedAt ||
+      outgoing.has(row.key)
+    ) {
+      return false;
+    }
+    const entry = decrypted.get(row.key);
+    return entry === undefined || entry === "pending";
+  });
+}
 
 export function startOutgoingMessage(
   current: OutgoingMessage[],

@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import type { ViewInstance } from "react-native";
 
+import { reelsInput } from "@/components/media/gif-picker";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { MotionModal } from "@/components/surface/motion-modal";
 import {
@@ -37,6 +38,7 @@ export function EmojiSkinTonePicker({
   const { isDark, theme } = useAppTheme();
   const { width, height: screenHeight } = useWindowDimensions();
   const button = btnSurface(isDark);
+  const field = reelsInput(isDark);
   const panel = panel3d(isDark);
   const triggerRef = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<{ right: number; top: number } | null>(
@@ -69,7 +71,12 @@ export function EmojiSkinTonePicker({
         disabled={disabled}
         onPress={open}
         ref={triggerRef}
-        style={disabled && { opacity: 0.4 }}
+        hitSlop={4}
+        style={[
+          styles.triggerFrame,
+          { borderColor: anchor ? PRIMARY : field.border },
+          disabled && { opacity: 0.4 },
+        ]}
       >
         {({ pressed }) => {
           const surface = pressed || anchor ? button.pressed : button.resting;
@@ -77,7 +84,7 @@ export function EmojiSkinTonePicker({
             <Gradient3D
               colors={surface.colors}
               shadows={surface.shadows}
-              radius={14}
+              radius={13}
               style={styles.trigger}
             >
               <Text style={styles.triggerEmoji}>{TONE_PREVIEWS[tone]}</Text>
@@ -86,7 +93,7 @@ export function EmojiSkinTonePicker({
                   anchor ? { transform: [{ rotate: "180deg" }] } : undefined
                 }
               >
-                <ChevronDown color={surface.text} size={14} />
+                <ChevronDown color={surface.text} size={12} />
               </View>
             </Gradient3D>
           );
@@ -217,12 +224,13 @@ const styles = StyleSheet.create({
     padding: 8,
     position: "absolute",
   },
+  triggerFrame: { borderRadius: 14, borderWidth: 1, margin: 2 },
   trigger: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 8,
-    height: 44,
-    paddingHorizontal: 12,
+    gap: 5,
+    height: 38,
+    paddingHorizontal: 9,
   },
-  triggerEmoji: { fontSize: 20 },
+  triggerEmoji: { fontSize: 18, lineHeight: 24, includeFontPadding: false },
 });
