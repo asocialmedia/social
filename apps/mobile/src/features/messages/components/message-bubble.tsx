@@ -26,7 +26,6 @@ import { File, Directory, Paths } from "expo-file-system";
 import { Image as ExpoImage } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import * as Sharing from "expo-sharing";
-import { VideoView, useVideoPlayer } from "expo-video";
 import { Loader2, Download, Eye, FileText, X } from "lucide-react-native";
 import {
   memo,
@@ -36,14 +35,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  AppState,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -80,22 +72,21 @@ import {
 import type { BubbleCorners } from "@/features/messages/lib/message-bubble-shape";
 import type { MessageGroupMeta } from "@/features/messages/lib/message-grouping";
 import { formatReceiptStamp } from "@/features/messages/lib/message-grouping";
-import {
-  inlineMessageImage,
-  messageImageSource,
-} from "@/features/messages/lib/message-image-source";
+import { inlineMessageImage } from "@/features/messages/lib/message-image-source";
 import type { MessageReceiptInfo } from "@/features/messages/lib/message-receipts";
 import {
   bubbleSentStops,
+  surface3d,
   panel3d,
 } from "@/features/messages/lib/message-recipes";
 import { deleteViewOncePhoto } from "@/features/messages/lib/view-once-client";
-import { useMessagesIdentity } from "@/features/messages/state/message-identity";
 import { useMessagesForeground } from "@/features/messages/state/use-messages-foreground";
 import { useViewOnceReceipt } from "@/features/messages/state/use-view-once-receipt";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { ChatDownload } from "./chat-download";
+import { ChatVideo } from "./chat-video";
 import {
   MessageBubbleEntrance,
   SoftSnapBubble,
@@ -111,6 +102,7 @@ import {
   ReceiptLine,
   mediaUrl,
 } from "./messages-primitives";
+import { ReactionChip } from "./reaction-chip";
 // oxlint-disable react/immutability -- Reanimated shared values are mutable animation handles, not React state.
 import { SavableSticker } from "./savable-sticker";
 
@@ -420,10 +412,12 @@ export interface MessageBubbleProps {
   maxBubbleWidth: number;
   showReceipt: boolean;
   deliveryPending?: boolean;
+  sentAt?: number;
   localSendStartedAt?: number;
 }
 
 function MessageBubbleInner({
+  sentAt,
   messageId,
   conversationId,
   ephemeral = false,
@@ -511,15 +505,19 @@ function MessageBubbleInner({
     );
   }
 
+  const mediaBody =
+    payload.type === "media" && !isStickerMessagePayload(payload);
+  const stamp = formatReceiptStamp(
+    sentAt && Number.isFinite(sentAt) ? sentAt : (localSendStartedAt ?? null)
+  );
+  const inlineReceipt =
+    payload.type === "text" && !sharedPostTarget(payload.content);
   const receiptLine =
     showReceipt && mine && !ephemeral && (deliveryPending || receipt) ? (
       <ReceiptLine
-        at={
-          group.isLastInGroup
-            ? formatReceiptStamp(receipt?.at ?? localSendStartedAt ?? null)
-            : ""
-        }
-        compact={!group.isLastInGroup && localSendStartedAt === undefined}
+        at={stamp}
+        inline={inlineReceipt}
+        compact={!group.isLastInGroup && !mediaBody}
         label={receipt?.status ?? "sent"}
         pending={deliveryPending}
         renderIcon={
@@ -577,192 +575,169 @@ function MessageBubbleInner({
     }
     const attachments = getMediaAttachments(payload);
     const images = getMediaImages(payload);
-    const mixedPhotoKinds =
-      attachments.some((attachment) => attachment.kind === "image") &&
-      attachments.some((attachment) => attachment.kind === "gif");
-    if (
-      mixedPhotoKinds ||
-      attachments.some((attachment) =>
-        ["file", "video", "view-once"].includes(attachment.kind)
-      )
-    ) {
-      return (
-        <View
-          style={[
-            styles.row,
-            mine ? styles.rowMine : styles.rowTheirs,
-            { marginTop: group.isFirstInGroup ? 8 : 2 },
-          ]}
-        >
-          <View
-            style={[
-              styles.attachmentList,
-              { maxWidth: albumWidthForBubble(bubbleWidth) },
-            ]}
-          >
-            {attachments.map((attachment, index) => {
-              if (attachment.kind === "image" || attachment.kind === "gif") {
-                const currentImageIndex = attachments
-                  .slice(0, index)
-                  .filter(
-                    (previous) =>
-                      previous.kind === "image" || previous.kind === "gif"
-                  ).length;
-                return (
-                  <Pressable
-                    accessibilityLabel={
-                      attachment.kind === "gif" ? "Open GIF" : "Open image"
-                    }
-                    key={`${attachment.url}-${index}`}
-                    onPress={() => onPressImage?.(currentImageIndex)}
-                    style={styles.mixedImageFrame}
-                  >
-                    <MessageImage
-                      cachePolicy={ephemeral ? "none" : undefined}
-                      contentFit="contain"
-                      source={mediaUrl(
-                        ephemeral
-                          ? attachment.url
-                          : inlineMessageImage(
-                              attachment.url,
-                              attachment.width,
-                              attachment.kind
-                            )
-                      )}
-                      style={StyleSheet.absoluteFill}
-                    />
-                  </Pressable>
-                );
-              }
-              if (attachment.kind === "video") {
-                return (
-                  <MessageVideoAttachment
-                    key={attachment.url}
-                    url={mediaUrl(attachment.url)}
-                  />
-                );
-              }
-              if (attachment.kind === "file") {
-                return (
-                  <MessageFileAttachment
-                    attachment={attachment}
-                    key={attachment.url}
-                    mine={mine}
-                  />
-                );
-              }
-              if (attachment.kind === "view-once") {
-                return (
-                  <ViewOncePhoto
-                    canOpen={!mine}
-                    conversationId={conversationId}
-                    key={`view-once-${attachment.ref}-${index}`}
-                    mediaId={attachment.ref}
-                    onClose={onCloseViewOnce}
-                    onOpen={onOpenViewOnce}
-                  />
-                );
-              }
-              return null;
-            })}
-            {payload.content ? (
-              <Text
-                style={[
-                  styles.mediaCaption,
-                  { color: mine ? "#ffffff" : undefined },
-                ]}
-              >
-                {payload.content}
-              </Text>
-            ) : null}
-            <ReactionPills
-              disabled={reactionPending}
-              mine={mine}
-              onReact={onReact}
-              reactions={reactions}
-            />
-          </View>
-          {receiptLine}
-        </View>
-      );
-    }
-    const layout = getAlbumLayout(images.length);
-    const albumWidth = Math.min(ALBUM_MAX_WIDTH, bubbleWidth);
-    const albumHeight =
+    const photosOnly = attachments.every(
+      (item) => item.kind === "image" || item.kind === "gif"
+    );
+    const card = surface3d(isDark);
+    const width = Math.min(ALBUM_MAX_WIDTH, bubbleWidth) - 8;
+    const layout = getAlbumLayout(Math.max(1, images.length));
+    const height =
       images.length === 1
-        ? singleMessageImageHeight(albumWidth, images[0])
-        : albumHeightForWidth(layout, albumWidth);
+        ? singleMessageImageHeight(width, images[0])
+        : albumHeightForWidth(layout, width);
+    const frames = photosOnly ? albumTileFrames(layout, { width, height }) : [];
+    const hasFooter = Boolean(
+      payload.content || receiptLine || (!ephemeral && stamp)
+    );
     return (
       <View
         style={[
           styles.row,
           mine ? styles.rowMine : styles.rowTheirs,
-          { marginTop: group.isFirstInGroup ? 8 : 2 },
+          { marginTop: group.isFirstInGroup ? 8 : 3 },
         ]}
       >
-        <View
-          style={[styles.albumWrap, mine ? styles.alignEnd : styles.alignStart]}
-        >
+        <View style={{ width: width + 8, maxWidth: "100%" }}>
           <View
-            style={{
-              borderRadius: 16,
-              height: albumHeight,
-              overflow: "hidden",
-              width: albumWidth,
-            }}
+            style={[
+              corners,
+              {
+                backgroundColor: card.background,
+                borderColor: card.border,
+                boxShadow: card.shadows,
+                borderWidth: 1,
+                padding: 3,
+              },
+            ]}
           >
-            {images.map((image, index) => {
-              const frame = albumTileFrames(layout, {
-                height: albumHeight,
-                width: albumWidth,
-              })[index];
-              if (!frame) {
-                return null;
-              }
-              return (
-                <Pressable
-                  accessibilityLabel="Open image"
-                  key={`${image.url}-${index}`}
-                  onPress={() => onPressImage?.(index)}
-                  style={[
-                    styles.albumTile,
-                    {
-                      height: frame.height,
-                      left: frame.x,
-                      top: frame.y,
-                      width: frame.width,
-                    },
-                  ]}
-                >
-                  <MessageImage
-                    cachePolicy={ephemeral ? "none" : undefined}
-                    contentFit={images.length === 1 ? "contain" : "cover"}
-                    source={mediaUrl(
-                      ephemeral
-                        ? image.url
-                        : inlineMessageImage(
-                            image.url,
-                            image.width,
-                            attachments[0].kind
-                          )
-                    )}
-                    style={StyleSheet.absoluteFill}
-                  />
-                </Pressable>
-              );
-            })}
-            <MessageSearchHighlight jump={searchJump} />
-          </View>
-          {payload.content ? (
-            <Text
-              style={[
-                styles.mediaCaption,
-                { color: mine ? "#ffffff" : undefined },
-              ]}
+            {replyPreview ? (
+              <View className="px-1 pt-1">
+                <ReplyQuote mine={false} text={replyPreview.text} />
+              </View>
+            ) : null}
+            <View
+              style={{
+                overflow: "hidden",
+                gap: 3,
+                borderRadius: 12,
+                borderBottomLeftRadius: hasFooter ? 4 : 12,
+                borderBottomRightRadius: hasFooter ? 4 : 12,
+                height: photosOnly ? height : undefined,
+              }}
             >
-              {payload.content}
-            </Text>
-          ) : null}
+              {attachments.map((attachment, index) => {
+                if (attachment.kind === "view-once") {
+                  return (
+                    <ViewOncePhoto
+                      canOpen={!mine}
+                      conversationId={conversationId}
+                      key={attachment.ref}
+                      mediaId={attachment.ref}
+                      onClose={onCloseViewOnce}
+                      onOpen={onOpenViewOnce}
+                    />
+                  );
+                }
+                const key = `${attachment.url}-${index}`;
+                if (attachment.kind === "video") {
+                  return (
+                    <ChatVideo
+                      key={key}
+                      attachment={attachment}
+                      ephemeral={ephemeral}
+                    />
+                  );
+                }
+                if (attachment.kind === "file") {
+                  return (
+                    <MessageFileAttachment key={key} attachment={attachment} />
+                  );
+                }
+                const frame = frames[index];
+                const imageIndex = photosOnly
+                  ? index
+                  : attachments
+                      .slice(0, index)
+                      .filter(
+                        (previous) =>
+                          previous.kind === "image" || previous.kind === "gif"
+                      ).length;
+                return (
+                  <View
+                    key={key}
+                    style={
+                      frame
+                        ? [
+                            styles.albumTile,
+                            {
+                              height: frame.height,
+                              left: frame.x,
+                              top: frame.y,
+                              width: frame.width,
+                            },
+                          ]
+                        : styles.mixedImageFrame
+                    }
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        attachment.kind === "gif" ? "Open GIF" : "Open image"
+                      }
+                      onPress={() => onPressImage?.(imageIndex)}
+                      style={StyleSheet.absoluteFill}
+                    >
+                      <MessageImage
+                        cachePolicy={ephemeral ? "none" : undefined}
+                        contentFit={
+                          photosOnly && images.length > 1 ? "cover" : "contain"
+                        }
+                        source={mediaUrl(
+                          ephemeral
+                            ? attachment.url
+                            : inlineMessageImage(
+                                attachment.url,
+                                attachment.width,
+                                attachment.kind
+                              )
+                        )}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    </Pressable>
+                    <ChatDownload
+                      attachment={attachment}
+                      ephemeral={ephemeral}
+                    />
+                  </View>
+                );
+              })}
+              <MessageSearchHighlight jump={searchJump} />
+            </View>
+            {hasFooter ? (
+              <View className="flex-row flex-wrap items-end justify-end gap-x-2 px-2 py-1.5">
+                {payload.content ? (
+                  <Text
+                    className="font-sofiaProSoft min-w-0 grow text-[14px] leading-5"
+                    style={{
+                      color: isDark ? "#eee" : "#202020",
+                      flexShrink: 1,
+                    }}
+                  >
+                    {payload.content}
+                  </Text>
+                ) : null}
+                {receiptLine}
+                {!receiptLine && stamp && !ephemeral ? (
+                  <Text
+                    className="font-sofiaProSoftMed text-[11px] tabular-nums"
+                    style={{ color: isDark ? "#bbb" : "#646464" }}
+                  >
+                    {stamp}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
           <ReactionPills
             disabled={reactionPending}
             mine={mine}
@@ -770,7 +745,6 @@ function MessageBubbleInner({
             reactions={reactions}
           />
         </View>
-        {receiptLine}
       </View>
     );
   }
@@ -831,60 +805,47 @@ function MessageBubbleInner({
         { marginTop: group.isFirstInGroup ? 8 : 2 },
       ]}
     >
-      {!mine && group.isLastInGroup ? (
-        <View
-          style={[styles.peerAvatar, reactions.length > 0 && { bottom: 21 }]}
-        >
-          <UserAvatar size={28} url={peerAvatarUrl ?? null} />
-        </View>
-      ) : null}
       <View style={{ maxWidth: bubbleWidth }}>
-        <SentOrReceived
-          standalone={Boolean(
-            target && !target.caption.trim() && !replyPreview && !edited
-          )}
-          searchJump={searchJump}
-          corners={corners}
-          maxWidth={bubbleWidth}
-          mine={mine}
-          theme={theme}
-        >
-          {replyPreview ? (
-            <View
-              style={[
-                styles.quote,
-                mine ? styles.quoteMine : styles.quoteTheirs,
-              ]}
-            >
-              <View
-                style={[
-                  styles.quoteBar,
-                  { backgroundColor: mine ? "#ffffff88" : "#8e8e9380" },
-                ]}
-              />
-              <Text
-                numberOfLines={2}
-                style={[styles.quoteText, mine && styles.quoteTextMine]}
-              >
-                {replyPreview.text}
-              </Text>
+        <View>
+          {!mine && group.isLastInGroup ? (
+            <View style={styles.peerAvatar}>
+              <UserAvatar size={28} url={peerAvatarUrl ?? null} />
             </View>
           ) : null}
-          <ChatMessageBody
+          <SentOrReceived
+            standalone={Boolean(
+              target && !target.caption.trim() && !replyPreview && !edited
+            )}
+            searchJump={searchJump}
+            corners={corners}
+            maxWidth={bubbleWidth}
             mine={mine}
-            width={bubbleWidth - 28}
-            content={payload.content}
-            style={[
-              mine ? styles.textMine : styles.textTheirs,
-              !mine && { color: isDark ? "#eeeeee" : "#202020" },
-            ]}
-          />
-          {edited ? (
-            <Text style={[styles.edited, mine && styles.editedMine]}>
-              edited
-            </Text>
-          ) : null}
-        </SentOrReceived>
+            theme={theme}
+          >
+            {replyPreview ? (
+              <ReplyQuote mine={mine} text={replyPreview.text} />
+            ) : null}
+            <View className="flex-row flex-wrap items-end justify-end gap-x-2">
+              <View className="max-w-full min-w-0 shrink grow">
+                <ChatMessageBody
+                  mine={mine}
+                  width={bubbleWidth - 28}
+                  content={payload.content}
+                  style={[
+                    mine ? styles.textMine : styles.textTheirs,
+                    !mine && { color: isDark ? "#eeeeee" : "#202020" },
+                  ]}
+                />
+                {edited ? (
+                  <Text style={[styles.edited, mine && styles.editedMine]}>
+                    edited
+                  </Text>
+                ) : null}
+              </View>
+              {inlineReceipt ? receiptLine : null}
+            </View>
+          </SentOrReceived>
+        </View>
         <ReactionPills
           disabled={reactionPending}
           mine={mine}
@@ -892,12 +853,13 @@ function MessageBubbleInner({
           reactions={reactions}
         />
       </View>
-      {receiptLine}
+      {inlineReceipt ? null : receiptLine}
     </View>
   );
 }
 
 function ReactionPills({
+  mine,
   disabled = false,
   onReact,
   reactions,
@@ -907,92 +869,35 @@ function ReactionPills({
   onReact?: (emoji: string) => void;
   reactions: MessageReactionSummary[];
 }) {
-  const { theme } = useAppTheme();
-  if (!onReact || reactions.length === 0) {
+  if (!onReact || !reactions.length) {
     return null;
   }
-  const reactionWidth = Math.min(
-    240,
-    reactions.reduce(
-      (width, reaction) =>
-        width +
-        34 +
-        (reaction.count > 1 ? 8 + String(reaction.count).length * 7 : 0),
-      0
-    )
-  );
   return (
-    <ScrollView
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={{
-        flexGrow: 1,
-        gap: 3,
-        justifyContent: "flex-end",
-      }}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={[styles.reactionRow, { width: reactionWidth }]}
+    <View
+      className="mt-1.5 max-w-full flex-row flex-wrap gap-1.5"
+      style={{ justifyContent: mine ? "flex-end" : "flex-start" }}
     >
       {reactions.map((reaction) => (
-        <Pressable
-          accessibilityLabel={`${reaction.emoji}, ${reaction.count} reactions${reaction.reactedByMe ? ", selected" : ""}`}
-          accessibilityRole="button"
-          accessibilityState={{ selected: reaction.reactedByMe }}
+        <ReactionChip
           key={reaction.emoji}
+          emoji={reaction.emoji}
+          count={reaction.count}
+          selected={reaction.reactedByMe}
           disabled={disabled}
-          hitSlop={6}
           onPress={() => onReact(reaction.emoji)}
-          style={[
-            styles.reactionChip,
-            { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-            reaction.reactedByMe && styles.reactionChipSelected,
-          ]}
-        >
-          <Text style={[styles.reactionText, { color: theme.inputText }]}>
-            {reaction.emoji}
-            {reaction.count > 1 ? ` ${reaction.count}` : ""}
-          </Text>
-        </Pressable>
+        />
       ))}
-    </ScrollView>
-  );
-}
-
-function albumWidthForBubble(bubbleWidth: number): number {
-  return Math.min(ALBUM_MAX_WIDTH, bubbleWidth);
-}
-
-function MessageVideoAttachment({ url }: { url: string }) {
-  const { mediaCookie, userId } = useMessagesIdentity();
-  const request = messageImageSource(url, getApiBaseUrl(), userId, mediaCookie);
-  const player = useVideoPlayer(
-    request.source
-      ? {
-          headers: request.source.headers,
-          uri: request.source.uri,
-          useCaching: false,
-        }
-      : null
-  );
-  return (
-    <VideoView
-      contentFit="contain"
-      nativeControls
-      player={player}
-      style={styles.videoAttachment}
-    />
+    </View>
   );
 }
 
 function MessageFileAttachment({
   attachment,
-  mine,
 }: {
   attachment: Extract<
     ReturnType<typeof getMediaAttachments>[number],
     { kind: "file" }
   >;
-  mine: boolean;
 }) {
   const { isDark } = useAppTheme();
   const [busy, setBusy] = useState(false);
@@ -1027,10 +932,7 @@ function MessageFileAttachment({
       <View style={styles.fileTextWrap}>
         <Text
           numberOfLines={1}
-          style={[
-            styles.fileName,
-            { color: mine || isDark ? "#ffffff" : "#2a2a2a" },
-          ]}
+          style={[styles.fileName, { color: isDark ? "#ffffff" : "#2a2a2a" }]}
         >
           {attachment.filename}
         </Text>
@@ -1224,6 +1126,7 @@ function PendingBubble({ mine, width }: { mine: boolean; width: number }) {
 // text; when the referenced message is not loaded the shape stays, so a bubble
 // never changes height because a reply became resolvable.
 export function ReplyQuote({ mine, text }: { mine: boolean; text: string }) {
+  const { theme } = useAppTheme();
   return (
     <View style={[styles.quote, mine ? styles.quoteMine : styles.quoteTheirs]}>
       <View
@@ -1234,7 +1137,11 @@ export function ReplyQuote({ mine, text }: { mine: boolean; text: string }) {
       />
       <Text
         numberOfLines={2}
-        style={[styles.quoteText, mine && styles.quoteTextMine]}
+        style={[
+          styles.quoteText,
+          { color: theme.dividerText },
+          mine && styles.quoteTextMine,
+        ]}
       >
         {text}
       </Text>
@@ -1247,19 +1154,11 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     position: "absolute",
   },
-  albumWrap: {
-    maxWidth: "100%",
-  },
   alignEnd: {
     alignItems: "flex-end",
   },
   alignStart: {
     alignItems: "flex-start",
-  },
-  attachmentList: {
-    alignItems: "stretch",
-    gap: 8,
-    width: "100%",
   },
   bubbleContent: {
     paddingHorizontal: 14,
@@ -1321,12 +1220,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  mediaCaption: {
-    color: "#8e8e93",
-    fontFamily: "SofiaProReg",
-    fontSize: 14,
-    marginTop: 4,
-  },
   mixedImageFrame: {
     aspectRatio: 1.25,
     backgroundColor: "rgba(0,0,0,0.08)",
@@ -1336,7 +1229,7 @@ const styles = StyleSheet.create({
   },
   peerAvatar: {
     bottom: 0,
-    left: 16,
+    left: -36,
     position: "absolute",
   },
   pending: {
@@ -1382,34 +1275,6 @@ const styles = StyleSheet.create({
   quoteTheirs: {
     backgroundColor: "#8e8e931f",
   },
-  reactionChip: {
-    alignItems: "center",
-    backgroundColor: "rgba(127, 127, 127, 0.10)",
-    borderColor: "rgba(127, 127, 127, 0.24)",
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    justifyContent: "center",
-    minHeight: 30,
-    paddingHorizontal: 8,
-  },
-  reactionChipSelected: {
-    backgroundColor: "rgba(88, 140, 220, 0.18)",
-    borderColor: "rgba(88, 140, 220, 0.6)",
-  },
-  reactionRow: {
-    alignSelf: "flex-end",
-    flexGrow: 0,
-    height: 32,
-    marginRight: 4,
-    marginTop: -9,
-    maxWidth: "100%",
-    zIndex: 1,
-  },
-  reactionText: {
-    color: "#85858b",
-    fontFamily: "SofiaProMed",
-    fontSize: 12,
-  },
   retry: {
     color: "#f66b15",
     fontFamily: "SofiaProMed",
@@ -1441,13 +1306,6 @@ const styles = StyleSheet.create({
     color: "#202020",
     fontFamily: "SofiaProReg",
     fontSize: 14,
-  },
-  videoAttachment: {
-    aspectRatio: 16 / 9,
-    backgroundColor: "#000",
-    borderRadius: 14,
-    overflow: "hidden",
-    width: "100%",
   },
   viewOnceCard: {
     minHeight: 66,

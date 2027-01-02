@@ -55,3 +55,11 @@ export function inlineMessageImage(
   }
   return url;
 }
+
+export function videoTime(seconds?: number) {
+  if (!seconds || !Number.isFinite(seconds) || seconds < 0) {
+    return null;
+  }
+  const total = Math.max(1, Math.round(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}

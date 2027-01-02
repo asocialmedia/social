@@ -7,16 +7,38 @@ import {
   viewOnceReceiptKey,
 } from "@asm/messages";
 import {
+  isHdMedia,
+  originalChatMedia,
+  videoPoster,
+} from "@asm/messages/payload";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
 } from "@asm/ui/shadui/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Download, Eye, FileText, ImageOff, X } from "lucide-react";
+import {
+  Loader2,
+  Play,
+  Download,
+  Eye,
+  FileText,
+  ImageOff,
+  X,
+} from "lucide-react";
 import Image from "next/image";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
 import {
@@ -48,6 +70,14 @@ import {
 // The fullscreen experience is owned by the thread (see
 // message-conversation-viewer.tsx): a tile just opens the conversation-wide
 // viewer at its own image, so users can page through every image in the thread.
+
+const CustomVideoPlayer = lazy(async () => {
+  const { CustomVideoPlayer: Player } =
+    await import("@/components/home/feedview/custom-video-player");
+  return { default: Player };
+});
+
+const EphemeralAlbum = createContext(true);
 
 type LoadStatus = "error" | "loaded" | "loading";
 
@@ -506,6 +536,7 @@ function AlbumTile({
         />
       ) : null}
 
+      <DownloadOriginal media={image} />
       {status === "error" || !onClick ? null : (
         <button
           aria-label={`Open image ${index + 1} of ${total}`}
@@ -642,6 +673,7 @@ function SingleImage({
           unoptimized
         />
       ) : null}
+      <DownloadOriginal media={image} />
       {status === "error" || !onClick ? null : (
         <button
           aria-label={kind === "gif" ? "Open GIF" : "Open image"}
@@ -667,15 +699,24 @@ function rowMediaKind(
     : "image";
 }
 
-export function MessageMediaAlbum({
-  content,
-  mine,
-  messageId,
-}: {
+interface AlbumProps {
   content: Extract<MessagePayload, { type: "media" }>;
   mine: boolean;
   messageId: string;
-}) {
+}
+
+export function MessageMediaAlbum({
+  ephemeral = false,
+  ...props
+}: AlbumProps & { ephemeral?: boolean }) {
+  return (
+    <EphemeralAlbum.Provider value={ephemeral}>
+      <AlbumContent {...props} />
+    </EphemeralAlbum.Provider>
+  );
+}
+
+function AlbumContent({ content, mine, messageId }: AlbumProps) {
   const images = getMediaImages(content);
   const attachments = getMediaAttachments(content);
   const kind = rowMediaKind(content);
@@ -750,7 +791,7 @@ export function MessageMediaAlbum({
           return null;
         })}
         {caption ? (
-          <p className="min-w-0 px-0.5 text-sm break-words whitespace-pre-wrap">
+          <p className="text-foreground min-w-0 px-2 py-1 text-sm break-words whitespace-pre-wrap">
             {caption}
           </p>
         ) : null}
@@ -774,7 +815,7 @@ export function MessageMediaAlbum({
         onOpen={openConversationMedia ? handleOpen : undefined}
       />
       {caption ? (
-        <p className="min-w-0 px-0.5 text-sm break-words whitespace-pre-wrap">
+        <p className="text-foreground min-w-0 px-2 py-1 text-sm break-words whitespace-pre-wrap">
           {caption}
         </p>
       ) : null}
@@ -802,28 +843,114 @@ function formatAttachmentSize(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function DownloadOriginal({ media }: { media: MediaImageRef }) {
+  const path = originalChatMedia(media.url, useContext(EphemeralAlbum));
+  if (!path) {
+    return null;
+  }
+  return (
+    <a
+      aria-label="Download original"
+      download
+      href={path}
+      className="absolute bottom-2 left-2 z-20 inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-full border border-white/30 bg-black/60 px-2 text-xs font-medium text-white hover:bg-black/80"
+    >
+      <Download aria-hidden className="size-4" />
+      {isHdMedia(media) ? "HD" : null}
+    </a>
+  );
+}
+
+let closeActiveVideo: (() => void) | undefined;
+
 function VideoAttachment({
   attachment,
 }: {
   attachment: Extract<MediaAttachmentRef, { kind: "video" }>;
 }) {
+  const [active, setActive] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const close = useCallback(() => setActive(false), []);
+  useEffect(
+    () => () => {
+      if (closeActiveVideo === close) {
+        closeActiveVideo = undefined;
+      }
+    },
+    [close]
+  );
+  const poster = videoPoster(attachment.url, attachment.posterUrl) ?? undefined;
+  const aspectRatio =
+    attachment.width && attachment.height
+      ? Math.min(2, Math.max(0.78, attachment.width / attachment.height))
+      : 16 / 9;
   return (
-    <video
-      aria-label="Shared video"
-      className="max-h-80 w-full rounded-2xl bg-black object-contain"
-      controls
-      playsInline
-      preload="metadata"
-      src={attachment.url}
+    <div
+      className="relative min-h-40 w-full overflow-hidden rounded-xl bg-black"
+      style={{ aspectRatio }}
     >
-      <track
-        default
-        kind="captions"
-        label="English"
-        src={`${attachment.url}?captions=1`}
-        srcLang="en"
-      />
-    </video>
+      {active ? (
+        <Suspense
+          fallback={
+            <div
+              className="bg-muted size-full animate-pulse"
+              aria-label="Loading video"
+            />
+          }
+        >
+          <CustomVideoPlayer
+            className="h-full"
+            onCloseInline={close}
+            src={attachment.url}
+            autoPlay
+            poster={poster}
+            captions={[
+              {
+                src: `${attachment.url}?captions=1`,
+                label: "English",
+                srclang: "en",
+              },
+            ]}
+            onLoadedData={() => setFailed(false)}
+            onError={() => {
+              setActive(false);
+              setFailed(true);
+            }}
+          />
+        </Suspense>
+      ) : (
+        <>
+          <button
+            type="button"
+            aria-label={failed ? "Retry video" : "Play video"}
+            className="relative flex size-full items-center justify-center"
+            onClick={() => {
+              closeActiveVideo?.();
+              closeActiveVideo = close;
+              setActive(true);
+            }}
+          >
+            {poster ? (
+              <Image
+                fill
+                unoptimized
+                src={poster}
+                className="object-cover"
+                alt=""
+              />
+            ) : null}
+            <span className="relative flex size-14 items-center justify-center rounded-full border border-white/50 bg-black/50 text-white">
+              {failed ? (
+                <span className="text-xs">Retry</span>
+              ) : (
+                <Play className="size-6 fill-current" />
+              )}
+            </span>
+          </button>
+          <DownloadOriginal media={attachment} />
+        </>
+      )}
+    </div>
   );
 }
 

@@ -39,6 +39,7 @@ interface Spinner3DProps extends ViewProps {
   animating?: boolean;
   color?: ColorValue;
   size?: number;
+  variant?: "default" | "inline";
 }
 
 const BOX = 56;
@@ -73,6 +74,7 @@ export function Spinner3D({
   className,
   color,
   size = BOX,
+  variant = "default",
   style,
   ...props
 }: Spinner3DProps) {
@@ -96,6 +98,41 @@ export function Spinner3D({
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotation.value}deg` }],
   }));
+
+  // Inline indicators sit on an already raised button. Keep the button visible
+  // through the track and rotate just one rounded arc at icon size.
+  if (variant === "inline") {
+    const ink = color ?? "#ffffff";
+    return (
+      <AnimatedView
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        className={className}
+        pointerEvents="none"
+        style={[{ height: size, width: size }, style, animatedStyle]}
+        {...props}
+      >
+        <Svg height={size} width={size} viewBox="0 0 20 20">
+          <Circle
+            cx={10}
+            cy={10}
+            r={8}
+            fill="none"
+            stroke={ink}
+            strokeOpacity={0.26}
+            strokeWidth={2.5}
+          />
+          <Path
+            d="M 10 2 A 8 8 0 0 1 16.93 14"
+            stroke={ink}
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            fill="none"
+          />
+        </Svg>
+      </AnimatedView>
+    );
+  }
 
   const lipId = `${gradientId}lip`;
   const recessId = `${gradientId}recess`;

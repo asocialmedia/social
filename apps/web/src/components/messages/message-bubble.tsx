@@ -45,6 +45,7 @@ import { SavableSticker } from "./savable-sticker";
 import { useBubbleEntrance } from "./use-bubble-entrance";
 
 interface MessageBubbleProps {
+  ephemeral?: boolean;
   receipt?: MessageReceipt;
   deliveryState?: "sending" | "failed" | "acknowledged";
   onRetrySend?: () => void;
@@ -129,6 +130,7 @@ function ReadyMessageBubble(props: MessageBubbleProps) {
 }
 
 function MessageBubbleContent({
+  ephemeral = false,
   receipt,
   deliveryState,
   onRetrySend,
@@ -154,9 +156,8 @@ function MessageBubbleContent({
 }: MessageBubbleProps) {
   const mine = message.senderId === myUserId;
   const hasReactions = Boolean(message.reactions?.length && onReact);
-  // Media albums render as bare collages (their own frames), unlike text/post
-  // messages which sit in a tinted bubble.
   const isMedia = content?.type === "media";
+  const framed = isMedia && !isStickerMessagePayload(content);
   const [copied, setCopied] = useState(false);
   // Edit is a sender-only, time-boxed affordance. Computed at render so an
   // expired window stops offering an action the server would reject; a message
@@ -264,6 +265,7 @@ function MessageBubbleContent({
       }
       return (
         <MessageMediaAlbum
+          ephemeral={ephemeral}
           content={content}
           messageId={message.id}
           mine={mine}
@@ -324,9 +326,9 @@ function MessageBubbleContent({
   }
 
   let bubbleClass: string;
-  if (isMedia || standaloneCard) {
-    // Media albums carry their own rounded frames, so they opt out of the
-    // colored bubble entirely: no background, border, shadow, or padding.
+  if (framed) {
+    bubbleClass = cn("surface-3d flex flex-col p-1 text-sm", roundingClasses);
+  } else if (isMedia || standaloneCard) {
     bubbleClass = "flex flex-col items-start text-sm";
   } else if (mine) {
     // The own-bubble recipe lives in `@layer components` so a DM chat theme can
@@ -488,10 +490,6 @@ function MessageBubbleContent({
             </fieldset>
           )}
 
-          {/* Media albums carry their own rounded frames, so they opt out of
-              the colored bubble entirely: no background, border, shadow, or
-              padding. Text/post messages keep the tinted bubble. The data
-              attribute is the stable anchor for the options pane. */}
           <div
             className={cn(
               "flex max-w-full min-w-0 flex-col items-start",
@@ -529,13 +527,34 @@ function MessageBubbleContent({
                   {renderContent()}
                 </div>
               )}
-              {mine ? (
+              {framed && !ephemeral ? (
+                <div className="text-muted-foreground flex items-center justify-end gap-1 px-2 pb-1 text-[11px] tabular-nums">
+                  <time suppressHydrationWarning>
+                    {new Date(message.createdAt).toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                  {mine ? (
+                    <MessageDeliveryIndicator
+                      state={deliveryState}
+                      receipt={receipt}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+              {mine && !framed ? (
                 <MessageDeliveryIndicator
                   state={deliveryState}
                   receipt={receipt}
                   className={
                     content?.type === "text" && !shared
-                      ? "pointer-events-none absolute right-2 bottom-2"
+                      ? cn(
+                          "pointer-events-none absolute right-2 bottom-2",
+                          receipt === "read" &&
+                            !deliveryState &&
+                            "w-[23px] rounded-full bg-white/95 [&_svg]:text-sky-700"
+                        )
                       : "chip-3d text-foreground pointer-events-none absolute right-1 bottom-1 rounded-full p-0.5"
                   }
                 />
@@ -555,26 +574,30 @@ function MessageBubbleContent({
             {message.reactions?.length && onReact ? (
               <div
                 aria-label="Message reactions"
-                className="relative z-10 -mt-2.5 mr-1 flex max-w-full [scrollbar-width:none] gap-0.5 self-end overflow-x-auto"
+                className={cn(
+                  "relative mt-1.5 flex max-w-full flex-wrap gap-1.5",
+                  mine && "justify-end self-end"
+                )}
               >
                 {message.reactions.map((reaction) => (
                   <button
                     aria-label={`${reaction.emoji}, ${reaction.count}${reaction.count === 1 ? " reaction" : " reactions"}${reaction.reactedByMe ? ", remove mine" : ""}`}
                     aria-pressed={reaction.reactedByMe}
                     className={cn(
-                      "chip-3d inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-full px-2 text-xs transition-transform duration-150 disabled:opacity-50 motion-safe:active:scale-95",
-                      reaction.reactedByMe &&
-                        "text-primary ring-primary/40 ring-1"
+                      "inline-flex min-h-8 min-w-9 shrink-0 items-center justify-center gap-1 rounded-full! px-2.5 text-xs font-medium transition-transform disabled:opacity-50 motion-safe:active:scale-95",
+                      reaction.reactedByMe
+                        ? "pill-nav-active"
+                        : "btn-3d-surface"
                     )}
                     key={reaction.emoji}
                     disabled={reactionPending}
                     onClick={() => onReact(reaction.emoji)}
                     type="button"
                   >
-                    <span aria-hidden="true">{reaction.emoji}</span>
-                    {reaction.count > 1 ? (
-                      <span className="tabular-nums">{reaction.count}</span>
-                    ) : null}
+                    <span aria-hidden="true" className="text-base leading-none">
+                      {reaction.emoji}
+                    </span>
+                    <span className="tabular-nums">{reaction.count}</span>
                   </button>
                 ))}
               </div>

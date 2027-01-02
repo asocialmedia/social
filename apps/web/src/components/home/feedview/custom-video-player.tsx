@@ -19,6 +19,7 @@ import {
   Subtitles,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { MouseEvent as ReactMouseEvent } from "react";
@@ -64,6 +65,7 @@ interface CustomVideoPlayerProps {
   hideControls?: boolean;
   hlsSrc?: string;
   mediaId?: string;
+  onCloseInline?: () => void;
   onError: () => void;
   onExternalState?: (state: {
     currentTime: number;
@@ -143,6 +145,7 @@ export const CustomVideoPlayer = ({
   hlsSrc,
   src,
   onLoadedData,
+  onCloseInline,
   onError,
   onPlaying,
   onProgress,
@@ -165,6 +168,7 @@ export const CustomVideoPlayer = ({
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const compact = Boolean(onCloseInline) && !isFullscreen;
   const [showControls, setShowControls] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [showVolumeSlider, setShowVolumeSlider] = useState(false);
@@ -633,6 +637,7 @@ export const CustomVideoPlayer = ({
     const handleKeyPress = (e: KeyboardEvent) => {
       if (
         !showControls ||
+        (compact && !containerRef.current?.contains(document.activeElement)) ||
         e.defaultPrevented ||
         e.altKey ||
         e.ctrlKey ||
@@ -657,6 +662,7 @@ export const CustomVideoPlayer = ({
   }, [
     hideControls,
     desktopGestures,
+    compact,
     showControls,
     handlePlayPause,
     toggleFullscreen,
@@ -751,20 +757,31 @@ export const CustomVideoPlayer = ({
     }
   }, []);
 
+  const scheduleControlsHide = useCallback(() => {
+    if (controlsTimeoutRef.current) {
+      clearTimeout(controlsTimeoutRef.current);
+    }
+    if (isPlaying) {
+      controlsTimeoutRef.current = setTimeout(
+        () => setShowControls(false),
+        2000
+      );
+    }
+  }, [isPlaying]);
+
   const handleMouseMove = useCallback(() => {
     if (hideControls) {
       return;
     }
     setShowControls(true);
-    if (controlsTimeoutRef.current) {
-      clearTimeout(controlsTimeoutRef.current);
+    scheduleControlsHide();
+  }, [hideControls, scheduleControlsHide]);
+
+  useEffect(() => {
+    if (onCloseInline) {
+      scheduleControlsHide();
     }
-    controlsTimeoutRef.current = setTimeout(() => {
-      if (isPlaying) {
-        setShowControls(false);
-      }
-    }, 2000);
-  }, [hideControls, isPlaying]);
+  }, [onCloseInline, scheduleControlsHide]);
 
   const handleMouseLeave = useCallback(() => {
     if (hideControls) {
@@ -813,7 +830,7 @@ export const CustomVideoPlayer = ({
     // In modal / MediaViewer on mobile, elevate above the stacked post author, content, actions, and player chips
     captionBottomClass = "bottom-72 sm:bottom-80 lg:bottom-24";
   } else if (showControls) {
-    captionBottomClass = "bottom-36 sm:bottom-40";
+    captionBottomClass = compact ? "bottom-20" : "bottom-36 sm:bottom-40";
   }
 
   return (
@@ -825,6 +842,8 @@ export const CustomVideoPlayer = ({
       )}
       onMouseLeave={handleMouseLeave}
       onMouseMove={handleMouseMove}
+      onPointerDown={onCloseInline ? handleMouseMove : undefined}
+      onFocus={onCloseInline ? handleMouseMove : undefined}
       ref={containerRef}
     >
       {/* eslint-disable-next-line jsx-a11y/media-has-caption -- captions are optional and passed via the captions prop when available */}
@@ -837,7 +856,12 @@ export const CustomVideoPlayer = ({
         onDurationChange={handleDurationChange}
         onError={onError}
         onLoadedData={onLoadedData}
-        onPause={() => setIsPlaying(false)}
+        onPause={() => {
+          setIsPlaying(false);
+          if (onCloseInline) {
+            setShowControls(true);
+          }
+        }}
         onPlay={() => setIsPlaying(true)}
         onPlaying={onPlaying}
         onTimeUpdate={handleTimeUpdate}
@@ -933,70 +957,101 @@ export const CustomVideoPlayer = ({
             initial={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
           >
-            <div className="flex items-center justify-end gap-3 p-5">
-              <div className="relative">
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <GlassIconButton
-                        aria-label="Playback settings"
-                        onClick={handleToggleSpeedMenu}
+            <div
+              className={cn(
+                "flex items-center justify-end",
+                compact ? "gap-1 p-2 [&_button]:size-9" : "gap-3 p-5"
+              )}
+            >
+              {compact ? (
+                <>
+                  <GlassIconButton
+                    className="mr-auto"
+                    aria-label="Close video"
+                    onClick={onCloseInline}
+                  >
+                    <X className="size-5" />
+                  </GlassIconButton>
+                  <GlassIconButton
+                    aria-label={`Playback speed, ${playbackSpeed}x`}
+                    className="text-xs font-medium"
+                    onClick={() => {
+                      const next =
+                        PLAYBACK_SPEEDS[
+                          (PLAYBACK_SPEEDS.indexOf(playbackSpeed) + 1) %
+                            PLAYBACK_SPEEDS.length
+                        ];
+                      handlePlaybackSpeedChange(String(next));
+                    }}
+                  >
+                    {playbackSpeed}×
+                  </GlassIconButton>
+                </>
+              ) : (
+                <div className="relative">
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <GlassIconButton
+                          aria-label="Playback settings"
+                          onClick={handleToggleSpeedMenu}
+                        >
+                          <Settings className="h-5 w-5 text-white" />
+                        </GlassIconButton>
+                      </TooltipTrigger>
+                      <TooltipContent
+                        className="bg-black/80 backdrop-blur-md"
+                        side="bottom"
                       >
-                        <Settings className="h-5 w-5 text-white" />
-                      </GlassIconButton>
-                    </TooltipTrigger>
-                    <TooltipContent
-                      className="bg-black/80 backdrop-blur-md"
-                      side="bottom"
-                    >
-                      <p className="text-xs">Playback Settings</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+                        <p className="text-xs">Playback Settings</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
 
-                <AnimatePresence>
-                  {showSpeedMenu ? (
-                    <motion.div
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      className="absolute top-full right-0 mt-2 origin-top-right"
-                      exit={{ opacity: 0, scale: 0.95, y: -5 }}
-                      initial={{ opacity: 0, scale: 0.95, y: -5 }}
-                      transition={{ duration: 0.15 }}
-                    >
-                      <div className="overflow-hidden rounded-lg border border-white/10 bg-black/80 shadow-lg backdrop-blur-md">
-                        <div className="p-2">
-                          <p className="mb-2 px-2 text-xs font-medium text-white/60">
-                            Playback Speed
-                          </p>
-                          <div className="space-y-0.5">
-                            {PLAYBACK_SPEEDS.map((speed) => (
-                              <button
-                                className={cn(
-                                  "w-full rounded-md px-3 py-1.5 text-left text-xs transition-all",
-                                  playbackSpeed === speed
-                                    ? "bg-white/20 text-white"
-                                    : "text-white/70 hover:bg-white/10 hover:text-white"
-                                )}
-                                data-speed={speed.toString()}
-                                key={speed}
-                                onClick={handleSpeedSelect}
-                                type="button"
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span>{speed}x</span>
-                                  {playbackSpeed === speed ? (
-                                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                                  ) : null}
-                                </div>
-                              </button>
-                            ))}
+                  <AnimatePresence>
+                    {showSpeedMenu ? (
+                      <motion.div
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        className="absolute top-full right-0 mt-2 origin-top-right"
+                        exit={{ opacity: 0, scale: 0.95, y: -5 }}
+                        initial={{ opacity: 0, scale: 0.95, y: -5 }}
+                        transition={{ duration: 0.15 }}
+                      >
+                        <div className="overflow-hidden rounded-lg border border-white/10 bg-black/80 shadow-lg backdrop-blur-md">
+                          <div className="p-2">
+                            <p className="mb-2 px-2 text-xs font-medium text-white/60">
+                              Playback Speed
+                            </p>
+                            <div className="space-y-0.5">
+                              {PLAYBACK_SPEEDS.map((speed) => (
+                                <button
+                                  className={cn(
+                                    "w-full rounded-md px-3 py-1.5 text-left text-xs transition-all",
+                                    playbackSpeed === speed
+                                      ? "bg-white/20 text-white"
+                                      : "text-white/70 hover:bg-white/10 hover:text-white"
+                                  )}
+                                  data-speed={speed.toString()}
+                                  key={speed}
+                                  onClick={handleSpeedSelect}
+                                  type="button"
+                                >
+                                  <div className="flex items-center justify-between">
+                                    <span>{speed}x</span>
+                                    {playbackSpeed === speed ? (
+                                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                                    ) : null}
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </motion.div>
-                  ) : null}
-                </AnimatePresence>
-              </div>
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                </div>
+              )}
 
               {captions && captions.length > 0 ? (
                 <TooltipProvider>
@@ -1084,7 +1139,11 @@ export const CustomVideoPlayer = ({
               </TooltipProvider>
             </div>
 
-            <div className="space-y-3 p-5">
+            <div
+              className={
+                compact ? "space-y-1 p-2 [&_button]:size-10" : "space-y-3 p-5"
+              }
+            >
               {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- keeps the control bar visible while interacting with the seek slider */}
               <section
                 aria-label="Video progress controls"
@@ -1192,7 +1251,7 @@ export const CustomVideoPlayer = ({
                     </TooltipProvider>
 
                     <AnimatePresence>
-                      {showVolumeSlider ? (
+                      {showVolumeSlider && !compact ? (
                         <motion.div
                           animate={{ opacity: 1, width: "160px" }}
                           className="ml-3 overflow-hidden"

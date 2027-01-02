@@ -13,19 +13,19 @@ export function MessageDeliveryIndicator({
   className?: string;
 }) {
   let label = "Message sent";
-  let icon = <Check aria-hidden="true" className="size-3" />;
+  let icon = <Check aria-hidden="true" className="size-4" />;
   if (state === "sending") {
     label = "Sending message";
-    icon = <Clock3 aria-hidden="true" className="size-3" />;
+    icon = <Clock3 aria-hidden="true" className="size-4" />;
   } else if (state === "failed") {
     label = "Message not sent";
-    icon = <RotateCcw aria-hidden="true" className="size-3" />;
+    icon = <RotateCcw aria-hidden="true" className="size-4" />;
   } else if (!state && (receipt === "delivered" || receipt === "read")) {
     label = receipt === "read" ? "Message read" : "Message delivered";
     icon = (
       <CheckCheck
         aria-hidden="true"
-        className={cn("size-3.5", receipt === "read" && "text-sky-400")}
+        className={cn("size-[17px]", receipt === "read" && "text-sky-400")}
         strokeWidth={2.5}
       />
     );
@@ -34,7 +34,7 @@ export function MessageDeliveryIndicator({
     <span
       aria-label={label}
       className={cn(
-        "msg-bubble-delivery inline-flex h-3.5 w-3.5 items-center justify-center align-middle opacity-70",
+        "msg-bubble-delivery inline-flex size-[17px] items-center justify-center align-middle",
         className
       )}
     >

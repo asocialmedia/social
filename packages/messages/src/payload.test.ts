@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { MAX_MESSAGE_ATTACHMENTS } from "@asm/media";
-import { parseMessagePayload } from "@asm/messages/payload";
+import {
+  parseMessagePayload,
+  originalChatMedia,
+  isHdMedia,
+  videoPoster,
+} from "@asm/messages/payload";
 
 describe("parseMessagePayload", () => {
   test("accepts legacy and grouped media payloads", () => {
@@ -208,4 +213,29 @@ describe("parseMessagePayload", () => {
       parseMessagePayload(loopbackPayload, { allowLoopbackHttp: true })
     ).not.toThrow();
   });
+});
+
+test("gallery actions only resolve ordinary unmodified chat uploads", () => {
+  const path = "/api/media/v_1-2";
+  expect(originalChatMedia(path, false)).toBe("/api/media/download/v_1-2");
+  expect(originalChatMedia(path, true)).toBeNull();
+  for (const other of [
+    `${path}?grant=abc`,
+    `${path}/v/md-webp.webp`,
+    "/api/media/../foo",
+    `https://example.org${path}`,
+    "/api/messages/view-once/secret",
+  ]) {
+    expect(originalChatMedia(other, false)).toBeNull();
+  }
+  expect(videoPoster(path)).toBe(`${path}?thumb=1`);
+  expect(videoPoster(path, "/api/media/custom")).toBe("/api/media/custom");
+  expect(videoPoster("https://example.org/video.mp4")).toBeNull();
+});
+
+test("the HD badge requires at least 720 pixels on both axes", () => {
+  expect(isHdMedia({ width: 1280, height: 720 })).toBe(true);
+  expect(isHdMedia({ width: 1080, height: 1920 })).toBe(true);
+  expect(isHdMedia({ width: 1920, height: 480 })).toBe(false);
+  expect(isHdMedia({ width: 1920 })).toBe(false);
 });

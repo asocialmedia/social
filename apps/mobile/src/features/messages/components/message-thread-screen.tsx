@@ -1547,6 +1547,7 @@ function NormalMessageThreadScreen({
           deleted={Boolean(message?.deletedAt)}
           edited={Boolean(message?.editedAt)}
           deliveryPending={!message && !local?.acknowledged}
+          sentAt={message ? Date.parse(message.createdAt) : local?.startedAt}
           localSendStartedAt={local?.startedAt}
           mine={mine}
           onOpenViewOnce={openViewOnce}

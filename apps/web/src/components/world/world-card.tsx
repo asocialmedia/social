@@ -452,7 +452,12 @@ export function WorldCard({
                 </a>
               </Button>
             ) : (
-              <Button asChild className={ORANGE_BUTTON_CLASS} size="sm">
+              <Button
+                asChild
+                variant="premium-neutral"
+                className="rounded-full!"
+                size="sm"
+              >
                 <a
                   onClick={visit}
                   onAuxClick={visit}

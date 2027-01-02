@@ -84,6 +84,10 @@ import { useLemmy } from "../state/use-lemmy";
 import { CommunityCard } from "./community-card";
 import { CommunityCreateDialog } from "./community-create-dialog";
 import { CommunityCreationGate } from "./community-creation-gate";
+import {
+  CommunityCountSkeleton,
+  CommunityDirectorySkeleton,
+} from "./community-directory-skeleton";
 import { useCommunityDirectoryStats } from "./community-directory-stats";
 import { CommunityRail } from "./community-rail";
 import { LemmyCommunityCard } from "./lemmy-community-card";
@@ -368,7 +372,7 @@ export function CommunitiesScreen() {
 
   function categoryCount(key: string) {
     if (loading) {
-      return "—";
+      return null;
     }
     if (showNative && !page && (!showLemmy || !federated)) {
       return "—";
@@ -386,7 +390,7 @@ export function CommunitiesScreen() {
 
   function empty() {
     if (loading) {
-      return <CommunityLoadingState />;
+      return <CommunityDirectorySkeleton />;
     }
     if (showNative) {
       return (
@@ -509,15 +513,15 @@ export function CommunitiesScreen() {
         </Text>
       </View>
       <View style={styles.browseCountRow}>
-        <Text style={[styles.countStrong, { color: theme.inputText }]}>
-          {showNative && page ? `${number(page?.total ?? 0)} ASM` : ""}
-          {showNative && page && federated ? " · " : ""}
-          {federated ? `${number(matches.length)} Lemmy` : ""}
-        </Text>
-        {loading || search.trim() !== deferredSearch ? (
-          <Text style={[styles.refreshLabel, { color: theme.dividerText }]}>
-            Refreshing…
+        {(showNative && page) || federated ? (
+          <Text style={[styles.countStrong, { color: theme.inputText }]}>
+            {showNative && page ? `${number(page?.total ?? 0)} ASM` : ""}
+            {showNative && page && federated ? " · " : ""}
+            {federated ? `${number(matches.length)} Lemmy` : ""}
           </Text>
+        ) : null}
+        {loading || search.trim() !== deferredSearch ? (
+          <CommunityCountSkeleton />
         ) : null}
       </View>
       {showNative &&
@@ -618,7 +622,7 @@ export function CommunitiesScreen() {
 
   const directoryFooter = (() => {
     if (showNative && native.loadingMore) {
-      return <CommunityLoadingState count={1} />;
+      return <CommunityDirectorySkeleton count={1} />;
     }
     if (showNative && Boolean(native.error) && communities.length > 0) {
       return (
@@ -678,7 +682,9 @@ export function CommunitiesScreen() {
                     key={key}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    accessibilityLabel={`${label}, ${count}`}
+                    accessibilityLabel={
+                      count === null ? label : `${label}, ${count}`
+                    }
                     hitSlop={4}
                     className="min-h-9 flex-row items-center gap-1.5 px-3.5"
                     onPress={() => setCategory(key)}
@@ -705,17 +711,26 @@ export function CommunitiesScreen() {
                         >
                           {label}
                         </Text>
-                        <Text
-                          style={[
-                            styles.categoryCount,
-                            {
-                              color: selected ? pill.color : theme.dividerText,
-                              opacity: 0.75,
-                            },
-                          ]}
-                        >
-                          {count}
-                        </Text>
+                        {count === null ? (
+                          <View
+                            className="h-2.5 w-4 rounded-full"
+                            style={{ backgroundColor: theme.dividerLine }}
+                          />
+                        ) : (
+                          <Text
+                            style={[
+                              styles.categoryCount,
+                              {
+                                color: selected
+                                  ? pill.color
+                                  : theme.dividerText,
+                                opacity: 0.75,
+                              },
+                            ]}
+                          >
+                            {count}
+                          </Text>
+                        )}
                       </>
                     )}
                   </Pressable>
@@ -826,27 +841,6 @@ export function CommunitiesScreen() {
   );
 }
 
-function CommunityLoadingState({ count = 2 }: { count?: 1 | 2 }) {
-  const { theme } = useAppTheme();
-  return (
-    <View
-      accessibilityLabel="Loading communities"
-      accessibilityRole="progressbar"
-      accessibilityState={{ busy: true }}
-      style={styles.loadingState}
-    >
-      <View
-        style={[styles.loadingCard, { backgroundColor: theme.dividerLine }]}
-      />
-      {count > 1 ? (
-        <View
-          style={[styles.loadingCard, { backgroundColor: theme.dividerLine }]}
-        />
-      ) : null}
-    </View>
-  );
-}
-
 function CommunityEmptyState({
   activeLabel,
   failed,
@@ -900,6 +894,7 @@ const styles = StyleSheet.create({
     zIndex: 60,
   },
   browseCountRow: {
+    gap: 8,
     alignItems: "center",
     flexDirection: "row",
     paddingBottom: 12,
@@ -959,7 +954,6 @@ const styles = StyleSheet.create({
     lineHeight: 32,
   },
   chromeFollow: { flex: 1 },
-  refreshLabel: { fontFamily: "SofiaProReg", fontSize: 12, marginLeft: "auto" },
   // The pull shifts this view, so the list needs to be allowed to fill it and
   // the wrapper needs a positioning context for the absolutely-placed loader.
   listShift: {
@@ -970,8 +964,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     position: "relative",
   },
-  loadingCard: { borderRadius: 16, height: 280 },
-  loadingState: { gap: 16, padding: 32 },
   rail: { paddingTop: 18 },
   root: { flex: 1 },
   search: {

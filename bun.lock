@@ -99,7 +99,7 @@
     },
     "apps/mobile": {
       "name": "@asocialmedia/mobile",
-      "version": "0.7.28",
+      "version": "0.7.29",
       "dependencies": {
         "@asm/auth": "workspace:*",
         "@asm/db": "workspace:*",
@@ -221,7 +221,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.14.79",
+      "version": "1.14.80",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -463,7 +463,7 @@
     },
     "packages/messages": {
       "name": "@asm/messages",
-      "version": "1.0.54",
+      "version": "1.0.55",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/media": "workspace:*",

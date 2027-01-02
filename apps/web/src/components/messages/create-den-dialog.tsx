@@ -273,13 +273,16 @@ export function CreateDenDialog({
           is `w-full`, flush to both edges), rounded from the smallest width, and
           the stock close hidden in favour of the app's 3D one in the header. */}
       <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl! p-0 sm:max-w-lg [&>button:last-child]:hidden">
-        <header className="border-border/60 flex shrink-0 items-center gap-3 border-b px-4 py-2.5">
+        <header className="border-border/60 flex shrink-0 items-center gap-3 border-b px-5 py-4">
+          <span className="btn-3d flex size-8 items-center justify-center rounded-xl!">
+            <Users aria-hidden className="size-4" />
+          </span>
           <DialogTitle className="text-base leading-tight font-bold tracking-tight">
             New den
           </DialogTitle>
           <DialogClose
             aria-label="Close"
-            className="icon-btn-3d ml-auto flex size-7 shrink-0 items-center justify-center rounded-full border-0"
+            className="icon-btn-3d ml-auto flex size-7 shrink-0 items-center justify-center rounded-full"
           >
             <X className="size-4" />
           </DialogClose>
@@ -291,60 +294,61 @@ export function CreateDenDialog({
 
         <div className="hide-native-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
           {/* Name and description, in the wizard's Field shape. */}
-          <label className="flex flex-col gap-1.5">
-            <span className="text-foreground text-sm font-medium">Name</span>
-            <Input
-              maxLength={DEN_LIMITS.nameMax}
-              onBlur={() => setTouched((state) => ({ ...state, name: true }))}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Study group"
-              value={name}
-            />
-            <span
-              className={cn(
-                "text-xs",
-                touched.name && nameError
-                  ? "text-destructive"
-                  : "text-muted-foreground"
-              )}
-            >
-              {touched.name && nameError
-                ? nameError
-                : `${name.length}/${DEN_LIMITS.nameMax}`}
-            </span>
-          </label>
+          <div className="surface-3d flex flex-col gap-4 rounded-2xl! p-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-foreground text-sm font-medium">Name</span>
+              <Input
+                maxLength={DEN_LIMITS.nameMax}
+                onBlur={() => setTouched((state) => ({ ...state, name: true }))}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Study group"
+                value={name}
+              />
+              <span
+                className={cn(
+                  "text-xs",
+                  touched.name && nameError
+                    ? "text-destructive"
+                    : "text-muted-foreground"
+                )}
+              >
+                {touched.name && nameError
+                  ? nameError
+                  : `${name.length}/${DEN_LIMITS.nameMax}`}
+              </span>
+            </label>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-foreground text-sm font-medium">
-              Description{" "}
-              <span className="text-muted-foreground">(optional)</span>
-            </span>
-            <Textarea
-              className="resize-none"
-              maxLength={DEN_LIMITS.descriptionMax}
-              onBlur={() =>
-                setTouched((state) => ({ ...state, description: true }))
-              }
-              onChange={(event) => setDescription(event.target.value)}
-              placeholder="What this den is for."
-              rows={3}
-              value={description}
-            />
-            <span
-              className={cn(
-                "text-xs",
-                touched.description && descriptionError
-                  ? "text-destructive"
-                  : "text-muted-foreground"
-              )}
-            >
-              {touched.description && descriptionError
-                ? descriptionError
-                : `${description.length}/${DEN_LIMITS.descriptionMax}`}
-            </span>
-          </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-foreground text-sm font-medium">
+                Description{" "}
+                <span className="text-muted-foreground">(optional)</span>
+              </span>
+              <Textarea
+                className="resize-none"
+                maxLength={DEN_LIMITS.descriptionMax}
+                onBlur={() =>
+                  setTouched((state) => ({ ...state, description: true }))
+                }
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="What this den is for."
+                rows={3}
+                value={description}
+              />
+              <span
+                className={cn(
+                  "text-xs",
+                  touched.description && descriptionError
+                    ? "text-destructive"
+                    : "text-muted-foreground"
+                )}
+              >
+                {touched.description && descriptionError
+                  ? descriptionError
+                  : `${description.length}/${DEN_LIMITS.descriptionMax}`}
+              </span>
+            </label>
 
-          {/* The avatar. AvatarInput owns its own file picking, cropping and GIF
+            {/* The avatar. AvatarInput owns its own file picking, cropping and GIF
               centring, exactly as it does in the community wizard and the profile
               editor, so this dialog holds only the media id.
 
@@ -355,60 +359,61 @@ export function CreateDenDialog({
               about to make. Assembled exactly as the roster will be - the creator
               first and as OWNER, then the picked members in selection order - so
               `denAvatarFaces` picks the same faces here as it will in the list. */}
-          <div className="flex items-center gap-3">
-            <AvatarInput
-              canDelete={Boolean(avatarMediaId)}
-              className="size-16"
-              emptySlot={
-                user ? (
-                  <DenAvatarCollage
-                    avatarMediaId={null}
-                    members={[
-                      {
-                        avatarUrl: user.avatarUrl ?? user.image ?? null,
-                        displayName: user.name || user.username || "You",
-                        id: user.id,
-                        role: "OWNER",
-                        username: user.username || user.id,
-                      },
-                      ...selected.map((member) => ({
-                        avatarUrl: member.avatarUrl,
-                        displayName: member.displayName,
-                        id: member.id,
-                        role: "MEMBER",
-                        username: member.username,
-                      })),
-                    ]}
-                    myUserId={user.id}
-                    size={64}
-                  />
-                ) : null
-              }
-              isDeleted={false}
-              isUploading={uploading}
-              onDelete={() => {
-                setAvatarMediaId(null);
-                setAvatarPreview(null);
-              }}
-              onGifSelected={handleAvatarGif}
-              onImageCropped={handleAvatarCropped}
-              progress={0}
-              shape="squircle"
-              src={avatarPreview ?? ""}
-              stage={uploadStage}
-              user={user ?? { id: "new" }}
-              variant="bare"
-            />
-            <div className="min-w-0">
-              <p className="text-foreground text-sm font-medium">Picture</p>
-              <p className="text-muted-foreground text-xs">
-                Optional. Without one the den shows its members.
-              </p>
+            <div className="flex items-center gap-3">
+              <AvatarInput
+                canDelete={Boolean(avatarMediaId)}
+                className="size-16"
+                emptySlot={
+                  user ? (
+                    <DenAvatarCollage
+                      avatarMediaId={null}
+                      members={[
+                        {
+                          avatarUrl: user.avatarUrl ?? user.image ?? null,
+                          displayName: user.name || user.username || "You",
+                          id: user.id,
+                          role: "OWNER",
+                          username: user.username || user.id,
+                        },
+                        ...selected.map((member) => ({
+                          avatarUrl: member.avatarUrl,
+                          displayName: member.displayName,
+                          id: member.id,
+                          role: "MEMBER",
+                          username: member.username,
+                        })),
+                      ]}
+                      myUserId={user.id}
+                      size={64}
+                    />
+                  ) : null
+                }
+                isDeleted={false}
+                isUploading={uploading}
+                onDelete={() => {
+                  setAvatarMediaId(null);
+                  setAvatarPreview(null);
+                }}
+                onGifSelected={handleAvatarGif}
+                onImageCropped={handleAvatarCropped}
+                progress={0}
+                shape="squircle"
+                src={avatarPreview ?? ""}
+                stage={uploadStage}
+                user={user ?? { id: "new" }}
+                variant="bare"
+              />
+              <div className="min-w-0">
+                <p className="text-foreground text-sm font-medium">Picture</p>
+                <p className="text-muted-foreground text-xs">
+                  Optional. Without one the den shows its members.
+                </p>
+              </div>
             </div>
-          </div>
 
-          {/* The roster. */}
-          <div className="flex flex-col gap-2">
+            {/* The roster. */}
+          </div>
+          <div className="surface-3d flex flex-col gap-3 rounded-2xl! p-4">
             <div className="flex items-center gap-2">
               <Users className="text-muted-foreground h-4 w-4 shrink-0" />
               <span className="text-foreground text-sm font-medium">
@@ -441,7 +446,7 @@ export function CreateDenDialog({
                 {selected.map((member) => (
                   <li key={member.id}>
                     <button
-                      className="chip-3d hover:bg-muted flex items-center gap-1.5 rounded-full py-0.5 pr-1.5 pl-2 text-xs"
+                      className="btn-3d-surface flex min-h-8 items-center gap-1.5 rounded-full! px-2.5 text-xs font-medium"
                       onClick={() => toggle(member)}
                       type="button"
                     >
@@ -467,13 +472,13 @@ export function CreateDenDialog({
           ) : null}
         </div>
 
-        <footer className="border-border/60 flex shrink-0 items-center justify-end gap-2 border-t px-4 py-2.5">
+        <footer className="border-border/60 grid shrink-0 grid-cols-2 items-center gap-3 border-t px-5 py-4">
           <Button
             className="min-h-11 rounded-2xl! px-4 text-sm!"
             disabled={creating || uploading}
             onClick={() => handleOpenChange(false)}
             type="button"
-            variant="outline"
+            variant="premium-neutral"
           >
             Cancel
           </Button>

@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { inlineMessageImage, messageImageSource } from "./message-image-source";
+import {
+  inlineMessageImage,
+  messageImageSource,
+  videoTime,
+} from "./message-image-source";
 
 const origin = "https://asocialmedia.cc";
 
@@ -109,4 +113,12 @@ test("large inline photos use a smaller variant without rewriting private or ani
   expect(inlineMessageImage(origin + photo, 1600, "image")).toBe(
     origin + photo
   );
+});
+
+test("short clips and videos with unknown duration get honest time labels", () => {
+  expect(videoTime(0.1)).toBe("0:01");
+  expect(videoTime(61.2)).toBe("1:01");
+  expect(videoTime(59.99)).toBe("1:00");
+  expect(videoTime(undefined)).toBeNull();
+  expect(videoTime(Number.NaN)).toBeNull();
 });

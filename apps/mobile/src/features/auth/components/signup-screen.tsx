@@ -37,8 +37,6 @@ import asmLogo from "@/assets/images/asm.png";
 import signupBgImage from "@/assets/images/signup-image.jpg";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
-import { GoogleIcon } from "@/components/icons/google-icon";
-import { RedditIcon } from "@/components/icons/reddit-icon";
 import { Checkbox3D } from "@/components/surface/radio-3d";
 import { validateSignup } from "@/features/auth/lib/auth-validation";
 import { useSessionContext } from "@/features/auth/state/session";
@@ -50,7 +48,6 @@ import {
   INPUT_ERROR_SHADOWS,
   INPUT_FOCUS_SHADOWS,
   INPUT_SHADOWS,
-  SOCIAL_PRESSED_SHADOWS,
   SOCIAL_SHADOWS,
   useAppTheme,
 } from "@/theme";
@@ -64,6 +61,7 @@ import {
 import { resolveTurnstileSiteKey } from "../lib/turnstile-config";
 import { resolveTurnstileBaseUrl } from "../lib/turnstile-page";
 import { AuthPrimaryButton } from "./auth-primary-button";
+import { AuthSocialButtons } from "./auth-social-buttons";
 import { OtpInput } from "./otp-input";
 import { PasswordStrength } from "./password-strength";
 import { TurnstileWebView } from "./turnstile-webview";
@@ -872,88 +870,11 @@ export default function SignupScreen() {
                         style={{ backgroundColor: theme.dividerLine }}
                       />
                     </View>
-                    <View className="w-full gap-2">
-                      <Pressable
-                        disabled={activeSocial !== null || isLoading}
-                        onPress={() => handleSocialClick("google")}
-                        style={styles.btnFullWidth}
-                      >
-                        {({ pressed }) => (
-                          <View
-                            style={[
-                              styles.socialBtn,
-                              {
-                                backgroundColor: pressed
-                                  ? theme.socialBtnPressedBg
-                                  : theme.socialBtnBg,
-                                boxShadow: pressed
-                                  ? SOCIAL_PRESSED_SHADOWS
-                                  : SOCIAL_SHADOWS,
-                              },
-                              pressed && styles.pressedShift,
-                            ]}
-                          >
-                            {activeSocial === "google" ? (
-                              <Spinner3D
-                                color={theme.socialBtnText}
-                                size={24}
-                              />
-                            ) : (
-                              <GoogleIcon size={16} />
-                            )}
-                            <Text
-                              className="text-sm"
-                              style={[
-                                styles.fontMedium,
-                                { color: theme.socialBtnText },
-                              ]}
-                            >
-                              Continue with Google
-                            </Text>
-                          </View>
-                        )}
-                      </Pressable>
-                      <Pressable
-                        disabled={activeSocial !== null || isLoading}
-                        onPress={() => handleSocialClick("reddit")}
-                        style={styles.btnFullWidth}
-                      >
-                        {({ pressed }) => (
-                          <View
-                            style={[
-                              styles.socialBtn,
-                              {
-                                backgroundColor: pressed
-                                  ? theme.socialBtnPressedBg
-                                  : theme.socialBtnBg,
-                                boxShadow: pressed
-                                  ? SOCIAL_PRESSED_SHADOWS
-                                  : SOCIAL_SHADOWS,
-                              },
-                              pressed && styles.pressedShift,
-                            ]}
-                          >
-                            {activeSocial === "reddit" ? (
-                              <Spinner3D
-                                color={theme.socialBtnText}
-                                size={24}
-                              />
-                            ) : (
-                              <RedditIcon size={16} />
-                            )}
-                            <Text
-                              className="text-sm"
-                              style={[
-                                styles.fontMedium,
-                                { color: theme.socialBtnText },
-                              ]}
-                            >
-                              Continue with Reddit
-                            </Text>
-                          </View>
-                        )}
-                      </Pressable>
-                    </View>
+                    <AuthSocialButtons
+                      active={activeSocial}
+                      disabled={isLoading}
+                      onSelect={handleSocialClick}
+                    />
 
                     <View className="mt-5 items-center">
                       <Pressable
@@ -1230,9 +1151,6 @@ const styles = StyleSheet.create({
     height: 32,
     width: 44,
   },
-  btnFullWidth: {
-    width: "100%",
-  },
   card3d: {
     borderRadius: 16,
     borderWidth: 1,
@@ -1282,10 +1200,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 64,
   },
-  pressedShift: {
-    opacity: 0.88,
-    transform: [{ translateY: 1 }],
-  },
   rootContainer: {
     flex: 1,
     height: "100%",
@@ -1301,15 +1215,6 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     paddingHorizontal: 16,
     paddingTop: 16,
-  },
-  socialBtn: {
-    alignItems: "center",
-    borderRadius: 12,
-    flexDirection: "row",
-    gap: 8,
-    height: 40,
-    justifyContent: "center",
-    width: "100%",
   },
   timerButton: {
     alignItems: "center",

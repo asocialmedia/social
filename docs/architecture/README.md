@@ -26,6 +26,8 @@ Opening a native chat keeps one placeholder visible through the access check, an
 
 Native [message retries](private-delivery.md#ordinary-message-history) survive leaving the chat. Before sign-out revokes the session, the app requests cleanup of abandoned uploads from failed sends.
 
+Chat uploads keep their existing delivery and access checks. The native composer extracts one local video frame at a time and releases the decoder. After sending, web and mobile show a poster until playback starts. The corner action requests the original through the authenticated download route. It is absent for incognito conversations, view-once grants, stickers and external URLs.
+
 In ordinary DMs and Dens the sender sees a single check for a sent message, two checks for delivery and two accented checks for read. [Receipt tracking](private-delivery.md#ordinary-message-receipts) uses existing per-member positions, including on reopened conversations.
 
 The [private delivery guide](private-delivery.md) explains which history remains recoverable and how account deletion works.

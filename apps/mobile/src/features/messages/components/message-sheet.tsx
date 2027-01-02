@@ -14,6 +14,7 @@ export function MessageSheet({
   open,
   onClose,
   busy = false,
+  footer,
   overlay,
   onOverlayBack,
 }: {
@@ -22,6 +23,7 @@ export function MessageSheet({
   open: boolean;
   onClose: () => void;
   busy?: boolean;
+  footer?: ReactNode;
   overlay?: ReactNode;
   onOverlayBack?: () => void;
 }) {
@@ -80,6 +82,14 @@ export function MessageSheet({
             >
               {children}
             </ScrollView>
+            {footer ? (
+              <View
+                className="border-t px-5 py-4"
+                style={{ borderColor: theme.dividerLine }}
+              >
+                {footer}
+              </View>
+            ) : null}
             {overlay}
           </View>
         </RNHostView>

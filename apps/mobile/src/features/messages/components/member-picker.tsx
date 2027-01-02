@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { UserAvatar } from "@/components/avatar/user-avatar";
-import { premiumInput } from "@/components/surface/recipes";
+import { btnSurface, premiumInput } from "@/components/surface/recipes";
 import { authClient } from "@/features/auth/lib/auth-client";
 import {
   fetchRecentDenPeople,
@@ -38,7 +38,8 @@ export function MemberPickerSearch({
   value: string;
 }) {
   const { isDark } = useAppTheme();
-  const field = premiumInput(isDark, false);
+  const [focused, setFocused] = useState(false);
+  const field = premiumInput(isDark, focused);
   return (
     <View
       style={[
@@ -54,6 +55,8 @@ export function MemberPickerSearch({
         accessibilityLabel={placeholder}
         autoCapitalize="none"
         autoCorrect={false}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onChangeText={onChange}
         placeholder={placeholder}
         placeholderTextColor={field.placeholder}
@@ -88,7 +91,8 @@ export function MemberPicker({
   selectedIds: readonly string[];
   userId: string | null;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const tile = btnSurface(isDark).resting;
   const [people, setPeople] = useState<PickerPerson[]>([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -183,7 +187,11 @@ export function MemberPicker({
         disabled={rowDisabled}
         key={person.id}
         onPress={() => onToggle(person)}
-        style={[styles.row, rowDisabled && styles.rowDisabled]}
+        style={[
+          styles.row,
+          { backgroundColor: tile.colors[1], boxShadow: tile.shadows },
+          rowDisabled && styles.rowDisabled,
+        ]}
       >
         <UserAvatar size={34} url={person.avatarUrl} userId={person.id} />
         <View style={styles.rowText}>
@@ -268,7 +276,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   list: {
-    gap: 2,
+    gap: 8,
   },
   row: {
     alignItems: "center",
@@ -297,7 +305,6 @@ const styles = StyleSheet.create({
   search: {
     alignItems: "center",
     borderRadius: 12,
-    borderWidth: 1,
     flexDirection: "row",
     gap: 8,
     minHeight: 44,

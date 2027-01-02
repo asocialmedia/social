@@ -22,7 +22,6 @@ import {
 import { randomUUID } from "expo-crypto";
 import {
   FileText,
-  Film,
   ArrowUp,
   Check,
   ImagePlus,
@@ -101,6 +100,7 @@ import { ChatTabs } from "./chat-settings";
 import { ComposerToolButton } from "./composer-tool-button";
 import { MessageExpressionKeyboard } from "./message-expression-keyboard";
 import { MessagePostPreview } from "./message-post-preview";
+import { StagedVideo } from "./staged-video";
 
 // The payload validator caps an album at 10, so the picker does too.
 const MAX_MESSAGE_ATTACHMENTS = 10;
@@ -992,7 +992,7 @@ export const MessageComposer = memo(
               horizontal
               keyboardShouldPersistTaps="handled"
               showsHorizontalScrollIndicator={false}
-              style={{ flexGrow: 0, height: 72 }}
+              style={{ flexGrow: 0, height: 84 }}
             >
               {attachments.map((item) => (
                 <AttachmentTile
@@ -1268,101 +1268,123 @@ function AttachmentTile({
   onRemove: () => void;
   onEdit: () => void;
 }) {
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
+  const surface = surface3d(isDark);
   const isImage = attachment.file.mimeType.startsWith("image/");
   const isVideo = attachment.file.mimeType.startsWith("video/");
+  let width = 208;
+  if (isImage) {
+    width = 72;
+  } else if (isVideo) {
+    width = 108;
+  }
   return (
     <View
       style={[
         styles.tile,
-        { borderColor: theme.dividerLine, width: isImage ? 64 : 208 },
+        {
+          borderColor: surface.border,
+          boxShadow: surface.shadows,
+          backgroundColor: surface.background,
+          width,
+        },
       ]}
     >
-      {isImage ? (
-        <Image
-          source={{ uri: attachment.file.uri }}
-          style={StyleSheet.absoluteFill}
-        />
-      ) : (
-        <View style={styles.fileTilePreview}>
-          {isVideo ? (
-            <Film color={theme.dividerText} size={22} />
-          ) : (
+      <View className="flex-1 overflow-hidden rounded-xl">
+        {isVideo ? (
+          <StagedVideo
+            key={attachment.file.uri}
+            uri={attachment.file.uri}
+            name={attachment.file.name}
+            durationMs={attachment.file.durationMs}
+          />
+        ) : null}
+        {isImage ? (
+          <Image
+            source={{ uri: attachment.file.uri }}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {!isImage && !isVideo ? (
+          <View style={styles.fileTilePreview}>
             <FileText color={theme.dividerText} size={22} />
-          )}
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text
-              numberOfLines={1}
-              style={[styles.fileTileName, { color: theme.inputText }]}
-            >
-              {attachment.file.name}
-            </Text>
-            <Text
-              style={{ color: theme.dividerText, fontSize: 11, marginTop: 3 }}
-            >
-              {attachment.file.size >= 1024 * 1024
-                ? `${(attachment.file.size / (1024 * 1024)).toFixed(1)} MB`
-                : `${Math.max(1, Math.round(attachment.file.size / 1024))} KB`}
-            </Text>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                numberOfLines={1}
+                style={[styles.fileTileName, { color: theme.inputText }]}
+              >
+                {attachment.file.name}
+              </Text>
+              <Text
+                style={{ color: theme.dividerText, fontSize: 11, marginTop: 3 }}
+              >
+                {attachment.file.size >= 1024 * 1024
+                  ? `${(attachment.file.size / (1024 * 1024)).toFixed(1)} MB`
+                  : `${Math.max(1, Math.round(attachment.file.size / 1024))} KB`}
+              </Text>
+            </View>
           </View>
-        </View>
-      )}
-      {isImage ? (
-        <View style={{ bottom: 4, left: 4, position: "absolute" }}>
-          <IconButton3D
-            accessibilityLabel={
-              attachment.file.mimeType === "image/gif"
-                ? "Edit GIF"
-                : "Edit image"
-            }
-            icon={Pencil}
-            size={28}
-            onPress={onEdit}
-          />
-        </View>
-      ) : null}
-      {attachment.viewOnce ? (
-        <View
-          style={{
-            backgroundColor: theme.cardBg,
-            borderRadius: 10,
-            bottom: 6,
-            paddingHorizontal: 6,
-            paddingVertical: 3,
-            position: "absolute",
-            right: 6,
-          }}
-        >
-          <Text style={{ color: theme.inputText, fontSize: 10 }}>1×</Text>
-        </View>
-      ) : null}
-      {attachment.progress === null ? null : (
-        <View
-          accessibilityRole="progressbar"
-          accessibilityValue={{
-            max: 100,
-            now: Math.round(attachment.progress),
-          }}
-          style={styles.progressTrack}
-        >
+        ) : null}
+        {isImage ? (
+          <View style={{ bottom: 4, left: 4, position: "absolute" }}>
+            <IconButton3D
+              accessibilityLabel={
+                attachment.file.mimeType === "image/gif"
+                  ? "Edit GIF"
+                  : "Edit image"
+              }
+              icon={Pencil}
+              size={28}
+              onPress={onEdit}
+            />
+          </View>
+        ) : null}
+        {attachment.viewOnce ? (
           <View
-            style={[styles.progressFill, { width: `${attachment.progress}%` }]}
-          />
-        </View>
-      )}
-      {attachment.error ? (
-        <View style={styles.errorOverlay}>
-          <Text style={styles.errorText}>{attachment.error}</Text>
-        </View>
-      ) : null}
-      <Pressable
-        accessibilityLabel="Remove attachment"
-        hitSlop={6}
-        onPress={onRemove}
-        style={[styles.tileRemove, { borderColor: theme.dividerLine }]}
-      >
-        <X color="#ffffff" size={12} />
-      </Pressable>
+            style={{
+              backgroundColor: theme.cardBg,
+              borderRadius: 10,
+              bottom: 6,
+              paddingHorizontal: 6,
+              paddingVertical: 3,
+              position: "absolute",
+              right: 6,
+            }}
+          >
+            <Text style={{ color: theme.inputText, fontSize: 10 }}>1×</Text>
+          </View>
+        ) : null}
+        {attachment.progress === null ? null : (
+          <View
+            accessibilityRole="progressbar"
+            accessibilityValue={{
+              max: 100,
+              now: Math.round(attachment.progress),
+            }}
+            style={styles.progressTrack}
+          >
+            <View
+              style={[
+                styles.progressFill,
+                { width: `${attachment.progress}%` },
+              ]}
+            />
+          </View>
+        )}
+        {attachment.error ? (
+          <View style={styles.errorOverlay}>
+            <Text style={styles.errorText}>{attachment.error}</Text>
+          </View>
+        ) : null}
+      </View>
+      <View className="absolute top-1 right-1">
+        <IconButton3D
+          icon={X}
+          size={26}
+          accessibilityLabel="Remove attachment"
+          onPress={onRemove}
+        />
+      </View>
     </View>
   );
 }
@@ -1498,23 +1520,5 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     paddingHorizontal: 12,
   },
-  tile: {
-    borderRadius: 12,
-    borderWidth: 1,
-    height: 64,
-    overflow: "hidden",
-    width: 64,
-  },
-  tileRemove: {
-    alignItems: "center",
-    backgroundColor: "#000000aa",
-    borderRadius: 9999,
-    borderWidth: 1,
-    height: 20,
-    justifyContent: "center",
-    position: "absolute",
-    right: 2,
-    top: 2,
-    width: 20,
-  },
+  tile: { borderRadius: 16, borderWidth: 1, height: 72, padding: 3 },
 });

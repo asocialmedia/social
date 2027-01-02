@@ -2290,7 +2290,7 @@ function CommunityChatTimeline({
                                     <button
                                       aria-label={`${reaction.emoji}, ${reaction.count} ${reaction.count === 1 ? "reaction" : "reactions"}`}
                                       aria-pressed={reaction.reacted}
-                                      className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs transition-all active:scale-95 ${
+                                      className={`inline-flex min-h-8 min-w-9 cursor-pointer items-center justify-center gap-1 rounded-full! px-2.5 text-xs font-medium transition-transform motion-safe:active:scale-95 ${
                                         reaction.reacted
                                           ? "pill-nav-active"
                                           : "btn-3d-surface text-muted-foreground hover:text-foreground font-medium"
@@ -2305,7 +2305,7 @@ function CommunityChatTimeline({
                                       }
                                       type="button"
                                     >
-                                      <span className="text-sm leading-none">
+                                      <span className="text-base leading-none">
                                         {reaction.emoji}
                                       </span>
                                       <span className="leading-none tabular-nums">
