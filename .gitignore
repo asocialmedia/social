@@ -24,6 +24,7 @@ docs/
 !/docs/
 /docs/*
 !/docs/architecture/
+!/docs/future/
 .next/
 dbdump/
 out/
