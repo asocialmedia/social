@@ -10,7 +10,7 @@ import {
 import { Globe, Smartphone } from "lucide-react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ANDROID_PACKAGE, appChoiceLink } from "./app-choice-link";
 
@@ -22,6 +22,7 @@ interface RelatedAppsNavigator extends Navigator {
 export function AppChoice() {
   const pathname = usePathname();
   const [href, setHref] = useState<string | null>(null);
+  const launchRequested = useRef(false);
   useEffect(() => {
     let active = true;
     async function check() {
@@ -59,14 +60,31 @@ export function AppChoice() {
       active = false;
     };
   }, [pathname]);
-  const dismiss = () => {
+  const dismiss = useCallback(() => {
+    launchRequested.current = false;
     setHref(null);
     try {
       sessionStorage.setItem(dismissalKey, "1");
     } catch {
       // Storage can be disabled.
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!href) {
+      return;
+    }
+    // Keep the anchor intact for Android's default click action. If the browser
+    // blocks the launch, leave both choices available for another tap.
+    function onVisibilityChange() {
+      if (document.hidden && launchRequested.current) {
+        dismiss();
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () =>
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [dismiss, href]);
   return (
     <Dialog
       open={Boolean(href)}
@@ -101,7 +119,19 @@ export function AppChoice() {
         </div>
         <div className="flex flex-col gap-2.5">
           <Button asChild variant="premium" className="h-12 gap-2 text-sm">
-            <a href={href ?? undefined} onClick={dismiss}>
+            <a
+              href={href ?? undefined}
+              onClick={(event) => {
+                const current = appChoiceLink(new URL(window.location.href));
+                if (!current) {
+                  event.preventDefault();
+                  dismiss();
+                  return;
+                }
+                event.currentTarget.href = current;
+                launchRequested.current = true;
+              }}
+            >
               <Smartphone size={18} />
               Continue in app
             </a>

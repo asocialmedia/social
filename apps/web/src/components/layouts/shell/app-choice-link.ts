@@ -3,6 +3,9 @@ import { lemmyTarget } from "@asm/protocols/contracts";
 import { profilePath } from "@/lib/users/profile-path";
 
 export const ANDROID_PACKAGE = "cc.asocialmedia.mobile";
+const playStore = encodeURIComponent(
+  `https://play.google.com/store/apps/details?id=${ANDROID_PACKAGE}`
+);
 
 export function appChoiceLink(url: URL) {
   if (
@@ -57,6 +60,7 @@ export function appChoiceLink(url: URL) {
     }
   }
   const suffix = query.size ? `?${query.toString()}` : "";
-  const fallback = encodeURIComponent(url.origin + url.pathname + suffix);
-  return `intent://asocialmedia.cc/open-app${path}${suffix}#Intent;scheme=https;package=${ANDROID_PACKAGE};S.browser_fallback_url=${fallback};end`;
+  // An explicit tap uses the app scheme even when Android opens HTTPS links in the browser.
+  // Keep the authority empty so the complete route stays in the pathname.
+  return `intent://${path}${suffix}#Intent;scheme=asocialmedia;package=${ANDROID_PACKAGE};S.browser_fallback_url=${playStore};end`;
 }
