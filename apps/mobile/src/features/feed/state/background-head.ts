@@ -103,6 +103,11 @@ export async function preloadScheduledHead(
     return;
   }
   const current = feedCache.get(key);
+  // The active hook can stage this head in the pill. Priming it here would
+  // silently prepend it before the saved reading order is available.
+  if (current.restoredWindow && current.pages.some((page) => page.length)) {
+    return;
+  }
   const merged = mergeScheduledHead(
     current,
     key,

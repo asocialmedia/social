@@ -10,6 +10,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import com.facebook.react.uimanager.PointerEvents
+import com.facebook.react.uimanager.ReactPointerEventsView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -52,7 +54,8 @@ class FeedRendererModule : Module() {
 
 // Fabric owns measurement and recycling. Only the list, the adjacent strip
 // and the optional jump card participate in this frame, regardless of depth.
-class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+class FeedRendererView(context: Context, appContext: AppContext) :
+  ExpoView(context, appContext), ReactPointerEventsView {
   // ExpoView inherits horizontal LinearLayout. Fabric already positions every
   // child. A second Android layout can move a surviving row one screen to
   // the right when the strip changes height but that row keeps its metrics.
@@ -63,7 +66,17 @@ class FeedRendererView(context: Context, appContext: AppContext) : ExpoView(cont
   var handoffHeight = 0f
   private var touchedDuringHandoff = false
 
-  // A new finger always owns the real list, even if React is still busy.
+  // Canvas translation does not move hit targets. While the strip is moving,
+  // a new touch belongs to the enclosing pan, never a covered media button.
+  // Both Fabric and Gesture Handler consult this before choosing a target.
+  override val pointerEvents: PointerEvents
+    get() = if (timelineShift > 0 && travel > 0f) PointerEvents.BOX_ONLY else PointerEvents.AUTO
+
+  override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
+    (event.actionMasked == MotionEvent.ACTION_DOWN && pointerEvents == PointerEvents.BOX_ONLY) ||
+      super.onInterceptTouchEvent(event)
+
+  // Once placement has started, a new finger owns the real list immediately.
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN && handoffHeight > 0f) {
       touchedDuringHandoff = true

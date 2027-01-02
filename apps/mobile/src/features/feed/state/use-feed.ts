@@ -176,8 +176,9 @@ export function useFeedTab({
     (key: string) =>
       openingKey.current === key &&
       !feedCache.get(key).anchorId &&
+      !(userId && feedCache.get(key).restoredWindow) &&
       canOpenAtTop?.() === true,
-    [canOpenAtTop]
+    [canOpenAtTop, userId]
   );
 
   // Re-read from the module cache every render: patch() always stores a
@@ -397,14 +398,14 @@ export function useFeedTab({
           );
         }
         const retainWindow =
-          mode === "replace" &&
+          (mode === "replace" || (expired && !archive)) &&
           !manual &&
           Boolean(current.pageCursors?.length) &&
           current.pages.some((rows) => rows.length > 0);
         if (retainWindow) {
           const head = normalizePostsData(page.posts);
           let updatedPages: FeedPost[][];
-          if (openingAtTop(cacheKey)) {
+          if (!expired && openingAtTop(cacheKey)) {
             updatedPages = reconcileFeedHead(current.pages, head);
           } else {
             const staged = stageFeedHead(current.pages, head);
@@ -417,6 +418,16 @@ export function useFeedTab({
             error: null,
             fetchedAt: Date.now(),
             pages: updatedPages,
+            ...(expired
+              ? {
+                  cursor: page.nextCursor,
+                  pageCursors: [
+                    ...(current.pageCursors?.slice(0, -1) ?? []),
+                    page.nextCursor,
+                  ],
+                  hasMore: Boolean(page.nextCursor),
+                }
+              : {}),
             stale: false,
             status: "success",
           });

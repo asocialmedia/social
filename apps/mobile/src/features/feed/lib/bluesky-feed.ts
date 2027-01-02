@@ -24,6 +24,14 @@ import { externalLeadTime, heldWithFreshLead } from "./home-pull";
 
 // Start times keep a delayed response from crossing a later block cutoff.
 export const receivedAt = new WeakMap<ExternalPost, number>();
+// A resume cursor belongs to a particular page boundary, never to a
+// truncated slice. Object identity also scopes it to this read and viewer.
+export interface HomeContinuation {
+  cursor: string | null;
+  nextPosition?: DiscoveryPosition | null;
+}
+export const continuationAfter = new WeakMap<ExternalPost, HomeContinuation>();
+
 export interface BlueskyReadContext {
   openWithLatest?: boolean;
   warmScope?: string;
@@ -292,6 +300,13 @@ export function createBlueskyFeed(
         noteRead(item);
         receivedAt.set(item, startedAt);
       }
+      const last = page.items.at(-1);
+      if (last && !page.sourceStatus && (page.cursor || page.nextPosition)) {
+        continuationAfter.set(last, {
+          cursor: page.cursor,
+          nextPosition: page.nextPosition,
+        });
+      }
       // A slow first read may finish after saved rows have become readable.
       // Keep that window and adopt the live cursor without moving the reader.
       if (
@@ -304,10 +319,19 @@ export function createBlueskyFeed(
         const [preview] = state.pages;
         if (preview) {
           const known = new Set(preview.items.map((item) => item.id));
+          const fresh = new Map(page.items.map((item) => [item.id, item]));
+          const tail = preview.items.at(-1);
+          const continuation = tail && continuationAfter.get(tail);
+          const items = preview.items.map((item) => fresh.get(item.id) ?? item);
+          const restoredTail = items.at(-1);
+          if (restoredTail && continuation) {
+            continuationAfter.set(restoredTail, continuation);
+          }
           showingPreview = false;
+          canReplacePreview = undefined;
           update({
             newItems: page.items.filter((item) => !known.has(item.id)),
-            pages: [{ ...page, items: preview.items }],
+            pages: [{ ...page, ...continuation, items }],
             sourceStatus: page.sourceStatus,
             status: "success",
           });

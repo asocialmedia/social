@@ -4,6 +4,8 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
+import { pullLanding } from "@/features/feed/lib/home-pull";
+
 const PULL_THRESHOLD = 90;
 
 interface Touch {
@@ -69,6 +71,7 @@ class MockGesture {
 }
 const pans: MockGesture[] = [];
 mock.module("react-native-gesture-handler", () => ({
+  State: { FAILED: 1, CANCELLED: 3 },
   Gesture: {
     Native: () => new MockGesture(),
     Pan: () => {
@@ -104,6 +107,7 @@ mock.module("@/features/feed/components/pull-loader", () => ({
 let completeSnap: ((done: boolean) => void) | undefined;
 let snapDuration: number | undefined;
 mock.module("react-native-reanimated", () => ({
+  Easing: { bezier: (...points: number[]) => points },
   withTiming: (
     target: number,
     options: { duration: number },
@@ -690,10 +694,135 @@ test("native queued pulls follow small movements and retain overshoot at a coale
     pan?.begin?.();
     pan?.update?.({ translationY: 30 });
     pan?.finalize?.({ translationY: 30, velocityY: 200 }, true);
-    expect(snapDuration).toBe(40);
+    expect(snapDuration).toBeCloseTo(57.14, 2);
     expect(settle).toHaveBeenCalledTimes(2);
     completeSnap?.(true);
     expect(settle).toHaveBeenLastCalledWith(34, true, true);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("a touch stops a multi-post fling at the painted pixel without admitting its original target", async () => {
+  const heights = [240, 810, 190];
+  const edge = {
+    carry: cell(0),
+    distanceToHead: cell(0),
+    limit: cell(1240),
+    origin: cell(0),
+    shift: cell(0),
+    dragging: cell(false),
+    snap: (travel: number, velocity: number) =>
+      pullLanding(heights, travel, velocity),
+  };
+  const settle = mock(() => {});
+  const refresh = mock(() => {});
+  function Probe() {
+    usePullToRefresh({
+      edge,
+      scrollOffset: cell(0),
+      failed: false,
+      refreshing: false,
+      onPullAbove: () => settle,
+      onRefresh: refresh,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pan = pans.at(-1);
+    const fling = () => {
+      pan?.begin?.();
+      pan?.update?.({ translationY: 130 });
+      pan?.finalize?.({ translationY: 130, velocityY: 3000 }, true);
+    };
+    fling();
+    expect(edge.shift.get()).toBe(1240);
+    expect(snapDuration).toBeCloseTo(1057.14, 2);
+    expect(settle).not.toHaveBeenCalled();
+    edge.shift.set(380);
+    pan?.begin?.();
+    completeSnap?.(false);
+    pan?.finalize?.({ state: 1, translationX: 0, translationY: 0 }, false);
+    expect(edge.shift.get()).toBe(380);
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledWith(380, true, true);
+    edge.shift.set(0);
+    fling();
+    completeSnap?.(true);
+    expect(settle).toHaveBeenCalledTimes(2);
+    expect(settle).toHaveBeenLastCalledWith(1240, true, true);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("a partial first post hands off its unused native fling once, only at zero", async () => {
+  const offset = cell(426);
+  const continuation = { pinned: cell(426), velocity: cell(0) };
+  const edge = {
+    continuation,
+    distanceToHead: cell(0),
+    limit: cell(1600),
+    origin: cell(0),
+    shift: cell(0),
+    dragging: cell(false),
+    snap: (travel: number, velocity: number) =>
+      pullLanding([300, 500, 800], travel, velocity),
+  };
+  const settle = mock(() => {});
+  const refresh = mock(() => {});
+  const samples: ReturnType<typeof usePullToRefresh>[] = [];
+  function Probe() {
+    samples.push(
+      usePullToRefresh({
+        edge,
+        scrollOffset: offset,
+        failed: false,
+        refreshing: false,
+        onPullAbove: () => settle,
+        onRefresh: refresh,
+      })
+    );
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(() => root.render(<Probe />));
+    const pan = pans.at(-1);
+    const release = (velocityY: number, success = true) => {
+      offset.set(426);
+      pan?.begin?.();
+      offset.set(85);
+      pan?.update?.({ translationY: 341 });
+      pan?.finalize?.({ translationY: 341, velocityY }, success);
+    };
+    release(500);
+    expect(continuation.velocity.get()).toBe(0);
+    release(2300, false);
+    expect(continuation.velocity.get()).toBe(0);
+    continuation.pinned.set(0);
+    release(2300);
+    expect(continuation.velocity.get()).toBe(0);
+    continuation.pinned.set(426);
+    release(2300);
+    expect(continuation.velocity.get()).toBeGreaterThan(0);
+    pan?.begin?.();
+    expect(continuation.velocity.get()).toBe(0);
+    release(2300);
+    expect(edge.shift.get()).toBe(0);
+    offset.set(0);
+    samples.at(-1)?.onHeadReached();
+    expect(edge.shift.get()).toBeCloseTo(740.2, 1);
+    expect(continuation.velocity.get()).toBe(0);
+    expect(settle).not.toHaveBeenCalled();
+    completeSnap?.(true);
+    samples.at(-1)?.onHeadReached();
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledWith(edge.shift.get(), true, true);
     expect(refresh).not.toHaveBeenCalled();
   } finally {
     await act(() => root.unmount());

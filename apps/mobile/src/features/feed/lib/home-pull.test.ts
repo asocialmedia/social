@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 
 import {
   revealDistance,
+  remainingPillCount,
   pullLanding,
+  pullGlideDuration,
   pullListOffset,
   withinPulledPost,
   canPlaceFeedHead,
@@ -86,27 +88,37 @@ test("a gentle release preserves the exact position within a tall card", () => {
   expect(pullLanding([900], 11, 4000)).toBe(0);
   expect(pullLanding([900], 12, 0)).toBe(12);
   expect(pullLanding([900], 55, 0)).toBe(55);
-  expect(pullLanding([900], 55, 200)).toBe(59);
-  expect(pullLanding([900], 55, 500)).toBe(80);
-  expect(pullLanding([900], 55, 1000)).toBe(155);
-  expect(pullLanding([900], 55, 4000)).toBe(315);
   expect(pullLanding([900], 880, 100)).toBe(880);
   expect(pullLanding([900], 1080, 0)).toBe(900);
 });
 
-test("momentum stays in measured rows and cannot admit a neighbour the finger never reached", () => {
-  const heights = [240, 810, 190];
-  expect(pullLanding(heights, 120, 5000)).toBe(240);
-  expect(pullLanding(heights, 251, 5000)).toBe(240);
-  expect(pullLanding(heights, 265, 5000)).toBe(525);
-  expect(pullLanding(heights, 365, 5000)).toBe(625);
+test("Android flings match normal ScrollView travel across measured posts", () => {
+  const heights = [240, 810, 190, 590];
+  expect(pullLanding(heights, 120, 500)).toBeCloseTo(178.32, 2);
+  expect(pullLanding(heights, 120, 1000)).toBeCloseTo(314.31, 2);
+  expect(pullLanding(heights, 120, 3000)).toBeCloseTo(1428.92, 2);
+  expect(pullLanding(heights, 120, 5000)).toBe(1830);
+  expect(pullLanding(heights, 251, 0)).toBe(240);
+  expect(pullLanding(heights, 251, 1000)).toBeCloseTo(445.31, 2);
   expect(pullLanding(heights, 365, 0)).toBe(365);
+  expect(pullLanding([240, 0, 190], 120, 2300)).toBe(240);
   expect(pullLanding([240, 0, 190], 850, 2300)).toBe(240);
-  for (let travel = 0; travel < 1500; travel += 3) {
-    const target = revealDistance(heights, travel, true);
+  expect(pullLanding([0, 400], 120, 3000)).toBe(0);
+  for (const speed of [500, 1000, 3000, 5000]) {
+    const distance = pullLanding(heights, 120, speed) - 120;
+    const seconds = pullGlideDuration(distance, speed) / 1000;
+    expect((distance / seconds) * (0.5 / 0.175)).toBeCloseTo(speed);
+  }
+});
+
+test("only the measured rows exposed at rest are admitted", () => {
+  const heights = [240, 810, 190];
+  for (let travel = 12; travel < 1500; travel += 3) {
     const landing = pullLanding(heights, travel, 1600);
-    expect(revealDistance(heights, landing, true).count).toBe(target.count);
-    expect(landing).toBeLessThanOrEqual(target.height);
+    const admitted = revealDistance(heights, landing, true);
+    expect(landing).toBeLessThanOrEqual(admitted.height);
+    expect(landing).toBeGreaterThanOrEqual(Math.min(1240, travel));
+    expect(pullLanding(heights, landing, 0)).toBe(landing);
   }
 });
 
@@ -157,7 +169,10 @@ test("slow Android pulls never retreat more than tap slop at any row boundary", 
 });
 
 test("short arrivals expand the measured window without duplicating the pill target", () => {
-  expect(previewCapacity([460, 380], 900)).toBe(2);
+  expect(previewCapacity([860, 780], 900)).toBe(2);
+  expect(previewCapacity([460, 380], 900)).toBe(4);
+  expect(previewCapacity([120, 140, 190, 160], 900)).toBe(6);
+  expect(previewCapacity([120, 140, 190, 160, 128, 172], 900)).toBe(6);
   const capacity = previewCapacity([128, 130], 900);
   expect(capacity).toBe(4);
   const batch = homePreviewWindow([6, 5, 4, 3, 2, 1], capacity);
@@ -166,4 +181,24 @@ test("short arrivals expand the measured window without duplicating the pill tar
   expect(homePreviewWindow([5, 4, 3, 2, 1], capacity).neighbours).toEqual([
     5, 4, 3, 2, 1,
   ]);
+});
+
+test("the live pill reverses at the admission thresholds and Following tracks each source", () => {
+  const neighbours = [
+    { kind: "bluesky" },
+    { kind: "asm" },
+    { kind: "mastodon" },
+  ];
+  const heights = [100, 150, 200];
+  const exposed = (distance: number) =>
+    revealDistance(heights, distance, true).count;
+  expect(
+    [0, 11, 12, 111, 112, 262, 100, 0].map((distance) =>
+      remainingPillCount(5, neighbours, exposed(distance))
+    )
+  ).toEqual([5, 5, 4, 4, 3, 2, 4, 5]);
+  expect(remainingPillCount(1, neighbours, exposed(100), "native")).toBe(1);
+  expect(remainingPillCount(1, neighbours, exposed(112), "native")).toBe(0);
+  expect(remainingPillCount(2, neighbours, exposed(112), "external")).toBe(1);
+  expect(remainingPillCount(2, neighbours, exposed(262), "external")).toBe(0);
 });

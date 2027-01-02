@@ -204,6 +204,20 @@ test("Home primes the scheduled ASM page only for the still-active reader", asyn
     await preloadScheduledHead("bob", () => "bob");
     await preloadScheduledHead("alice", () => "bob");
     expect(feedCache.get(cacheKey).pages).toHaveLength(0);
+    const old = { ...page.posts[0], id: "old" };
+    const { restoreFeedCache } = await import("../state/feed-store");
+    restoreFeedCache({
+      [cacheKey]: {
+        fetchedAt: fetchedAt - 500,
+        pages: [[old]],
+        hasMore: true,
+        cursor: "older",
+        pageCursors: ["older"],
+      },
+    });
+    await preloadScheduledHead("alice", () => "alice");
+    expect(feedCache.get(cacheKey).pages[0]?.[0]?.id).toBe("old");
+    feedCache.clear();
     await preloadScheduledHead("alice", () => "alice");
     expect(feedCache.get(cacheKey)).toMatchObject({
       cursor: "older",
@@ -219,6 +233,7 @@ test("Home primes the scheduled ASM page only for the still-active reader", asyn
 
 const {
   clearHomePosition,
+  homePositionTarget,
   positionForHome,
   preloadHomePosition,
   rememberHomePosition,
@@ -270,6 +285,24 @@ test("a restart resumes the exact Bluesky URI and intra-card offset with a bound
   await clearHomePreview();
   await preloadHomePosition();
   expect(positionForHome(scope)).toBeUndefined();
+});
+
+test("a stale bookmark cannot move a new reading session", async () => {
+  const scope = "personalized:alice:scope:all:en";
+  const data = {
+    id: "asm:1",
+    inset: 125,
+    preview: [],
+    following: [],
+    order: ["asm:1"],
+  };
+  disk.set("viewed-home-v1-position", {
+    entries: { [scope]: { data, fetchedAt: Date.now() - 43_200_001 } },
+    version: 1,
+  });
+  await preloadHomePosition();
+  expect(positionForHome(scope)).toBeUndefined();
+  await clearHomePreview();
 });
 
 test("positions never copy unverified, expired, explicit or mismatched media to the reading window", async () => {
@@ -328,4 +361,71 @@ test("position checks follow late row measurement and stop on the first touch", 
   }
   expect(complete).toBe(true);
   expect(queue).toHaveLength(0);
+});
+
+test("a 12-hour Home window keeps the exact order, safe posts on both sides and their request times", async () => {
+  const scope = "personalized:alice:scope:all:en";
+  const now = Date.now();
+  const items = Array.from({ length: 30 }, (_, i) => external(String(i)));
+  const old = external("expired");
+  const hidden = { ...external("hidden"), labels: ["porn"] };
+  const eligible = [...items, old, hidden];
+  for (const post of eligible) {
+    receivedAt.set(post, now - 500);
+  }
+  receivedAt.set(old, now - 12 * 60 * 60 * 1000 - 1);
+  const id = `bluesky:${items[15].id}`;
+  const order = ["asm:123", ...items.map((item) => `bluesky:${item.id}`)];
+  await rememberHomePreview(scope, eligible, items[15].id);
+  await rememberHomePosition(scope, id, 68, items.slice(15), [], order);
+  await preloadHomePreview();
+  const restored = useHomePreview.getState().head?.reading;
+  expect(restored?.map((item) => item.id)).toEqual(
+    items.map((item) => item.id)
+  );
+  expect(restored && receivedAt.get(restored[0])).toBe(now - 500);
+  expect(positionForHome(scope)).toMatchObject({ id, inset: 68, order });
+  expect(JSON.stringify(disk.get("viewed-home-v1-head"))).not.toContain(
+    "hidden"
+  );
+  await clearHomePreview();
+});
+
+test("the reduced storage window follows a deep reader and carries only the matching cursor", async () => {
+  const { useOfflinePreferences } = await import("@/lib/offline/preferences");
+  const { continuationAfter } = await import("./bluesky-feed");
+  const scope = "latest:alice:scope:all:en";
+  const items = Array.from({ length: 90 }, (_, i) => external(String(i)));
+  for (const post of items) {
+    receivedAt.set(post, Date.now());
+  }
+  continuationAfter.set(items[89], { cursor: "after89" });
+  useOfflinePreferences.setState({ extended: false });
+  try {
+    await rememberHomePreview(scope, items, items[80].id);
+    await preloadHomePreview();
+    const restored = useHomePreview.getState().head?.reading;
+    expect(restored?.map((item) => item.id)).toEqual(
+      items.slice(-48).map((item) => item.id)
+    );
+    expect(restored && continuationAfter.get(restored[47])).toEqual({
+      cursor: "after89",
+    });
+    await rememberHomePreview(scope, items, null);
+    await preloadHomePreview();
+    const head = useHomePreview.getState().head?.reading;
+    expect(head?.[47].id).toBe(items[47].id);
+    expect(head && continuationAfter.get(head[47])).toBeUndefined();
+  } finally {
+    useOfflinePreferences.setState({ extended: true });
+    await clearHomePreview();
+  }
+});
+
+test("a late inline story can restore the full saved inset after a shorter opening layout", () => {
+  const inset = 521;
+  expect(homePositionTarget(150, { y: 8035, height: 161 }, inset)).toBe(8345);
+  expect(homePositionTarget(150, { y: 8035, height: 620 }, inset)).toBe(8706);
+  expect(homePositionTarget(150, { y: 7960, height: 620 }, inset)).toBe(8631);
+  expect(homePositionTarget(72, { y: 0, height: 220 }, -80)).toBe(0);
 });

@@ -39,14 +39,14 @@ export function homePreviewWindow<T>(queue: readonly T[], capacity = 2) {
     : { destination: undefined, neighbours: [...queue] };
 }
 
-// Only grow when every neighbour has measured and short posts would stop
-// an ordinary long drag. Mount at most five rows including the destination.
+// Leave room for a drag and its fling, without mounting a whole queue of
+// media cards. Grow in pairs only after the contiguous window has measured.
 export function previewCapacity(heights: readonly number[], viewport: number) {
-  if (!heights.length || viewport <= 0) {
-    return 2;
-  }
   const available = heights.reduce((sum, value) => sum + value, 0);
-  return available < viewport * 0.7 ? 4 : 2;
+  if (heights.length < 2 || viewport <= 0 || available >= viewport * 1.75) {
+    return Math.max(2, heights.length);
+  }
+  return Math.min(6, heights.length + 2);
 }
 
 // The control in the pull area and the gesture must always agree.
@@ -105,26 +105,72 @@ export function revealDistance(
   return { count, height };
 }
 
-// A slow release stops within the current post. Forward momentum is
-// bounded by the last threshold the finger crossed, never another card.
+// Count only the neighbours covered by this pill. The nearest card is last
+// in display order. Keep the committed queue intact until the pull settles.
+export function remainingPillCount(
+  total: number,
+  neighbours: readonly { kind: string }[],
+  exposed: number,
+  source?: "native" | "external"
+) {
+  let remaining = total;
+  for (
+    let index = 0;
+    index < Math.min(exposed, neighbours.length);
+    index += 1
+  ) {
+    const native = neighbours[neighbours.length - index - 1]?.kind === "asm";
+    if (!source || (source === "native") === native) {
+      remaining -= 1;
+    }
+  }
+  return Math.max(0, remaining);
+}
+
+// Android OverScroller's spline in dp, using ScrollView's normal friction.
+// Distance and duration share the same initial slope even when the last
+// measured post limits the available runway.
+const inflection = 0.35;
+const friction = 0.015 * 9.80665 * 39.37 * 160 * 0.84;
+const durationExponent = 1 / (Math.log(0.78) / Math.log(0.9) - 1);
+export const minimumPullVelocity = 100;
+
+export function pullGlideDuration(distance: number, velocity: number) {
+  "worklet";
+  return (1000 * distance) / (inflection * velocity);
+}
+
+export function pullCoastDistance(velocity: number) {
+  "worklet";
+  const speed = velocity > minimumPullVelocity ? velocity * inflection : 0;
+  return speed * (speed / friction) ** durationExponent;
+}
+
+// A native fling can finish the unexposed part of the first card after
+// finger-up. Invert the distance curve so only the unused travel carries on.
+export function remainingPullVelocity(velocity: number, offset: number) {
+  "worklet";
+  const distance = pullCoastDistance(velocity);
+  if (offset <= 0 || distance <= offset) {
+    return 0;
+  }
+  return velocity * (1 - offset / distance) ** (1 / (1 + durationExponent));
+}
+
 export function pullLanding(
   heights: readonly number[],
   travel: number,
   velocity: number
 ) {
   "worklet";
-  const target = revealDistance(heights, travel, true);
-  if (!target.count) {
+  // Require a deliberate first reveal even for a high-velocity tap. Once
+  // moving, apply the same reveal threshold to the actual landing pixel.
+  if (!revealDistance(heights, travel, true).count) {
     return 0;
   }
-  // A resting finger keeps its pixel. Only a deliberate fling earns coast,
-  // and it cannot mark the next untouched row seen.
-  // Decelerate at 5000 dp/s² up to 200 ms so a slow drag settles quickly.
-  const coast =
-    velocity > 100
-      ? Math.min(260, velocity * 0.1, (velocity * velocity) / 10_000)
-      : 0;
-  return Math.min(target.height, travel + coast);
+  const projected = travel + pullCoastDistance(velocity);
+  const target = revealDistance(heights, projected, true);
+  return Math.min(target.height, projected);
 }
 
 // The native ScrollView can consume a few dp during the same gesture.
@@ -135,6 +181,7 @@ export function pullListOffset(height: number, travel: number, scroll: number) {
 
 // Native offsets are rounded to physical pixels during placement.
 export function withinPulledPost(offset: number, pinned: number) {
+  "worklet";
   return pinned > 0 && offset > 0 && offset <= pinned + 1;
 }
 

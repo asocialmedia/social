@@ -726,3 +726,47 @@ test("a retained opening honors a reordered live head without discarding the cac
   ).toEqual([["C", "E", "A", "B"], ["D"]]);
   expect(stageFeedHead(pages, head).pages).toEqual(pages);
 });
+
+test("deep bookmarks keep consecutive native pages with their own cursor and expire after twelve hours", () => {
+  const cache = new FeedCache();
+  const key = "personalized:deep:scope:en";
+  for (let i = 0; i < 15; i += 1) {
+    cache.applyPage(
+      key,
+      [post(String(i))],
+      i === 14 ? null : `after${i}`,
+      {},
+      i > 0
+    );
+  }
+  cache.rememberAnchor(key, "9");
+  const snapshot = persistFeedEntry(cache.get(key), 8);
+  expect(snapshot.pages.flat().map((item) => item.id)).toEqual([
+    "6",
+    "7",
+    "8",
+    "9",
+    "10",
+    "11",
+    "12",
+    "13",
+  ]);
+  expect(snapshot.pageCursors?.[0]).toBe("after6");
+  expect(snapshot.cursor).toBe("after13");
+  expect(snapshot.anchorId).toBe("9");
+  expect(snapshot.hasMore).toBe(true);
+  cache.rememberAnchor(key, "14");
+  const end = persistFeedEntry(cache.get(key), 2);
+  expect(end.pages.flat().map((item) => item.id)).toEqual(["13", "14"]);
+  expect(end.cursor).toBeNull();
+  expect(end.hasMore).toBe(false);
+  feedCache.clear();
+  expect(
+    restoreFeedCache({
+      [key]: { ...end, windowStartedAt: Date.now() - 43_200_001 },
+    })
+  ).toBe(0);
+  expect(restoreFeedCache({ [key]: end })).toBe(1);
+  expect(feedCache.get(key).anchorId).toBe("14");
+  feedCache.clear();
+});

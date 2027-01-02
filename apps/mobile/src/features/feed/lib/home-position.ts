@@ -9,14 +9,15 @@ import { readSnapshot, writeSnapshot } from "@/lib/cache/persistent-file";
 
 import { safeFeedEntries } from "../state/feed-privacy";
 import { receivedAt } from "./bluesky-feed";
+import { homeWindowAge } from "./home-window";
 
 const file = "viewed-home-v1-position";
-const maxAge = 86_400_000;
 interface Position {
   id: string;
   inset: number;
   preview: ExternalPost[];
   following: string[];
+  order?: string[];
 }
 interface Saved {
   scope: string;
@@ -32,7 +33,8 @@ function eligible(post: ExternalPost) {
 }
 
 export function positionForHome(scope: string) {
-  return current?.scope === scope && isFreshEntry(current, Date.now(), maxAge)
+  return current?.scope === scope &&
+    isFreshEntry(current, Date.now(), homeWindowAge)
     ? current.data
     : undefined;
 }
@@ -52,7 +54,7 @@ export async function preloadHomePosition() {
   const [scope, entry] = first;
   const { data } = entry;
   if (
-    !isFreshEntry(entry, Date.now(), maxAge) ||
+    !isFreshEntry(entry, Date.now(), homeWindowAge) ||
     !data ||
     typeof data.id !== "string" ||
     !/^(?:asm|bluesky):.+/.test(data.id) ||
@@ -82,6 +84,9 @@ export async function preloadHomePosition() {
       id: data.id,
       inset: data.inset,
       preview,
+      ...(Array.isArray(data.order) && data.order.length <= 512
+        ? { order: data.order.filter((key) => typeof key === "string") }
+        : {}),
       following: Array.isArray(data.following)
         ? data.following.slice(0, 5).filter((id) => typeof id === "string")
         : [],
@@ -123,7 +128,8 @@ export function rememberHomePosition(
   id: string,
   inset: number,
   nearby: ExternalPost[],
-  following: string[] = []
+  following: string[] = [],
+  order?: string[]
 ) {
   if (
     !Number.isFinite(inset) ||
@@ -140,7 +146,7 @@ export function rememberHomePosition(
     if (
       !time ||
       !eligible(post) ||
-      !isFreshEntry({ data: post, fetchedAt: time }, now, maxAge)
+      !isFreshEntry({ data: post, fetchedAt: time }, now, homeWindowAge)
     ) {
       break;
     }
@@ -150,7 +156,21 @@ export function rememberHomePosition(
     fetchedAt = Math.min(fetchedAt, time);
     preview.push(post);
   }
-  return persist({ scope, fetchedAt, data: { id, inset, preview, following } });
+  return persist({
+    scope,
+    fetchedAt,
+    data: { id, inset, preview, following, order },
+  });
+}
+
+// The same row may gain an inline story or media after the initial paint.
+// Clamp only this layout pass. Retain the requested inset for the next one.
+export function homePositionTarget(
+  header: number,
+  layout: { y: number; height: number },
+  inset: number
+) {
+  return Math.max(0, header + layout.y + Math.min(inset, layout.height - 1));
 }
 
 // Measurements above a restored row may settle in several separate commits.
