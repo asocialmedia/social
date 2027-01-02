@@ -50,8 +50,9 @@ test("the community directory reserves banners and avatars with a single busy re
   expect(more.match(/h-28/g)).toHaveLength(1);
 });
 
-test("directory counts and join requests have accessible progress labels with no visible loading text", () => {
+test("community skeletons have accessible progress labels with no visible loading text", () => {
   for (const placeholder of [
+    <CommunityDirectorySkeleton key="directory" />,
     <CommunityCountSkeleton key="count" />,
     <JoinRequestsSkeleton key="requests" />,
     <JoinRequestsSkeleton key="more" count={1} />,
@@ -59,6 +60,14 @@ test("directory counts and join requests have accessible progress labels with no
     const html = renderToStaticMarkup(placeholder);
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain("aria-label=");
-    expect(html.replaceAll(/<[^>]+>/g, "")).toBe("");
+    let text = "";
+    new HTMLRewriter()
+      .onDocument({
+        text(chunk) {
+          text += chunk.text;
+        },
+      })
+      .transform(html);
+    expect(text).toBe("");
   }
 });
