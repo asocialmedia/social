@@ -48,7 +48,7 @@ export function loadReactionCatalog(): Promise<ReactionCatalog> {
 export async function loadPickerCatalog(): Promise<ReactionCatalog> {
   const [catalog, images] = await Promise.all([
     loadReactionCatalog(),
-    import("@asm/config/emoji-images.generated.js").catch(() => { /* empty */ }),
+    import("@asm/config/emoji-images.generated.js").catch(() => null),
   ]);
   if (!images) {
     return catalog;

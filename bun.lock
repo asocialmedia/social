@@ -463,7 +463,7 @@
     },
     "packages/messages": {
       "name": "@asm/messages",
-      "version": "1.0.53",
+      "version": "1.0.54",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/media": "workspace:*",
