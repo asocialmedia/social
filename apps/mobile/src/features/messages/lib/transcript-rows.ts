@@ -30,24 +30,27 @@ export type TranscriptItem =
   | { key: string; kind: "divider"; label: string }
   | { key: string; kind: "unread" };
 
-// Rows are already in display order. Only wait for bubbles the list will mount.
+// Rows are newest first. Once the newest visible message is readable, older
+// rows can finish in place without holding the composer behind the opening screen.
 export function hasPendingOpeningRows(
   rows: readonly TranscriptItem[],
   decrypted: ReadonlyMap<string, DecryptEntry>,
   outgoing: ReadonlyMap<string, OutgoingMessage>,
   initialCount: number
 ): boolean {
-  return rows.slice(0, initialCount).some((row) => {
-    if (
-      row.kind !== "message" ||
-      row.message.deletedAt ||
-      outgoing.has(row.key)
-    ) {
+  for (const row of rows.slice(0, initialCount)) {
+    if (row.kind === "outgoing" || outgoing.has(row.key)) {
       return false;
     }
+    if (row.kind !== "message") {
+      continue;
+    }
     const entry = decrypted.get(row.key);
-    return entry === undefined || entry === "pending";
-  });
+    return (
+      !row.message.deletedAt && (entry === undefined || entry === "pending")
+    );
+  }
+  return false;
 }
 
 export function startOutgoingMessage(

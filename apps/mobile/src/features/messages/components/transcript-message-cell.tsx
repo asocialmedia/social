@@ -48,6 +48,7 @@ export function TranscriptMessageCell({
 
   return (
     <View
+      collapsable={false}
       style={style}
       onLayout={(event) => {
         onLayout?.(event);

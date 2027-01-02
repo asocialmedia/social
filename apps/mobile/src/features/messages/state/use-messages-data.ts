@@ -67,6 +67,7 @@ import { useConnectivity } from "@/lib/network/connectivity";
 import { readInbox } from "./inbox-read";
 import { hydrateMessageCache } from "./message-cache";
 import { useMessagesIdentity } from "./message-identity";
+import type { ThreadOpeningReads } from "./thread-opening-reads";
 import { unreadMessageStore } from "./unread-message-store";
 import { useMessagesForeground } from "./use-messages-foreground";
 import { invalidateViewOnceReceipt } from "./use-view-once-receipt";
@@ -311,7 +312,8 @@ export interface TranscriptBinding {
 
 export function useTranscript(
   conversationId: string,
-  enabled = true
+  enabled = true,
+  openingReads?: ThreadOpeningReads
 ): TranscriptBinding {
   const { invalidateKeys, identity } = useMessagesIdentity();
   const identityKey = identity?.publicKey ?? null;
@@ -473,12 +475,13 @@ export function useTranscript(
           finishNewestRequest();
           return;
         }
-        const page = await fetchMessages(
-          conversationId,
-          undefined,
-          { apiBase, baseFetch: fetch, cookie },
-          MESSAGE_PAGE_SIZE
-        );
+        const options = { apiBase, baseFetch: fetch, cookie };
+        const initial =
+          nonce === 0 && reload === 0
+            ? openingReads?.takePage(options)
+            : undefined;
+        const page = await (initial ??
+          fetchMessages(conversationId, undefined, options, MESSAGE_PAGE_SIZE));
         if (cancelled) {
           return;
         }
@@ -539,6 +542,7 @@ export function useTranscript(
     foreground,
     identityKey,
     offline,
+    openingReads,
     nonce,
     reload,
     userId,

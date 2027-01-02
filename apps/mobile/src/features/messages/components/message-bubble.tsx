@@ -68,6 +68,10 @@ import {
 import {
   bubbleCorners,
   bubblePosition,
+  bubbleTextWidth,
+  BUBBLE_PADDING_X,
+  CHECK_GAP,
+  CHECK_WIDTH,
 } from "@/features/messages/lib/message-bubble-shape";
 import type { BubbleCorners } from "@/features/messages/lib/message-bubble-shape";
 import type { MessageGroupMeta } from "@/features/messages/lib/message-grouping";
@@ -457,7 +461,7 @@ function MessageBubbleInner({
         style={[
           styles.row,
           mine ? styles.rowMine : styles.rowTheirs,
-          { marginTop: group.isFirstInGroup ? 8 : 2 },
+          { paddingTop: group.isFirstInGroup ? 9 : 5 },
         ]}
       >
         <DeletedBubble
@@ -474,7 +478,7 @@ function MessageBubbleInner({
         style={[
           styles.row,
           mine ? styles.rowMine : styles.rowTheirs,
-          { marginTop: group.isFirstInGroup ? 8 : 2 },
+          { paddingTop: group.isFirstInGroup ? 9 : 5 },
         ]}
       >
         <ReceivedBubbleSurface corners={corners}>
@@ -497,7 +501,7 @@ function MessageBubbleInner({
         style={[
           styles.row,
           mine ? styles.rowMine : styles.rowTheirs,
-          { marginTop: group.isFirstInGroup ? 8 : 2 },
+          { paddingTop: group.isFirstInGroup ? 9 : 5 },
         ]}
       >
         <PendingBubble mine={mine} width={Math.round(maxBubbleWidth * 0.4)} />
@@ -546,7 +550,7 @@ function MessageBubbleInner({
           style={[
             styles.row,
             mine ? styles.rowMine : styles.rowTheirs,
-            { marginTop: group.isFirstInGroup ? 8 : 2 },
+            { paddingTop: group.isFirstInGroup ? 9 : 5 },
           ]}
         >
           <View style={mine ? styles.alignEnd : styles.alignStart}>
@@ -594,7 +598,7 @@ function MessageBubbleInner({
         style={[
           styles.row,
           mine ? styles.rowMine : styles.rowTheirs,
-          { marginTop: group.isFirstInGroup ? 8 : 3 },
+          { paddingTop: group.isFirstInGroup ? 9 : 5 },
         ]}
       >
         <View style={{ width: width + 8, maxWidth: "100%" }}>
@@ -714,10 +718,10 @@ function MessageBubbleInner({
               <MessageSearchHighlight jump={searchJump} />
             </View>
             {hasFooter ? (
-              <View className="flex-row flex-wrap items-end justify-end gap-x-2 px-2 py-1.5">
+              <View className="gap-1 px-2 py-1.5">
                 {payload.content ? (
                   <Text
-                    className="font-sofiaProSoft min-w-0 grow text-[14px] leading-5"
+                    className="font-sofiaProSoft text-[14px] leading-5"
                     style={{
                       color: isDark ? "#eee" : "#202020",
                       flexShrink: 1,
@@ -729,7 +733,7 @@ function MessageBubbleInner({
                 {receiptLine}
                 {!receiptLine && stamp && !ephemeral ? (
                   <Text
-                    className="font-sofiaProSoftMed text-[11px] tabular-nums"
+                    className="font-sofiaProSoftMed self-end text-[11px] tabular-nums"
                     style={{ color: isDark ? "#bbb" : "#646464" }}
                   >
                     {stamp}
@@ -755,7 +759,7 @@ function MessageBubbleInner({
         style={[
           styles.row,
           mine ? styles.rowMine : styles.rowTheirs,
-          { marginTop: group.isFirstInGroup ? 8 : 2 },
+          { paddingTop: group.isFirstInGroup ? 9 : 5 },
         ]}
       >
         <View style={{ maxWidth: bubbleWidth }}>
@@ -797,12 +801,16 @@ function MessageBubbleInner({
   }
 
   const target = sharedPostTarget(payload.content);
+  const besideCheck = Boolean(
+    inlineReceipt && receiptLine && !group.isLastInGroup
+  );
+  const textWidth = bubbleTextWidth(bubbleWidth, mine, besideCheck);
   return (
     <View
       style={[
         styles.row,
         mine ? styles.rowMine : styles.rowTheirs,
-        { marginTop: group.isFirstInGroup ? 8 : 2 },
+        { paddingTop: group.isFirstInGroup ? 9 : 5 },
       ]}
     >
       <View style={{ maxWidth: bubbleWidth }}>
@@ -825,11 +833,11 @@ function MessageBubbleInner({
             {replyPreview ? (
               <ReplyQuote mine={mine} text={replyPreview.text} />
             ) : null}
-            <View className="flex-row flex-wrap items-end justify-end gap-x-2">
-              <View className="max-w-full min-w-0 shrink grow">
+            <View style={besideCheck ? styles.compactLine : undefined}>
+              <View style={{ maxWidth: textWidth }}>
                 <ChatMessageBody
                   mine={mine}
-                  width={bubbleWidth - 28}
+                  width={textWidth}
                   content={payload.content}
                   style={[
                     mine ? styles.textMine : styles.textTheirs,
@@ -842,8 +850,11 @@ function MessageBubbleInner({
                   </Text>
                 ) : null}
               </View>
-              {inlineReceipt ? receiptLine : null}
+              {besideCheck ? (
+                <View style={{ width: CHECK_WIDTH }}>{receiptLine}</View>
+              ) : null}
             </View>
+            {inlineReceipt && !besideCheck ? receiptLine : null}
           </SentOrReceived>
         </View>
         <ReactionPills
@@ -1161,10 +1172,13 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
   },
   bubbleContent: {
-    paddingHorizontal: 14,
+    minWidth: 0,
+    paddingHorizontal: BUBBLE_PADDING_X,
     paddingVertical: 8,
   },
+  compactLine: { flexDirection: "row", alignItems: "flex-end", gap: CHECK_GAP },
   bubbleMine: {
+    alignItems: "stretch",
     borderRadius: 16,
   },
   edited: {

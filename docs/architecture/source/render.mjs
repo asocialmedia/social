@@ -893,7 +893,7 @@ draw(
     [
       "green",
       "Access",
-      "Redis fans out receipts. Web checks early events against active peers and keeps read positions across reopens.",
+      "Web and native can fetch history during the access check. Only authorized history enters the local cache.",
     ],
     [
       "purple",

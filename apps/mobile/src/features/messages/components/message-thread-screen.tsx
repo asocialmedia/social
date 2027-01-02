@@ -142,10 +142,7 @@ import {
   keyboardOverlap,
   keyboardScreenTop,
 } from "@/lib/layout/keyboard-overlap";
-import {
-  LIST_INITIAL_RENDER,
-  LIST_VIRTUALIZATION_PROPS,
-} from "@/lib/layout/list-virtualization";
+import { LIST_VIRTUALIZATION_PROPS } from "@/lib/layout/list-virtualization";
 import { SHOWS_SCROLL_INDICATOR } from "@/lib/layout/scroll-indicator";
 import { logWarn } from "@/lib/lifecycle/telemetry";
 import { getApiBaseUrl } from "@/lib/network/api-env";
@@ -207,6 +204,9 @@ import { useTranscriptGestures } from "./use-transcript-gestures";
 
 // A row that is no longer in the loaded window (a stale index during a trim)
 // renders as a self-contained group rather than throwing.
+// A phone viewport fits more chat lines than full-size feed cards.
+const INITIAL_THREAD_ROWS = 12;
+
 const AnimatedTranscriptList = createAnimatedComponent(
   FlatList<TranscriptItem>
 );
@@ -248,6 +248,7 @@ function NormalMessageThreadScreen({
   const {
     snapshot: lifecycle,
     options: lifecycleOptions,
+    openingReads,
     fresh: incognitoFresh,
     fetchedAt,
     revision: lifecycleRevision,
@@ -321,7 +322,11 @@ function NormalMessageThreadScreen({
   const pendingCount = usePending((state) =>
     state.owner === userId ? (state.threads[conversationId] ?? 0) : 0
   );
-  const transcript = useTranscript(conversationId, !activeIncognito);
+  const transcript = useTranscript(
+    conversationId,
+    !activeIncognito,
+    openingReads
+  );
   const presence = useMessagePresence();
 
   const [peer, setPeer] = useState<
@@ -426,7 +431,8 @@ function NormalMessageThreadScreen({
     void (async () => {
       try {
         const options = await apiOptions();
-        const detail = await fetchConversationDetail(conversationId, options);
+        const detail = await (openingReads?.takeDetail(options) ??
+          fetchConversationDetail(conversationId, options));
         if (cancelled) {
           return;
         }
@@ -529,6 +535,7 @@ function NormalMessageThreadScreen({
     conversationId,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- detailRevision explicitly retries a failed detail request
     detailRevision,
+    openingReads,
     transcript.detailRevision,
     getBaseKeys,
     foreground,
@@ -1624,7 +1631,7 @@ function NormalMessageThreadScreen({
     !outgoing.length;
   const waitingForRows =
     onReady &&
-    hasPendingOpeningRows(items, decrypted, outgoingById, LIST_INITIAL_RENDER);
+    hasPendingOpeningRows(items, decrypted, outgoingById, INITIAL_THREAD_ROWS);
   const canPresent =
     status === "locked" ||
     (!activeIncognito && (failed || (!loadingHistory && !waitingForRows)));
@@ -1896,6 +1903,7 @@ function NormalMessageThreadScreen({
                     ref={threadListRef}
                     data={items}
                     {...LIST_VIRTUALIZATION_PROPS}
+                    initialNumToRender={INITIAL_THREAD_ROWS}
                     onScrollToIndexFailed={search.handleScrollToIndexFailed}
                     style={{ flex: 1 }}
                     inverted

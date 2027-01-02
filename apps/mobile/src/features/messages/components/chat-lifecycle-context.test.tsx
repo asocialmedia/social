@@ -160,6 +160,8 @@ test("one opening placeholder survives authorization until the transcript is rea
       </NativeChatLifecycleBoundary>
     )
   );
+  // The lifecycle response is still blocked. Both ordinary reads should already be running.
+  expect(transport).toHaveBeenCalledTimes(3);
   const placeholder = container.firstElementChild?.firstElementChild;
   expect(placeholder?.textContent).toBe("Opening");
   expect(ready).toBeUndefined();

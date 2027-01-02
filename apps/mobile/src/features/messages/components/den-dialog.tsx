@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { Camera, Ticket, Users, X } from "lucide-react-native";
+import { Camera, Users, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
@@ -51,8 +51,8 @@ import {
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { DenPopup } from "./den-popup";
 import { MemberPicker, MemberPickerSearch } from "./member-picker";
-import { MessageSheet } from "./message-sheet";
 
 export function DenDialog({
   mode,
@@ -328,9 +328,8 @@ export function DenDialog({
   }
   const frozen = busy || Boolean(createdId);
   return (
-    <MessageSheet
-      title={mode === "create" ? "New den" : "Join a den"}
-      open
+    <DenPopup
+      mode={mode}
       onClose={onClose}
       busy={busy}
       footer={
@@ -359,65 +358,56 @@ export function DenDialog({
     >
       {mode === "create" ? (
         <>
-          <SettingsCard style={{ gap: 14 }}>
+          <View className="flex-row items-end gap-3">
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Choose den photo"
               disabled={frozen}
               onPress={handleAvatar}
-              className="flex-row items-center gap-3 active:opacity-75"
+              className="active:opacity-75"
             >
               <Gradient3D
                 colors={tile.colors}
                 shadows={tile.shadows}
-                radius={20}
-                style={{ height: 64, width: 64 }}
+                radius={16}
+                style={{ height: 52, width: 52 }}
               >
                 {avatarUri ? (
                   <Image
                     source={avatarUri}
-                    style={{ height: 56, width: 56, borderRadius: 16 }}
+                    style={{ height: 46, width: 46, borderRadius: 13 }}
                   />
                 ) : (
                   <Camera size={25} color={tile.text} />
                 )}
               </Gradient3D>
-              <View className="min-w-0 flex-1 gap-1">
-                <Text
-                  className="font-sofiaProSoftBold text-base"
-                  style={{ color: theme.inputText }}
-                >
-                  {avatarUri ? "Change photo" : "Choose a photo"}
-                </Text>
-                <Text
-                  className="font-sofiaProSoft text-xs"
-                  style={{ color: theme.dividerText }}
-                >
-                  Leave it blank to show member avatars.
-                </Text>
-              </View>
             </Pressable>
-            <DenField
-              label="Den name"
-              placeholder="Name your den"
-              value={name}
-              onChange={setName}
-              limit={DEN_LIMITS.nameMax}
-              error={nameError}
-              disabled={frozen}
-            />
-            <DenField
-              label="Description"
-              placeholder="What’s this den about? (optional)"
-              value={description}
-              onChange={setDescription}
-              limit={DEN_LIMITS.descriptionMax}
-              error={descriptionError}
-              disabled={frozen}
-              multiline
-            />
-          </SettingsCard>
-          <SettingsCard style={{ gap: 12 }}>
+            <View className="min-w-0 flex-1">
+              <DenField
+                label="Den name"
+                placeholder="Name your den"
+                value={name}
+                onChange={setName}
+                limit={DEN_LIMITS.nameMax}
+                error={nameError}
+                disabled={frozen}
+              />
+            </View>
+          </View>
+          <DenField
+            label="Description"
+            placeholder="What’s this den about? (optional)"
+            value={description}
+            onChange={setDescription}
+            limit={DEN_LIMITS.descriptionMax}
+            error={descriptionError}
+            disabled={frozen}
+            multiline
+          />
+          <View
+            className="gap-3 border-t pt-4"
+            style={{ borderColor: theme.dividerLine }}
+          >
             <SettingsCardHeading
               icon={Users}
               title="Members"
@@ -493,25 +483,18 @@ export function DenDialog({
               selectedIds={selected.map((person) => person.id)}
               userId={user?.id ?? null}
             />
-          </SettingsCard>
+          </View>
         </>
       ) : (
         <>
-          <SettingsCard style={{ gap: 16 }}>
-            <SettingsCardHeading
-              icon={Ticket}
-              title="Your invitation"
-              description="Paste a link or enter the code you received."
-            />
-            <DenField
-              label="Invite code"
-              value={query}
-              onChange={updateInvite}
-              placeholder="Code or invite link"
-              disabled={busy}
-              invite
-            />
-          </SettingsCard>
+          <DenField
+            label="Invite code"
+            value={query}
+            onChange={updateInvite}
+            placeholder="Code or invite link"
+            disabled={busy}
+            invite
+          />
           {query.trim() ? (
             <SettingsCard style={{ gap: 12 }}>
               <JoinState
@@ -538,7 +521,7 @@ export function DenDialog({
           {error}
         </Text>
       ) : null}
-    </MessageSheet>
+    </DenPopup>
   );
 }
 
@@ -750,7 +733,7 @@ function DenField({
           backgroundColor: field.background,
           color: field.text,
           boxShadow: field.shadows,
-          minHeight: multiline ? 80 : 46,
+          minHeight: multiline ? 68 : 46,
           textAlignVertical: multiline ? "top" : "center",
         }}
       />

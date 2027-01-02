@@ -28,6 +28,8 @@ import type { PickerPerson } from "@/features/messages/lib/member-picker-rules";
 import { getApiBaseUrl } from "@/lib/network/api-env";
 import { useAppTheme } from "@/theme";
 
+import { ConversationListSkeleton } from "./messages-skeleton";
+
 export function MemberPickerSearch({
   onChange,
   placeholder,
@@ -94,7 +96,7 @@ export function MemberPicker({
   const { theme, isDark } = useAppTheme();
   const tile = btnSurface(isDark).resting;
   const [people, setPeople] = useState<PickerPerson[]>([]);
-  const [searching, setSearching] = useState(false);
+  const [resolvedQuery, setResolvedQuery] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const excluded = useMemo(() => {
@@ -109,46 +111,42 @@ export function MemberPicker({
 
   useEffect(() => {
     let active = true;
-    const timer = setTimeout(async () => {
-      // While the request is out, the previous query's people stay in state,
-      // so they are withheld until it lands rather than painted as results.
-      // Set inside the timeout (not the effect body) so the effect itself
-      // stays free of synchronous state writes.
-      if (active && query.trim()) {
-        setSearching(true);
-      }
-      try {
-        const options = {
-          apiBase: getApiBaseUrl(),
-          cookie: await authClient.getCookie(),
-        };
-        let found: PickerPerson[];
-        if (query.trim()) {
-          const results = await searchMessageUsers(
-            query.trim(),
-            options,
-            "den"
-          );
-          found = results.map(toPickerPerson);
-        } else {
-          const recents = await fetchRecentDenPeople(userId ?? "", options);
-          found = recents.map(toPickerPerson);
+    const timer = setTimeout(
+      async () => {
+        try {
+          const options = {
+            apiBase: getApiBaseUrl(),
+            cookie: await authClient.getCookie(),
+          };
+          let found: PickerPerson[];
+          if (query.trim()) {
+            const results = await searchMessageUsers(
+              query.trim(),
+              options,
+              "den"
+            );
+            found = results.map(toPickerPerson);
+          } else {
+            const recents = await fetchRecentDenPeople(userId ?? "", options);
+            found = recents.map(toPickerPerson);
+          }
+          // Raw rows; exclusion and dedupe happen at render so picking somebody
+          // (which changes `excludeIds`) filters immediately without refetching.
+          if (active) {
+            setPeople(found);
+            setError(null);
+          }
+        } catch {
+          if (active) {
+            setError("Couldn't find people. Try again.");
+          }
         }
-        // Raw rows; exclusion and dedupe happen at render so picking somebody
-        // (which changes `excludeIds`) filters immediately without refetching.
         if (active) {
-          setPeople(found);
-          setError(null);
+          setResolvedQuery(query);
         }
-      } catch {
-        if (active) {
-          setError("Couldn't find people. Try again.");
-        }
-      }
-      if (active) {
-        setSearching(false);
-      }
-    }, 300);
+      },
+      query.trim() ? 300 : 0
+    );
     return () => {
       active = false;
       clearTimeout(timer);
@@ -219,12 +217,8 @@ export function MemberPicker({
     );
   };
 
-  if (isSearchMode && searching) {
-    return (
-      <Text style={[styles.hint, { color: theme.dividerText }]}>
-        Searching…
-      </Text>
-    );
+  if (resolvedQuery !== query) {
+    return <ConversationListSkeleton rows={2} label="Loading people" />;
   }
   if (error) {
     return (

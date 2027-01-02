@@ -4,7 +4,10 @@ import { createContext, useContext } from "react";
 
 import type { ApiCallOptions } from "@/features/feed/lib/feed-api";
 
+import type { ThreadOpeningReads } from "../state/thread-opening-reads";
+
 interface NativeLifecycleContext {
+  openingReads?: ThreadOpeningReads;
   snapshot: ChatLifecycleSnapshot | null;
   error: string | null;
   busy: boolean;

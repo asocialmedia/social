@@ -383,12 +383,13 @@ export function fetchConversationList(
 export function fetchConversationDetail(
   conversationId: string,
   options: ApiCallOptions,
-  fresh = false
+  fresh = false,
+  signal?: AbortSignal
 ): Promise<ConversationDetailResponse> {
   return request(
     `/api/messages/conversations/${conversationId}`,
     options,
-    undefined,
+    signal ? { signal } : undefined,
     fresh
   );
 }

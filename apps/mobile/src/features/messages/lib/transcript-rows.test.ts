@@ -111,6 +111,14 @@ test("opening waits for visible bubbles but never blocks on older history or ter
       message: { ...acknowledged, id: "older" },
     },
   ];
+  expect(
+    hasPendingOpeningRows(
+      rows,
+      new Map([[acknowledged.id, outgoing.payload]]),
+      new Map(),
+      rows.length
+    )
+  ).toBe(false);
   expect(hasPendingOpeningRows(rows, new Map(), new Map(), 2)).toBe(true);
   expect(
     hasPendingOpeningRows(

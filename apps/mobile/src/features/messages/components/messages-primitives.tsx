@@ -12,6 +12,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import noMediaImage from "@/assets/images/nomedia.png";
 import { useSkeletonPulse } from "@/components/feedback/use-skeleton-pulse";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { BUBBLE_PADDING_X } from "@/features/messages/lib/message-bubble-shape";
 import type { BubbleCorners } from "@/features/messages/lib/message-bubble-shape";
 import {
   MESSAGE_IMAGE_CACHE_POLICY,
@@ -213,7 +214,11 @@ export function ReceiptLine({
       pointerEvents="none"
       style={[
         styles.receipt,
-        inline && { paddingRight: 0, paddingTop: 0, alignSelf: "flex-end" },
+        inline && {
+          paddingRight: 0,
+          paddingTop: compact ? 0 : 3,
+          alignSelf: "flex-end",
+        },
       ]}
     >
       {at && !compact ? (
@@ -514,7 +519,7 @@ const styles = StyleSheet.create({
   bubbleSurface: {
     borderWidth: 1,
     overflow: "hidden",
-    paddingHorizontal: 14,
+    paddingHorizontal: BUBBLE_PADDING_X,
     paddingVertical: 8,
   },
   chip: {
@@ -533,7 +538,7 @@ const styles = StyleSheet.create({
   deleted: {
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
+    paddingHorizontal: BUBBLE_PADDING_X,
     paddingVertical: 8,
   },
   deletedMine: {

@@ -23,6 +23,8 @@ import { useAppTheme } from "@/theme";
 
 import { acknowledgeNativeIncognitoIntroduction } from "../lib/incognito-introduction";
 import { boundedChatRead, chatPoller } from "../lib/lifecycle-recovery";
+import { stageThreadReads } from "../state/thread-opening-reads";
+import type { ThreadOpeningReads } from "../state/thread-opening-reads";
 import { ChatLifecycleContext } from "./chat-lifecycle-state";
 import { ThreadOpening } from "./thread-opening";
 
@@ -39,6 +41,7 @@ export function NativeChatLifecycleBoundary({
   const userId = user?.id;
   const { theme } = useAppTheme();
   const foreground = useMessagesForeground();
+  const [openingReads, setOpeningReads] = useState<ThreadOpeningReads>(null);
   const [openedHistory, setOpenedHistory] = useState<string | null>(null);
   const [options, setOptions] = useState<ApiCallOptions | null>(null);
   const [snapshot, setSnapshot] = useState<ChatLifecycleSnapshot | null>(null);
@@ -108,19 +111,37 @@ export function NativeChatLifecycleBoundary({
       return;
     }
     const controller = new AbortController();
+    let staged: ReturnType<typeof stageThreadReads> | undefined;
     const loader = chatPoller(
       async () => {
         const previous = snapshotRef.current;
         const start = Date.now();
         let step = "lifecycle";
         try {
-          const next = await nativeLifecycle(
+          const access = nativeLifecycle(
             conversationId,
             options,
             controller.signal
           );
+          // The lifecycle result alone decides whether ordinary history can mount.
+          // Never place speculative responses in the transcript or identity stores.
+          if (!previous) {
+            staged?.discard();
+            staged = stageThreadReads(conversationId, options);
+          }
+          const next = await access;
           if (controller.signal.aborted || previous !== snapshotRef.current) {
+            staged?.discard();
             return;
+          }
+          if (!previous) {
+            setOpeningReads(staged?.authorize(next) ?? null);
+          } else if (
+            next.activeSession ||
+            next.privateDeliveryVersion ||
+            next.clearedAt !== previous.clearedAt
+          ) {
+            staged?.discard();
           }
           if (next.clearedAt && next.clearedAt !== clearAt.current) {
             step = "purge";
@@ -156,6 +177,9 @@ export function NativeChatLifecycleBoundary({
             setOffset(Date.parse(next.serverNow) - Date.now());
           }
         } catch (error) {
+          if (!previous) {
+            staged?.discard();
+          }
           if (!controller.signal.aborted && previous === snapshotRef.current) {
             const status =
               error instanceof NativeChatControlError ? error.status : 0;
@@ -194,6 +218,7 @@ export function NativeChatLifecycleBoundary({
     return () => {
       poll.current = null;
       loader.stop();
+      staged?.discard();
       controller.abort();
     };
   }, [conversationId, options, foreground]);
@@ -370,6 +395,7 @@ export function NativeChatLifecycleBoundary({
       loadEarlierNotices,
       mutate,
       options,
+      openingReads,
       refresh,
       requestIncognito,
       revision,
@@ -386,6 +412,7 @@ export function NativeChatLifecycleBoundary({
       loadEarlierNotices,
       mutate,
       options,
+      openingReads,
       refresh,
       revision,
       snapshot,
