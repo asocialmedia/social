@@ -71,3 +71,6 @@ ref/
 /native-bins/
 .env.development.local.*.tmp
 /launch-studio/
+
+/packages/config/emoji-images.generated.js
+/packages/config/emoji-images.generated.js.*.tmp

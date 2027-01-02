@@ -1,21 +1,18 @@
 import {
-  loadReactionCatalog,
+  loadPickerCatalog,
   QUICK_MESSAGE_REACTIONS,
-  REACTION_CATEGORIES,
   searchReactionEmojis,
 } from "@asm/messages";
 import type { ReactionCatalog, ReactionEmoji } from "@asm/messages";
-import { ArrowLeft, Plus, Search, X } from "lucide-react-native";
+import { ArrowLeft, Plus, X } from "lucide-react-native";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,6 +22,7 @@ import { MotionModal } from "@/components/surface/motion-modal";
 import { panel3d } from "@/features/messages/lib/message-recipes";
 import { useAppTheme } from "@/theme";
 
+import { EmojiControls, EmojiGlyph } from "./emoji-controls";
 import { EmojiSkinTonePicker } from "./emoji-skin-tone-picker";
 import { MessageTilesSkeleton } from "./messages-skeleton";
 
@@ -54,7 +52,7 @@ export function MessageReactionSheet({
     let active = true;
     void (async () => {
       try {
-        const value = await loadReactionCatalog();
+        const value = await loadPickerCatalog();
         if (active) {
           setCatalog(value);
           setFailed(false);
@@ -162,69 +160,12 @@ export function MessageReactionSheet({
           </View>
           {expanded ? (
             <>
-              <View
-                style={[
-                  styles.search,
-                  {
-                    backgroundColor: theme.inputBg,
-                    borderColor: theme.inputBorder,
-                  },
-                ]}
-              >
-                <Search color={theme.inputPlaceholder} size={17} />
-                <TextInput
-                  accessibilityLabel="Search emojis"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  maxLength={80}
-                  onChangeText={setQuery}
-                  placeholder="Search emojis"
-                  placeholderTextColor={theme.inputPlaceholder}
-                  style={[styles.searchInput, { color: theme.inputText }]}
-                  value={query}
-                />
-              </View>
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.categories}
-                horizontal
-                keyboardShouldPersistTaps="handled"
-                showsHorizontalScrollIndicator={false}
-                style={styles.categoryScroll}
-              >
-                {REACTION_CATEGORIES.map((category) => (
-                  <Pressable
-                    accessibilityRole="tab"
-                    accessibilityState={{
-                      selected: group === category.id && !query,
-                    }}
-                    key={category.id}
-                    onPress={() => {
-                      setGroup(category.id);
-                      setQuery("");
-                    }}
-                    style={[
-                      styles.category,
-                      group === category.id &&
-                        !query && { backgroundColor: theme.inputBg },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.categoryText,
-                        {
-                          color:
-                            group === category.id && !query
-                              ? theme.inputText
-                              : theme.dividerText,
-                        },
-                      ]}
-                    >
-                      {category.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <EmojiControls
+                query={query}
+                onQuery={setQuery}
+                group={group}
+                onGroup={setGroup}
+              />
               <FlatList
                 showsVerticalScrollIndicator={false}
                 showsHorizontalScrollIndicator={false}
@@ -245,7 +186,7 @@ export function MessageReactionSheet({
                       pressed && { backgroundColor: theme.inputBg },
                     ]}
                   >
-                    <Text style={styles.emoji}>{item.emoji}</Text>
+                    <EmojiGlyph catalog={catalog} emoji={item.emoji} />
                   </Pressable>
                 )}
                 style={styles.grid}
@@ -289,15 +230,6 @@ export function MessageReactionSheet({
 }
 
 const styles = StyleSheet.create({
-  categories: { gap: 4 },
-  category: {
-    borderRadius: 10,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: 12,
-  },
-  categoryScroll: { flexGrow: 0, marginVertical: 8 },
-  categoryText: { fontFamily: "SofiaProMed", fontSize: 12 },
   cell: {
     alignItems: "center",
     borderRadius: 12,
@@ -347,14 +279,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: "center",
   },
-  search: {
-    alignItems: "center",
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    gap: 8,
-    paddingHorizontal: 12,
-  },
-  searchInput: { flex: 1, fontFamily: "SofiaProReg", fontSize: 16, height: 44 },
   title: { flex: 1, fontFamily: "SofiaProMed", fontSize: 16, paddingLeft: 8 },
 });

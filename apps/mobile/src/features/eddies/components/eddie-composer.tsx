@@ -7,12 +7,18 @@
 //   the button row: counter near the limit, pill "Image" and "GIFs" (purple
 //   3D while the picker is open), orange "Send" + arrow; with an attachment
 //   the tile sits in the box and Send drops below it
-// - the inline GIF picker (apple-panel) under the box
+// - the attachment tray shares the editor surface
 import { useRouter } from "expo-router";
-import { Clapperboard, ImagePlus, SendHorizonal } from "lucide-react-native";
+import {
+  Clapperboard,
+  Sticker,
+  ImagePlus,
+  SendHorizonal,
+} from "lucide-react-native";
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   Pressable,
   StyleSheet,
   Text,
@@ -24,11 +30,10 @@ import {
   UserAvatar,
   useViewerAvatarUrl,
 } from "@/components/avatar/user-avatar";
-import { GifPicker, reelsInput } from "@/components/media/gif-picker";
+import { reelsInput } from "@/components/media/gif-picker";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import {
   btnGray,
-  APPLE_PANEL_TOKENS,
   ORANGE_BUTTON_SHADOWS,
   ORANGE_GRADIENT,
   premiumInput,
@@ -47,6 +52,7 @@ import { useAppTheme } from "@/theme";
 
 import { EddieAttachmentTile } from "./eddie-attachment-tile";
 import { EddieLinkPreviews } from "./eddie-link-previews";
+import { EddieMediaTray } from "./eddie-media-tray";
 import { useEddieKeyboard } from "./eddie-scroll";
 import {
   MAX_EDDIE_CHARS,
@@ -186,7 +192,7 @@ export function EddieComposer({
   const sender = useEddieSender(postId, parentId);
   const [focused, setFocused] = useState(false);
   const box = useEddieKeyboard(focused);
-  const [gifOpen, setGifOpen] = useState(false);
+  const [picker, setPicker] = useState<"gif" | "sticker" | null>(null);
   // Caret tracking for the @/# suggestion trigger, mirroring the fleet
   // composer's focused + selection gate. The pick writes the caret back
   // through `selection` once, then releases it on the next native update.
@@ -207,7 +213,6 @@ export function EddieComposer({
           : reelsField.shadows,
       }
     : { backgroundColor: input.background, boxShadow: input.shadows };
-  const panel = isDark ? APPLE_PANEL_TOKENS.dark : APPLE_PANEL_TOKENS.light;
 
   if (!user) {
     const gray = btnGray(isDark).resting;
@@ -247,7 +252,7 @@ export function EddieComposer({
   const submit = async () => {
     const created = await sender.send();
     if (created) {
-      setGifOpen(false);
+      setPicker(null);
       onPosted?.(created);
     }
   };
@@ -367,15 +372,29 @@ export function EddieComposer({
                     icon={ImagePlus}
                     label="Add image or GIF"
                     onPress={() => {
+                      setPicker(null);
                       void sender.pickImage();
                     }}
                   />
                   <PillIconButton
-                    active={gifOpen}
+                    active={picker === "sticker"}
+                    disabled={busy}
+                    icon={Sticker}
+                    label="Add a Zeph sticker"
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setPicker(picker === "sticker" ? null : "sticker");
+                    }}
+                  />
+                  <PillIconButton
+                    active={picker === "gif"}
                     disabled={busy}
                     icon={Clapperboard}
                     label="Search and add a GIF"
-                    onPress={() => setGifOpen((open) => !open)}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setPicker(picker === "gif" ? null : "gif");
+                    }}
                   />
                   {sendButton}
                 </View>
@@ -396,6 +415,14 @@ export function EddieComposer({
                 </View>
               </>
             )}
+            {picker && sender.canAttach && sender.attachments.length === 0 && (
+              <EddieMediaTray
+                picker={picker}
+                disabled={busy}
+                onClose={() => setPicker(null)}
+                sender={sender}
+              />
+            )}
           </View>
           {/* @/# mention + tag suggestions and live link previews, ported from
               web's CommentInput (comment-suggestions + LinkEmbedComposer).
@@ -409,26 +436,6 @@ export function EddieComposer({
             onPickUser={(pick) => pickToken(pick.username)}
           />
           <EddieLinkPreviews content={sender.text} />
-          {gifOpen ? (
-            <View
-              style={[
-                styles.gifPanel,
-                {
-                  backgroundColor: panel.background,
-                  borderColor: panel.border,
-                  boxShadow: panel.shadows,
-                },
-              ]}
-            >
-              <GifPicker
-                disabled={busy}
-                onSelect={(gif) => {
-                  setGifOpen(false);
-                  void sender.pickGif(gif);
-                }}
-              />
-            </View>
-          ) : null}
         </View>
       </View>
     </View>
@@ -493,12 +500,7 @@ const styles = StyleSheet.create({
     minHeight: 24,
     paddingVertical: 8,
   },
-  gifPanel: {
-    borderRadius: 16,
-    borderWidth: 1,
-    marginTop: 8,
-    padding: 8,
-  },
+
   guest: {
     alignItems: "center",
     borderRadius: 12,

@@ -73,7 +73,7 @@
     },
     "apps/media": {
       "name": "@asm/media-worker",
-      "version": "1.1.97",
+      "version": "1.1.98",
       "dependencies": {
         "@asm/config": "workspace:*",
         "@asm/db": "workspace:*",
@@ -99,7 +99,7 @@
     },
     "apps/mobile": {
       "name": "@asocialmedia/mobile",
-      "version": "0.7.25",
+      "version": "0.7.26",
       "dependencies": {
         "@asm/auth": "workspace:*",
         "@asm/db": "workspace:*",
@@ -221,7 +221,7 @@
     },
     "apps/web": {
       "name": "@asm/web",
-      "version": "1.14.76",
+      "version": "1.14.77",
       "dependencies": {
         "@asm/aggregator": "workspace:*",
         "@asm/auth": "workspace:*",
@@ -376,7 +376,11 @@
     },
     "packages/config": {
       "name": "@asm/config",
-      "version": "1.0.19",
+      "version": "1.0.20",
+      "dependencies": {
+        "@sableclient/twemoji-assets": "17.0.5",
+        "emojibase-data": "^18.0.0",
+      },
     },
     "packages/db": {
       "name": "@asm/db",
@@ -445,7 +449,7 @@
     },
     "packages/media": {
       "name": "@asm/media",
-      "version": "1.0.81",
+      "version": "1.0.82",
       "dependencies": {
         "gifenc": "^1.0.3",
         "gifuct-js": "^2.1.2",
@@ -459,8 +463,9 @@
     },
     "packages/messages": {
       "name": "@asm/messages",
-      "version": "1.0.52",
+      "version": "1.0.53",
       "dependencies": {
+        "@asm/config": "workspace:*",
         "@asm/media": "workspace:*",
         "emojibase-data": "^18.0.0",
       },
@@ -1780,6 +1785,8 @@
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
 
     "@rollup/pluginutils": ["@rollup/pluginutils@5.6.1", "", { "dependencies": { "@types/estree": "^1.0.0", "estree-walker": "^2.0.2", "picomatch": "^4.0.4" }, "peerDependencies": { "rollup": "^1.20.0||^2.0.0||^3.0.0||^4.0.0||^5.0.0" }, "optionalPeers": ["rollup"] }, "sha512-UlITTvTz384lAedpWucinI8jncqZ8tTf4CqupMVwu5NAoLYkugx4qQuw6WhST2gYKjg5UKiklmg32imWF2bX8Q=="],
+
+    "@sableclient/twemoji-assets": ["@sableclient/twemoji-assets@17.0.5", "", {}, "sha512-PRPm29awUQqqHegdni/cVM/kzFpuqII2h2hWtVSR1dT2xaZLVZeFH5ImBjawxX2XZT2ikAiPZH3Y4zO6SloxJw=="],
 
     "@scure/base": ["@scure/base@2.5.1", "", {}, "sha512-pi38Cjk4fPUzffos11L3gf7w5WQMcY1PUG96T7FNb7OOdUxpvJaKg/SCSU/O8xaDqoJdcfDj1w3bz75wYW6fqQ=="],
 

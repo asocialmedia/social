@@ -5,7 +5,7 @@ import {
   maxStickerInputBytes,
 } from "@asm/media";
 import {
-  loadReactionCatalog,
+  loadPickerCatalog,
   REACTION_CATEGORIES,
   searchReactionEmojis,
 } from "@asm/messages";
@@ -30,6 +30,7 @@ import {
 import addStickerArtwork from "@/assets/images/zeph-add-sticker.webp";
 import { toast } from "@/components/feedback/toast";
 import { GifPicker } from "@/components/media/gif-picker";
+import { ZephGrid } from "@/components/media/zeph-grid";
 import { premiumInput } from "@/components/surface/recipes";
 import type { KlipyGif } from "@/features/composer/lib/pick-media";
 import {
@@ -43,10 +44,19 @@ import type { MessagePayload } from "@/features/messages/lib/crypto";
 import { useAppTheme } from "@/theme";
 
 import { ChatTabs } from "./chat-settings";
+import { EmojiControls, EmojiGlyph, ExpressionChip } from "./emoji-controls";
+import { EmojiSkinTonePicker } from "./emoji-skin-tone-picker";
 import { MessageTilesSkeleton } from "./messages-skeleton";
 
 type ExpressionTab = "emoji" | "gifs" | "stickers";
-type StickerCollection = "mine" | "recent" | "favorites";
+type StickerCollection = "zeph" | "mine" | "recent" | "favorites";
+
+const COLLECTION_LABELS = {
+  zeph: "Zeph",
+  mine: "My stickers",
+  recent: "Recent",
+  favorites: "Favorites",
+};
 
 const EXPRESSION_TAB_LABEL: Record<ExpressionTab, string> = {
   emoji: "Emoji",
@@ -144,12 +154,13 @@ export function MessageExpressionKeyboard({
   const { isDark, theme } = useAppTheme();
   const input = premiumInput(isDark, false);
   const [catalog, setCatalog] = useState<ReactionCatalog | null>(null);
+  const [tone, setTone] = useState(0);
   const [emojiQuery, setEmojiQuery] = useState("");
   const [emojiGroup, setEmojiGroup] = useState<number>(
     REACTION_CATEGORIES[0]?.id ?? 0
   );
   const [stickerCollection, setStickerCollection] =
-    useState<StickerCollection>("mine");
+    useState<StickerCollection>("zeph");
   const [stickerPage, setStickerPage] = useState<StickerPage>({
     items: [],
     nextCursor: null,
@@ -175,7 +186,7 @@ export function MessageExpressionKeyboard({
     let active = true;
     const loadCatalog = async () => {
       try {
-        const value = await loadReactionCatalog();
+        const value = await loadPickerCatalog();
         if (active) {
           setCatalog(value);
         }
@@ -212,7 +223,12 @@ export function MessageExpressionKeyboard({
   const stickersLoading = loadedStickerCollection !== stickerCollection;
 
   useEffect(() => {
-    if (!stickersEnabled || loadedStickerCollection === stickerCollection) {
+    if (
+      tab !== "stickers" ||
+      stickerCollection === "zeph" ||
+      !stickersEnabled ||
+      loadedStickerCollection === stickerCollection
+    ) {
       return;
     }
     let active = true;
@@ -241,14 +257,19 @@ export function MessageExpressionKeyboard({
     return () => {
       active = false;
     };
-  }, [stickerCollection, stickersEnabled, loadedStickerCollection]);
+  }, [tab, stickerCollection, stickersEnabled, loadedStickerCollection]);
 
   const emojis = useMemo(
     () =>
-      catalog ? searchReactionEmojis(catalog, emojiQuery, emojiGroup) : [],
-    [catalog, emojiGroup, emojiQuery]
+      catalog
+        ? searchReactionEmojis(catalog, emojiQuery, emojiGroup, tone)
+        : [],
+    [catalog, emojiGroup, emojiQuery, tone]
   );
 
+  function resetEmojiScroll() {
+    emojiListRef.current?.scrollToOffset({ animated: false, offset: 0 });
+  }
   const paginationRequest = useRef(false);
   const collectionRef = useRef(stickerCollection);
   useEffect(() => {
@@ -420,7 +441,7 @@ export function MessageExpressionKeyboard({
     }
   };
 
-  const sendSticker = async (sticker: StickerItem) => {
+  const sendSticker = async (sticker: Pick<StickerItem, "id">) => {
     if (disabled || sendingStickerId) {
       return;
     }
@@ -484,7 +505,14 @@ export function MessageExpressionKeyboard({
     emojiResults = <MessageTilesSkeleton label="Loading emojis" compact />;
   } else if (emojis.length === 0) {
     emojiResults = (
-      <Text style={[styles.empty, { color: mutedColor }]}>No emojis found</Text>
+      <Text
+        style={[
+          styles.empty,
+          { color: mutedColor, fontFamily: "SofiaProReg", textAlign: "center" },
+        ]}
+      >
+        No emojis found
+      </Text>
     );
   } else {
     emojiResults = (
@@ -504,7 +532,7 @@ export function MessageExpressionKeyboard({
             onPress={() => onEmoji(item.emoji)}
             style={styles.emojiCell}
           >
-            <Text style={styles.emoji}>{item.emoji}</Text>
+            <EmojiGlyph catalog={catalog} emoji={item.emoji} />
           </Pressable>
         )}
         style={styles.emojiList}
@@ -513,7 +541,14 @@ export function MessageExpressionKeyboard({
   }
 
   let stickerResults: ReactNode;
-  if (!canCreate && !stickersLoading && stickerPage.items.length === 0) {
+  if (stickerCollection === "zeph") {
+    stickerResults = (
+      <ZephGrid
+        disabled={disabled || creating || sendingStickerId !== null}
+        onSelect={sendSticker}
+      />
+    );
+  } else if (!canCreate && !stickersLoading && stickerPage.items.length === 0) {
     const emptyTitle =
       stickerCollection === "mine"
         ? "Your sticker shelf is empty"
@@ -528,7 +563,7 @@ export function MessageExpressionKeyboard({
           style={{
             color: textColor,
             fontSize: 14,
-            fontWeight: "600",
+            fontFamily: "SofiaProBold",
             textAlign: "center",
           }}
         >
@@ -536,6 +571,7 @@ export function MessageExpressionKeyboard({
         </Text>
         <Text
           style={{
+            fontFamily: "SofiaProReg",
             color: mutedColor,
             fontSize: 12,
             marginTop: 4,
@@ -588,7 +624,7 @@ export function MessageExpressionKeyboard({
                 style={{
                   color: mutedColor,
                   fontSize: 11,
-                  fontWeight: "600",
+                  fontFamily: "SofiaProBold",
                   textAlign: "center",
                 }}
               >
@@ -629,7 +665,14 @@ export function MessageExpressionKeyboard({
           <MessageTilesSkeleton label="Loading stickers" />
         ) : null}
         {!stickersLoading && stickerPage.items.length === 0 && canCreate ? (
-          <Text style={{ color: mutedColor, fontSize: 12, marginTop: 12 }}>
+          <Text
+            style={{
+              fontFamily: "SofiaProReg",
+              color: mutedColor,
+              fontSize: 12,
+              marginTop: 12,
+            }}
+          >
             Make a sticker from an image or GIF.
           </Text>
         ) : null}
@@ -660,51 +703,24 @@ export function MessageExpressionKeyboard({
       )}
       {visibleTab === "emoji" && (
         <View style={{ flex: 1, minHeight: 0 }}>
-          <TextInput
-            accessibilityLabel="Search emojis"
-            onChangeText={setEmojiQuery}
-            placeholder="Search emojis"
-            placeholderTextColor={mutedColor}
-            style={[
-              styles.search,
-              { backgroundColor: input.background, color: textColor },
-            ]}
-            value={emojiQuery}
-          />
-          {emojiQuery.trim() ? null : (
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.categoryScroll}
-            >
-              {REACTION_CATEGORIES.map((category) => (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: emojiGroup === category.id }}
-                  key={category.id}
-                  onPress={() => {
-                    setEmojiGroup(category.id);
-                    emojiListRef.current?.scrollToOffset({
-                      animated: false,
-                      offset: 0,
-                    });
-                  }}
-                  style={[
-                    styles.category,
-                    { borderColor: theme.dividerLine },
-                    emojiGroup === category.id && {
-                      backgroundColor: input.background,
-                    },
-                  ]}
-                >
-                  <Text style={{ color: textColor, fontSize: 11 }}>
-                    {category.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
+          <EmojiControls
+            query={emojiQuery}
+            onQuery={(query) => {
+              setEmojiQuery(query);
+              resetEmojiScroll();
+            }}
+            group={emojiGroup}
+            onGroup={(group) => {
+              setEmojiGroup(group);
+              resetEmojiScroll();
+            }}
+          >
+            <EmojiSkinTonePicker
+              disabled={false}
+              onChange={setTone}
+              tone={tone}
+            />
+          </EmojiControls>
           {emojiResults}
         </View>
       )}
@@ -715,6 +731,7 @@ export function MessageExpressionKeyboard({
               style={{
                 color: mutedColor,
                 textAlign: "center",
+                fontFamily: "SofiaProReg",
                 fontSize: 12,
                 marginBottom: 6,
               }}
@@ -738,31 +755,16 @@ export function MessageExpressionKeyboard({
               horizontal
               showsHorizontalScrollIndicator={false}
             >
-              {(["mine", "recent", "favorites"] as const).map((value) => (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: stickerCollection === value }}
-                  key={value}
-                  onPress={() => setStickerCollection(value)}
-                  style={[
-                    styles.collection,
-                    { borderColor: theme.dividerLine },
-                    stickerCollection === value && {
-                      backgroundColor: input.background,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: textColor,
-                      fontSize: 12,
-                      textTransform: "capitalize",
-                    }}
-                  >
-                    {value === "mine" ? "My stickers" : value}
-                  </Text>
-                </Pressable>
-              ))}
+              {(["zeph", "mine", "recent", "favorites"] as const).map(
+                (value) => (
+                  <ExpressionChip
+                    key={value}
+                    label={COLLECTION_LABELS[value]}
+                    selected={stickerCollection === value}
+                    onPress={() => setStickerCollection(value)}
+                  />
+                )
+              )}
             </ScrollView>
           </View>
 
@@ -772,12 +774,23 @@ export function MessageExpressionKeyboard({
             >
               <Text
                 numberOfLines={1}
-                style={{ color: mutedColor, flex: 1, fontSize: 12 }}
+                style={{
+                  fontFamily: "SofiaProReg",
+                  color: mutedColor,
+                  flex: 1,
+                  fontSize: 12,
+                }}
               >
                 {createStage ?? "Ready to save"}
               </Text>
               {creating && createProgress > 0 ? (
-                <Text style={{ color: mutedColor, fontSize: 12 }}>
+                <Text
+                  style={{
+                    fontFamily: "SofiaProReg",
+                    color: mutedColor,
+                    fontSize: 12,
+                  }}
+                >
                   {Math.round(createProgress)}%
                 </Text>
               ) : null}
@@ -793,6 +806,7 @@ export function MessageExpressionKeyboard({
                       styles.nameInput,
                       {
                         backgroundColor: input.background,
+                        boxShadow: input.shadows,
                         color: textColor,
                       },
                     ]}
@@ -808,7 +822,7 @@ export function MessageExpressionKeyboard({
                       style={{
                         color: textColor,
                         fontSize: 12,
-                        fontWeight: "600",
+                        fontFamily: "SofiaProBold",
                       }}
                     >
                       Save
@@ -825,9 +839,11 @@ export function MessageExpressionKeyboard({
               Sticker creation is unavailable in incognito chats.
             </Text>
           ) : null}
-          <Text style={[styles.limitNote, { color: mutedColor }]}>
-            Up to {STICKER_LIBRARY_MAX_ITEMS.toLocaleString()} saved stickers
-          </Text>
+          {stickerCollection === "mine" && (
+            <Text style={[styles.limitNote, { color: mutedColor }]}>
+              Up to {STICKER_LIBRARY_MAX_ITEMS.toLocaleString()} saved stickers
+            </Text>
+          )}
         </View>
       )}
     </View>
@@ -849,28 +865,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 4,
   },
-  category: {
-    borderRadius: 9999,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginRight: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  categoryScroll: {
-    flexGrow: 0,
-    marginBottom: 5,
-    marginTop: 7,
-  },
-  collection: {
-    borderRadius: 9999,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
   collectionRow: {
     alignItems: "center",
-    gap: 6,
-    paddingRight: 8,
+    gap: 7,
+    paddingHorizontal: 3,
+    paddingVertical: 4,
   },
   createButton: {
     alignItems: "center",
@@ -890,9 +889,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 7,
   },
-  emoji: {
-    fontSize: 25,
-  },
   emojiCell: {
     alignItems: "center",
     height: 44,
@@ -900,7 +896,7 @@ const styles = StyleSheet.create({
     width: "12.5%",
   },
   emojiList: {
-    height: 180,
+    flex: 1,
   },
   empty: {
     alignItems: "center",
@@ -909,10 +905,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   incognitoNotice: {
+    fontFamily: "SofiaProReg",
     fontSize: 11,
     marginTop: 4,
   },
   limitNote: {
+    fontFamily: "SofiaProReg",
     fontSize: 10,
     marginTop: 4,
     textAlign: "right",
@@ -943,6 +941,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
   },
   search: {
+    fontFamily: "SofiaProReg",
     borderRadius: 10,
     fontSize: 13,
     minHeight: 38,

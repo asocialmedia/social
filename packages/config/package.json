@@ -1,7 +1,11 @@
 {
   "name": "@asm/config",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "private": true,
   "description": "asocialmedia configuration package contains shared configs for typescript",
-  "license": "AGPL-3.0"
+  "license": "AGPL-3.0",
+  "dependencies": {
+    "@sableclient/twemoji-assets": "17.0.5",
+    "emojibase-data": "^18.0.0"
+  }
 }

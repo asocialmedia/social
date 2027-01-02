@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import type { PostData } from "@asm/db";
+import { ZEPH_STICKERS } from "@asm/media";
 import {
   createEddieReceipts,
   firstEddieChange,
@@ -359,4 +360,28 @@ test("wrong author, post, parent, attachment or submission cannot clear an unsen
       return Promise.reject(new Error("connection reset"));
     })
   ).rejects.toThrow("connection reset");
+});
+
+test("Zeph-only Eddie sends a viewer-bound WebP with no caption", async () => {
+  const original = globalThis.fetch;
+  const [sticker] = ZEPH_STICKERS;
+  const asset = mock(() => Promise.resolve(new Response("artwork")));
+  Object.assign(globalThis, { fetch: asset });
+  try {
+    await render({ postId: "zeph" });
+    await act(() => sender.startSticker(sticker));
+    await act(async () => {
+      await sender.send({ id: "zeph" } as PostData);
+    });
+    expect(asset).toHaveBeenCalledWith(sticker.path, expect.anything());
+    expect(upload).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "image/webp", name: "01-wave.webp" }),
+      expect.objectContaining({ purpose: "comment", expectedViewerId: "v" })
+    );
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "", mediaIds: ["media"] })
+    );
+  } finally {
+    Object.assign(globalThis, { fetch: original });
+  }
 });

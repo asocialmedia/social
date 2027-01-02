@@ -1572,7 +1572,7 @@ export default function PostEditor({
                   initial={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.25, ease: "easeInOut" }}
                 >
-                  <div className="surface-3d w-full rounded-2xl p-2.5">
+                  <div className="border-border/60 w-full border-t pt-2">
                     <KlipyGifPicker
                       disabled={isUploading}
                       onSelect={handleGifSelect}

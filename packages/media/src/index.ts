@@ -188,3 +188,6 @@ export {
   withVideoEncoder,
 } from "./upload-transfer";
 export { inspectVideoContainer } from "./video-provenance";
+
+export { ZEPH_STICKERS, zephSticker } from "./zeph";
+export type { ZephSticker } from "./zeph";

@@ -3,6 +3,9 @@ const path = require("node:path");
 const { getDefaultConfig } = require("expo/metro-config");
 const { withNativewind } = require("nativewind/metro");
 
+const { prepareEmojiAssets } = require("@asm/config/emoji-assets.cjs");
+
+prepareEmojiAssets();
 const config = getDefaultConfig(__dirname);
 
 // Evaluate screen dependencies when they are used, rather than evaluating

@@ -922,18 +922,34 @@ export const MessageComposer = memo(
                           : toolButton.resting;
                         return (
                           <Gradient3D
-                            radius={12}
+                            radius={16}
                             colors={recipe.colors}
                             shadows={recipe.shadows}
                             style={{
-                              minHeight: 56,
+                              minHeight: 62,
                               flexDirection: "row",
                               gap: 8,
                               paddingHorizontal: 4,
                               opacity: attachDisabled ? 0.5 : 1,
                             }}
                           >
-                            <Icon size={16} color={theme.inputText} />
+                            <View
+                              className="size-8 items-center justify-center rounded-xl"
+                              style={{
+                                backgroundColor: media
+                                  ? "rgba(246,107,21,0.12)"
+                                  : "rgba(124,92,255,0.12)",
+                                borderWidth: 1,
+                                borderColor: media
+                                  ? "rgba(246,107,21,0.22)"
+                                  : "rgba(124,92,255,0.22)",
+                              }}
+                            >
+                              <Icon
+                                size={17}
+                                color={media ? "#f66b15" : "#8861ed"}
+                              />
+                            </View>
                             <Text
                               style={{
                                 color: theme.inputText,

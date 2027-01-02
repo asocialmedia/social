@@ -988,23 +988,27 @@ export function MessageComposer({
               <button
                 type="button"
                 disabled={writeBlocked}
-                className="btn-3d-surface flex min-h-14 items-center justify-center gap-2 rounded-xl! px-1 text-xs! font-medium! disabled:opacity-50 sm:text-sm!"
+                className="btn-3d-surface flex min-h-16 items-center justify-center gap-2 rounded-2xl! px-2 text-xs! font-medium! disabled:opacity-50 sm:text-sm!"
                 onClick={() => selectFile("image/*,video/*")}
               >
-                <ImagePlus aria-hidden className="size-4 shrink-0" />
+                <span className="chip-3d grid size-8 shrink-0 place-items-center rounded-xl! text-[#ee6516]">
+                  <ImagePlus aria-hidden className="size-4" />
+                </span>
                 Photos &amp; videos
               </button>
               <button
                 type="button"
                 disabled={writeBlocked}
-                className="btn-3d-surface flex min-h-14 items-center justify-center gap-2 rounded-xl! px-1 text-xs! font-medium! disabled:opacity-50 sm:text-sm!"
+                className="btn-3d-surface flex min-h-16 items-center justify-center gap-2 rounded-2xl! px-2 text-xs! font-medium! disabled:opacity-50 sm:text-sm!"
                 onClick={() =>
                   selectFile(
                     "audio/*,application/pdf,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation"
                   )
                 }
               >
-                <FileText aria-hidden className="size-4 shrink-0" />
+                <span className="chip-3d grid size-8 shrink-0 place-items-center rounded-xl! text-[#7458db]">
+                  <FileText aria-hidden className="size-4" />
+                </span>
                 Files
               </button>
             </TabsContent>

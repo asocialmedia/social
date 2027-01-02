@@ -1,3 +1,4 @@
+import type { ZephSticker } from "@asm/media";
 import { messageAttachmentMimeType } from "@asm/media";
 import * as DocumentPicker from "expo-document-picker";
 // Native equivalents of the web composer's file inputs:
@@ -13,6 +14,7 @@ import { Alert } from "react-native";
 
 import type { PickedMedia } from "@/features/media-upload/state/attachment-store";
 import { logWarn } from "@/lib/lifecycle/telemetry";
+import { getApiBaseUrl } from "@/lib/network/api-env";
 
 function extensionMime(name: string): string | null {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
@@ -186,6 +188,33 @@ export interface KlipyGif {
   slug: string;
   title: string;
   url: string;
+}
+
+export function zephAsset(sticker: ZephSticker) {
+  const url = getApiBaseUrl() + sticker.path;
+  return {
+    url,
+    preview: url,
+    name: sticker.path.slice(sticker.path.lastIndexOf("/") + 1),
+    sticker,
+  };
+}
+
+export async function downloadSticker(
+  asset: ReturnType<typeof zephAsset>
+): Promise<PickedMedia> {
+  const directory = new Directory(Paths.cache, "asm-zeph");
+  directory.create({ idempotent: true, intermediates: true });
+  const file = await File.downloadFileAsync(
+    asset.url,
+    new File(directory, `${Date.now()}-${asset.name}`)
+  );
+  return {
+    uri: file.uri,
+    size: file.size,
+    name: asset.name,
+    mimeType: "image/webp",
+  };
 }
 
 // Web fetches the GIF bytes and feeds them to the uploader as a file; native

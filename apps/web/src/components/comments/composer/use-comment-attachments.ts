@@ -1,6 +1,7 @@
 "use client";
 
 import { clientLog } from "@asm/config/debug";
+import type { ZephSticker } from "@asm/media";
 import {
   eddieSessionSignal,
   waitForEddieTask,
@@ -15,6 +16,7 @@ import type { KlipyGif } from "./klipy-gif-picker";
 interface Source {
   file?: File;
   gif?: KlipyGif;
+  sticker?: ZephSticker;
   objectUrl: string;
 }
 export interface CommentAttachmentDraft extends Source {
@@ -27,14 +29,25 @@ export interface CommentAttachmentDraft extends Source {
 // Keep a failed tile and its original File so Send can retry without repicking.
 const useTiles = create<Record<string, CommentAttachmentDraft>>(() => ({}));
 
-async function gifFile(gif: KlipyGif, signal: AbortSignal) {
-  const response = await fetch(gif.url, {
+async function downloadFile({ gif, sticker }: Source, signal: AbortSignal) {
+  const url = sticker?.path ?? gif?.url;
+  if (!url) {
+    return;
+  }
+  const response = await fetch(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
   });
   if (!response.ok) {
-    throw new Error("GIF download failed");
+    throw new Error("Attachment download failed");
   }
-  return new File([await response.blob()], `${gif.slug || "gif"}.gif`, {
+  if (sticker) {
+    return new File(
+      [await response.blob()],
+      sticker.path.split("/").pop() ?? "zeph.webp",
+      { type: "image/webp" }
+    );
+  }
+  return new File([await response.blob()], `${gif?.slug || "gif"}.gif`, {
     type: "image/gif",
   });
 }
@@ -53,8 +66,7 @@ export function useCommentAttachments(scope: string, viewerId: string) {
   function begin(source: Source) {
     const signal = eddieSessionSignal(viewerId);
     async function transfer() {
-      const file =
-        source.file ?? (source.gif && (await gifFile(source.gif, signal)));
+      const file = source.file ?? (await downloadFile(source, signal));
       if (!file || signal.aborted) {
         return;
       }
@@ -149,6 +161,7 @@ export function useCommentAttachments(scope: string, viewerId: string) {
     return await begin({
       file: current.file,
       gif: current.gif,
+      sticker: current.sticker,
       objectUrl: current.objectUrl,
     });
   }
@@ -171,5 +184,10 @@ export function useCommentAttachments(scope: string, viewerId: string) {
     },
     startUpload,
     startGif,
+    startSticker: (sticker: ZephSticker) => {
+      if (hasSpace(1)) {
+        void begin({ sticker, objectUrl: sticker.path });
+      }
+    },
   };
 }

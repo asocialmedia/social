@@ -4,7 +4,7 @@
 // oxlint-disable react/exhaustive-effect-dependencies -- Retry revisions reload the catalog; query/category changes reset the scroll position.
 
 import {
-  loadReactionCatalog,
+  loadPickerCatalog,
   REACTION_CATEGORIES,
   searchReactionEmojis,
 } from "@asm/messages";
@@ -24,6 +24,7 @@ import {
   Smile,
   Trophy,
 } from "lucide-react";
+import Image from "next/image";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
@@ -88,7 +89,7 @@ export function MessageReactionPicker({
     let active = true;
     void (async () => {
       try {
-        const value = await loadReactionCatalog();
+        const value = await loadPickerCatalog();
         if (active) {
           setCatalog(value);
           setFailed(false);
@@ -169,13 +170,17 @@ export function MessageReactionPicker({
           <Input
             aria-label="Search emojis"
             autoComplete="off"
-            className="h-10 rounded-xl pl-9 text-base sm:text-sm"
+            className="h-10 rounded-xl! pl-9 text-base sm:text-sm"
             maxLength={80}
             onChange={(event) => {
               setQuery(event.target.value);
               setFocusedIndex(0);
             }}
             onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                return;
+              }
               if (event.key === "ArrowDown" && results.length > 0) {
                 event.preventDefault();
                 setFocusedIndex(0);
@@ -197,10 +202,10 @@ export function MessageReactionPicker({
           onChange={setTone}
           tone={tone}
         />
-      </div>{" "}
+      </div>
       <div
         aria-label="Emoji categories"
-        className="border-border/40 mb-1 flex shrink-0 [scrollbar-width:none] overflow-x-auto border-b pb-1 [&::-webkit-scrollbar]:hidden"
+        className="segmented-3d hide-native-scrollbar mx-0.5 mb-2 flex shrink-0 gap-1 overflow-x-auto rounded-2xl! p-1"
         role="tablist"
       >
         {REACTION_CATEGORIES.map((category, index) => {
@@ -210,8 +215,8 @@ export function MessageReactionPicker({
               aria-label={category.label}
               aria-selected={group === category.id && !query}
               className={cn(
-                "text-muted-foreground hover:text-foreground focus-visible:ring-primary flex h-11 min-w-8 flex-1 items-center justify-center rounded-lg transition-colors focus-visible:ring-2 pointer-coarse:min-w-11",
-                group === category.id && !query && "bg-muted/70 text-foreground"
+                "text-muted-foreground hover:text-foreground focus-visible:ring-primary flex h-9 min-w-8 flex-1 items-center justify-center rounded-xl transition-colors focus-visible:ring-2",
+                group === category.id && !query && "btn-3d-surface text-primary"
               )}
               key={category.id}
               onClick={() => {
@@ -330,7 +335,7 @@ export function MessageReactionPicker({
                       title={entry.label}
                       type="button"
                     >
-                      {entry.emoji}
+                      <EmojiGlyph catalog={catalog} emoji={entry.emoji} />
                     </button>
                   </div>
                 ))}
@@ -339,5 +344,28 @@ export function MessageReactionPicker({
         </div>
       </div>
     </div>
+  );
+}
+
+function EmojiGlyph({
+  catalog,
+  emoji,
+}: {
+  catalog: ReactionCatalog | null;
+  emoji: string;
+}) {
+  const src = catalog?.artwork?.(emoji);
+  const [failed, setFailed] = useState(false);
+  return typeof src === "string" && !failed ? (
+    <Image
+      src={src}
+      alt={emoji}
+      width={26}
+      height={26}
+      onError={() => setFailed(true)}
+      unoptimized
+    />
+  ) : (
+    emoji
   );
 }

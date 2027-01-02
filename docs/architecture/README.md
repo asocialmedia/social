@@ -190,6 +190,10 @@ Progressive playback uses extensionless H.264 and AV1 URLs with shared caching d
 
 ## Comment delivery
 
+The web and mobile emoji pickers share the Emojibase catalogue and send Unicode text. Metro and Next resolve [Twemoji artwork](../../packages/messages/src/emoji-artwork.md) from a pinned package at build time. Native uses local image resources and web caches content-hashed images. Both use the system font when artwork is unavailable. Searches stay on the device.
+
+Web and mobile share the [Zeph catalogue](../../packages/media/src/zeph.ts). For chat, the [delivery resolver](../../apps/web/src/lib/media/sticker-delivery-source.ts) accepts a packaged ID or a sticker owned by the sender. Only catalogue IDs resolve to packaged WebP files. The web service writes full and thumbnail variants to private storage for the target conversation or room, reusing the existing access checks, operation IDs, storage accounting and cleanup. Packaged stickers use no personal library slots. For Eddies, the selected artwork follows the ordinary account-bound image upload and moderation path. GIF searches use the web service’s KLIPY endpoint. Clients load animated previews and download a full GIF only for selection or preview recovery.
+
 Web and mobile bind pending image and GIF replies to the initiating account. A submission UUID lets the author reconcile the correct reply even when several drafts reuse an upload. The server checks the current viewer before accepting a queued upload or publication. A Redis notification prompts the stream handler to load the comment for the subscriber and check access again. The attachment routes also verify the reader’s current access to the comment. See [Eddie previews and delivery](uploads.md#eddie-previews-and-delivery).
 
 ## Checking feed cache pressure

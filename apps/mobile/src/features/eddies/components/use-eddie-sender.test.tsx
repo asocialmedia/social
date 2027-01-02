@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import { ZEPH_STICKERS } from "@asm/media";
+import type { ZephSticker } from "@asm/media";
 import { usePendingEddies } from "@asm/ui/lib/eddie-outbox";
 import { useEddieSession, eddieSessionSignal } from "@asm/ui/lib/eddie-session";
 import { Window } from "happy-dom";
@@ -50,6 +52,18 @@ mock.module("@/features/composer/lib/publish-api", () => ({
 mock.module("@/features/composer/lib/pick-media", () => ({
   pickPhotosAndVideos: pick,
   downloadGif: download,
+  zephAsset: (sticker: ZephSticker) => ({
+    sticker,
+    preview: sticker.path,
+    url: sticker.path,
+  }),
+  downloadSticker: () =>
+    Promise.resolve({
+      ...image,
+      uri: "file:///01-wave.webp",
+      name: "01-wave.webp",
+      mimeType: "image/webp",
+    }),
 }));
 mock.module("@/features/post/lib/comment-count-deltas", () => ({
   applyCountDelta: count,
@@ -225,7 +239,7 @@ test("account changes during an unmounted GIF send keep only a retryable origina
   expect(sender.attachments[0]?.status).toBe("error");
   expect(upload).not.toHaveBeenCalled();
   expect(publish).not.toHaveBeenCalled();
-  await act(() => sender.retryAttachment("gif-download"));
+  await act(() => sender.retryAttachment(sender.attachments[0].localId));
   await act(async () => {
     await sender.send();
   });
@@ -302,4 +316,15 @@ test("a new viewer can send a text Eddie immediately and only the old session is
     current
   );
   expect(sender.text).toBe("");
+});
+
+test("native sticker-only Eddie waits for a WebP upload and publishes once", async () => {
+  await render("zeph");
+  await act(() => sender.pickSticker(ZEPH_STICKERS[0]));
+  await act(async () => {
+    await sender.send();
+  });
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(sender.attachments).toHaveLength(0);
 });

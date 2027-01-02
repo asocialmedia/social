@@ -32,7 +32,7 @@ import {
 import { AnimatedWordCounter } from "@/components/feedback/animated-word-counter";
 import { Spinner3D } from "@/components/feedback/spinner-3d";
 import { toast } from "@/components/feedback/toast";
-import { GifPicker, reelsPanel } from "@/components/media/gif-picker";
+import { GifPicker } from "@/components/media/gif-picker";
 import { Gradient3D } from "@/components/surface/gradient-3d";
 import { IconButton3D } from "@/components/surface/icon-button-3d";
 import {
@@ -749,7 +749,7 @@ export function PostEditor({
 
   const altAttachment = attachments.find((item) => item.localId === altTarget);
   const panel = isDark ? APPLE_PANEL_TOKENS.dark : APPLE_PANEL_TOKENS.light;
-  const reels = reelsPanel(isDark);
+
   const allImages =
     attachments.length >= 3 &&
     attachments.every((item) => item.family === "IMAGE" && !item.isGif);
@@ -833,19 +833,26 @@ export function PostEditor({
             containerStyle: {
               backgroundColor: "transparent",
               flex: 0,
-              height: inputHeight,
+              height: Math.min(inputHeight, 296),
             },
             keyboardDisplayRequiresUserAction: false,
             scrollEnabled: true,
             style: {
               backgroundColor: "transparent",
               flex: 0,
-              height: inputHeight,
+              height: Math.min(inputHeight, 296),
               width: "100%",
             },
             useExpoDOMWebView: true,
           }}
         />
+        {gifOpen && !isGust && (
+          <View
+            style={[styles.gifPanel, { borderTopColor: theme.dividerLine }]}
+          >
+            <GifPicker disabled={isBusy} onSelect={pickGif} />
+          </View>
+        )}
       </View>
       <InlineSuggestions
         active={trigger}
@@ -994,26 +1001,6 @@ export function PostEditor({
                   // composer open cannot resurrect it (web's clearState).
                   clearStoredHnShare();
                   setDraft(removeHnStory(draft));
-                }}
-              />
-            </View>
-          ) : null}
-
-          {gifOpen && !isGust ? (
-            <View
-              style={[
-                styles.gifPanel,
-                {
-                  backgroundColor: reels.background,
-                  borderColor: reels.border,
-                  boxShadow: reels.shadows,
-                },
-              ]}
-            >
-              <GifPicker
-                disabled={isBusy}
-                onSelect={(gif) => {
-                  void pickGif(gif);
                 }}
               />
             </View>
@@ -1286,10 +1273,10 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   gifPanel: {
-    borderRadius: 16,
-    borderWidth: 1,
-    marginTop: 12,
-    padding: 10,
+    height: 276,
+    borderTopWidth: 1,
+    marginTop: 8,
+    paddingTop: 8,
   },
   gridCell: {
     width: "31.5%",
@@ -1301,8 +1288,7 @@ const styles = StyleSheet.create({
   },
   inputBox: {
     borderRadius: 12,
-    maxHeight: 320,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingVertical: 12,
   },
   listCell: {

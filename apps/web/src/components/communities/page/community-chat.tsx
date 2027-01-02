@@ -1041,6 +1041,19 @@ function CommunityChatTimeline({
   }, [hasOlder, loadOlder]);
 
   const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
+  const insertEmoji = (emoji: string) => {
+    const field = composerRef.current;
+    const start = field?.selectionStart ?? content.length;
+    const end = field?.selectionEnd ?? start;
+    const next = content.slice(0, start) + emoji + content.slice(end);
+    if (next.length > 4000) {
+      return;
+    }
+    setContent(next);
+    requestAnimationFrame(() =>
+      field?.setSelectionRange(start + emoji.length, start + emoji.length)
+    );
+  };
   const recordSent = (message: CommunityChatMessage | null) => {
     if (!message) {
       return false;
@@ -2454,8 +2467,8 @@ function CommunityChatTimeline({
                   ) : null}
                   {stickerPickerOpen ? (
                     <div
-                      aria-label="Community sticker keyboard"
-                      className="border-border/60 mb-2 h-[min(48dvh,380px)] overflow-hidden border-b p-1 pb-3"
+                      aria-label="Community message tools"
+                      className="border-border/60 mb-2 flex h-[min(48dvh,400px)] flex-col gap-2 overflow-hidden border-b p-1 pb-3"
                     >
                       <StickerPicker
                         key={`${user?.id}:${room?.id}`}
@@ -2463,6 +2476,7 @@ function CommunityChatTimeline({
                         disabled={sending}
                         conversationId={room?.id ?? ""}
                         onSend={() => Promise.resolve(false)}
+                        onEmoji={insertEmoji}
                         onSelectSticker={sendSticker}
                         replyTarget={null}
                       />
@@ -2471,7 +2485,7 @@ function CommunityChatTimeline({
                   <div className="flex items-end gap-2">
                     <button
                       className={`${stickerPickerOpen ? "btn-3d [&>svg]:stroke-[2.5]" : "icon-btn-3d"} focus-visible:ring-ring inline-grid size-11 shrink-0 place-items-center rounded-full focus-visible:ring-2 active:scale-95`}
-                      aria-label="Open stickers and GIFs"
+                      aria-label="Open emoji, stickers and GIFs"
                       aria-expanded={stickerPickerOpen}
                       type="button"
                       onClick={() => setStickerPickerOpen((value) => !value)}

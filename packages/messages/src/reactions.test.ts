@@ -35,3 +35,16 @@ test("search matches names, keywords, and exact skin-tone emoji across categorie
     searchReactionEmojis(catalog, "", 9).every((entry) => entry.group === 9)
   ).toBe(true);
 });
+
+test("picker supports shortcodes, presentation selectors and skin tones", async () => {
+  const catalog = await loadReactionCatalog();
+  expect(
+    searchReactionEmojis(catalog, ":rofl:", 8).map(({ emoji }) => emoji)
+  ).toContain("🤣");
+  expect(
+    searchReactionEmojis(catalog, "❤", 1).map(({ emoji }) => emoji)
+  ).toContain("❤️");
+  expect(
+    searchReactionEmojis(catalog, "heart hands", 1, 5).map(({ emoji }) => emoji)
+  ).toContain("🫶🏿");
+});

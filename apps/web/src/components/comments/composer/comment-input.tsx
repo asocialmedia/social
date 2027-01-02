@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
 import {
   Loader2,
+  Sticker,
   Clapperboard,
   ImagePlus,
   SendHorizonal,
@@ -24,6 +25,7 @@ import type React from "react";
 import { useCallback, useRef, useState } from "react";
 
 import { useSession } from "@/app/(main)/session-provider";
+import { ZephGrid } from "@/components/comments/composer/zeph-grid";
 import UserAvatar from "@/components/layouts/user/user-avatar";
 import LinkEmbedComposer from "@/components/posts/editor/link-embed-composer";
 import { useRequireAuth } from "@/hooks/auth/use-require-auth";
@@ -111,6 +113,7 @@ export default function CommentInput({
     attachments,
     isUploading,
     startGif,
+    startSticker,
     startUpload,
     removeAttachment,
     input,
@@ -183,10 +186,11 @@ export default function CommentInput({
     [handleFilesSelected]
   );
 
-  const [gifPickerOpen, setGifPickerOpen] = useState(false);
+  const [picker, setPicker] = useState<"gif" | "sticker" | null>(null);
+  const gifPickerOpen = picker === "gif";
 
   const handleGifSelect = (gif: KlipyGif) => {
-    setGifPickerOpen(false);
+    setPicker(null);
 
     startGif(gif);
   };
@@ -324,6 +328,23 @@ export default function CommentInput({
                         </span>
                       </button>
                       <button
+                        type="button"
+                        aria-label="Add a Zeph sticker"
+                        aria-expanded={picker === "sticker"}
+                        className={cn(
+                          "text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full disabled:opacity-50",
+                          picker === "sticker"
+                            ? "btn-3d-surface text-primary"
+                            : "pill-3d-hover"
+                        )}
+                        disabled={isUploading || pending}
+                        onClick={() =>
+                          setPicker(picker === "sticker" ? null : "sticker")
+                        }
+                      >
+                        <Sticker className="size-4" />
+                      </button>
+                      <button
                         aria-label="Search and add a GIF"
                         className={cn(
                           "pill-3d-hover group text-muted-foreground inline-flex h-8 items-center justify-center rounded-full border-0 px-2 text-sm font-medium active:translate-y-px",
@@ -332,7 +353,7 @@ export default function CommentInput({
                           (isUploading || pending) && "opacity-50"
                         )}
                         disabled={isUploading || pending}
-                        onClick={() => setGifPickerOpen((prev) => !prev)}
+                        onClick={() => setPicker(gifPickerOpen ? null : "gif")}
                         type="button"
                       >
                         <span className="flex items-center gap-1.5">
@@ -465,6 +486,24 @@ export default function CommentInput({
                 </div>
               </>
             ) : null}
+            {picker && attachments.length === 0 ? (
+              <div className="border-border/60 mt-2 w-full border-t pt-2">
+                {gifPickerOpen ? (
+                  <KlipyGifPicker
+                    disabled={isUploading}
+                    onSelect={handleGifSelect}
+                  />
+                ) : (
+                  <ZephGrid
+                    disabled={isUploading || pending}
+                    onSelect={(sticker) => {
+                      setPicker(null);
+                      startSticker(sticker);
+                    }}
+                  />
+                )}
+              </div>
+            ) : null}
           </div>
 
           <LinkEmbedComposer
@@ -478,14 +517,6 @@ export default function CommentInput({
           />
         </div>
       </div>
-
-      {/* Inline GIF picker: expands as part of the eddie bar instead of an
-          external popup, so the composer stays in context. */}
-      {gifPickerOpen ? (
-        <div className="surface-3d mt-2 w-full rounded-2xl p-2">
-          <KlipyGifPicker disabled={isUploading} onSelect={handleGifSelect} />
-        </div>
-      ) : null}
     </form>
   );
 }

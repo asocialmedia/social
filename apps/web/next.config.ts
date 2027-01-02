@@ -1,7 +1,9 @@
 import { assertDirectoryPin } from "@asm/config/directory-pin.cjs";
+import { prepareEmojiAssets } from "@asm/config/emoji-assets.cjs";
 import { config, withStreamConfig } from "@asm/next";
 import type { NextConfig } from "@asm/next";
 
+prepareEmojiAssets();
 assertDirectoryPin(
   process.env.NEXT_PUBLIC_ASM_DIRECTORY_KEY,
   process.env.NEXT_PUBLIC_SECURE_DELIVERY === "pilot"

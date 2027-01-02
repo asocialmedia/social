@@ -5,7 +5,13 @@ import { replyRestriction } from "@asm/config/post-controls";
 import type { PostData, UserData } from "@asm/db";
 import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
-import { Clapperboard, ImageIcon, SendHorizonal, X } from "lucide-react";
+import {
+  Sticker,
+  Clapperboard,
+  ImageIcon,
+  SendHorizonal,
+  X,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import type React from "react";
@@ -15,6 +21,7 @@ import { useSession } from "@/app/(main)/session-provider";
 import KlipyGifPicker from "@/components/comments/composer/klipy-gif-picker";
 import type { KlipyGif } from "@/components/comments/composer/klipy-gif-picker";
 import { useCommentSender } from "@/components/comments/composer/use-comment-sender";
+import { ZephGrid } from "@/components/comments/composer/zeph-grid";
 import { useCommentsRealtimeValue } from "@/components/comments/thread/comments-realtime-context";
 import { useCommentsRealtime } from "@/components/comments/thread/use-comments-realtime";
 import type { LiveCommentStore } from "@/components/comments/thread/use-comments-realtime";
@@ -57,7 +64,8 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
   const applyCreated = shared?.applyCreated ?? ownRealtime.applyCreated;
   const [dismissedEmbedUrls, setDismissedEmbedUrls] = useState<string[]>([]);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [gifPickerOpen, setGifPickerOpen] = useState(false);
+  const [picker, setPicker] = useState<"gif" | "sticker" | null>(null);
+  const gifPickerOpen = picker === "gif";
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<Editor | null>(null);
 
@@ -72,6 +80,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
     attachments,
     isUploading,
     startGif,
+    startSticker,
     startUpload,
     removeAttachment,
     input,
@@ -142,7 +151,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
     }
     if (await sender.send(post)) {
       setDismissedEmbedUrls([]);
-      setGifPickerOpen(false);
+      setPicker(null);
       setIsExpanded(false);
       shared?.setReplyingTo((current) =>
         current === replyingTo ? null : current
@@ -183,7 +192,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
   );
 
   const handleGifSelect = (gif: KlipyGif) => {
-    setGifPickerOpen(false);
+    setPicker(null);
     setIsExpanded(true);
     startGif(gif);
   };
@@ -367,6 +376,23 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                         <ImageIcon className="size-4" />
                       </button>
                       <button
+                        type="button"
+                        aria-label="Add a Zeph sticker"
+                        aria-expanded={picker === "sticker"}
+                        className={cn(
+                          "text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full disabled:opacity-50",
+                          picker === "sticker"
+                            ? "btn-3d-surface text-primary"
+                            : "pill-3d-hover"
+                        )}
+                        disabled={isUploading || pending}
+                        onClick={() =>
+                          setPicker(picker === "sticker" ? null : "sticker")
+                        }
+                      >
+                        <Sticker className="size-4" />
+                      </button>
+                      <button
                         aria-label="Search and add a GIF"
                         className={cn(
                           ICON_BTN_BASE,
@@ -374,7 +400,7 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                           (isUploading || pending) && "opacity-50"
                         )}
                         disabled={isUploading || pending}
-                        onClick={() => setGifPickerOpen((prev) => !prev)}
+                        onClick={() => setPicker(gifPickerOpen ? null : "gif")}
                         type="button"
                       >
                         <Clapperboard className="size-4" />
@@ -414,12 +440,22 @@ const FloatingPostEditor: React.FC<FloatingPostEditorProps> = ({ post }) => {
                 </button>
               </div>
 
-              {gifPickerOpen ? (
-                <div className="surface-3d mt-2 w-full rounded-2xl p-2">
-                  <KlipyGifPicker
-                    disabled={isUploading}
-                    onSelect={handleGifSelect}
-                  />
+              {picker && attachments.length === 0 ? (
+                <div className="border-border/60 mt-2 w-full border-t pt-2">
+                  {gifPickerOpen ? (
+                    <KlipyGifPicker
+                      disabled={isUploading}
+                      onSelect={handleGifSelect}
+                    />
+                  ) : (
+                    <ZephGrid
+                      disabled={isUploading || pending}
+                      onSelect={(sticker) => {
+                        setPicker(null);
+                        startSticker(sticker);
+                      }}
+                    />
+                  )}
                 </div>
               ) : null}
 
